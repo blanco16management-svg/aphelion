@@ -1,10 +1,7 @@
 name: Windows download
-# Builds the installer. With a tag it also goes on that tag's release.
-on:
-  push:
-    tags: ["v*"]
-  workflow_dispatch:
-permissions: { contents: write }
+# Builds and tries the installer. Its files go on the release together with the Mac's.
+on: workflow_dispatch
+permissions: { contents: read }
 jobs:
   installer:
     runs-on: windows-latest
@@ -38,7 +35,3 @@ jobs:
           if (Test-Path $exe) { throw "uninstall left Hush.exe" }
       - uses: actions/upload-artifact@v5
         with: { name: windows-download, path: dist, retention-days: 5 }
-      - if: startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release upload $env:GITHUB_REF_NAME dist\Hush-Setup.exe dist\Hush-Windows.zip --clobber
