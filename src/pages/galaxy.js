@@ -1,6 +1,6 @@
 // The galaxy: the same one as on the iPhone and in the film. A map of gas, old stars, birth clouds and dust is made once by the
 // graphics chip. Each line of sight walks through it for the soft part, and sharp single stars lie on top. Nothing is downloaded.
-//   const G=galaxy(canvas,{ready,part})   gives nothing back when the chip can't. ready() is called with the first picture
+//   const G=galaxy(canvas,{ready,part})   gives nothing back when it can't be drawn. ready() is called with the first picture
 //   G.go(seat,speed)   glides there. G.sit(seat) is there at once
 //   G.pour(seat,slow)  begins as the logo, which opens and pours out into the arms
 //   G.build={core,all,spots:[[x,z,how much]]}   lights only a part of it. Null lights all
@@ -118,7 +118,16 @@ const RING=(()=>{const A=470,B=A*.715,a=A-131,b=B-112,u=Math.PI/4,W=2*Math.sqrt(
 for(let i=0;i<128;i++){const t=i/128*2*Math.PI-Math.PI*0+u,c=Math.cos(t),s=Math.sin(t),q=c*c/(A*A)+s*s/(B*B),p=-85*c/(A*A),k=85*85/(A*A)-1;out[2*i]=1/Math.sqrt(c*c/(a*a)+s*s/(b*b))/W;out[2*i+1]=(-p+Math.sqrt(p*p-q*k))/q/W}
 return{edges:out,hole:[-85*Math.cos(u)/W,85*Math.sin(u)/W]}})();
 return{FULL,MAP,LUMP,GAS,SHOW,SUNS,SUN,FAR,DUST,SPECK,RING}})();
-function galaxy(canvas,{ready=()=>{},part=.07,fine=1024,gasAt=4,keep=false}={}){
+// Without a graphics chip the processor would have to draw it, seconds of work for every new tab. There a ready-made picture
+// takes its place, with the same controls. pictures/make.mjs in microsoft-store makes the two.
+const STILL={galaxy:['{{still}}',3.3,331,720],quiet:['{{quiet}}',5.2,150,300]};
+function chip(){const g=document.createElement('canvas').getContext('webgl2');if(!g)return false;const e=g.getExtension('WEBGL_debug_renderer_info'),name=String(g.getParameter(e?e.UNMASKED_RENDERER_WEBGL:g.RENDERER)),ok=(g.getExtension('EXT_color_buffer_float')||g.getExtension('EXT_color_buffer_half_float'))&&!/swiftshader|basic render|llvmpipe|software/i.test(name);g.getExtension('WEBGL_lose_context')?.loseContext();return!!ok}
+function picture(canvas,ready){const x=canvas.getContext('2d'),I={},no=()=>{};let W=1,H=1,k=1,s=null,said=false;
+const draw=()=>{if(!s)return;const n=s.color<.5?'quiet':'galaxy',[url,zoom,mid,high]=STILL[n];if(!I[n]){I[n]=new Image();I[n].onload=draw;I[n].src=url}if(!I[n].naturalWidth)return;
+const f=s.zoom/zoom,b=me.build,a=s.wy-s.wh/2,z=s.wy+s.wh/2,t=Math.max(1,z-a+140);x.setTransform(k,0,0,k,0,0);x.fillStyle='#08090a';x.fillRect(0,0,W,H);x.globalAlpha=Math.min(1,me.light*s.stars*(n==='quiet'?2:1)*(b?.12+.88*Math.max(b.all,b.core*.5+Math.min(.4,(b.spots||[]).length*.05)):1));x.drawImage(I[n],s.sx-600*f,s.sy-mid*f,1200*f,high*f);x.globalAlpha=1;
+const g=x.createLinearGradient(0,a-70,0,z+70);for(const[p,o]of[[0,0],[100/t,s.calm],[1-100/t,s.calm],[1,0]])g.addColorStop(Math.min(1,Math.max(0,p)),`rgba(8,9,10,${o})`);x.fillStyle=g;x.fillRect(0,a-70,W,t);if(!said){said=true;ready()}};
+const sit=o=>{s=o;draw()},me={energy:0,light:1,spin:0,build:null,still:true,small:1,draw,wake:draw,sit,go:sit,pour:sit,size(w,h,r){W=w;H=h;k=r;canvas.width=Math.max(1,Math.round(w*r));canvas.height=Math.max(1,Math.round(h*r));draw()},spot:p=>[s.sx+p[0]*s.zoom,s.sy+p[1]*s.zoom*Math.sin(s.above)],ring:no,lean:no,turn:no,at:no,touch:no,release:no,step:no,stop(){s=null}};return me}
+function galaxy(canvas,{ready=()=>{},part=.07,fine=1024,gasAt=4,keep=false}={}){if(!chip())return picture(canvas,ready);
 const g=canvas.getContext('webgl2',{antialias:false,alpha:false,depth:false,powerPreference:'low-power',preserveDrawingBuffer:keep});if(!g||!g.getExtension('EXT_color_buffer_float')&&!g.getExtension('EXT_color_buffer_half_float'))return null;
 const calm=matchMedia('(prefers-reduced-motion:reduce)').matches,par=g.getExtension('KHR_parallel_shader_compile'),T=g.TEXTURE_2D,seat=n=>SEATS.map(k=>k==='far'||k==='zoom'?Math.log(n[k]):n[k]),open=v=>Object.fromEntries(SEATS.map((k,i)=>[k,k==='far'||k==='zoom'?Math.exp(v[i]):v[i]]));
 // ── the parts, compiled beside the page so nothing waits for them ──
@@ -151,8 +160,7 @@ g.bindVertexArray(all);g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferDat
 // ── moving ──
 let W=1,H=1,scale=1,goal=seat(SEAT),first=goal,v1=goal.map(()=>0),second=goal,v2=v1,speed=3.2,turn=.4,time=0,wave=99,strong=0,form=-1,formed=1,held=0,logo=40,flick=0,grip=null,was=null,drift=[0,0,0],rush=0,dusty=1,lx=0,ly=0,mx=0,my=0,E=0,began=0,lit=null,cells=new Uint8Array(2304);
 let raf=0,last=0,seen=performance.now(),pace=1,slow=0,level=0,odd=0;
-// Without a graphics chip the processor draws it, and the whole computer would feel that. It gets one picture, and another when something changes.
-const who=g.getExtension('WEBGL_debug_renderer_info');let weak=/swiftshader|basic render|llvmpipe|software/i.test(String(g.getParameter(who?who.UNMASKED_RENDERER_WEBGL:g.RENDERER)));
+let weak=false;
 const eyes=s=>{const c=Math.cos(s.above),q=[c*Math.sin(s.around),Math.sin(s.above),c*Math.cos(s.around)],f=q.map(v=>-v),r=[Math.cos(s.around),0,-Math.sin(s.around)],u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]],a=Math.cos(s.roll),b=Math.sin(s.roll);return{eye:[s.x+q[0]*s.far,s.y+q[1]*s.far,s.z+q[2]*s.far],right:r.map((v,i)=>v*a+u[i]*b),up:u.map((v,i)=>v*a-r[i]*b),front:f}};
 const now=()=>{const s=open(second);s.around+=lx*.05;s.above+=ly*.035;return s};
 function step(dt){time+=dt*pace;E+=(me.energy-E)*Math.min(1,dt*1.4);
