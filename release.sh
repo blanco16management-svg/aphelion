@@ -5,6 +5,8 @@
 #   xcrun notarytool store-credentials hush-notary --apple-id YOU@EXAMPLE.COM --team-id TEAMID
 set -euo pipefail
 cd "${0:A:h}"
+# Without this the app carries your user name, in the paths of its error messages.
+export RUSTFLAGS="--remap-path-prefix=$HOME=/build" CFLAGS="-ffile-prefix-map=$HOME=/build"
 for t in aarch64 x86_64; do cargo build --release --target $t-apple-darwin; done
 ./build.sh pack
 app=build/Hush.app; mkdir -p dist; work=$(mktemp -d)
