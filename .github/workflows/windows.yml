@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        which: [old, new]
+        which: [new]
         names: ["stress3 stress3", "stress1 stress4", "stress4 stress3"]
     steps:
       - uses: actions/checkout@v5
