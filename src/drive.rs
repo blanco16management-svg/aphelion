@@ -3,12 +3,22 @@ use crate::app;
 use crate::plat::{hands, key_win, later};
 use crate::win::{FLOATS, Float};
 
+thread_local!(static LATE: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) });
+
 pub fn start() {
     let Ok(text) = std::env::var("APHELION_DRIVE").and_then(|p| std::fs::read_to_string(p).map_err(|_| std::env::VarError::NotPresent)) else { return };
-    let mut at = 0.5;
+    let (mut at, began) = (0.5, std::time::Instant::now());
     for line in text.lines().map(String::from).filter(|l| !l.is_empty()) {
         if let Some(s) = line.strip_prefix("wait ") { at += s.parse::<f64>().unwrap() } else {
-            later(at, move || run(&line));
+            let (due, began) = (at, began);
+            later(at, move || {
+                // How far behind the app is: a busy computer, or something that holds it up.
+                let (late, t) = (began.elapsed().as_secs_f64() - due, std::time::Instant::now());
+                if late > 2.0 && late > LATE.get() + 2.0 { println!("late {late:.1} s at {due:.1}: {line}") }
+                LATE.set(late);
+                run(&line);
+                if t.elapsed().as_secs_f64() > 1.0 { println!("took {:.1} s: {line}", t.elapsed().as_secs_f64()) }
+            });
             at += 0.05;
         }
     }

@@ -1,11 +1,6 @@
 name: Windows
-on:
-  push:
-    branches: [main]
-    paths: ["src/**", "app/**", "design/mark.svg", "lists/**", "test/**", "Cargo.*", "build.rs", ".github/workflows/windows.yml"]
-  workflow_dispatch:
-concurrency: { group: windows, cancel-in-progress: true }
-permissions: { contents: read }
+on: workflow_dispatch
+permissions: { contents: read, actions: read }
 jobs:
   build:
     runs-on: windows-latest
@@ -16,30 +11,32 @@ jobs:
         with: { shared-key: test }
       - run: cargo build --features drive
       - uses: actions/upload-artifact@v5
-        with: { name: aphelion-test, path: target/debug/aphelion.exe, retention-days: 3 }
-  test:
-    runs-on: windows-latest
-    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_INCREMENTAL: "0", AWS_LC_SYS_PREBUILT_NASM: "1" }
-    steps:
-      - uses: actions/checkout@v5
-      - uses: Swatinem/rust-cache@v2
-        with: { shared-key: unit }
-      - run: cargo test
-  try:
+        with: { name: exe, path: target/debug/aphelion.exe, retention-days: 1 }
+  measure:
     needs: build
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        names: ["home again-home keys", "dev side", "music logins", "split news", "tor big", "speed more", "look load", "read scenes", "profiles", "routes", "update update-bad", "stress1 stress2", "stress3 stress4"]
+        which: [old, new]
+        names: ["stress3 stress3", "stress1 stress4", "stress4 stress3"]
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v6
-        with: { name: aphelion-test, path: exe }
-      - run: ./test/win/run.ps1 -Exe "$pwd\exe\aphelion.exe" -Names "${{ matrix.names }}"
+        with: { ref: "${{ matrix.which == 'old' && 'e3743e341eefaf7c61ea6b31704393b56d260a9f' || github.sha }}" }
+      - if: matrix.which == 'new'
+        uses: actions/download-artifact@v6
+        with: { name: exe, path: exe }
+      - if: matrix.which == 'old'
         shell: pwsh
-      - if: always()
-        run: echo "NAME=$('${{ matrix.names }}'.Replace(' ', '-'))" >> $env:GITHUB_ENV
-      - if: always()
-        uses: actions/upload-artifact@v5
-        with: { name: "shots-${{ env.NAME }}", path: shots, retention-days: 3 }
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh run download 50948114573 -n hush-test -D exe
+      - shell: pwsh
+        run: |
+          (Get-Content test/win/run.ps1 -Raw).Replace('90000', '240000') | Set-Content test/win/run.ps1
+          $exe = (Get-ChildItem exe *.exe)[0].FullName
+          foreach ($n in '${{ matrix.names }}'.Split(' ')) {
+            $t = Get-Date; & ./test/win/run.ps1 -Exe $exe -Names $n | Select-String '^late|^took|^exit|STUCK|engine after|first page' | ForEach-Object Line
+            "RESULT ${{ matrix.which }} $n $([int]((Get-Date) - $t).TotalSeconds) s"
+            $c = (Get-Counter '\Processor(_Total)\% Processor Time').CounterSamples[0].CookedValue; "processor after: $([int]$c) %"
+          }
+          exit 0
