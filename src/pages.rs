@@ -24,6 +24,12 @@ pub fn data_url(d: &[u8]) -> String {
     format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(d))
 }
 
+/// The galaxy with its two ready-made pictures inside, for computers that can't draw it.
+fn galaxy() -> &'static str {
+    static WHOLE: OnceLock<String> = OnceLock::new();
+    WHOLE.get_or_init(|| include_str!("pages/galaxy.js").replace("{{still}}", &data_url(include_bytes!("pages/galaxy.webp"))).replace("{{quiet}}", &data_url(include_bytes!("pages/quiet.webp"))))
+}
+
 /// Whether the home screen was shown since Aphelion started. The first time, the logo opens into the galaxy.
 static OPENED: AtomicBool = AtomicBool::new(false);
 pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, playing: Value) -> Option<String> {
@@ -83,7 +89,7 @@ fn hex(c: ui::Rgb) -> String {
 
 /// Data is JSON in a non-script element with `<` escaped, so a page title can't become code here.
 fn shell(title: &str, body: &str, data: &Value, accent: &str) -> String {
-    let body = crate::icons::fill_in(&body.replace("{{mark}}", include_str!("../design/mark.svg").trim()).replace("/*SCENES*/", include_str!("pages/scenes.js")).replace("/*GALAXY*/", include_str!("pages/galaxy.js")));
+    let body = crate::icons::fill_in(&body.replace("{{mark}}", include_str!("../design/mark.svg").trim()).replace("/*SCENES*/", include_str!("pages/scenes.js")).replace("/*GALAXY*/", &galaxy()));
     let data = data.to_string().replace('<', "\\u003c");
     format!("<!doctype html><html lang=en><meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"{CSP}\"><title>{title}</title><style>@font-face{{font-family:Aphelion;src:url({FONT_AT});font-weight:100 900;font-display:block}}{CSS}:root{{--ac:{accent}}}</style><script type=application/json id=data>{data}</script><script>const D=JSON.parse(document.getElementById('data').textContent),send=(a,v='')=>({})('aphelion',a,String(v)),plate=(m,box)=>{{m.addEventListener('load',()=>{{const c=document.createElement('canvas');c.width=c.height=12;const x=c.getContext('2d');x.drawImage(m,0,0,12,12);const d=x.getImageData(0,0,12,12).data;let s=0,l=0;for(let i=0;i<d.length;i+=4){{const a=d[i+3]/255;s+=a;l+=a*(.3*d[i]+.59*d[i+1]+.11*d[i+2])/255}}if(s&&s<130&&l/s<.27)box.style.background='#e8ecf2'}})}},leave=(r,then)=>{{const key=r.contains(document.activeElement)&&document.activeElement.matches(':focus-visible'),near=r.nextElementSibling||r.previousElementSibling,end=()=>{{r.remove();if(key)near?.querySelector('button,select')?.focus();then?.()}};if(matchMedia('(prefers-reduced-motion:reduce)').matches)return end();r.style.overflow='hidden';r.style.pointerEvents='none';r.style.minHeight=0;r.animate([{{height:r.offsetHeight+'px',opacity:1}},{{height:0,paddingTop:0,paddingBottom:0,marginTop:0,opacity:0}}],{{duration:170,easing:'cubic-bezier(.3,.7,.2,1)'}}).onfinish=end}};</script>{body}</html>", plat::POST_JS)
 }
