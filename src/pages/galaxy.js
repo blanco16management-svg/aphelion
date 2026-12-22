@@ -151,6 +151,8 @@ g.bindVertexArray(all);g.bindBuffer(g.ARRAY_BUFFER,g.createBuffer());g.bufferDat
 // ── moving ──
 let W=1,H=1,scale=1,goal=seat(SEAT),first=goal,v1=goal.map(()=>0),second=goal,v2=v1,speed=3.2,turn=.4,time=0,wave=99,strong=0,form=-1,formed=1,held=0,logo=40,flick=0,grip=null,was=null,drift=[0,0,0],rush=0,dusty=1,lx=0,ly=0,mx=0,my=0,E=0,began=0,lit=null,cells=new Uint8Array(2304);
 let raf=0,last=0,seen=performance.now(),pace=1,slow=0,level=0,odd=0;
+// Without a graphics chip the processor draws it, and the whole computer would feel that. It gets one picture, and another when something changes.
+const who=g.getExtension('WEBGL_debug_renderer_info');let weak=/swiftshader|basic render|llvmpipe|software/i.test(String(g.getParameter(who?who.UNMASKED_RENDERER_WEBGL:g.RENDERER)));
 const eyes=s=>{const c=Math.cos(s.above),q=[c*Math.sin(s.around),Math.sin(s.above),c*Math.cos(s.around)],f=q.map(v=>-v),r=[Math.cos(s.around),0,-Math.sin(s.around)],u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]],a=Math.cos(s.roll),b=Math.sin(s.roll);return{eye:[s.x+q[0]*s.far,s.y+q[1]*s.far,s.z+q[2]*s.far],right:r.map((v,i)=>v*a+u[i]*b),up:u.map((v,i)=>v*a-r[i]*b),front:f}};
 const now=()=>{const s=open(second);s.around+=lx*.05;s.above+=ly*.035;return s};
 function step(dt){time+=dt*pace;E+=(me.energy-E)*Math.min(1,dt*1.4);
@@ -177,13 +179,14 @@ const s=sky(a,b,scale*a/w);if(s.gas>.002){g.bindFramebuffer(g.FRAMEBUFFER,frame)
 g.bindFramebuffer(g.FRAMEBUFFER,null);g.viewport(0,0,w,h);g.clearColor(8/255,9/255,10/255,1);g.clear(g.COLOR_BUFFER_BIT);g.enable(g.BLEND);g.blendFunc(g.ONE,g.ONE_MINUS_SRC_COLOR);sky(w,h,scale);
 if(s.gas>.002){use(P.show);g.drawArrays(g.TRIANGLES,0,3)}g.bindVertexArray(all);use(P.suns);g.drawArrays(g.POINTS,0,Math.round(count*[1,.75,.5,.35][level]));g.bindVertexArray(none);
 if(s.sky>.002){use(P.far);g.drawArrays(g.POINTS,0,2600)}if(rush>.01){use(P.dust);g.drawArraysInstanced(g.TRIANGLE_STRIP,0,4,1400)}}
-function loop(t){raf=0;if(dead||document.hidden||!up||me.still)return;const quiet=resting();
+function loop(t){raf=0;if(dead||document.hidden||!up||me.still||weak)return;const quiet=resting();
 // Turning slowly needs only every other picture.
 if(quiet&&(odd^=1)&&t-last<30){raf=requestAnimationFrame(loop);return}
 const dt=Math.min(.1,(t-last)/1000||.016);last=t;pace+=((performance.now()-seen<75000||me.energy?1:0)-pace)*Math.min(1,dt*.8);step(dt);draw();
-if(!quiet||dt>.045){if(dt>.028&&dt<.1&&performance.now()-began>900){if(++slow>20&&level<3){level++;slow=0;me.onlevel?.(level)}}else if(slow)slow--}
+// Too slow for a while: fewer stars. Still too slow with the fewest: it stands still.
+if(!quiet||dt>.045){if(dt>.028&&performance.now()-began>900){if((slow+=dt<.1?1:3)>20){slow=0;if(level<3)me.onlevel?.(++level);else if(dt>.045){weak=true;return wake()}}}else if(slow)slow--}
 if(pace>.01||!resting())raf=requestAnimationFrame(loop)}
-function wake(){seen=performance.now();if(!up||dead)return;if(me.still||calm){first=goal;second=goal;v1=goal.map(()=>0);v2=v1;form=-1;was=null;shine(9);draw();return}if(!raf&&!document.hidden){last=performance.now();raf=requestAnimationFrame(loop)}}
+function wake(){seen=performance.now();if(!up||dead)return;if(me.still||calm||weak){first=goal;second=goal;v1=goal.map(()=>0);v2=v1;form=-1;was=null;shine(9);draw();return}if(!raf&&!document.hidden){last=performance.now();raf=requestAnimationFrame(loop)}}
 document.addEventListener('visibilitychange',wake);
 const under=(x,y)=>{const s=now(),e=eyes(s),k=1/(s.zoom*s.far),d=e.front.map((v,i)=>v+e.right[i]*(x-s.sx)*k+e.up[i]*(s.sy-y)*k);if(d[1]*e.eye[1]>=-1e-6)return null;const t=e.eye[1]/d[1];return[e.eye[0]-d[0]*t,e.eye[2]-d[2]*t]};
 const me={energy:0,light:1,spin:-.012,build:null,still:false,small:1,wake,draw,
