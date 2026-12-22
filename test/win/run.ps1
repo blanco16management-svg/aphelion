@@ -10,6 +10,7 @@ $bad = 0
 foreach ($n in $Names -split ' ') {
   if ($n -eq 'big') { & "$here\scale.ps1" 2; Start-Sleep 2 }
   # "again-x" opens what "x" left behind.
+  if ($n -match '^stress(\d+)$') { python "$here\..\stress.py" $Matches[1] | Set-Content -Encoding ascii "$here\$n.txt" }
   $env:HUSH_DATA = Join-Path $env:RUNNER_TEMP "data-$($n -replace '^again-')"; $env:HUSH_DRIVE = Join-Path $here "$n.txt"
   $p = Start-Process $Exe -WorkingDirectory $out -RedirectStandardOutput "$out\$n.log" -RedirectStandardError "$out\$n.err" -PassThru
   $null = $p.Handle
