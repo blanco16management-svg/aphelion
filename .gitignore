@@ -4,3 +4,4 @@ build
 # Sketches from the design work
 design/*
 !design/icon-1.svg
+dist

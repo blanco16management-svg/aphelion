@@ -21,6 +21,12 @@ js document.title
 mute
 wait 0.3
 dump
+click 160 304
+wait 1
+ask
+answer 0
+wait 1.5
+js JSON.stringify(log)
 new hush://newtab
 wait 2.5
 js JSON.stringify(D.playing).slice(0,200)

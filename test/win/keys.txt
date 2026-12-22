@@ -45,7 +45,7 @@ wins
 press ctrl+w
 wait 0.8
 dump
-tap 1240 59
+tap 1278 59
 wait 0.8
 shot keys-menu.png
 key 53

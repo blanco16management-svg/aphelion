@@ -14,17 +14,24 @@ jobs:
       - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
         with: { shared-key: test }
-      - run: cargo test --features drive
       - run: cargo build --features drive
       - uses: actions/upload-artifact@v5
         with: { name: hush-test, path: target/debug/hush.exe, retention-days: 3 }
+  test:
+    runs-on: windows-latest
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_INCREMENTAL: "0", AWS_LC_SYS_PREBUILT_NASM: "1" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: unit }
+      - run: cargo test
   try:
     needs: build
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        names: ["home keys", "dev side", "music logins", "split news", "tor"]
+        names: ["home again-home keys", "dev side", "music logins", "split news", "tor big"]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6

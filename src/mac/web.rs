@@ -62,6 +62,9 @@ impl View {
                 c.setWebsiteDataStore(&shell.data.borrow());
                 c.setURLSchemeHandler_forURLScheme(Some(ProtocolObject::from_ref(&**d)), &s("hush"));
                 let p = c.preferences();
+                // WebKit's pretend camera, so tests never touch the real one.
+                #[cfg(feature = "drive")]
+                let _: () = msg_send![&p, _setMockCaptureDevicesEnabled: true];
                 p.setElementFullscreenEnabled(true);
                 p.setJavaScriptCanOpenWindowsAutomatically(false);
                 p.setTabFocusesLinks(true);

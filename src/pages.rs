@@ -60,7 +60,7 @@ fn hex(c: ui::Rgb) -> String {
 /// Data is JSON in a non-script element with `<` escaped, so a page title can't become code here.
 fn shell(title: &str, body: &str, data: &Value, accent: &str) -> String {
     let data = data.to_string().replace('<', "\\u003c");
-    format!("<!doctype html><html lang=en><meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"{CSP}\"><title>{title}</title><style>{CSS}:root{{--ac:{accent}}}</style><script type=application/json id=data>{data}</script><script>const D=JSON.parse(document.getElementById('data').textContent),send=(a,v='')=>({})('hush',a,String(v));</script>{body}</html>", plat::POST_JS)
+    format!("<!doctype html><html lang=en><meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"{CSP}\"><title>{title}</title><style>{CSS}:root{{--ac:{accent}}}</style><script type=application/json id=data>{data}</script><script>const D=JSON.parse(document.getElementById('data').textContent),send=(a,v='')=>({})('hush',a,String(v)),plate=(m,box)=>{{m.addEventListener('load',()=>{{const c=document.createElement('canvas');c.width=c.height=12;const x=c.getContext('2d');x.drawImage(m,0,0,12,12);const d=x.getImageData(0,0,12,12).data;let s=0,l=0;for(let i=0;i<d.length;i+=4){{const a=d[i+3]/255;s+=a;l+=a*(.3*d[i]+.59*d[i+1]+.11*d[i+2])/255}}if(s&&s<130&&l/s<.27)box.style.background='#e8ecf2'}})}};</script>{body}</html>", plat::POST_JS)
 }
 
 pub fn error(url: &str, reason: &str) -> String {
@@ -91,3 +91,34 @@ pub fn agent_js() -> String { fill_in(include_str!("pages/agent.js")) }
 /// Safe to put a tab to sleep: nothing playing, nothing typed.
 pub const IDLE_JS: &str = "(()=>{if([...document.querySelectorAll('video,audio')].some(m=>!m.paused&&!m.ended))return false;if([...document.querySelectorAll('input,textarea')].some(i=>!['hidden','checkbox','radio','submit','button'].includes(i.type)&&i.value!==i.defaultValue))return false;return ![...document.querySelectorAll('[contenteditable=true],[contenteditable=\"\"]')].some(e=>e.innerText.trim())})()";
 pub const ICON_JS: &str = "(()=>{const l=[...document.querySelectorAll('link[rel~=icon],link[rel=apple-touch-icon]')].filter(l=>!/svg/.test(l.type+l.href));const s=l=>parseInt(l.sizes?.value)||16;l.sort((a,b)=>Math.abs(s(a)-64)-Math.abs(s(b)-64));return l[0]?.href||location.origin+'/favicon.ico'})()";
+
+/// Icons a page's HTML points at, best one for a favorite first.
+pub fn icon_links(html: &str, base: &url::Url) -> Vec<String> {
+    let low = html.to_ascii_lowercase();
+    let mut out: Vec<(i64, String)> = low.match_indices("<link").filter_map(|(i, _)| {
+        let end = i + low[i..].find('>')?;
+        let attr = |name: &str| {
+            let from = i + low[i..end].match_indices(name).map(|(at, _)| at).find(|at| low[..i + at].ends_with(|c: char| c.is_whitespace() || c == '"' || c == '\''))? + name.len();
+            let v = html.get(from..end)?;
+            Some(match v.chars().next()? { q @ ('"' | '\'') => v[1..].split(q).next()?, _ => v.split(|c: char| c.is_whitespace() || c == '>').next()? }.trim().replace("&amp;", "&"))
+        };
+        let (rel, href) = (attr("rel=")?.to_ascii_lowercase(), attr("href=")?);
+        let touch = rel.contains("apple-touch-icon");
+        if !touch && !rel.split_whitespace().any(|r| r == "icon") || href.to_ascii_lowercase().contains(".svg") || href.starts_with("data:") { return None }
+        let size = attr("sizes=").and_then(|s| s.split(['x', 'X']).next()?.parse::<i64>().ok()).unwrap_or(if touch { 180 } else { 24 });
+        Some(((size - 128).abs() + if size < 64 { 200 } else { 0 }, base.join(&href).ok().filter(|u| u.scheme() == "https" || u.scheme() == "http")?.to_string()))
+    }).collect();
+    out.sort_by_key(|o| o.0);
+    out.into_iter().map(|o| o.1).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn finds_the_sharpest_icon() {
+        let u = url::Url::parse("https://a.com/").unwrap();
+        let html = r#"<LINK REL="shortcut icon" href="/f.ico"><link rel=icon href=/s.svg><link rel='icon' sizes="32x32" href='x32.png'><link rel="icon" href="/x144.png?a=1&amp;b=2" sizes="144x144"><link rel=stylesheet href=/icon.css><link href="https://b.com/t.png" rel="apple-touch-icon"/>"#;
+        assert_eq!(super::icon_links(html, &u), ["https://a.com/x144.png?a=1&b=2", "https://b.com/t.png", "https://a.com/x32.png", "https://a.com/f.ico"]);
+        assert!(super::icon_links("<link rel=icon", &u).is_empty() && super::icon_links("å<link rel=icon href=>", &u).len() <= 1);
+    }
+}

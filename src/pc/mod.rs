@@ -313,7 +313,7 @@ fn load_rules() {
             let tmp = dir.join("ready.new");
             if std::fs::write(&tmp, e.serialize()).is_ok() { let _ = std::fs::rename(tmp, dir.join(name)); }
         }
-        on_main(move || { with(|a| *a.plat.engine.borrow_mut() = Some(e)); app::ready() });
+        on_main(move || { with(|a| *a.plat.engine.borrow_mut() = Some(e)); app::ready(); mark("blocker") });
     });
 }
 
@@ -402,7 +402,17 @@ fn hand_over(url: &str) -> bool {
     false
 }
 
+/// Test builds print how long starting takes.
+#[cfg(feature = "drive")]
+static BEGAN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+fn mark(_what: &str) {
+    #[cfg(feature = "drive")]
+    if let Some(t) = BEGAN.get() { println!("{_what} after {} ms", t.elapsed().as_millis()) }
+}
+
 pub fn main() {
+    #[cfg(feature = "drive")]
+    let _ = BEGAN.set(Instant::now());
     let url = std::env::args().nth(1).filter(|a| outside(a));
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -429,6 +439,7 @@ pub fn main() {
     let private = crate::store::data_dir().join("private");
     if private.exists() { erase_later(private.clone()) }
     app::started();
+    mark("window");
     if let Some(u) = url { open(Some(u)) }
     later(1.0, || {
         look_for_hello();
@@ -447,6 +458,11 @@ pub fn main() {
         }
     }
     save_count();
+    // Pages first, so the engine writes down its cookies and lets go of the private folders.
+    for w in app::windows() { w.close_all() }
+    unsafe { while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); } }
     SHARED.with(|s| s.take());
     erase(&private, 12);
+    // Everything is saved. Unloading piece by piece would run the engine's code after it is gone.
+    unsafe { let _ = TerminateProcess(GetCurrentProcess(), 0); }
 }

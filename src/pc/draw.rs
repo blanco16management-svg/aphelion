@@ -1,6 +1,6 @@
 //! The Windows brush for `ui`. Everything is painted into a plain picture first, which then goes to
 //! the bar or, with its transparency, to the panels that float over the page.
-use crate::ui::{Align, C, Op, Paint, R, Weight};
+use crate::ui::{self, Align, C, Op, Paint, R, Weight};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -65,6 +65,7 @@ pub struct Pix {
     w: u32,
     h: u32,
     data: Vec<u8>,
+    dark: bool,
     /// Copies in the sizes it has been drawn, so shrinking happens once and looks good.
     sized: RefCell<HashMap<(u32, u32), Vec<u8>>>,
 }
@@ -91,9 +92,16 @@ impl Icon {
             } else { (w, h, src) };
             let mut data = vec![0; (w * h * 4) as usize];
             src.CopyPixels(std::ptr::null(), w * 4, &mut data).ok()?;
-            Some(Icon(Rc::new(Pix { w, h, data, sized: RefCell::default() })))
+            let dark = ui::is_dark((0..144u32).map(|i| {
+                let at = ((h * (2 * (i / 12) + 1) / 24 * w + w * (2 * (i % 12) + 1) / 24) * 4) as usize;
+                let v = |k: usize| data[at + k] as f64 / 255.0;
+                let a = v(3).max(0.001);
+                [v(2) / a, v(1) / a, v(0) / a, v(3)]
+            }));
+            Some(Icon(Rc::new(Pix { w, h, data, dark, sized: RefCell::default() })))
         })
     }
+    pub fn dark(&self) -> bool { self.0.dark }
     fn at(&self, w: u32, h: u32) -> Option<()> {
         if (w, h) == (self.0.w, self.0.h) || self.0.sized.borrow().contains_key(&(w, h)) { return Some(()) }
         KIT.with(|k| unsafe {

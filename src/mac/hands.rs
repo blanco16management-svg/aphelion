@@ -49,7 +49,27 @@ pub fn shot(w: &Rc<Win>, path: String) {
     }).collect();
     let left = Rc::new(Cell::new(views.len()));
     let finish = Rc::new(move |img: &NSImage| {
-        for (rep, at) in &over { paste(img, rep, *at) }
+        for (rep, at) in &over {
+            #[allow(deprecated)]
+            img.lockFocus();
+            NSGraphicsContext::saveGraphicsState_class();
+            let edge = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(*at, 14.0, 14.0);
+            let shade = NSShadow::new();
+            shade.setShadowBlurRadius(28.0);
+            shade.setShadowOffset(NSSize::new(0.0, -10.0));
+            shade.setShadowColor(Some(&super::draw::color((0.0, 0.0, 0.0, 0.45))));
+            shade.set();
+            super::draw::color((0.1, 0.11, 0.135, 1.0)).setFill();
+            edge.fill();
+            NSShadow::new().set();
+            edge.addClip();
+            let r = NSImage::initWithSize(NSImage::alloc(), at.size);
+            r.addRepresentation(rep);
+            r.drawInRect(*at);
+            NSGraphicsContext::restoreGraphicsState_class();
+            #[allow(deprecated)]
+            img.unlockFocus();
+        }
         let rep = NSBitmapImageRep::initWithData(NSBitmapImageRep::alloc(), &img.TIFFRepresentation().unwrap()).unwrap();
         let none = NSDictionary::<NSString, AnyObject>::new();
         unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &none) }.unwrap().writeToFile_atomically(&NSString::from_str(&path), true);

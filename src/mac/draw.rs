@@ -1,5 +1,5 @@
 //! The Mac's brush for `ui`.
-use crate::ui::{Align, C, Op, Paint, R, Weight};
+use crate::ui::{self, Align, C, Op, Paint, R, Weight};
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::AllocAnyThread;
@@ -11,11 +11,18 @@ pub fn ns(r: R) -> NSRect { rect(r.x, r.y, r.w, r.h) }
 pub fn color(c: C) -> Retained<NSColor> { NSColor::colorWithSRGBRed_green_blue_alpha(c.0, c.1, c.2, c.3) }
 
 #[derive(Clone)]
-pub struct Icon(pub Retained<NSImage>);
+pub struct Icon(pub Retained<NSImage>, bool);
 impl Icon {
     pub fn new(data: &[u8]) -> Option<Icon> {
-        NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(data)).filter(|i| i.isValid() && i.size().width > 0.0).map(Icon)
+        let data = NSData::with_bytes(data);
+        let img = NSImage::initWithData(NSImage::alloc(), &data).filter(|i| i.isValid() && i.size().width > 0.0)?;
+        let dark = NSBitmapImageRep::imageRepWithData(&data).is_some_and(|b| {
+            let (w, h) = (b.pixelsWide(), b.pixelsHigh());
+            ui::is_dark((0..144).filter_map(|i| b.colorAtX_y(w * (2 * (i % 12) + 1) / 24, h * (2 * (i / 12) + 1) / 24)?.colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())).map(|c| [c.redComponent(), c.greenComponent(), c.blueComponent(), c.alphaComponent()]))
+        });
+        Some(Icon(img, dark))
     }
+    pub fn dark(&self) -> bool { self.1 }
 }
 
 fn attrs(size: f64, w: Weight, c: C, a: Align) -> (Retained<NSFont>, Retained<NSDictionary<NSAttributedStringKey, AnyObject>>) {

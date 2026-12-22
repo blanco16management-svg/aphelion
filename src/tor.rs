@@ -199,3 +199,37 @@ const m=document.createElement('meta');m.httpEquiv='x-dns-prefetch-control';m.co
 /// Direct audio and video files can be fetched by macOS itself instead of WebKit, so they stay off here.
 #[cfg_attr(windows, allow(dead_code))]
 pub const GUARD_RULES: &str = r#"[{"trigger":{"url-filter":"^https?://","resource-type":["media"]},"action":{"type":"block"}}]"#;
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    /// Needs the internet: cargo test -- --ignored
+    #[test]
+    #[ignore]
+    fn door_leads_through_tor_and_closes() {
+        let d = super::door().unwrap();
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", d.port)).unwrap();
+        s.write_all(&[5, 1, 0]).unwrap();
+        let mut b = [0; 2];
+        s.read_exact(&mut b).unwrap();
+        assert_eq!(b, [5, 0]);
+        let host = b"check.torproject.org";
+        s.write_all(&[&[5, 1, 0, 3, host.len() as u8], &host[..], &[0, 80]].concat()).unwrap();
+        let mut r = [0; 10];
+        s.read_exact(&mut r).unwrap();
+        assert_eq!(r[1], 0);
+        s.write_all(b"GET / HTTP/1.0\r\nHost: check.torproject.org\r\n\r\n").unwrap();
+        let mut got = String::new();
+        s.read_to_string(&mut got).unwrap();
+        assert!(got.starts_with("HTTP/1."), "{got}");
+        let port = d.port;
+        drop(d);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
+        // The main way in still needs the password.
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", super::proxy().unwrap().port)).unwrap();
+        s.write_all(&[5, 1, 0]).unwrap();
+        s.read_exact(&mut b).unwrap();
+        assert_eq!(b, [5, 0xff]);
+    }
+}

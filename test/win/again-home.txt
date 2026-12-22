@@ -1,0 +1,7 @@
+wait 3
+dump
+shot home.png
+size 1000 640
+wait 0.8
+shot small.png
+quit

@@ -338,7 +338,12 @@ fn favorite_icons(view: &View) {
                 None => attempt(left, url, host, give),
             });
         }
-        attempt(vec![format!("{root}/favicon.ico"), format!("{root}/apple-touch-icon.png")], url, host, give);
+        // The page itself knows its sharpest icon; the old fixed address is often tiny.
+        plat::fetch(&root.clone(), move |d| {
+            let mut all = vec![format!("{root}/favicon.ico")];
+            all.extend(d.map(|d| pages::icon_links(&String::from_utf8_lossy(&d), &base)).unwrap_or_default().into_iter().take(3).rev());
+            attempt(all, url, host, give);
+        });
     }
 }
 

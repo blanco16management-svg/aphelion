@@ -2,13 +2,15 @@
 param([string]$Exe, [string]$Names)
 $ErrorActionPreference = 'Continue'
 $here = $PSScriptRoot; $out = Join-Path (Get-Location) 'shots'; New-Item -ItemType Directory -Force $out | Out-Null
-try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "screen: $_" }
+try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { "screen: $_" }
 Start-Process python -ArgumentList "`"$here\..\server.py`"" -WindowStyle Hidden
 (New-Object -ComObject Shell.Application).MinimizeAll()
 Start-Sleep 2
 $bad = 0
 foreach ($n in $Names -split ' ') {
-  $env:HUSH_DATA = Join-Path $env:RUNNER_TEMP "data-$n"; $env:HUSH_DRIVE = Join-Path $here "$n.txt"
+  if ($n -eq 'big') { & "$here\scale.ps1" 2; Start-Sleep 2 }
+  # "again-x" opens what "x" left behind.
+  $env:HUSH_DATA = Join-Path $env:RUNNER_TEMP "data-$($n -replace '^again-')"; $env:HUSH_DRIVE = Join-Path $here "$n.txt"
   $p = Start-Process $Exe -WorkingDirectory $out -RedirectStandardOutput "$out\$n.log" -RedirectStandardError "$out\$n.err" -PassThru
   $null = $p.Handle
   if (-not $p.WaitForExit(90000)) { $p.Kill(); "STUCK" | Add-Content "$out\$n.log" }

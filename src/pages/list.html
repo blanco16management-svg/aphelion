@@ -9,7 +9,7 @@ let room=250;
 function show(){const f=$('q').value.trim().toLowerCase(),L=$('l');L.replaceChildren();let was='',n=0;
 for(const r of D.rows){if(f&&!(r.title+r.url).toLowerCase().includes(f))continue;if(n++>=room){const b=el('button','quiet','Show more');b.style.margin='16px auto';b.style.display='flex';b.onclick=()=>{room+=500;show()};L.append(b);break}
 const d=new Date(r.last*1000),s=day(d);if(K!=='bookmarks'&&s!==was){was=s;L.append(el('div','day',s))}
-const a=el('a','row'),h=host(r.url),i=el('i'),x=el('button','quiet',K==='downloads'?'Show':'Remove');if(D.icons[h]){const m=el('img');m.src=D.icons[h];m.alt='';i.append(m)}else i.textContent=(h[0]||'·').toUpperCase();
+const a=el('a','row'),h=host(r.url),i=el('i'),x=el('button','quiet',K==='downloads'?'Show':'Remove');if(D.icons[h]){const m=el('img');plate(m,i);m.src=D.icons[h];m.alt='';i.append(m)}else i.textContent=(h[0]||'·').toUpperCase();
 if(K==='history')a.append(el('time','',d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',hour12:false})));
 a.append(i,el('b','',K==='downloads'?r.title.split(/[\\/]/).pop():r.title||r.url),el('span','',h),x);
 if(K==='downloads'){a.href='#';a.onclick=e=>{e.preventDefault();send('reveal',r.title)}}else{a.href=r.url;x.onclick=e=>{e.preventDefault();e.stopPropagation();send(K==='history'?'forget':'unbookmark',r.url);D.rows.splice(D.rows.indexOf(r),1);show()}}L.append(a)}

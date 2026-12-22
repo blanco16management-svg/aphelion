@@ -309,6 +309,8 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>) -> Vec<(R,
         } else if t.home {
             p.sign("hush", pic, 14.5, if on { blue } else { white(0.55) });
         } else if let Some(i) = &t.icon {
+            // Black marks without a background of their own would vanish on the dark bar.
+            if i.dark() { p.fill(pic.inset(-1.5), 5.0, white(0.93)) }
             p.picture(i, pic, 4.0);
         } else {
             p.letter(&t.name, t.color, pic);
@@ -403,6 +405,12 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>) -> Vec<(R,
     }
     if l.caption { hits.extend(caption(p, full, l.zoomed, over)) }
     hits
+}
+/// From spots spread over an icon (red, green, blue, opacity): a dark mark on a see-through background.
+pub fn is_dark(spots: impl Iterator<Item = [f64; 4]>) -> bool {
+    let (mut n, mut solid, mut light) = (0.0, 0.0, 0.0);
+    for [r, g, b, a] in spots { n += 1.0; solid += a; light += a * (0.3 * r + 0.59 * g + 0.11 * b); }
+    solid > 0.0 && solid < n * 0.9 && light / solid < 0.27
 }
 /// Windows' own buttons, which Hush draws itself there.
 pub fn caption(p: &dyn Paint, full: f64, zoomed: bool, over: Option<&Hit>) -> Vec<(R, Hit)> {

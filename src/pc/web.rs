@@ -65,6 +65,7 @@ impl Env {
                 if let Err(e) = r { missing(&e); return Ok(()) }
                 if let (Some(me), Some(env)) = (me.upgrade(), env) {
                     *me.made.borrow_mut() = Some(env.clone());
+                    super::mark("engine");
                     for f in me.wait.take() { f(&env) }
                 }
                 Ok(())
@@ -122,6 +123,8 @@ pub struct Inner {
     hidden: RefCell<HashSet<String>>,
     scripts: RefCell<Vec<String>>,
     round: Cell<u32>,
+    /// The newest page load the engine started.
+    nav: Cell<u64>,
     at: Cell<Option<Spot>>,
     _env: Rc<Env>,
 }
@@ -151,7 +154,7 @@ impl View {
         let env = shell.env.borrow().clone();
         let v = View(Rc::new(Inner {
             slot, main: shell.hwnd, private: shell.private, live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
-            agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), download: Cell::new(false), hidden: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), at: Cell::new(None), _env: env.clone(),
+            agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), download: Cell::new(false), hidden: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None), _env: env.clone(),
         }));
         let me = Rc::downgrade(&v.0);
         env.with(move |env| if let Some(v) = me.upgrade().map(View) { if let Err(e) = v.create(env, popup) { missing(&e) } });
@@ -316,7 +319,11 @@ impl View {
     pub fn load(&self, url: &str) {
         let (v, url) = (self.clone(), url.to_string());
         *self.0.asked.borrow_mut() = url.clone();
-        self.when(move |l| unsafe { if l.web.Navigate(&hstr(&url)).is_err() { v.failed(&url, "That isn't an address Hush can open.") } })
+        self.when(move |l| unsafe {
+            // Asked for something else before the engine was up.
+            if *v.0.asked.borrow() != url { return }
+            if l.web.Navigate(&hstr(&url)).is_err() { v.failed(&url, "That isn't an address Hush can open.") }
+        })
     }
     pub fn restore(&self, _saved: Saved, url: &str) { self.load(url) }
     /// The engine puts the hidden page to sleep in place. It wakes by itself when shown.
@@ -452,6 +459,7 @@ impl View {
                 later(0.0, move || drop(w.new_tab(&url, true)));
                 return;
             }
+            self.0.nav.set(num(|p| a.NavigationId(p)));
             self.0.asked.borrow_mut().clear();
             self.0.download.set(false);
             self.0.open.set(app::site_open(&host(&url)));
@@ -476,7 +484,11 @@ impl View {
         let Some(w) = self.win() else { return };
         w.on_loading(self, false, 1.0);
         // A site's own "not found" page counts as an answer.
-        if ok || code != 0 { return w.on_finish(self) }
+        if ok || code != 0 {
+            thread_local!(static FIRST: Cell<bool> = const { Cell::new(true) });
+            if FIRST.with(|f| f.replace(false)) { super::mark("first page") }
+            return w.on_finish(self);
+        }
         if self.0.download.get() || why == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED { return }
         let why = match why {
             COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => "There is no site at this address, or you're offline.",
@@ -487,8 +499,9 @@ impl View {
             COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID => "The site can't prove it is who it says it is, so Hush stopped here.",
             _ => "Something went wrong on the way.",
         };
-        let to = self.0.heading.borrow().clone();
-        self.failed(&to, why);
+        // Going somewhere else cuts off the page before it. That isn't an error, and its message would land on the new page.
+        let (id, to, v) = (unsafe { num::<u64>(|p| a.NavigationId(p)) }, self.0.heading.borrow().clone(), self.clone());
+        later(0.12, move || if v.0.nav.get() == id && !v.0.closed.get() { v.failed(&to, why) });
     }
     fn failed(&self, url: &str, why: &str) {
         self.run(&format!("document.open();document.write({});document.close()", Value::from(pages::error(url, why))), false);
