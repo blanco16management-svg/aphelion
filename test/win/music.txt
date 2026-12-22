@@ -1,0 +1,32 @@
+wait 3
+go http://127.0.0.1:8931/loud
+wait 2.5
+js go();1
+wait 1.5
+js document.title
+dump
+playing
+shot music-N4-bar.png
+player on
+wait 0.6
+shot music-N4-player.png
+media toggle
+wait 0.8
+playing
+media toggle
+wait 0.6
+media next
+wait 0.5
+js document.title
+mute
+wait 0.3
+dump
+new hush://newtab
+wait 2.5
+js JSON.stringify(D.playing).slice(0,200)
+shot music-N4-home.png
+bg http://127.0.0.1:8931/dev
+wait 1.5
+hits
+shot music-N4-tabs.png
+quit

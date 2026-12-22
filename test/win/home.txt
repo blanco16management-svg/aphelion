@@ -1,0 +1,31 @@
+wait 5
+shot home-1.png
+hits
+go hush://settings
+wait 1.5
+shot home-settings.png
+js document.title+' '+D.vault+' '+D.default
+new http://127.0.0.1:8931/dev
+wait 1.5
+new https://github.com
+bg https://en.wikipedia.org/wiki/Silence
+wait 5
+shot home-github.png
+dump
+hits
+hover 220 22
+wait 1.5
+shot home-hover.png
+type how to
+wait 0.7
+shot home-type.png
+press down
+wait 0.3
+shot home-down.png
+key 53
+wait 0.4
+cmd 17
+wait 1.5
+shot home-split.png
+blocked
+quit

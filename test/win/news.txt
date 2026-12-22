@@ -1,0 +1,19 @@
+wait 2.5
+new https://www.aftonbladet.se/
+wait 7
+blocked
+js document.querySelectorAll('iframe').length+' frames, title '+document.title
+own typeof __hush+' '+location.host
+js (()=>{const i=new Image;i.src='https://static.doubleclick.net/a.gif';const s=document.createElement('script');s.src='https://securepubads.g.doubleclick.net/tag/js/gpt.js';document.body.append(i,s)})();1
+wait 2
+blocked
+shot news-c-news.png
+new http://127.0.0.1:8931/dev
+bg http://127.0.0.1:8931/loud
+wait 1.5
+cmd 17
+wait 1
+click 1100 500
+wait 0.6
+dump
+quit

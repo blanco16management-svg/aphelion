@@ -1,0 +1,56 @@
+wait 3
+go http://127.0.0.1:8931/dev
+wait 2
+dev elements
+wait 2
+devjs document.querySelectorAll('#tree .line').length+' lines, sel '+sel
+devjs (()=>{const l=[...document.querySelectorAll('#tree .line')].find(l=>/class="card"/.test(l.textContent));choose(+l.dataset.n);toggle(N.get(sel),true);return l.textContent.slice(0,80)})()
+wait 0.8
+shot dev-d-el.png
+devjs ag('css',{n:sel,r:0,p:'background',v:'#4a1d3f'});1
+wait 0.5
+js getComputedStyle(document.querySelector('.card')).backgroundColor
+devjs S.rules.map(r=>r.sel+' {'+r.p.map(p=>p.join(':'))+'}').join(' | ')
+devjs st='box';drawStyle();1
+wait 0.3
+shot dev-d-box.png
+devjs show('console');1
+devjs send('eval',JSON.stringify(['1','answer+1']));send('eval',JSON.stringify(['2','let q=5; q*2']));send('eval',JSON.stringify(['3','({a:1,m:new Map([[1,{z:2}]]),el:$0})']));send('eval',JSON.stringify(['4','await fetch("/data.json").then(r=>r.json())']));send('eval',JSON.stringify(['5','nope()']));send('eval',JSON.stringify(['6','if(']));1
+wait 1
+devjs [...document.querySelectorAll('#log .msg')].slice(-6).map(m=>m.className+' '+m.innerText.slice(0,130)).join('\n')
+devjs document.querySelectorAll('#log .ob .tw').length&&(document.querySelectorAll('#log .ob')[0].querySelector('.tw').click(),1)
+wait 0.4
+devjs $('log').scrollTop=0;1
+shot dev-d-con.png
+devjs show('network');1
+wait 0.4
+devjs [...document.querySelectorAll('.net tr')].find(r=>/data.json/.test(r.textContent)).click();pane='body';detail();1
+wait 0.6
+shot dev-d-net.png
+devjs show('sources');1
+wait 0.5
+devjs pickFile(F.find(f=>/a.js/.test(f.u)).n);1
+wait 0.6
+devjs tb.click();1
+shot dev-d-src.png
+devjs show('storage');at='cookies';1
+wait 0.8
+shot dev-d-sto.png
+devjs show('page');1
+wait 1.5
+devjs $('facts').scrollTop=140;1
+shot dev-d-page.png
+devjs ag('pick',{on:true});1
+wait 0.3
+click 100 400
+wait 0.6
+devjs cur+' '+N.get(sel)?.g+' '+(N.get(sel)?.s||'')
+shot dev-d-pick.png
+devjs send('dock');1
+wait 0.5
+devjs send('device','[390,844,true]');1
+wait 2
+shot dev-d-phone.png
+js innerWidth+' '+/iPhone/.test(navigator.userAgent)
+devjs errs+' '+document.title
+quit

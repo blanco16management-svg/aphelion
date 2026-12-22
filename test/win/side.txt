@@ -1,0 +1,19 @@
+wait 2.5
+new http://127.0.0.1:8931/dev
+bg https://example.com/
+wait 2
+cmd 17
+wait 1
+dump
+tap 1100 500
+wait 0.6
+dump
+dev console
+wait 1.5
+devjs send('dock');1
+wait 0.7
+devjs send('eval',JSON.stringify(['1','let zz=5; zz*2']));1
+wait 0.8
+devjs [...document.querySelectorAll('#log .msg')].slice(-3).map(m=>m.className+' '+m.innerText.slice(0,130)).join('\n')
+shot side-x-right.png
+quit

@@ -1,0 +1,17 @@
+cmd 3
+size 1100 760
+wait 3
+tor on
+wait 10
+torstate
+shot tor-t-1.png
+go https://check.torproject.org/
+wait 11
+js document.title
+js [typeof RTCPeerConnection,typeof WebTransport].join()
+go https://duckduckgo.com/?q=hush
+wait 9
+js document.title
+torstate
+shot tor-t-2.png
+quit

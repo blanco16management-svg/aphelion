@@ -1,0 +1,60 @@
+wait 4
+press ctrl+t
+wait 1.5
+dump
+press ctrl+l
+wait 0.3
+key 0 127.0.0.1
+wait 0.5
+shot keys-typed.png
+press ctrl+a
+wait 0.2
+key 0 example.com
+wait 0.2
+key 36
+wait 3
+dump
+press ctrl+plus
+wait 0.4
+press ctrl+f
+wait 0.5
+key 0 domain
+wait 0.8
+shot keys-find.png
+key 53
+wait 0.4
+press ctrl+shift+i
+wait 2.5
+shot keys-dev.png
+press f12
+wait 0.8
+press ctrl+tab
+wait 0.6
+dump
+press ctrl+shift+n
+wait 2.5
+wins
+press ctrl+comma
+wait 1
+dump
+key 53
+key 53
+key 53
+wait 1.2
+wins
+press ctrl+w
+wait 0.8
+dump
+tap 1240 59
+wait 0.8
+shot keys-menu.png
+key 53
+wait 0.4
+press f11
+wait 1
+shot keys-full.png
+press f11
+wait 0.6
+press ctrl+w
+wait 1.5
+say still here

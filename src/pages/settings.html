@@ -1,0 +1,82 @@
+<style>
+html{scrollbar-gutter:stable}body{display:grid;grid-template-columns:236px minmax(0,1fr)}
+nav{position:sticky;top:0;height:100vh;padding:30px 14px 18px;border-right:1px solid var(--line);background:#0c0f14;display:flex;flex-direction:column;gap:2px;overflow:auto}
+nav h1{font-size:21px;padding:0 12px 16px}nav input{height:34px;font-size:13px;margin:0 4px 12px;padding:0 11px}
+nav button{justify-content:flex-start;gap:11px;width:100%;height:36px;flex:none;padding:0 12px;background:none;border:0;color:#c0c7d3;font-weight:450;border-radius:9px}
+nav button:hover{background:#ffffff0a;color:var(--text)}nav button.on{background:#ffffff14;color:#fff;font-weight:550}nav svg,.tile svg{flex:none;fill:none;stroke:#98a1b0;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}nav button.on svg{stroke:var(--ac)}
+main{width:100%;max-width:704px;margin:0 auto;padding:36px 32px 110px}section{display:none}section.on{display:block}section>h2{font-size:26px;font-weight:650;letter-spacing:-.024em;margin-bottom:6px}section>p{color:var(--dim);margin-bottom:22px;max-width:560px}
+h3{font-size:13px;font-weight:550;color:#aab2c0;margin:28px 4px 9px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px}
+.set{display:flex;align-items:center;gap:22px;min-height:62px;padding:12px 16px}.set+.set{border-top:1px solid #ffffff0d}.set>div:first-child{flex:1;min-width:0}.set b{display:block;font-weight:500;font-size:14px;overflow-wrap:anywhere}.set span{display:block;color:var(--dim);font-size:13px;margin-top:2px}
+.set select{min-width:176px;height:34px;font-size:13.5px}.set.small{min-height:50px;padding:8px 10px 8px 16px}.set.small b{font-weight:450}.empty{padding:18px 16px;color:var(--dim)}
+.colors{display:flex;gap:12px}.colors button{width:26px;height:26px;padding:0;border:0;border-radius:50%;background:var(--c);box-shadow:inset 0 1px #ffffff40}.colors button:hover{background:var(--c);transform:scale(1.1)}.colors .on{box-shadow:0 0 0 2.500px var(--card),0 0 0 4.500px var(--c)}
+.keys{display:grid;grid-template-columns:1fr auto}.keys>*{padding:9px 16px;border-top:1px solid #ffffff0d;display:flex;align-items:center;gap:4px}.keys>:nth-child(even){justify-content:flex-end}.keys>:nth-child(-n+2){border-top:0}kbd{font:500 12.500px/1 -apple-system,"Segoe UI",sans-serif;min-width:24px;height:24px;padding:0 7px;display:inline-flex;align-items:center;justify-content:center;border-radius:6px;background:#242a35;border:1px solid #ffffff14;box-shadow:0 1px #0008;color:#dbe0e9}
+.danger:hover{background:#3b1a20;border-color:#ff5a6a55;color:#ff9aa4}.sure{background:#c8323f!important;border-color:transparent!important;color:#fff!important}
+.about{display:flex;align-items:center;gap:18px;padding:22px}.about svg{flex:none}.about b{font-size:19px;font-weight:650;letter-spacing:-.02em}
+@media(max-width:820px){body{grid-template-columns:60px minmax(0,1fr)}nav{padding:20px 8px}nav h1,nav input,nav button span{display:none}nav button{justify-content:center;padding:0}main{padding:30px 22px 80px}}
+@media(max-width:620px){.set{flex-wrap:wrap;gap:10px}}
+</style>
+<nav aria-label="Settings"><h1>Settings</h1><input id=q placeholder="Find a setting" autocomplete=off spellcheck=false></nav><main id=m></main>
+<script>
+const $=i=>document.getElementById(i),P=D.prefs,el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const set=(k,v)=>{P[k]=v;send('set',JSON.stringify([k,v]))};
+const svg=(d,s=18)=>{const n='http://www.w3.org/2000/svg',e=document.createElementNS(n,'svg'),p=document.createElementNS(n,'path');e.setAttribute('width',s);e.setAttribute('height',s);e.setAttribute('viewBox','0 0 20 20');p.setAttribute('d',d);e.append(p);return e};
+// ── parts ──
+const row=(t,s,c)=>{const r=el('div','set'),d=el('div');d.append(el('b','',t));if(s)d.append(el('span','',s));r.append(d);if(c)r.append(c);r.find=(t+' '+(s||'')).toLowerCase();return r};
+const sw=(k,t,s)=>{const b=el('button','sw');b.setAttribute('role','switch');b.setAttribute('aria-label',t);b.setAttribute('aria-checked',P[k]==='1');b.onclick=()=>{const on=b.getAttribute('aria-checked')!=='true';b.setAttribute('aria-checked',on);set(k,on?'1':'0')};return row(t,s,b)};
+const pick=(k,t,s,o)=>{const e=el('select');e.setAttribute('aria-label',t);for(const[v,n]of o){const x=el('option','',n);x.value=v;e.append(x)}e.value=P[k];e.onchange=()=>set(k,e.value);return row(t,s,e)};
+const btn=(t,f,c)=>{const b=el('button',c,t);b.onclick=()=>f(b);return b};
+// Asks a second time before anything that can't be undone.
+const sure=(t,q,f,done)=>btn(t,b=>{if(!b.dataset.y){b.dataset.y=1;b.textContent=q;b.classList.add('sure');b.onblur=()=>{if(b.disabled)return;delete b.dataset.y;b.textContent=t;b.classList.remove('sure')};return}b.disabled=true;b.classList.remove('sure');b.textContent=done;f(b)},'danger');
+const card=(...r)=>{const c=el('div','card');c.append(...r);return c},h=t=>el('h3','',t);
+const list=(rows,none)=>{const c=el('div','card');const fix=()=>{if(!c.children.length)c.append(el('div','empty',none))};c.append(...rows.map(r=>{r.classList.add('small');r.gone=()=>{r.remove();fix()};return r}));fix();return c};
+const cap=s=>s[0].toUpperCase()+s.slice(1),nice=o=>o.replace(/^https?:\/\//,'').replace(/^www\./,'');
+// ── pages ──
+const folder=btn('Change',()=>send('folder')),place=row('Save downloads in',P.folder||'Your Downloads folder',folder);window.folder=p=>{place.querySelector('span').textContent=p};
+const brave=btn('Import',b=>{b.textContent='Importing…';b.disabled=true;setTimeout(()=>send('import'),60)});window.imported=t=>{brave.textContent=t};
+const colors=el('div','colors');for(const[n,c]of D.accents){const b=el('button',P.accent===n?'on':'');b.style.setProperty('--c',c);b.title=n;b.setAttribute('aria-label',n);b.onclick=()=>{for(const x of colors.children)x.classList.toggle('on',x===b);document.documentElement.style.setProperty('--ac',c);set('accent',n)};colors.append(b)}
+const shieldOff=D.open.map(s=>{const r=row(s,'',btn('Block again',()=>{send('reblock',s);r.gone()},'quiet'));return r});
+const perms=D.allowed.map(([s,k,y])=>{const e=el('select');e.setAttribute('aria-label',s);for(const[v,n]of[['1','Allowed'],['0','Blocked'],['','Ask again']]){const x=el('option','',n);x.value=v;e.append(x)}e.value=y?'1':'0';e.onchange=()=>{send('allow',JSON.stringify([s,k,e.value===''?null:e.value==='1']));if(e.value==='')r.gone()};const r=row(s,cap(k),e);return r});
+const logins=D.logins.map(l=>{const r=row(nice(l[0]),l[1]||'No username',sure('Remove','Remove for good?',()=>{send('unlogin',JSON.stringify(l));r.gone()},'Removed'));return r});
+const sym={0:D.mac?['⌘']:['Ctrl'],1:D.mac?['⇧','⌘']:['Ctrl','Shift'],2:D.mac?['⌥','⌘']:['Ctrl','Shift']};
+const keys=items=>{const g=el('div','card keys');for(const[t,k,m,tag]of items){if(tag>52&&tag<59)continue;g.append(el('div','',tag===51?'First tab, second tab…':tag===52?null:t));if(tag===52){g.lastChild.remove();continue}const c=el('div'),own=!D.mac&&{20:['Alt','←'],21:['Alt','→'],22:['Ctrl','H'],40:['Ctrl','Tab'],41:['Ctrl','Shift','Tab']}[tag];for(const x of own||[...sym[m],tag===51?'1 – 8':k.toUpperCase()])c.append(el('kbd','',x));g.append(c)}return g};
+const LOGO='<svg width=60 height=60 viewBox="0 0 60 60"><rect width=60 height=60 rx=14 fill="#0b0d11"/><rect x=.5 y=.5 width=59 height=59 rx=13.500 fill=none stroke="#ffffff26"/><g fill="#fff"><rect x=13 y=16 width=5 height=28 rx=2.500 /><rect x=22 y=20 width=5 height=20 rx=2.500 opacity=.72 /><rect x=31 y=24 width=5 height=12 rx=2.500 opacity=.45 /><rect x=40 y=27.500 width=5 height=5 rx=2.500 opacity=.25 /></g></svg>';
+const about=el('div','card'),top_=el('div','about');top_.innerHTML=LOGO;const a1=el('div');a1.append(el('b','','Hush'),el('div','dim','Version '+D.version+(D.mac?' for Mac':' for Windows')));top_.append(a1);about.append(top_);
+const link=(t,u)=>{const a=el('a','btn',t);a.href=u;return a};
+const S=[
+['general','General','M 10 6.8 A 3.2 3.2 0 1 0 10 13.2 A 3.2 3.2 0 1 0 10 6.8 M 10 2.6 V 4.400 M 10 15.600 V 17.400 M 2.600 10 H 4.400 M 15.600 10 H 17.400 M 4.800 4.800 L 6 6 M 14 14 L 15.200 15.200 M 15.200 4.800 L 14 6 M 6 14 L 4.800 15.200','The basics.',[
+ card(row('Default browser',D.default?'Hush opens your links.':'Open links from other apps in Hush.',D.default?null:btn('Make default',()=>send('default'),'primary')),
+ pick('engine','Search with','Used in the address bar and on the home screen.',D.engines.map(e=>[e,e])),
+ pick('start','When Hush opens','',[['tabs','Bring my tabs back'],['home','Start fresh']])),
+ h('Downloads'),card(place,sw('ask_save','Ask where to save each file')),
+ h('Moving in'),card(row('Import from Brave','Copies bookmarks and history. Passwords and cookies stay where they are.',brave))]],
+['home','Home screen','M 3.500 9 L 10 3.500 L 16.500 9 V 16.500 H 3.500 Z M 8 16.500 V 12 H 12 V 16.500','What you see in a new tab. Drag favorites around on the home screen itself.',[
+ card(pick('clock','Clock','',[['24','24-hour (19:30)'],['12','12-hour (7:30)']]),sw('home_favs','Favorites'),sw('home_music','Now playing','Shows the song that is on, with buttons.'),sw('home_count','Blocked trackers','A small count in the corner.'),sw('home_motion','Moving water','Turn this off for a still picture. Uses a little less battery.'))]],
+['look','Look','M 10 3 A 7 7 0 1 0 10 17 C 12 17 11 14.500 12 13.500 C 13 12.500 17 14 17 10 A 7 7 0 0 0 10 3 M 6.500 9 V 9.010 M 9 6.300 V 6.310 M 12.700 7 V 7.010','Color and glass.',[
+ card(row('Accent color','Buttons, switches and the active half of a split.',colors),sw('tint','Match the site','The top bar picks up a hint of the page\'s own color.'))]],
+['tabs','Tabs','M 3 16 V 6 Q 3 4 5 4 H 9 Q 10.500 4 10.500 5.500 V 7 H 15 Q 17 7 17 9 V 16 Z','Groups form by themselves, right on this computer. Nothing is sent anywhere.',[
+ card(sw('groups','Group tabs automatically','Music, code, school and so on fold into one pill.'),row('What Hush has learned','When you move a tab to a group, Hush remembers that site.',sure('Forget','Forget all of it?',()=>send('unlearn'),'Forgotten')),
+ pick('sleep','Put unused tabs to sleep','They stop using memory and wake when you click them.',[['15','After 15 minutes'],['30','After 30 minutes'],['120','After 2 hours'],['0','Never']]))]],
+['privacy','Privacy','M 10 2.900 L 15.700 5 V 9.700 C 15.700 13.300 13.300 15.900 10 17.200 C 6.700 15.900 4.300 13.300 4.300 9.700 V 5 Z M 7.500 10 L 9.300 11.800 L 12.600 8.300','Hush has no account, no telemetry and nothing to sell.',[
+ card(sw('shield','Block ads and trackers','You can also turn it off for one site with the shield in the address bar.')),
+ h('Sites where blocking is off'),list(shieldOff,'None. Everything is being blocked everywhere.'),
+ h('Private windows'),card(sw('lock','Lock when I leave','Needs your '+(D.mac?'fingerprint or password':'Windows Hello')+' to come back. Esc three times erases everything.')),
+ h('Clean up'),card(sw('quit_clear','Forget history when Hush closes'),row('History','Every page you have visited.',sure('Clear','Clear all history?',()=>send('clear'),'Cleared')),row('Cookies and site data','Logs you out everywhere.',sure('Remove','Log out everywhere?',()=>send('wipe'),'Removed')))]],
+['sites','Site permissions','M 10 3 A 7 7 0 1 0 10 17 A 7 7 0 1 0 10 3 M 3 10 H 17 M 10 3 C 5.800 7 5.800 13 10 17 C 14.200 13 14.200 7 10 3','Sites have to ask before they use your camera or microphone, or send you anything.',[
+ card(sw('notify','Let sites ask to send notifications','They arrive while Hush is open.')),h('Your answers'),list(perms,'No site has asked yet.')]],
+['passwords','Passwords','M 12.500 3.500 A 4 4 0 1 0 12.500 11.500 A 4 4 0 1 0 12.500 3.500 M 9.600 10.400 L 3.500 16.500 M 6 14 L 8 16 M 13.500 6.500 V 6.510','Kept in '+D.vault+', never in a file.',[
+ card(sw('save_logins','Offer to save logins')),h('Saved'),list(logins,'None yet. Hush asks when you log in somewhere.')]],
+['keys','Shortcuts','M 3 5.500 H 17 V 14.500 H 3 Z M 6 8.500 V 8.510 M 9 8.500 V 8.510 M 12 8.500 V 8.510 M 14.500 8.500 V 8.510 M 6.500 11.700 H 13.500','',D.menus.flatMap(([n,i])=>[h(n),keys(i)])],
+['dev','Developer','M 7 6 L 3 10 L 7 14 M 13 6 L 17 10 L 13 14','Look inside any page: its elements, console, network, storage and speed.',[
+ card(row('Open developer tools','Works on any website.',(()=>{const d=el('div');d.style.cssText='display:flex;gap:4px';for(const k of[...sym[2],'I'])d.append(el('kbd','',k));return d})()),pick('dock','Where they open','',[['bottom','Below the page'],['right','Beside the page']]))]],
+['about','About','M 10 3 A 7 7 0 1 0 10 17 A 7 7 0 1 0 10 3 M 10 9.300 V 13.500 M 10 6.500 V 6.510','',[
+ about,h('Made with'),card(row('Source code','Hush is free and open. GPL-3.0.',link('Open on GitHub',D.home)),row('Block lists','EasyList and uBlock Origin\'s filters, by their communities.',link('EasyList','https://easylist.to')),row('Tor','Private windows can go through the Tor network with Arti.',link('Tor Project','https://www.torproject.org')))]]
+];
+const nav=document.querySelector('nav');
+for(const[id,name,icon,sub,body]of S){const b=el('button');b.dataset.id=id;b.title=name;b.append(svg(icon),el('span','',name));b.onclick=()=>go(id);nav.append(b);const s=el('section');s.id='s-'+id;s.append(el('h2','',name));if(sub)s.append(el('p','',sub));else s.lastChild.style.marginBottom='20px';s.append(...body);$('m').append(s)}
+function go(id){if(!S.some(s=>s[0]===id))id='general';for(const s of document.querySelectorAll('section'))s.classList.toggle('on',s.id==='s-'+id);for(const b of nav.querySelectorAll('button')){b.classList.toggle('on',b.dataset.id===id);b.dataset.id===id?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')}scrollTo(0,0);history.replaceState(null,'','#'+id)}
+// Searching shows matching rows from every section at once.
+$('q').oninput=()=>{const f=$('q').value.trim().toLowerCase();if(!f){for(const e of document.querySelectorAll('main [hidden]'))e.hidden=false;return go(location.hash.slice(1))}
+for(const s of document.querySelectorAll('section')){let any=false;for(const c of s.querySelectorAll('.card')){let hit=false;for(const r of c.querySelectorAll('.set')){const y=(r.find||'').includes(f);r.hidden=!y;hit||=y}if(c.classList.contains('keys'))hit=false;c.hidden=!hit;any||=hit}for(const e of s.querySelectorAll('h3,section>p'))e.hidden=true;s.classList.toggle('on',any)}};
+go(location.hash.slice(1));
+</script>

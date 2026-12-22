@@ -1,0 +1,46 @@
+size 1280 800
+wait 2.5
+new https://en.wikipedia.org/wiki/Synthesizer
+bg https://developer.mozilla.org/en-US/
+wait 5
+cmd 17
+wait 1.5
+dump
+drag 640 480 860 480
+wait 1
+shot split-s-split.png
+click 1100 500
+wait 0.5
+dump
+cmd 17
+wait 1
+click 700 59
+wait 0.8
+shot split-s-addr.png
+key 53
+wait 0.5
+cmd 52
+wait 1
+js scrollTo(0,900);scrollY
+wait 0.5
+cmd 51
+wait 0.5
+sleep
+wait 1
+dump
+cmd 52
+wait 3
+js scrollY
+cmd 3
+wait 2
+wins
+shot split-s-private.png
+lock
+wait 0.5
+shot split-s-lock.png
+key 53
+key 53
+key 53
+wait 1
+wins
+quit

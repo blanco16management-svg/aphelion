@@ -1,0 +1,38 @@
+name: Windows
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "app/**", "lists/**", "test/**", "Cargo.*", "build.rs", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+concurrency: { group: windows, cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: windows-latest
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "1", CARGO_INCREMENTAL: "0", AWS_LC_SYS_PREBUILT_NASM: "1" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: test }
+      - run: cargo test --features drive
+      - run: cargo build --features drive
+      - uses: actions/upload-artifact@v5
+        with: { name: hush-test, path: target/debug/hush.exe, retention-days: 3 }
+  try:
+    needs: build
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        names: ["home keys", "dev side", "music logins", "split news", "tor"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with: { name: hush-test, path: exe }
+      - run: ./test/win/run.ps1 -Exe "$pwd\exe\hush.exe" -Names "${{ matrix.names }}"
+        shell: pwsh
+      - if: always()
+        run: echo "NAME=$('${{ matrix.names }}'.Replace(' ', '-'))" >> $env:GITHUB_ENV
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with: { name: "shots-${{ env.NAME }}", path: shots, retention-days: 3 }
