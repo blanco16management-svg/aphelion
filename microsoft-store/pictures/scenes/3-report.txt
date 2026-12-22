@@ -1,0 +1,10 @@
+size 1440 810
+wait 3
+go https://science.nasa.gov/universe/galaxies/
+wait 12
+report
+site
+wait 1
+shot 3-report.png
+wait 0.5
+quit

@@ -72,7 +72,7 @@ pub fn fresh_private(mtm: MainThreadMarker) -> Retained<WKWebsiteDataStore> {
     ways(|w| if let Some(y) = w.all.borrow().get(&PRIVATE).filter(|y| y.route != Route::Normal) { y.lead(&d) });
     d
 }
-/// For Hush's own small downloads.
+/// For Aphelion's own small downloads.
 pub fn lead_session(id: u32, c: &NSURLSessionConfiguration) {
     data(id);
     ways(|w| if let Some(y) = w.all.borrow().get(&id).filter(|y| y.route != Route::Normal) { tor::lead(c, y.door.as_ref()) });
@@ -130,7 +130,7 @@ fn restart(jars: Vec<(Retained<WKWebsiteDataStore>, Vec<Retained<NSHTTPCookie>>)
     unsafe {
         if !any.respondsToSelector(sel!(_terminateNetworkProcess)) || !any.respondsToSelector(sel!(_networkProcessIdentifier)) {
             // Pages stay on hold: better none than one that goes the old way.
-            if let Some(w) = super::key_win() { w.shell.tell("Start Hush again", "The new connection is used once Hush has started again.") }
+            if let Some(w) = super::key_win() { w.shell.tell("Start Aphelion again", "The new connection is used once Aphelion has started again.") }
             return;
         }
         let pid: i32 = msg_send![&any, _networkProcessIdentifier];
@@ -175,7 +175,7 @@ pub fn release() {
 fn erase(d: &WKWebsiteDataStore) { unsafe { d.removeDataOfTypes_modifiedSince_completionHandler(&WKWebsiteDataStore::allWebsiteDataTypes(mtm()), &NSDate::distantPast(), &super::shell::nothing()) } }
 pub fn wipe() { for p in profile::all() { erase(&data(p.id).0) } }
 
-/// The profile is gone: so is everything websites kept in it. Written down first, so it also happens when Hush is
+/// The profile is gone: so is everything websites kept in it. Written down first, so it also happens when Aphelion is
 /// closed before it could.
 pub fn drop_profile(p: &Profile) {
     if p.uuid().is_none() { return }
@@ -193,7 +193,7 @@ fn remove(p: Profile, tries: u32) {
     });
     unsafe { WKWebsiteDataStore::removeDataStoreForIdentifier_completionHandler(&id, &done, mtm()) };
 }
-/// What was still in use when Hush closed.
+/// What was still in use when Aphelion closed.
 pub fn finish_drops() {
     let (left, there) = (app::with(|a| a.store.borrow().to_drop()), profile::all());
     for key in left.into_iter().filter(|k| there.iter().all(|p| p.key != *k)) { remove(Profile { key, id: u32::MAX, ..Profile::everyday() }, 0) }

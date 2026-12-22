@@ -22,7 +22,7 @@ struct Kit {
     target: ID2D1DCRenderTarget,
     round: ID2D1StrokeStyle,
     font: HSTRING,
-    /// Hush's own font. None before Windows 10 1903, which gets the system's.
+    /// Aphelion's own font. None before Windows 10 1903, which gets the system's.
     own: Option<(IDWriteFactory6, IDWriteFontCollection2)>,
     fonts: RefCell<HashMap<(u32, i32, i32), IDWriteTextFormat>>,
 }
@@ -73,7 +73,7 @@ fn family(write: &IDWriteFactory) -> &'static str {
 thread_local!(static KIT: Kit = Kit::new().expect("Direct2D"));
 /// For the address field, which only knows fonts by name.
 pub fn font_name() -> HSTRING {
-    // Once: it stays until Hush quits.
+    // Once: it stays until Aphelion quits.
     static THERE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let mut n = 0;
     let there = *THERE.get_or_init(|| !unsafe { AddFontMemResourceEx(ui::FONT.as_ptr().cast(), ui::FONT.len() as u32, None, &mut n) }.is_invalid());

@@ -1,0 +1,9 @@
+size 1440 810
+wait 1
+go aphelion://newtab
+wait 1
+js location.reload();1
+wait 7
+shot 1-home.png
+wait 0.5
+quit

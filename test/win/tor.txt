@@ -9,7 +9,7 @@ go https://check.torproject.org/
 wait 11
 js document.title
 js [typeof RTCPeerConnection,typeof WebTransport].join()
-go https://duckduckgo.com/?q=hush
+go https://duckduckgo.com/?q=aphelion
 wait 9
 js document.title
 torstate

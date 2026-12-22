@@ -1,9 +1,13 @@
 //! One web page on Windows (WebView2), and what the engine reports back.
 //! Pages start in the background, so everything asked of one before it exists waits in a queue.
 use super::shell::{Shell, win_of, window};
-use super::{hstr, later};
+use super::{hstr, later, ways};
 use crate::app;
+use crate::lookup;
+use crate::net;
 use crate::pages;
+use crate::profile::{Profile, Route};
+use crate::socks::Door;
 use crate::ui::R;
 use crate::win::Win;
 use adblock::request::Request;
@@ -27,42 +31,59 @@ const PHONE: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Appl
 fn text(f: impl FnOnce(*mut PWSTR) -> Result<()>) -> String { let mut p = PWSTR::null(); if f(&mut p).is_ok() { take_pwstr(p) } else { String::new() } }
 fn flag(f: impl FnOnce(*mut BOOL) -> Result<()>) -> bool { let mut b = BOOL(0); f(&mut b).is_ok() && b.as_bool() }
 fn num<T: Default>(f: impl FnOnce(*mut T) -> Result<()>) -> T { let mut n = T::default(); let _ = f(&mut n); n }
-/// The engine writes hush://newtab as hush://newtab/.
-fn tidy(u: String) -> String { if u.starts_with("hush://") { u.replacen("/#", "#", 1).trim_end_matches('/').to_string() } else { u } }
+/// The engine writes aphelion://newtab as aphelion://newtab/.
+fn tidy(u: String) -> String { if u.starts_with("aphelion://") { u.replacen("/#", "#", 1).trim_end_matches('/').to_string() } else { u } }
 fn host(u: &str) -> String { url::Url::parse(u).ok().and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string())).unwrap_or_default() }
 
 // ── the engine's own process and data folder ──
 
 type Made = Box<dyn FnOnce(&ICoreWebView2Environment)>;
-/// One data folder with its own engine process. Normal windows share one; every private window has
-/// its own, kept in memory and in a folder that goes away with it.
-pub struct Env { made: RefCell<Option<ICoreWebView2Environment>>, wait: RefCell<Vec<Made>>, dir: PathBuf, private: bool, door: Option<crate::socks::Door> }
+/// One data folder with its own engine process: one for each profile, and one for every private window, kept in memory and
+/// in a folder that goes away with it.
+pub struct Env { made: RefCell<Option<ICoreWebView2Environment>>, wait: RefCell<Vec<Made>>, dir: PathBuf, private: bool, pub route: Route, door: RefCell<Option<Door>>, port: u16 }
+/// The same folder is still in use by the engine that went another way. It lets go in a moment.
+fn busy(e: &windows::core::Error) -> bool { e.code() == ERROR_INVALID_STATE.to_hresult() }
+const TRIES: u32 = 60;
 impl Env {
-    pub fn new(private: bool, door: Option<crate::socks::Door>) -> Rc<Env> {
-        let base = crate::store::data_dir();
-        let dir = if private { base.join("private").join(crate::tor::token()) } else { base.join("web") };
-        let e = Rc::new(Env { made: RefCell::default(), wait: RefCell::default(), dir, private, door });
+    pub fn new(dir: PathBuf, private: bool, route: Route, door: Option<Door>) -> Rc<Env> {
+        // Without a door nothing gets out at all; the network you are on is never used instead. Nobody listens at 1.
+        let port = door.as_ref().map_or(1, |d| d.port);
+        let e = Rc::new(Env { made: RefCell::default(), wait: RefCell::default(), dir, private, route, door: RefCell::new(door), port });
         let mut args = String::new();
-        if let Some(p) = e.door.as_ref().map(|d| d.port) {
-            // Everything goes through Tor, names included. Nothing may connect or look up a name by itself.
-            args = format!("--proxy-server=socks5://127.0.0.1:{p} --proxy-bypass-list=<-loopback> --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1\" --force-webrtc-ip-handling-policy=disable_non_proxied_udp --webrtc-ip-handling-policy=disable_non_proxied_udp --disable-quic --disable-background-networking --disable-component-update --dns-prefetch-disable");
+        if route != Route::Normal {
+            // Everything goes through the door, names included. Nothing may connect or look up a name by itself.
+            args = format!("--proxy-server=socks5://127.0.0.1:{port} --proxy-bypass-list=<-loopback> --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1\" --disable-quic --disable-background-networking --disable-component-update --dns-prefetch-disable");
         }
+        if route == Route::Tor { args += " --force-webrtc-ip-handling-policy=disable_non_proxied_udp --webrtc-ip-handling-policy=disable_non_proxied_udp" }
         if cfg!(feature = "drive") { args += " --autoplay-policy=no-user-gesture-required --mute-audio" }
-        if let Err(err) = e.start(&args) { missing(&err) }
+        e.start(args, 0);
         e
     }
-    fn start(self: &Rc<Self>, args: &str) -> Result<()> {
+    /// Where Aphelion's own small downloads go through. None: straight out.
+    pub fn port(&self) -> Option<u16> { (self.route != Route::Normal).then_some(self.port) }
+    /// Closes the way out, also for pages that still run.
+    pub fn cut(&self) { self.door.take(); }
+    fn start(self: &Rc<Self>, args: String, tries: u32) {
+        let me = Rc::downgrade(self);
+        let again = { let args = args.clone(); move |e: windows::core::Error| {
+            if !busy(&e) || tries >= TRIES { return missing(&e) }
+            later(0.25, move || if let Some(me) = me.upgrade() { me.start(args, tries + 1) });
+        } };
+        let (again, other) = { let f = Rc::new(Cell::new(Some(again))); (f.clone(), f) };
+        if let Err(e) = self.ask(&args, move |e| if let Some(f) = again.take() { f(e) }) { if let Some(f) = other.take() { f(e) } }
+    }
+    fn ask(self: &Rc<Self>, args: &str, failed: impl FnOnce(windows::core::Error) + 'static) -> Result<()> {
         unsafe {
             let o = CoreWebView2EnvironmentOptions::default();
             o.set_additional_browser_arguments(args.to_string());
-            let own = CoreWebView2CustomSchemeRegistration::new("hush".into());
+            let own = CoreWebView2CustomSchemeRegistration::new("aphelion".into());
             own.set_treat_as_secure(true);
             own.set_has_authority_component(true);
             o.set_scheme_registrations(vec![Some(own.into())]);
             let o: ICoreWebView2EnvironmentOptions = o.into();
             let me = Rc::downgrade(self);
             CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &hstr(&self.dir.display().to_string()), &o, &CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |r, env| {
-                if let Err(e) = r { missing(&e); return Ok(()) }
+                if let Err(e) = r { failed(e); return Ok(()) }
                 if let (Some(me), Some(env)) = (me.upgrade(), env) {
                     *me.made.borrow_mut() = Some(env.clone());
                     super::mark("engine");
@@ -85,10 +106,10 @@ impl Drop for Env {
 }
 fn missing(e: &windows::core::Error) {
     thread_local!(static SAID: Cell<bool> = const { Cell::new(false) });
-    eprintln!("hush: web engine: {e}");
+    eprintln!("aphelion: web engine: {e}");
     if SAID.with(|s| s.replace(true)) { return }
     later(0.2, || if let Some(w) = super::key_win() {
-        if w.shell.ask("Hush needs Microsoft Edge WebView2", "It shows the web pages, and it is part of Windows 11. On this computer it’s missing or too old. It is free, from Microsoft.", "Get it") { super::open_outside("https://go.microsoft.com/fwlink/p/?LinkId=2124703") }
+        if w.shell.ask("Aphelion needs Microsoft Edge WebView2", "It shows the web pages, and it is part of Windows 11. On this computer it’s missing or too old. It is free, from Microsoft.", "Get it") { super::open_outside("https://go.microsoft.com/fwlink/p/?LinkId=2124703") }
     });
 }
 
@@ -108,7 +129,7 @@ pub struct Inner {
     queue: RefCell<Vec<Todo>>,
     closed: Cell<bool>,
     url: RefCell<String>,
-    /// Where the page is heading, and an address Hush itself asked for.
+    /// Where the page is heading, and an address Aphelion itself asked for.
     heading: RefCell<String>,
     asked: RefCell<String>,
     can: Cell<(bool, bool)>,
@@ -126,15 +147,25 @@ pub struct Inner {
     /// The newest page load the engine started.
     nav: Cell<u64>,
     at: Cell<Option<Spot>>,
-    /// Why websites stay closed in this profile. Better no page than one that goes another way than you chose.
-    shut: Option<&'static str>,
-    _env: Rc<Env>,
+    profile: u32,
+    /// Asked for your own network since the page was opened.
+    wants_home: Cell<bool>,
+    /// The privacy signal as the page scripts have it now.
+    signal: RefCell<String>,
+    /// Whether requests of this page carry it.
+    send: Cell<bool>,
+    /// The last address without its tracking codes. A site that puts them back is left alone.
+    cleaned: RefCell<String>,
+    /// Stopped requests that weren't handed over yet, and every address where something was.
+    stops: RefCell<Vec<String>>,
+    stopped: RefCell<HashSet<String>>,
+    env: Rc<Env>,
 }
 impl Drop for Inner { fn drop(&mut self) { unsafe { let _ = DestroyWindow(self.slot); } } }
 #[derive(Clone)]
 pub struct View(Rc<Inner>);
 /// A page asked for a new window and waits for it.
-pub struct Popup { args: ICoreWebView2NewWindowRequestedEventArgs, wait: ICoreWebView2Deferral }
+pub struct Popup { args: ICoreWebView2NewWindowRequestedEventArgs, wait: ICoreWebView2Deferral, env: Rc<Env> }
 
 /// Listens to one engine event. The page is only held weakly, so closed ones go away.
 macro_rules! on {
@@ -151,18 +182,25 @@ macro_rules! on {
 }
 
 impl View {
-    pub fn make(shell: &Shell, tor: bool, profile: &crate::profile::Profile, popup: Option<Popup>) -> View {
-        let slot = window(w!("HushSlot"), "", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, WINDOW_EX_STYLE(0), Some(shell.stage));
-        let env = shell.env.borrow().clone();
+    /// A new window belongs to the page that opened it, so it runs in the same engine.
+    pub fn make(shell: &Shell, _tor: bool, profile: &Profile, popup: Option<Popup>) -> View {
+        let env = popup.as_ref().map(|p| p.env.clone()).or_else(|| shell.env.borrow().clone()).unwrap_or_else(|| ways::env(profile.id));
+        View::build(shell, shell.private, profile.id, env, popup)
+    }
+    /// One nobody sees, for work in a profile without an open page.
+    pub fn unseen(shell: &Shell, profile: u32) -> View { View::build(shell, false, profile, ways::env(profile), None) }
+    fn build(shell: &Shell, private: bool, profile: u32, env: Rc<Env>, popup: Option<Popup>) -> View {
+        let slot = window(w!("AphelionSlot"), "", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, WINDOW_EX_STYLE(0), Some(shell.stage));
         let v = View(Rc::new(Inner {
-            slot, main: shell.hwnd, private: shell.private, live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
-            agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), download: Cell::new(false), hidden: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None), shut: if tor { None } else { super::shut(if shell.private { 0 } else { profile.id }) }, _env: env.clone(),
+            slot, main: shell.hwnd, private, live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
+            agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), download: Cell::new(false), hidden: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None),
+            profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), cleaned: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), env: env.clone(),
         }));
         let me = Rc::downgrade(&v.0);
-        env.with(move |env| if let Some(v) = me.upgrade().map(View) { if let Err(e) = v.create(env, popup) { missing(&e) } });
+        env.with(move |env| if let Some(v) = me.upgrade().map(View) { if let Err(e) = v.create(env, popup, 0) { missing(&e) } });
         v
     }
-    fn create(&self, env: &ICoreWebView2Environment, popup: Option<Popup>) -> Result<()> {
+    fn create(&self, env: &ICoreWebView2Environment, popup: Option<Popup>, tries: u32) -> Result<()> {
         unsafe {
             let e10: ICoreWebView2Environment10 = env.cast()?;
             let o = e10.CreateCoreWebView2ControllerOptions()?;
@@ -170,12 +208,22 @@ impl View {
             let (me, env) = (Rc::downgrade(&self.0), env.clone());
             e10.CreateCoreWebView2ControllerWithOptions(self.0.slot, &o, &CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |r, ctl| {
                 let (v, ctl) = match (r, me.upgrade().map(View), ctl) {
-                    (Err(e), Some(v), _) => { if !v.0.closed.get() { eprintln!("hush: page: {e}") } return Ok(()) }
+                    (Err(_), Some(v), _) if v.0.closed.get() => return Ok(()),
+                    // The engine of the old way is still leaving. It never lends its own connections: other settings are refused.
+                    (Err(e), Some(_), _) if busy(&e) && popup.is_none() && tries < TRIES => {
+                        later(0.25, move || if let Some(v) = me.upgrade().map(View).filter(|v| !v.0.closed.get()) { if let Err(e) = v.create(&env, None, tries + 1) { missing(&e) } });
+                        return Ok(());
+                    }
+                    (Err(e), Some(v), _) => {
+                        eprintln!("aphelion: page: {e}");
+                        if busy(&e) && let Some(w) = v.win() { w.shell.tell("Start Aphelion again", "The new connection is used once Aphelion has started again.") }
+                        return Ok(());
+                    }
                     (_, Some(v), Some(c)) if !v.0.closed.get() => (v, c),
                     (_, _, c) => { if let Some(c) = c { let _ = c.Close(); } return Ok(()) }
                 };
                 let live = Live { web: ctl.CoreWebView2()?, ctl, env };
-                if let Err(e) = v.wire(&live) { eprintln!("hush: page setup: {e}") }
+                if let Err(e) = v.wire(&live) { eprintln!("aphelion: page setup: {e}") }
                 // Scripts first: nothing may load without them.
                 let me = Rc::downgrade(&v.0);
                 v.add_scripts(&live.web.clone(), move || {
@@ -190,7 +238,8 @@ impl View {
         }
     }
     fn win(&self) -> Option<Rc<Win>> { win_of(self.0.main) }
-    pub fn runs_in(&self, e: &Rc<Env>) -> bool { Rc::ptr_eq(&self.0._env, e) }
+    fn tor(&self) -> bool { self.0.env.route == Route::Tor }
+    pub fn runs_in(&self, e: &Rc<Env>) -> bool { Rc::ptr_eq(&self.0.env, e) }
     fn when(&self, f: impl FnOnce(&Live) + 'static) {
         let l = self.0.live.borrow().clone();
         match l { Some(l) => f(&l), None => if !self.0.closed.get() { self.0.queue.borrow_mut().push(Box::new(f)) } }
@@ -204,13 +253,13 @@ impl View {
             s.SetIsBuiltInErrorPageEnabled(false)?;
             if let Ok(s) = s.cast::<ICoreWebView2Settings3>() { s.SetAreBrowserAcceleratorKeysEnabled(false)? }
             if let Ok(s) = s.cast::<ICoreWebView2Settings4>() { s.SetIsPasswordAutosaveEnabled(false)?; s.SetIsGeneralAutofillEnabled(false)? }
-            // Microsoft's warning for dangerous sites sends addresses to Microsoft. Never from a private window.
-            if let Ok(s) = s.cast::<ICoreWebView2Settings8>() { s.SetIsReputationCheckingRequired(!self.0.private)? }
+            // Microsoft's warning for dangerous sites sends addresses to Microsoft. Never from a private window or through Tor.
+            if let Ok(s) = s.cast::<ICoreWebView2Settings8>() { s.SetIsReputationCheckingRequired(!self.0.private && !self.tor())? }
             if let Ok(p) = web.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()) { p.SetPreferredColorScheme(COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK)? }
             if cfg!(feature = "drive") { web.cast::<ICoreWebView2_8>()?.SetIsMuted(true)? }
 
             on!(self, web, add_NavigationStarting, NavigationStartingEventHandler, |v, a| { v.starting(&a) });
-            on!(self, web, add_FrameNavigationStarting, NavigationStartingEventHandler, |_v, a| { let u = text(|p| a.Uri(p)); if u.starts_with("hush:") || u.starts_with("file:") { a.SetCancel(true)? } });
+            on!(self, web, add_FrameNavigationStarting, NavigationStartingEventHandler, |_v, a| { let u = text(|p| a.Uri(p)); if u.starts_with("aphelion:") || u.starts_with("file:") { a.SetCancel(true)? } });
             on!(self, web, add_SourceChanged, SourceChangedEventHandler, |v| { v.moved_to() });
             on!(self, web, add_HistoryChanged, HistoryChangedEventHandler, |v| { v.moved_to() });
             on!(self, web, add_ContentLoading, ContentLoadingEventHandler, |v| {
@@ -251,14 +300,18 @@ impl View {
             on!(self, web, add_ProcessFailed, ProcessFailedEventHandler, |v, a| {
                 let kind = num(|p| a.ProcessFailedKind(p));
                 if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED { v.reload() }
-                if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED { later(0.1, move || if let Some(w) = v.win() { super::revive(&w, &v) }) }
+                if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED && !v.0.closed.get() { later(0.1, move || if let Some(w) = v.win() { ways::revive(&w, &v) }) }
             });
             on!(self, web, add_WebResourceRequested, WebResourceRequestedEventHandler, |v, a| { v.requested(&a)? });
             let w22: ICoreWebView2_22 = web.cast()?;
-            w22.AddWebResourceRequestedFilterWithRequestSourceKinds(w!("hush://*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)?;
+            w22.AddWebResourceRequestedFilterWithRequestSourceKinds(w!("aphelion://*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)?;
             // The kinds ads and trackers come as. Everything else skips the check and loads at full speed.
             for k in [COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT] {
                 w22.AddWebResourceRequestedFilterWithRequestSourceKinds(w!("http*"), k, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)?;
+            }
+            // And every kind of request to your own network. These are only looked at; `requested` decides.
+            for p in ["localhost", "*.localhost", "*.local", "*.lan", "*.home", "*.internal", "*.home.arpa", "0.*", "10.*", "127.*", "169.254.*", "172.*", "192.168.*", "100.*", "[*"] {
+                w22.AddWebResourceRequestedFilterWithRequestSourceKinds(&hstr(&format!("http*://{p}{}", if p.ends_with('*') { "" } else { "*" })), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)?;
             }
             if let Ok(f) = web.cast::<ICoreWebView2_28>().and_then(|w| w.Find()) {
                 on!(self, f, add_MatchCountChanged, FindMatchCountChangedEventHandler, |v| { v.counted() });
@@ -282,7 +335,9 @@ impl View {
     fn add_scripts(&self, web: &ICoreWebView2, done: impl FnOnce() + 'static) {
         let n = self.0.round.get() + 1;
         self.0.round.set(n);
-        let mut js = format!("{}\n;{}\n;{}", pages::own_js(self.0.private), pages::page_js(self.0.private && self.win().is_some_and(|w| w.tor.get())), EXTRA_JS.replace("%POST%", super::POST_JS));
+        let signal = signal_js();
+        let mut js = format!("{}\n;{}\n;{}\n;{}\n;{signal}", pages::own_js(self.0.private), pages::page_js(self.tor()), if self.0.env.route == Route::Lookups { lookup::GUARD_JS } else { "" }, EXTRA_JS.replace("%POST%", super::POST_JS));
+        *self.0.signal.borrow_mut() = signal;
         if self.0.agent.get() { js += &format!("\n;if(top===window){{{}}}", pages::agent_js()) }
         unsafe {
             for id in self.0.scripts.take() { let _ = web.RemoveScriptToExecuteOnDocumentCreated(&hstr(&id)); }
@@ -301,7 +356,7 @@ impl View {
     pub fn agent(&self, on: bool) {
         if self.0.agent.replace(on) == on { return }
         self.scripts();
-        if on { self.run(&pages::agent_js(), false) } else { self.run("window.__hushdev&&__hushdev({c:'off'})", false) }
+        if on { self.run(&pages::agent_js(), false) } else { self.run("window.__apheliondev&&__apheliondev({c:'off'})", false) }
     }
     pub fn run(&self, js: &str, own: bool) { self.js(js, own, |_| {}) }
     /// Runs a script and gives its value, or what went wrong.
@@ -328,8 +383,9 @@ impl View {
         self.when(move |l| unsafe {
             // Asked for something else before the engine was up.
             if *v.0.asked.borrow() != url { return }
-            if let Some(why) = v.0.shut.filter(|_| url.starts_with("http")) { return v.failed(&url, why) }
-            if l.web.Navigate(&hstr(&url)).is_err() { v.failed(&url, "Hush can’t open this address.") }
+            let go = { let (v, web) = (v.clone(), l.web.clone()); move || if web.Navigate(&hstr(&url)).is_err() { v.failed(&url, "Aphelion can’t open this address.") } };
+            // Where the signal isn't sent has changed, and scripts have to be there before the page.
+            if *v.0.signal.borrow() != signal_js() { v.add_scripts(&l.web, go) } else { go() }
         })
     }
     pub fn restore(&self, _saved: Saved, url: &str) { self.load(url) }
@@ -363,7 +419,7 @@ impl View {
             let _ = l.web.Reload();
         })
     }
-    /// The engine's own developer tools, for breakpoints and everything else Hush's tools don't do.
+    /// The engine's own developer tools, for breakpoints and everything else Aphelion's tools don't do.
     pub fn engine_tools(&self) { self.when(|l| unsafe { let _ = l.web.OpenDevToolsWindow(); }) }
     pub fn print(&self, _shell: &Shell) { self.when(|l| unsafe { if let Ok(w) = l.web.cast::<ICoreWebView2_16>() { let _ = w.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER); } }) }
 
@@ -387,7 +443,7 @@ impl View {
         later(0.0, move || if let Some(w) = v.win() { w.on_found(&v, Some(at), all) });
     }
     /// The page's own video, in the system's small window. Browsers only allow that after a click, and
-    /// this goes in as one, because it was: on Hush's own button.
+    /// this goes in as one, because it was: on Aphelion's own button.
     pub fn pop_out(&self, want: Option<bool>) {
         let ask = hstr(&json!({"expression": pages::pop_js(want), "userGesture": true}).to_string());
         self.when(move |l| unsafe { let _ = l.web.CallDevToolsProtocolMethod(w!("Runtime.evaluate"), &ask, &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())))); })
@@ -463,8 +519,8 @@ impl View {
         let (n, d, p) = (hstr(name), hstr(domain), hstr(path));
         self.when(move |l| unsafe { if let Ok(m) = l.web.cast::<ICoreWebView2_2>().and_then(|w| w.CookieManager()) { let _ = m.DeleteCookiesWithDomainAndPath(&n, &d, &p); } })
     }
-    pub fn wipe(&self) {
-        self.when(|l| unsafe { if let Ok(p) = l.web.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile2>()) { let _ = p.ClearBrowsingDataAll(&ClearBrowsingDataCompletedHandler::create(Box::new(|_| Ok(())))); } })
+    pub fn wipe(&self, done: impl FnOnce() + 'static) {
+        self.when(|l| unsafe { if let Ok(p) = l.web.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile2>()) { let _ = p.ClearBrowsingDataAll(&ClearBrowsingDataCompletedHandler::create(Box::new(|_| { done(); Ok(()) }))); } })
     }
 
     // ── what the engine reports ──
@@ -473,27 +529,47 @@ impl View {
         unsafe {
             let raw = text(|p| a.Uri(p));
             let url = tidy(raw.clone());
-            if self.0.shut.is_some() && url.starts_with("http") { let _ = a.SetCancel(true); return }
             let Some(w) = self.win() else { return };
             let now = self.url();
-            if url.starts_with("hush:") || url.starts_with("file:") {
-                // Only Hush itself (the address bar and its own pages) may open hush:// or local files.
-                let kind = a.cast::<ICoreWebView2NavigationStartingEventArgs3>().map(|a| num(|p| a.NavigationKind(p))).unwrap_or_default();
-                let mine = now.is_empty() || now == "about:blank" || now.starts_with("hush:") || *self.0.asked.borrow() == url || kind != COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT;
+            let kind = a.cast::<ICoreWebView2NavigationStartingEventArgs3>().map(|a| num(|p| a.NavigationKind(p))).unwrap_or_default();
+            if url.starts_with("aphelion:") || url.starts_with("file:") {
+                // Only Aphelion itself (the address bar and its own pages) may open aphelion:// or local files.
+                let mine = now.is_empty() || now == "about:blank" || now.starts_with("aphelion:") || *self.0.asked.borrow() == url || kind != COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT;
                 if !mine { let _ = a.SetCancel(true); return }
             } else if w.dev_of(self).is_some() {
                 // The tools' own pane never turns into a website.
                 let _ = a.SetCancel(true);
                 later(0.0, move || drop(w.new_tab(&url, true)));
                 return;
+            } else if url.starts_with("http") && kind == COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT && !sends(a) {
+                // A click on a link to a site that has a profile of its own. Redirects and what a page does by itself stay in this one.
+                let clicked = flag(|p| a.IsUserInitiated(p)) && !flag(|p| a.IsRedirected(p)) && *self.0.asked.borrow() != url && now.starts_with("http");
+                if clicked && !w.private && crate::profile::of(&host(&url)).is_some_and(|p| p != self.0.profile) {
+                    let _ = a.SetCancel(true);
+                    let v = self.clone();
+                    later(0.0, move || if let Some(t) = w.tab_of(&v) { w.reroute(&t, &url); });
+                    return;
+                }
+                // Codes that only follow you around are taken out before anything is sent.
+                if app::pref_on("clean") && app::fix(&host(&url)) == 0 && let Some(plain) = net::clean(&url) && *self.0.cleaned.borrow() != plain {
+                    *self.0.cleaned.borrow_mut() = plain.clone();
+                    let _ = a.SetCancel(true);
+                    let v = self.clone();
+                    later(0.0, move || if !v.0.closed.get() { v.load(&plain) });
+                    return;
+                }
             }
+            if url.starts_with("http") { net::opened(&url::Url::parse(&url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default()) }
+            self.0.wants_home.set(false);
+            self.0.send.set(app::pref_on("signal") && app::fix(&host(&url)) == 0);
+            self.0.stopped.borrow_mut().clear();
             self.0.nav.set(num(|p| a.NavigationId(p)));
             self.0.asked.borrow_mut().clear();
             self.0.download.set(false);
             self.0.open.set(app::site_open(&host(&url)));
-            // Dark behind Hush's own pages so nothing flashes; white is what websites expect.
+            // Dark behind Aphelion's own pages so nothing flashes; white is what websites expect.
             if let Some(c) = self.0.live.borrow().as_ref().and_then(|l| l.ctl.cast::<ICoreWebView2Controller2>().ok()) {
-                let _ = c.SetDefaultBackgroundColor(if url.starts_with("hush:") { COREWEBVIEW2_COLOR { A: 255, R: 9, G: 10, B: 13 } } else { COREWEBVIEW2_COLOR { A: 255, R: 255, G: 255, B: 255 } });
+                let _ = c.SetDefaultBackgroundColor(if url.starts_with("aphelion:") { COREWEBVIEW2_COLOR { A: 255, R: 9, G: 10, B: 13 } } else { COREWEBVIEW2_COLOR { A: 255, R: 255, G: 255, B: 255 } });
             }
             *self.0.heading.borrow_mut() = raw.split('#').next().unwrap_or("").into();
             w.on_loading(self, true, 0.15);
@@ -515,6 +591,8 @@ impl View {
         if ok || code != 0 {
             thread_local!(static FIRST: Cell<bool> = const { Cell::new(true) });
             if FIRST.with(|f| f.replace(false)) { super::mark("first page") }
+            // Kept for the way back to an address with codes: only a site that puts them back at once is left alone.
+            self.0.cleaned.borrow_mut().clear();
             return w.on_finish(self);
         }
         if self.0.download.get() || why == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED { return }
@@ -524,12 +602,17 @@ impl View {
             COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT => "The site took too long to answer.",
             COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT | COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE => "The site isn’t answering.",
             COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED | COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET => "The connection was cut.",
-            COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID => "The connection to this site isn’t secure, so Hush didn’t open it.",
+            COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID => "The connection to this site isn’t secure, so Aphelion didn’t open it.",
             _ => "The page couldn’t be loaded.",
         };
+        let to = self.0.heading.borrow().clone();
+        let real = url::Url::parse(&to).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
+        let known = if self.0.env.route == Route::Lookups { lookup::why(&real) } else { None };
+        if known == Some(lookup::Why::Local) { self.ask_local() }
+        let why = match self.0.env.route { Route::Normal => None, Route::Lookups => known.map(|k| k.text()), Route::Tor => crate::tor::why().map(String::from) }.unwrap_or_else(|| why.into());
         // Going somewhere else cuts off the page before it. That isn't an error, and its message would land on the new page.
-        let (id, to, v) = (unsafe { num::<u64>(|p| a.NavigationId(p)) }, self.0.heading.borrow().clone(), self.clone());
-        later(0.12, move || if v.0.nav.get() == id && !v.0.closed.get() { v.failed(&to, why) });
+        let (id, to, v) = (unsafe { num::<u64>(|p| a.NavigationId(p)) }, to, self.clone());
+        later(0.12, move || if v.0.nav.get() == id && !v.0.closed.get() { v.failed(&to, &why) });
     }
     fn failed(&self, url: &str, why: &str) {
         self.run(&format!("document.open();document.write({});document.close()", Value::from(pages::error(url, why))), false);
@@ -552,8 +635,10 @@ impl View {
                 ("pc", "tint") if main => w.on_tint(&v, hex(&m.v)),
                 ("pc", "names") if main => v.hide_more(&m.v),
                 // Counted where they are blocked, which is exact.
-                ("hushwatch", "failed") => {}
-                (c, act) => w.on_message(&v, from.starts_with("hush://"), main, &host(&from), c, act, &m.v),
+                ("aphelionwatch", "failed") => {}
+                // What was stopped got an answer from Aphelion itself, so the page saw that as well.
+                ("aphelionwatch", "seen") => m.v.split(' ').take(200).filter(|u| !v.0.stopped.borrow().contains(&host(u))).for_each(|u| w.seen(&v, u, false)),
+                (c, act) => w.on_message(&v, from.starts_with("aphelion://"), main, &host(&from), c, act, &m.v),
             }
         });
     }
@@ -563,27 +648,31 @@ impl View {
             let url = text(|p| a.Uri(p));
             a.SetHandled(true)?;
             // Windows nobody clicked for stay closed.
-            if !flag(|p| a.IsUserInitiated(p)) || url.starts_with("hush:") || url.starts_with("file:") { return Ok(()) }
+            if !flag(|p| a.IsUserInitiated(p)) || url.starts_with("aphelion:") || url.starts_with("file:") { return Ok(()) }
             let Some(w) = self.win() else { return Ok(()) };
             let (ctrl, shift) = (GetKeyState(VK_CONTROL.0 as i32) < 0, GetKeyState(VK_SHIFT.0 as i32) < 0);
             let behind = ctrl || w.shell.middle.take().is_some_and(|t| t.elapsed().as_millis() < 1500);
-            if behind || self.url().starts_with("hush:") {
+            if behind || self.url().starts_with("aphelion:") {
                 later(0.0, move || drop(w.new_tab(&url, !behind || shift)));
                 return Ok(());
             }
-            let p = Popup { wait: a.GetDeferral()?, args: a };
-            later(0.0, move || { w.popup(&url, |shell| View::make(shell, false, &crate::profile::Profile::everyday(), Some(p))); });
+            let (p, from) = (Popup { wait: a.GetDeferral()?, args: a, env: self.0.env.clone() }, crate::profile::get(self.0.profile));
+            later(0.0, move || {
+                let v = w.popup(&url, |shell| View::make(shell, w.tor.get(), &from, Some(p)));
+                // It stays with the page that opened it, also when another tab was in front.
+                if let Some(t) = w.tab_of(&v) { t.profile.set(from.id) }
+            });
             Ok(())
         }
     }
 
-    /// Camera and microphone: Hush asks once per site and remembers.
+    /// Camera and microphone: Aphelion asks once per site and remembers.
     fn permission(&self, a: ICoreWebView2PermissionRequestedEventArgs) -> Result<()> {
         unsafe {
             let kind = match num(|p| a.PermissionKind(p)) {
                 COREWEBVIEW2_PERMISSION_KIND_CAMERA => "camera",
                 COREWEBVIEW2_PERMISSION_KIND_MICROPHONE => "microphone",
-                // Hush has its own notifications, and a hidden location stays hidden.
+                // Aphelion has its own notifications, and a hidden location stays hidden.
                 COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS => return a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY),
                 COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION if self.0.private => return a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY),
                 _ => return Ok(()),
@@ -626,7 +715,9 @@ impl View {
     fn download_to(&self, a: &ICoreWebView2DownloadStartingEventArgs, op: ICoreWebView2DownloadOperation, path: &str) -> Result<()> {
         unsafe {
             a.SetResultFilePath(&hstr(path))?;
-            let id = app::download_started(self.0.private, path, &text(|p| op.Uri(p)));
+            let from = text(|p| op.Uri(p));
+            let id = app::download_started(self.0.private, path, &from);
+            super::came_by(id, path, &from, self.0.private, (self.0.profile, self.tor()));
             let o = op.clone();
             let mut last = std::time::Instant::now();
             op.add_BytesReceivedChanged(&BytesReceivedChangedEventHandler::create(Box::new(move |_, _| {
@@ -653,14 +744,14 @@ impl View {
         }
     }
 
-    // ── blocking and Hush's own pages ──
+    // ── blocking and Aphelion's own pages ──
 
     fn requested(&self, a: &ICoreWebView2WebResourceRequestedEventArgs) -> Result<()> {
         unsafe {
             let url = text(|p| a.Request().and_then(|r| r.Uri(p)));
-            if let Some(name) = url.strip_prefix("hush://") {
-                // Only when Hush itself is on screen, never inside a website.
-                if !self.0.heading.borrow().starts_with("hush:") { return Ok(()) }
+            if let Some(name) = url.strip_prefix("aphelion://") {
+                // Only when Aphelion itself is on screen, never inside a website.
+                if !self.0.heading.borrow().starts_with("aphelion:") { return Ok(()) }
                 let name = name.split(['?', '#']).next().unwrap_or("").trim_end_matches('/').to_string();
                 let Some(w) = self.win() else { return Ok(()) };
                 let private = w.private && name != "dev";
@@ -676,36 +767,77 @@ impl View {
                 let r = l.CreateWebResourceResponse(SHCreateMemStream(Some(body.as_bytes())).as_ref(), code, if code == 200 { w!("OK") } else { w!("Not Found") }, w!("Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store"))?;
                 return a.SetResponse(&r);
             }
-            if self.0.open.get() { return Ok(()) }
-            let kind = match num(|p| a.ResourceContext(p)) {
+            let page = self.0.heading.borrow().clone();
+            let (own, there) = (host(&page), host(&url));
+            let what = num(|p| a.ResourceContext(p));
+            let main = what == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && url.split('#').next() == Some(&*page);
+            // Sites have to ask before they reach your router, your printer or this computer.
+            if !main && page.starts_with("http") && net::is_local(&there) && !net::is_local(&own) && app::pref_on("local") && self.win().and_then(|w| w.may(&own, net::LOCAL)) != Some(true) {
+                self.block(a, &url)?;
+                let v = self.clone();
+                later(0.0, move || v.ask_local());
+                return Ok(());
+            }
+            if self.0.send.get() { if let Ok(h) = a.Request().and_then(|r| r.Headers()) { let _ = h.SetHeader(w!("Sec-GPC"), w!("1")); } }
+            if self.0.open.get() || main { return Ok(()) }
+            let kind = match what {
                 COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT => "script",
                 COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE => "image",
                 COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST | COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH => "xmlhttprequest",
                 COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING => "ping",
-                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT => { if url.split('#').next() == Some(&*self.0.heading.borrow()) { return Ok(()) } "subdocument" }
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT => "subdocument",
                 _ => "other",
             };
-            if !super::blocked(&url, &self.0.heading.borrow(), kind, self.0.private) { return Ok(()) }
-            let Some(l) = self.env() else { return Ok(()) };
-            a.SetResponse(&l.CreateWebResourceResponse(None, 403, w!("Blocked by Hush"), w!(""))?)
+            if super::blocked(&url, &page, kind, self.0.private) { self.block(a, &url)? }
+            Ok(())
         }
     }
-    fn env(&self) -> Option<ICoreWebView2Environment> { self.0._env.made.borrow().clone() }
+    /// Answers in place of the site, and writes it down for the report. Handed over together, so a busy page costs next to nothing.
+    fn block(&self, a: &ICoreWebView2WebResourceRequestedEventArgs, url: &str) -> Result<()> {
+        self.0.stopped.borrow_mut().insert(host(url));
+        let first = { let mut l = self.0.stops.borrow_mut(); if l.len() < 2000 { l.push(url.into()) } l.len() == 1 };
+        if first { let v = self.clone(); later(0.3, move || { let all = v.0.stops.take(); if let Some(w) = v.win() { for u in all { w.seen(&v, &u, true) } } }) }
+        let Some(l) = self.env() else { return Ok(()) };
+        unsafe { a.SetResponse(&l.CreateWebResourceResponse(None, 403, w!("Blocked by Aphelion"), w!(""))?) }
+    }
+    /// The page wants something on your own network. Asks once, and opens the page again when it may.
+    fn ask_local(&self) {
+        let Some(w) = self.win() else { return };
+        if self.0.wants_home.replace(true) { return }
+        let Some(t) = w.tab_of(self) else { return };
+        let site = host(&self.0.heading.borrow());
+        let (win, id, home) = (Rc::downgrade(&w), t.id, site.clone());
+        w.permission(Some(id), &site, net::LOCAL, Box::new(move |yes| if let Some(t) = win.upgrade().filter(|_| yes).and_then(|w| w.tab(id)) {
+            net::let_home(&home);
+            // Only when you are still there.
+            let url = t.url.borrow().clone();
+            if crate::store::host_of(&url) == home { if let Some(v) = t.view.borrow().clone() { v.load(&url) } }
+        }));
+    }
+    fn env(&self) -> Option<ICoreWebView2Environment> { self.0.env.made.borrow().clone() }
 
     /// Hides the boxes ads would have been in.
     fn hide_ads(&self) {
         let url = self.0.heading.borrow().clone();
-        if self.0.open.get() || !url.starts_with("http") { return }
+        if self.0.open.get() || !url.starts_with("http") || app::fix(&host(&url)) > 0 { return }
         let Some(r) = super::engine(|e| e.url_cosmetic_resources(&url)) else { return };
         let css = css(r.hide_selectors.iter());
         *self.0.hidden.borrow_mut() = r.exceptions;
-        self.run(&format!("window.__hushhide&&__hushhide({},{})", Value::from(css), !r.generichide), false);
+        self.run(&format!("window.__aphelionhide&&__aphelionhide({},{})", Value::from(css), !r.generichide), false);
     }
     fn hide_more(&self, names: &str) {
         let Ok((classes, ids)) = serde_json::from_str::<(Vec<String>, Vec<String>)>(names) else { return };
         let more = super::engine(|e| e.hidden_class_id_selectors(classes, ids, &self.0.hidden.borrow())).unwrap_or_default();
-        if !more.is_empty() { self.run(&format!("__hushhide({},false)", Value::from(css(more.iter()))), false) }
+        if !more.is_empty() { self.run(&format!("__aphelionhide({},false)", Value::from(css(more.iter()))), false) }
     }
+}
+/// The page is sent something, like a form, so opening it again would lose that.
+fn sends(a: &ICoreWebView2NavigationStartingEventArgs) -> bool { unsafe { a.RequestHeaders() }.is_ok_and(|h| flag(|p| unsafe { h.Contains(w!("Content-Type"), p) })) }
+/// The Global Privacy Control signal for scripts. Requests carry it as well. Not on sites where "Fix this page" was used.
+fn signal_js() -> String {
+    if !app::pref_on("signal") { return String::new() }
+    let not: Vec<String> = app::with(|a| a.store.borrow().fixes()).unwrap_or_default().into_iter().filter(|f| f.1 > 0).map(|f| f.0).collect();
+    format!("(()=>{{if(!{}.includes(location.hostname.replace(/^www\\./,'')))try{{Object.defineProperty(Navigator.prototype,'globalPrivacyControl',{{get:()=>true,enumerable:true,configurable:true}})}}catch{{}}}})()", Value::from(not))
 }
 /// One rule each, so a selector the engine doesn't know can't take the others down with it.
 fn css<'a>(s: impl Iterator<Item = &'a String>) -> String { s.map(|s| format!("{s}{{display:none!important}}\n")).collect() }
@@ -717,7 +849,7 @@ fn hex(c: &str) -> Option<crate::ui::Rgb> {
 fn broke(why: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON) -> &'static str {
     match why {
         COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_NO_SPACE => "The disk is full",
-        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_ACCESS_DENIED => "Hush can’t write in this folder",
+        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_ACCESS_DENIED => "Aphelion can’t write in this folder",
         COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_MALICIOUS | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_BLOCKED_BY_POLICY | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_SECURITY_CHECK_FAILED => "Windows says it is unsafe",
         COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_FORBIDDEN | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_UNAUTHORIZED => "The site doesn’t allow it",
         COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_NO_RANGE | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_BAD_CONTENT | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_UNEXPECTED_RESPONSE => "The site stopped the download",

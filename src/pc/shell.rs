@@ -43,11 +43,12 @@ pub struct Shell {
     tips: HWND,
     floats: [Panel; FLOATS.len()],
     pub private: bool,
-    pub env: RefCell<Rc<Env>>,
+    /// A private window has an engine of its own. The others use their profiles'.
+    pub env: RefCell<Option<Rc<Env>>>,
     win: OnceCell<Weak<Win>>,
     text: RefCell<String>,
     typing: Cell<bool>,
-    /// Hush itself is changing the text, nobody is typing.
+    /// Aphelion itself is changing the text, nobody is typing.
     quiet: Cell<bool>,
     field: Cell<COLORREF>,
     brush: Cell<HBRUSH>,
@@ -76,13 +77,13 @@ fn class(name: PCWSTR, f: WNDPROC, double: bool) {
     }
 }
 pub fn classes() {
-    class(w!("HushMain"), Some(main_proc), false);
-    class(w!("HushBar"), Some(bar_proc), true);
-    class(w!("HushStage"), Some(stage_proc), false);
-    class(w!("HushPanel"), Some(panel_proc), false);
-    class(w!("HushFind"), Some(find_proc), false);
-    class(w!("HushCover"), Some(cover_proc), true);
-    class(w!("HushSlot"), Some(slot_proc), false);
+    class(w!("AphelionMain"), Some(main_proc), false);
+    class(w!("AphelionBar"), Some(bar_proc), true);
+    class(w!("AphelionStage"), Some(stage_proc), false);
+    class(w!("AphelionPanel"), Some(panel_proc), false);
+    class(w!("AphelionFind"), Some(find_proc), false);
+    class(w!("AphelionCover"), Some(cover_proc), true);
+    class(w!("AphelionSlot"), Some(slot_proc), false);
 }
 pub fn window(name: PCWSTR, title: &str, style: WINDOW_STYLE, ex: WINDOW_EX_STYLE, parent: Option<HWND>) -> HWND {
     unsafe { CreateWindowExW(ex, name, &hstr(title), style, CW_USEDEFAULT, 0, 10, 10, parent, None, Some(GetModuleHandleW(None).unwrap().into()), None).expect("window") }
@@ -101,22 +102,22 @@ fn edge(h: HWND) -> i32 { unsafe { let d = GetDpiForWindow(h); GetSystemMetricsF
 
 impl Shell {
     pub fn new(private: bool) -> Shell {
-        let hwnd = window(w!("HushMain"), if private { "Hush Private" } else { "Hush" }, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, WINDOW_EX_STYLE(0), None);
+        let hwnd = window(w!("AphelionMain"), if private { "Aphelion Private" } else { "Aphelion" }, WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, WINDOW_EX_STYLE(0), None);
         let child = WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
         let none = WINDOW_EX_STYLE(0);
-        let stage = window(w!("HushStage"), "", child, none, Some(hwnd));
-        let bar = window(w!("HushBar"), "", child, none, Some(hwnd));
-        let cover = window(w!("HushCover"), "", WS_CHILD | WS_CLIPSIBLINGS, none, Some(hwnd));
+        let stage = window(w!("AphelionStage"), "", child, none, Some(hwnd));
+        let bar = window(w!("AphelionBar"), "", child, none, Some(hwnd));
+        let cover = window(w!("AphelionCover"), "", WS_CHILD | WS_CLIPSIBLINGS, none, Some(hwnd));
         let edit_style = WS_CHILD | WINDOW_STYLE(ES_AUTOHSCROLL as u32);
         let edit = window(w!("EDIT"), "", edit_style, none, Some(bar));
-        let find = window(w!("HushFind"), "", WS_POPUP | WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, Some(hwnd));
+        let find = window(w!("AphelionFind"), "", WS_POPUP | WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, Some(hwnd));
         let find_edit = window(w!("EDIT"), "", edit_style | WS_VISIBLE, none, Some(find));
         let tips = window(TOOLTIPS_CLASSW, "", WS_POPUP | WINDOW_STYLE(TTS_ALWAYSTIP | TTS_NOPREFIX), WS_EX_TOPMOST, Some(hwnd));
         dwm(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
         dwm(find, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0 as u32);
         let s = Shell {
             hwnd, bar, stage, edit, find, find_edit, cover, tips, floats: FLOATS.map(|f| Panel::new(f, hwnd)), private,
-            env: RefCell::new(if private { Env::new(true, None) } else { super::shared_env() }), win: OnceCell::new(), text: RefCell::default(), typing: Cell::new(false), quiet: Cell::new(false),
+            env: RefCell::new(private.then(|| super::ways::private(false))), win: OnceCell::new(), text: RefCell::default(), typing: Cell::new(false), quiet: Cell::new(false),
             field: Cell::new(COLORREF(0xffffffff)), brush: Cell::default(), font: Cell::default(), grips: Default::default(), dragging: Cell::new(None), hot: Cell::new(None), hint: RefCell::default(), full: Cell::new(None), zoomed: Cell::new(false), leaving: Cell::new(false),
             caption: RefCell::default(), escapes: Cell::new((0, None)), middle: Cell::new(None),
         };
@@ -353,7 +354,7 @@ impl Shell {
     }
     /// What can be used on a panel right now.
     pub fn spots(&self, f: Float) -> Vec<Spot> { self.at(f).hits.borrow().clone() }
-    /// From the page to Hush, which then hears every key.
+    /// From the page to Aphelion, which then hears every key.
     pub fn take_keys(&self) { unsafe { let _ = SetFocus(Some(self.hwnd)); } }
     /// The mouse is on it.
     pub fn over(&self, f: Float) -> bool { self.at(f).on.get() && self.at(f).over.get().is_some() }
@@ -444,7 +445,7 @@ impl Shell {
     fn dialog(&self, title: &str, text: &str, yes: Option<&str>) -> bool {
         let (t, b, y) = (hstr(title), hstr(text), hstr(yes.unwrap_or("")));
         let buttons = [TASKDIALOG_BUTTON { nButtonID: 100, pszButtonText: PCWSTR(y.as_ptr()) }];
-        let mut c = TASKDIALOGCONFIG { cbSize: size_of::<TASKDIALOGCONFIG>() as u32, hwndParent: self.hwnd, dwFlags: TDF_POSITION_RELATIVE_TO_WINDOW | TDF_ALLOW_DIALOG_CANCELLATION, dwCommonButtons: if yes.is_some() { TDCBF_CANCEL_BUTTON } else { TDCBF_OK_BUTTON }, pszWindowTitle: w!("Hush"), pszMainInstruction: PCWSTR(t.as_ptr()), pszContent: PCWSTR(b.as_ptr()), ..Default::default() };
+        let mut c = TASKDIALOGCONFIG { cbSize: size_of::<TASKDIALOGCONFIG>() as u32, hwndParent: self.hwnd, dwFlags: TDF_POSITION_RELATIVE_TO_WINDOW | TDF_ALLOW_DIALOG_CANCELLATION, dwCommonButtons: if yes.is_some() { TDCBF_CANCEL_BUTTON } else { TDCBF_OK_BUTTON }, pszWindowTitle: w!("Aphelion"), pszMainInstruction: PCWSTR(t.as_ptr()), pszContent: PCWSTR(b.as_ptr()), ..Default::default() };
         if yes.is_some() { c.cButtons = 1; c.pButtons = buttons.as_ptr(); c.nDefaultButton = 100 }
         let mut n = 0;
         unsafe { TaskDialogIndirect(&c, Some(&mut n), None, None) }.is_ok() && n == 100
@@ -475,8 +476,8 @@ impl Shell {
     pub fn view(&self, tor: bool, profile: &crate::profile::Profile) -> View { View::make(self, tor, profile, None) }
     /// Starts over with an empty private data store, through Tor or not.
     pub fn fresh_data(&self, tor: bool) -> Result<(), String> {
-        let door = if tor { Some(crate::tor::door().ok_or("Tor couldn’t start.")?) } else { None };
-        *self.env.borrow_mut() = Env::new(true, door);
+        if tor && crate::tor::proxy().is_none() { return Err("Tor couldn’t start.".into()) }
+        *self.env.borrow_mut() = Some(super::ways::private(tor));
         Ok(())
     }
 
@@ -527,7 +528,7 @@ fn path_of(i: &IShellItem) -> Option<String> {
 struct Panel { hwnd: HWND, owner: HWND, kind: Float, on: Cell<bool>, at: Cell<R>, over: Cell<Option<(f64, f64)>>, held: Cell<Option<(usize, usize)>>, shown: Cell<f64>, last: Cell<Option<Instant>>, picture: RefCell<Option<Canvas>>, hits: RefCell<Vec<Spot>> }
 impl Panel {
     fn new(kind: Float, owner: HWND) -> Panel {
-        Panel { hwnd: window(w!("HushPanel"), "", WS_POPUP, WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, Some(owner)), owner, kind, on: Cell::new(false), at: Cell::default(), over: Cell::new(None), held: Cell::new(None), shown: Cell::new(0.0), last: Cell::new(None), picture: RefCell::default(), hits: RefCell::default() }
+        Panel { hwnd: window(w!("AphelionPanel"), "", WS_POPUP, WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, Some(owner)), owner, kind, on: Cell::new(false), at: Cell::default(), over: Cell::new(None), held: Cell::new(None), shown: Cell::new(0.0), last: Cell::new(None), picture: RefCell::default(), hits: RefCell::default() }
     }
     fn scale(&self) -> f64 { unsafe { GetDpiForWindow(self.owner) as f64 / 96.0 } }
     fn show(&self, w: &Win, on: bool) {
@@ -615,7 +616,7 @@ const DONE: LRESULT = LRESULT(0);
 unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         let next = || DefWindowProcW(h, m, wp, lp);
-        // The page area reaches all the way up: Hush draws the title bar itself.
+        // The page area reaches all the way up: Aphelion draws the title bar itself.
         if m == WM_NCCALCSIZE && wp.0 != 0 {
             let p = &mut *(lp.0 as *mut NCCALCSIZE_PARAMS);
             let top = p.rgrc[0].top;
@@ -677,7 +678,7 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             WM_ENDSESSION if wp.0 != 0 => app::save(),
             WM_CLOSE => {
-                if app::windows().len() == 1 && super::downloading() && !s.ask("Stop the download?", "A download is still running. It stops if you close Hush.", "Close anyway") { return DONE }
+                if app::windows().len() == 1 && super::downloading() && !s.ask("Stop the download?", "A download is still running. It stops if you close Aphelion.", "Close anyway") { return DONE }
                 s.remember_place();
                 // Its engine goes away with it, and what it was still getting as well.
                 if s.private { super::stop_downloads_of(h) }

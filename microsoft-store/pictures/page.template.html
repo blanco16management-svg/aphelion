@@ -1,0 +1,34 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Aphelion in the Microsoft Store</title>
+<!-- Made by pictures/make.mjs from texts.md and page.template.html. -->
+<style>
+@font-face{font-family:Inter;src:url(../fonts/InterVariable.ttf);font-weight:100 900}
+*{box-sizing:border-box;margin:0}html{background:#08090a;color:#d0d6e0;font:17px/1.65 Inter,sans-serif;-webkit-font-smoothing:antialiased;scroll-behavior:smooth}
+h1,h2,h3,b{color:#f7f8f8}h1{font-size:clamp(56px,9vw,120px);line-height:1;letter-spacing:-.05em;font-weight:600}h2{font-size:clamp(30px,4vw,48px);letter-spacing:-.035em;line-height:1.1;font-weight:600;text-align:center}
+a{color:#f7f8f8;text-underline-offset:3px}button,.go{font:500 15px Inter;color:#08090a;background:#e6e6e6;border:0;border-radius:99px;padding:10px 20px;cursor:pointer;text-decoration:none;white-space:nowrap}button:hover,.go:hover{background:#fff}:focus-visible{outline:2px solid #f7f8f8;outline-offset:3px}
+header{position:relative;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;text-align:center;padding:0 24px 9vh;background:url(pictures/hero.png) 50% 38%/cover;isolation:isolate}
+header:after{content:"";position:absolute;inset:35% 0 0;z-index:-1;background:linear-gradient(#08090a00,#08090ad9 55%,#08090a)}
+header p{max-width:600px;margin:22px 0 30px;font-size:19px;line-height:1.55;text-wrap:balance}header small{margin-top:18px;color:#8a8f98;font-size:14px}
+.pan{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;margin-top:12vh;scrollbar-width:none}.pan::-webkit-scrollbar{display:none}.pan figure{flex:0 0 min(100vw,150vh);scroll-snap-align:center}.pan img{display:block;width:100.1%}
+.under{display:flex;gap:18px;align-items:center;justify-content:center;padding:26px 24px 0;min-height:76px;text-align:center}.under span{min-width:min(560px,60vw);color:#f7f8f8}.under button{background:#17181a;color:#d0d6e0;padding:9px 15px}.under button:hover{background:#1e1f22}
+main{max-width:660px;margin:0 auto;padding:14vh 24px 0;text-align:center}main h3{font-size:22px;letter-spacing:-.02em;margin:54px 0 8px;font-weight:600}main .lead{font-size:21px;line-height:1.6;color:#f7f8f8;text-wrap:pretty}
+ul{list-style:none;padding:0;margin:40px 0 0;columns:2;column-gap:40px;text-align:left}li{break-inside:avoid;padding:7px 0;font-size:16px;line-height:1.45}
+#paste{max-width:860px;margin:18vh auto 0;padding:0 24px 16vh}#paste>p{text-align:center;color:#8a8f98;margin:14px auto 0;max-width:560px}#paste h3{font-size:22px;letter-spacing:-.02em;margin:72px 0 14px;font-weight:600}
+.row{display:flex;gap:24px;align-items:flex-start;justify-content:space-between;padding:16px 0}.row>div{min-width:0;flex:1}.row small{display:block;color:#8a8f98;font-size:14px}.row button{font-size:14px;padding:7px 15px;background:#1e1f22;color:#f7f8f8}.row button:hover{background:#2a2b2f}.row button.ok{background:#e6e6e6;color:#08090a}.line{padding:5px 0;align-items:center;font-size:16px}.line span{color:#8a8f98;font-size:14px}
+pre{font:inherit;font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere;color:#8a8f98;max-height:150px;overflow:auto;margin-top:4px}
+@media(max-width:640px){ul{columns:1}.row{gap:14px}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+<header><h1>Aphelion</h1><p>{{short}}</p><a class=go href=#paste>Copy the texts</a><small>Free. For Windows 10 and 11.</small></header>
+<div class=pan id=pan tabindex=0 aria-label=Pictures>{{shots}}</div>
+<div class=under><button id=l aria-label="Previous picture">←</button><span id=cap aria-live=polite></span><button id=r aria-label="Next picture">→</button></div>
+<main>{{about}}<ul>{{features}}</ul></main>
+<section id=paste><h2>For Partner Center</h2><p>Press Copy, then paste into the field with the same name. The order is the same as in Partner Center.</p>
+<h3>Properties</h3>{{properties}}
+<h3>Store listing, texts</h3>{{listing}}
+<h3>Store listing, screenshots</h3>{{files}}
+<h3>Store listing, Store logos and art</h3>{{logos}}
+<h3>Submission options</h3>{{last}}</section>
+<script>
+const caps={{captions}},p=document.getElementById('pan'),c=document.getElementById('cap'),w=()=>p.firstElementChild.offsetWidth,at=()=>Math.min(caps.length-1,Math.round(p.scrollLeft/w())),say=()=>c.textContent=caps[at()];
+p.onscroll=say;say();for(const[i,d]of[['l',-1],['r',1]])document.getElementById(i).onclick=()=>p.scrollTo({left:((at()+d+caps.length)%caps.length)*w(),behavior:'smooth'});
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=async()=>{const old=b.textContent,t=b.dataset.t;try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement('textarea');a.value=t;document.body.append(a);a.select();document.execCommand('copy');a.remove()}b.textContent='Copied';b.classList.add('ok');setTimeout(()=>{b.textContent=old;b.classList.remove('ok')},1400)});
+</script></html>

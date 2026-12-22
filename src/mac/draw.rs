@@ -30,7 +30,7 @@ impl Icon {
     pub fn dark(&self) -> bool { self.1 }
 }
 
-/// Hush's own font. The system's if it can't be read.
+/// Aphelion's own font. The system's if it can't be read.
 pub fn font(size: f64, w: Weight) -> Retained<NSFont> {
     type Key = (u32, u32);
     thread_local! {

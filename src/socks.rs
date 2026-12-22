@@ -1,4 +1,4 @@
-//! The local side of every route: a SOCKS5 proxy only Hush's own web engine can use.
+//! The local side of every route: a SOCKS5 proxy only Aphelion's own web engine can use.
 //! What happens behind it, Tor or encrypted lookups, is up to whoever opens the door.
 use std::future::Future;
 use std::io::{Error, Result};
@@ -62,7 +62,7 @@ async fn word(s: &mut TcpStream) -> Result<String> { String::from_utf8(take(s).a
 pub async fn connection<S, F>(mut s: TcpStream, from: Who, reach: impl FnOnce(String, String, u16) -> F) -> Result<()>
 where S: AsyncRead + AsyncWrite + Unpin, F: Future<Output = Result<S>> {
     let first = s.read_u8().await?;
-    // Hush's own downloads on Windows speak the other proxy language.
+    // Aphelion's own downloads on Windows speak the other proxy language.
     if let (b'C', Who::Is(name)) = (first, &from) { return tunnel(s, name.clone(), reach).await }
     if first != 5 { return Err(bad()) }
     let methods = take(&mut s).await?;

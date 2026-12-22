@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Windows reads about Aphelion in the package for the Microsoft Store. pack.ps1 fills in the words between the @ signs. -->
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap2="http://schemas.microsoft.com/appx/manifest/uap/windows10/2"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap2 uap3 desktop rescap">
+  <Identity Name="@NAME@" Publisher="@PUBLISHER@" Version="@VERSION@" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>Aphelion</DisplayName>
+    <PublisherDisplayName>@PUBLISHERNAME@</PublisherDisplayName>
+    <Description>A fast, quiet browser that blocks ads and trackers.</Description>
+    <Logo>logos\StoreLogo.png</Logo>
+  </Properties>
+  <Resources><Resource Language="en-us" /></Resources>
+  <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" /></Dependencies>
+  <!-- Aphelion is an ordinary Windows program, not one made for the Store only. This is what those need. -->
+  <Capabilities><rescap:Capability Name="runFullTrust" /></Capabilities>
+  <Applications>
+    <Application Id="Aphelion" Executable="Aphelion.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Aphelion" Description="A fast, quiet browser that blocks ads and trackers." BackgroundColor="#08090A" Square150x150Logo="logos\Square150x150Logo.png" Square44x44Logo="logos\Square44x44Logo.png">
+        <uap:DefaultTile Square71x71Logo="logos\Square71x71Logo.png" Wide310x150Logo="logos\Wide310x150Logo.png" Square310x310Logo="logos\Square310x310Logo.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- Links and pages. With these Windows lists Aphelion as a browser that can be the default one. -->
+        <uap3:Extension Category="windows.protocol"><uap3:Protocol Name="http" Parameters="&quot;%1&quot;" /></uap3:Extension>
+        <uap3:Extension Category="windows.protocol"><uap3:Protocol Name="https" Parameters="&quot;%1&quot;" /></uap3:Extension>
+        <uap3:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="pages">
+            <uap:SupportedFileTypes>
+              <uap:FileType>.htm</uap:FileType>
+              <uap:FileType>.html</uap:FileType>
+              <uap:FileType>.xhtml</uap:FileType>
+              <uap:FileType>.svg</uap:FileType>
+              <uap:FileType>.pdf</uap:FileType>
+            </uap:SupportedFileTypes>
+            <uap2:SupportedVerbs><uap3:Verb Id="open" Parameters="&quot;%1&quot;">Open</uap3:Verb></uap2:SupportedVerbs>
+          </uap3:FileTypeAssociation>
+        </uap3:Extension>
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="Aphelion.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias><desktop:ExecutionAlias Alias="aphelion.exe" /></uap3:AppExecutionAlias>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+</Package>

@@ -1,5 +1,5 @@
 //! Filter lists → Apple's content rules, using Brave's parser. WebKit compiles the rules once and
-//! matches them inside the network process, so blocking costs Hush nothing while browsing.
+//! matches them inside the network process, so blocking costs Aphelion nothing while browsing.
 use adblock::content_blocking::CbType;
 use adblock::lists::{FilterSet, ParseOptions};
 use std::borrow::Cow;
@@ -59,7 +59,7 @@ pub fn version(text: &str) -> String {
     format!("{h:x}")
 }
 
-/// Domains that are blocked outright, for counting. WebKit doesn't report what it blocked, so Hush
+/// Domains that are blocked outright, for counting. WebKit doesn't report what it blocked, so Aphelion
 /// counts failed loads from these domains: a real number, but on the low side.
 pub fn hosts() -> HashSet<String> {
     let texts: Vec<_> = LISTS.iter().map(|l| text(l.0)).collect();

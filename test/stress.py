@@ -2,11 +2,11 @@
 import random, sys
 r = random.Random(int(sys.argv[1]))
 L = "http://127.0.0.1:8931"
-pages = [f"{L}/dev", f"{L}/loud", f"{L}/", f"{L}/bad", "hush://newtab", "hush://settings", "hush://history", "https://example.com/", "https://en.wikipedia.org/wiki/Silence", "nowhere.invalid"]
+pages = [f"{L}/dev", f"{L}/loud", f"{L}/", f"{L}/bad", "aphelion://newtab", "aphelion://settings", "aphelion://history", "https://example.com/", "https://en.wikipedia.org/wiki/Silence", "nowhere.invalid"]
 acts = [
     (9, lambda: f"bg {r.choice(pages)}"), (6, lambda: f"new {r.choice(pages)}"), (6, lambda: f"go {r.choice(pages)}"),
     (8, lambda: f"cmd {r.choice([17, 40, 41, 51, 52, 53, 54, 59])}"), (5, lambda: f"cmd {r.choice([10, 20, 21, 14, 15, 16])}"),
-    (3, lambda: "new hush://newtab\ncmd 5"), (2, lambda: "cmd 7"), (3, lambda: f"cmd {r.choice([22, 23, 31, 60, 30, 19])}"),
+    (3, lambda: "new aphelion://newtab\ncmd 5"), (2, lambda: "cmd 7"), (3, lambda: f"cmd {r.choice([22, 23, 31, 60, 30, 19])}"),
     (3, lambda: f"dev {r.choice(['elements', 'console', 'network'])}"), (2, lambda: "devjs send('dock');1"), (1, lambda: "devjs send('close');1"),
     (3, lambda: f"type {r.choice(['how', 'exam', 'wiki si', 'x'])}"), (2, lambda: "submit"), (3, lambda: "key 53"), (2, lambda: "cmd 11"), (2, lambda: "key 0 domain"),
     (5, lambda: f"hover {r.randint(20, 1000)} {r.choice([22, 59])}"), (4, lambda: f"click {r.randint(60, 900)} {r.choice([22, 59])}"),

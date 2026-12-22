@@ -16,29 +16,62 @@ jobs:
         run: |
           $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $iscc) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          & $iscc /Q app\hush.iss
-          New-Item -ItemType Directory -Force portable\Hush | Out-Null
-          Copy-Item target\release\hush.exe portable\Hush\Hush.exe; Copy-Item app\hush.png, LICENSE portable\Hush
-          Compress-Archive portable\Hush dist\Hush-Windows.zip
+          & $iscc /Q app\aphelion.iss
+          New-Item -ItemType Directory -Force portable\Aphelion | Out-Null
+          Copy-Item target\release\aphelion.exe portable\Aphelion\Aphelion.exe; Copy-Item app\aphelion.png, LICENSE portable\Aphelion
+          Compress-Archive portable\Aphelion dist\Aphelion-Windows.zip
           Get-ChildItem dist | Format-Table Name, Length
+      - name: Upgrade from Hush
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          # Aphelion was called Hush until 1.0. The last Hush people could download is open, is the default browser and is pinned.
+          gh release download v0.2.0 -R $env:GITHUB_REPOSITORY -p Hush-Setup.exe -D old
+          Start-Process old\Hush-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          $programs = "$env:LOCALAPPDATA\Programs"; $menu = [Environment]::GetFolderPath('Programs'); $classes = 'HKCU:\Software\Classes\HushURL'
+          $hush = Start-Process "$programs\Hush\Hush.exe" -PassThru; Start-Sleep 8
+          if (-not (Test-Path "$env:LOCALAPPDATA\Hush\hush.db")) { throw "Hush didn't make its data folder" }
+          Set-Content "$env:LOCALAPPDATA\Hush\mark.txt" 'mine'
+          New-Item "$classes\shell\open\command" -Force -Value "`"$programs\Hush\Hush.exe`" `"%1`"" | Out-Null
+          New-Item 'HKCU:\Software\RegisteredApplications' -Force | Out-Null
+          New-ItemProperty 'HKCU:\Software\RegisteredApplications' Hush -Value 'Software\Clients\StartMenuInternet\Hush\Capabilities' -Force | Out-Null
+          $pins = "$env:APPDATA\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar"; New-Item -ItemType Directory -Force $pins | Out-Null
+          Copy-Item "$menu\Hush.lnk" $pins
+          Start-Process dist\Aphelion-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          $hush.Refresh(); if (-not $hush.HasExited) { throw "The installer left Hush running" }
+          foreach ($old in "$programs\Hush", "$menu\Hush.lnk") { if (Test-Path $old) { throw "still there: $old" } }
+          $exe = "$programs\Aphelion\Aphelion.exe"; if (-not (Test-Path "$programs\Aphelion\unins000.exe")) { throw "no uninstaller beside Aphelion" }
+          $run = (Get-Item "$classes\shell\open\command").GetValue(''); if ($run -ne "`"$exe`" `"%1`"") { throw "links still go to: $run" }
+          $to = (New-Object -ComObject WScript.Shell).CreateShortcut("$pins\Hush.lnk").TargetPath; if ($to -ne $exe) { throw "the pin still opens: $to" }
+          $listed = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | ForEach-Object { $_.GetValue('DisplayName') } | Where-Object { $_ -match 'Hush|Aphelion' })
+          if ("$listed" -ne 'Aphelion') { throw "Windows lists: $listed" }
+          $p = Start-Process $exe -PassThru; Start-Sleep 12
+          $p.Refresh(); if ($p.HasExited) { throw "Aphelion closed by itself: $($p.ExitCode)" }
+          if ((Test-Path "$env:LOCALAPPDATA\Hush") -or -not (Test-Path "$env:LOCALAPPDATA\Aphelion\mark.txt") -or -not (Test-Path "$env:LOCALAPPDATA\Aphelion\aphelion.db")) { throw "Hush's data didn't move" }
+          $apps = Get-Item 'HKCU:\Software\RegisteredApplications'; if ($apps.GetValue('Hush') -or -not $apps.GetValue('Aphelion')) { throw "not registered as Aphelion" }
+          $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(10000)) { throw "Aphelion didn't close" }
+          Start-Process "$programs\Aphelion\unins000.exe" -ArgumentList '/VERYSILENT' -Wait; Start-Sleep 3
+          if ((Test-Path $exe) -or (Test-Path $classes)) { throw "uninstall left something" }
+          Remove-Item "$env:LOCALAPPDATA\Aphelion" -Recurse -Force
+          "Hush became Aphelion"
       - name: Try the installer
         shell: pwsh
         run: |
-          Start-Process dist\Hush-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
-          $exe = "$env:LOCALAPPDATA\Programs\Hush\Hush.exe"
+          Start-Process dist\Aphelion-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\Aphelion\Aphelion.exe"
           (Get-Item $exe).VersionInfo | Format-List ProductName, FileVersion
           $p = Start-Process $exe -PassThru; Start-Sleep 8
-          $p.Refresh(); if ($p.HasExited) { throw "Hush closed by itself: $($p.ExitCode)" }
+          $p.Refresh(); if ($p.HasExited) { throw "Aphelion closed by itself: $($p.ExitCode)" }
           "window: $($p.MainWindowTitle)"; "engine processes: $((Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count)"
-          # An update: the installer starts while Hush is still closing, waits for it, and opens the new one.
-          $s = Start-Process dist\Hush-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/UPDATE=1', '/RELAUNCH=1' -PassThru
-          Start-Sleep 2; if ($s.HasExited) { throw "The installer didn't wait for Hush" }
-          $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(10000)) { throw "Hush didn't close" }
+          # An update: the installer starts while Aphelion is still closing, waits for it, and opens the new one.
+          $s = Start-Process dist\Aphelion-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/UPDATE=1', '/RELAUNCH=1' -PassThru
+          Start-Sleep 2; if ($s.HasExited) { throw "The installer didn't wait for Aphelion" }
+          $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(10000)) { throw "Aphelion didn't close" }
           if (-not $s.WaitForExit(60000)) { throw "The update didn't finish" }
-          Start-Sleep 5; $p = Get-Process Hush -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $p) { throw "Hush didn't open again after the update" }
-          $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(10000)) { throw "Hush didn't close after the update" }
-          Start-Process "$env:LOCALAPPDATA\Programs\Hush\unins000.exe" -ArgumentList '/VERYSILENT' -Wait; Start-Sleep 2
-          if (Test-Path $exe) { throw "uninstall left Hush.exe" }
+          Start-Sleep 5; $p = Get-Process Aphelion -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $p) { throw "Aphelion didn't open again after the update" }
+          $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(10000)) { throw "Aphelion didn't close after the update" }
+          Start-Process "$env:LOCALAPPDATA\Programs\Aphelion\unins000.exe" -ArgumentList '/VERYSILENT' -Wait; Start-Sleep 2
+          if (Test-Path $exe) { throw "uninstall left Aphelion.exe" }
       - uses: actions/upload-artifact@v5
         with: { name: windows-download, path: dist, retention-days: 5 }

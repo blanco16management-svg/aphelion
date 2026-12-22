@@ -1,0 +1,12 @@
+size 1440 810
+wait 3
+go https://en.wikipedia.org/wiki/Milky_Way
+bg https://en.wikipedia.org/wiki/Saturn
+bg https://en.wikipedia.org/wiki/Voyager_1
+bg https://en.wikipedia.org/wiki/Comet
+wait 7
+js document.querySelector('#skin-client-pref-skin-theme-value-night')?.click();document.querySelector('#centralNotice')?.remove();document.querySelectorAll('.frb,[class*=frb-]').forEach(e=>e.remove());1
+wait 2.5
+shot 2-page.png
+wait 0.5
+quit

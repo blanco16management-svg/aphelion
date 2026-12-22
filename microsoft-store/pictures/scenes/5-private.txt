@@ -1,0 +1,9 @@
+wait 1
+cmd 3
+size 1440 810
+wait 1
+tor on
+wait 26
+shot 5-private.png
+wait 0.5
+quit

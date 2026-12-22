@@ -1,7 +1,7 @@
 (()=>{%ARTICLE%
-if(globalThis.__hushread)return true;
+if(globalThis.__aphelionread)return true;
 const from=pick();if(!from)return false;
-const D=document,post=v=>(%POST%)('hushwatch','reader',v),look=Object.assign({size:19,serif:true,theme:'night'},%LOOK%),make=(t,c,x)=>{const e=D.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const D=document,post=v=>(%POST%)('aphelionwatch','reader',v),look=Object.assign({size:19,serif:true,theme:'night'},%LOOK%),make=(t,c,x)=>{const e=D.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const meta=(...n)=>{for(const k of n){const m=D.querySelector(`meta[property="${k}"],meta[name="${k}"]`)?.content?.trim();if(m)return m}return''};
 // ── what to show ──
 // Everything is built again from a short list of plain elements. Nothing of the page's own code or style comes along.
@@ -52,7 +52,7 @@ h2,h3,h4,h5,h6{font-family:var(--face);color:var(--head);line-height:1.28;letter
 a{color:inherit;text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--ac) 75%,transparent);text-decoration-thickness:1.5px;text-underline-offset:.18em}a:hover{color:var(--ac)}
 ul,ol{padding-left:1.35em}li{margin:.35em 0}li::marker{color:var(--dim)}
 blockquote{margin-left:0;padding:0 0 0 1.6em;color:var(--dim)}blockquote>:last-child{margin-bottom:0}
-img{display:block;max-width:100%;height:auto;margin:0 auto;border-radius:4px}figure{margin:1.8em 0}figcaption{font:400 13.5px/1.5 system-ui;color:var(--dim);margin-top:10px;text-align:center}
+img{display:block;max-width:100%;height:auto;margin:0 auto;border-radius:4px}/* Drawings with a clear background are nearly always black on nothing. */.night img{background:#e5e5e6}figure{margin:1.8em 0}figcaption{font:400 13.5px/1.5 system-ui;color:var(--dim);margin-top:10px;text-align:center}
 code,kbd,pre{font-family:ui-monospace,"SF Mono",Consolas,monospace;font-size:.84em}code,kbd{background:var(--soft);padding:.12em .35em;border-radius:4px}pre{background:var(--soft);padding:16px 18px;border-radius:6px;overflow-x:auto;line-height:1.55;white-space:pre}pre code{background:none;padding:0;font-size:1em}
 .wide{overflow-x:auto}table{border-collapse:collapse;font:400 .82em/1.5 system-ui;min-width:60%}th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--head)}hr{border:0;border-top:1px solid var(--line);margin:2.4em 0}sub,sup{line-height:0;font-size:.72em}
 .end{font:400 13px/1.5 system-ui;color:var(--dim);margin-top:56px}
@@ -77,8 +77,8 @@ page.append(art);wrap.append(page,far,bar);root.append(wrap);if(!['night','paper
 const E=D.documentElement,was=E.style.overflow;let last=0;
 page.onscroll=()=>{const y=page.scrollTop,m=page.scrollHeight-page.clientHeight;far.style.transform=`scaleX(${m>0?y/m:0})`;if(Math.abs(y-last)>6){bar.style.opacity=y>last&&y>120?'0':'';last=y}};
 bar.onpointerenter=bar.onfocus=()=>bar.style.opacity='';root.addEventListener('pointermove',e=>{if(e.clientY<90)bar.style.opacity=''});
-const close=()=>{delete globalThis.__hushread;E.style.overflow=was;removeEventListener('keydown',key,true);host.remove();post('closed')};
+const close=()=>{delete globalThis.__aphelionread;E.style.overflow=was;removeEventListener('keydown',key,true);host.remove();post('closed')};
 const key=e=>{if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();close()}else if(!e.metaKey&&!e.ctrlKey)e.stopImmediatePropagation()};
 x.onclick=close;addEventListener('keydown',key,true);
 E.style.overflow='hidden';E.append(host);try{host.popover='manual';host.showPopover()}catch{}page.focus({preventScroll:true});
-globalThis.__hushread={close};return true})()
+globalThis.__aphelionread={close};return true})()

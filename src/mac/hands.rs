@@ -21,7 +21,7 @@ pub fn rules() -> usize { crate::app::with(|a| a.plat.rules.borrow().len()) }
 pub fn press(_keys: &str) { println!("press: only on Windows") }
 pub fn tap(w: &Win, x: f64, y: f64) { post(w, NSEventType::LeftMouseDown, (x, y)); post(w, NSEventType::LeftMouseUp, (x, y)) }
 
-/// Hush photographs its own window: the parts it draws, then each visible page on top.
+/// Aphelion photographs its own window: the parts it draws, then each visible page on top.
 pub fn shot(w: &Rc<Win>, path: String) {
     let root = w.shell.window.contentView().unwrap();
     let img = NSImage::initWithSize(NSImage::alloc(), root.bounds().size);
@@ -35,7 +35,7 @@ pub fn shot(w: &Rc<Win>, path: String) {
         #[allow(deprecated)]
         img.unlockFocus();
     };
-    // Hush's own black under everything, so no corner stays see-through.
+    // Aphelion's own black under everything, so no corner stays see-through.
     #[allow(deprecated)]
     img.lockFocus();
     super::draw::color(crate::ui::NIGHT).setFill();

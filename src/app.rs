@@ -67,11 +67,11 @@ pub fn windows() -> Vec<Rc<Win>> { with(|a| a.wins.borrow().clone()) }
 pub fn begin() {
     let dir = data_dir();
     std::fs::create_dir_all(&dir).expect("data folder");
-    let store = Store::open(&dir.join("hush.db")).expect("database");
+    let store = Store::open(&crate::store::database(&dir)).expect("database");
     if store.on("quit_clear") { store.clear_history().ok(); }
     APP.with(|a| a.set(App { store: RefCell::new(store), wins: RefCell::default(), plat: plat::State::default(), downloads: RefCell::default(), ready: Cell::new(false), waiting: RefCell::default(), hosts: OnceCell::new(), saving: Cell::new(false), loose: RefCell::default(), quitting: Cell::new(false) }).ok());
 }
-/// The first windows, and the timers that run as long as Hush does.
+/// The first windows, and the timers that run as long as Aphelion does.
 pub fn started() {
     if windows().is_empty() {
         // After an update the tabs come back, whatever the setting says.
@@ -84,11 +84,11 @@ pub fn started() {
     crate::update::started();
     minute();
 }
-/// Nobody has used Hush on this computer before. True once.
+/// Nobody has used Aphelion on this computer before. True once.
 fn new_here() -> bool {
     let new = with(|a| { let s = a.store.borrow(); let new = s.get("welcomed").is_none() && s.get("session").is_none(); s.set("welcomed", "1").ok(); new });
     // Test builds start empty every time.
-    new && (!cfg!(feature = "drive") || std::env::var_os("HUSH_WELCOME").is_some())
+    new && (!cfg!(feature = "drive") || std::env::var_os("APHELION_WELCOME").is_some())
 }
 fn minute() {
     plat::later(60.0, || {
@@ -124,7 +124,7 @@ pub fn update_lists() {
     for (name, _, url) in block::LISTS {
         plat::fetch(url, move |d| {
             let kept = d.is_some_and(|d| block::keep(name, &d));
-            if !kept || cfg!(feature = "drive") { eprintln!("hush: list {name} updated: {kept}") }
+            if !kept || cfg!(feature = "drive") { eprintln!("aphelion: list {name} updated: {kept}") }
         });
     }
 }
@@ -253,7 +253,7 @@ pub fn media(private: bool, what: &str) {
     match what {
         "mute" => w.mute(t.id),
         "show" => { w.show_player(false); w.select(t.id); w.shell.front() }
-        "toggle" | "next" | "prev" => if let Some(v) = t.view.borrow().clone() { v.run(&format!("__hush.media('{what}')"), true) },
+        "toggle" | "next" | "prev" => if let Some(v) = t.view.borrow().clone() { v.run(&format!("__aphelion.media('{what}')"), true) },
         _ => {}
     }
 }
@@ -341,7 +341,7 @@ pub fn download_ended(w: Option<Rc<Win>>, id: u32, end: End) {
 }
 /// The Downloads page, wherever it is open.
 fn files_changed() {
-    for w in windows() { for t in w.tabs.borrow().iter().filter(|t| *t.url.borrow() == "hush://downloads") { if let Some(v) = t.view.borrow().clone() { v.reload() } } }
+    for w in windows() { for t in w.tabs.borrow().iter().filter(|t| *t.url.borrow() == "aphelion://downloads") { if let Some(v) = t.view.borrow().clone() { v.reload() } } }
 }
 fn downloads_changed(private: bool) {
     for w in windows().into_iter().filter(|w| w.private == private) {
@@ -403,7 +403,7 @@ pub fn only_download(w: &Rc<Win>, v: &View) {
     }
 }
 
-// ── settings and Hush's own pages ──
+// ── settings and Aphelion's own pages ──
 
 /// Text size and look from the reader itself; the next article opens the same way.
 pub fn reader_look(json: &str) {
@@ -462,7 +462,7 @@ fn drop_profile(id: u32) {
     save_soon();
 }
 
-/// Buttons on Hush's own pages.
+/// Buttons on Aphelion's own pages.
 pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
     let st = |f: &dyn Fn(&Store)| with(|a| f(&a.store.borrow()));
     match a {
@@ -505,7 +505,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         "dropprofile" => if let Ok(id) = v.parse() { drop_profile(id) },
         "putsite" => if let Ok((h, id)) = serde_json::from_str::<(String, Option<u32>)>(v) { if h.contains('.') && h.len() < 254 { profile::put(&h, id) } },
         "unlearn" => { st(&|s| drop(s.unlearn())); for w in windows() { for t in w.tabs.borrow().clone() { w.guess(&t) } w.regroup() } }
-        // Only files Hush downloaded.
+        // Only files Aphelion downloaded.
         "reveal" | "openfile" | "undownload" | "redownload" => if let Some(d) = with(|a| a.store.borrow().downloads()).unwrap_or_default().into_iter().find(|d| d.title == v) {
             match a {
                 "reveal" => plat::reveal(v),
@@ -536,7 +536,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
     }
 }
 
-/// Icons for favorites Hush has never visited come straight from the site itself, but never past Tor.
+/// Icons for favorites Aphelion has never visited come straight from the site itself, but never past Tor.
 fn favorite_icons(w: &Win, view: &View) {
     let tor = w.tab_of(view).is_some_and(|t| w.via_tor(&t));
     for (url, _) in with(|a| a.store.borrow().favorites()) {
@@ -592,7 +592,7 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
         _ => {}
     }
     let Some(w) = w.or_else(plat::key_win) else {
-        if matches!(tag, 1 | 4) { fresh() } else if tag == 60 { window(false).new_tab("hush://settings", true); }
+        if matches!(tag, 1 | 4) { fresh() } else if tag == 60 { window(false).new_tab("aphelion://settings", true); }
         return;
     };
     // A locked private window accepts nothing but closing.

@@ -1,0 +1,15 @@
+size 1440 810
+wait 2
+go aphelion://welcome
+wait 5
+js next()
+wait 2
+js next()
+wait 2
+js next()
+wait 4
+js document.querySelectorAll('#sites button')[7].click();1
+wait 4
+shot 6-favorites.png
+wait 0.5
+quit

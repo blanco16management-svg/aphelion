@@ -1,0 +1,75 @@
+name: Microsoft Store package
+# Makes the file to upload in Partner Center, installs it, tries it and removes it again. How to use it: microsoft-store/README.md
+on:
+  workflow_dispatch:
+    inputs:
+      name: { description: "Package/Identity/Name", required: false, type: string }
+      publisher: { description: "Package/Identity/Publisher (starts with CN=)", required: false, type: string }
+      publisher_name: { description: "Package/Properties/PublisherDisplayName", required: false, type: string }
+permissions: { contents: read }
+jobs:
+  package:
+    runs-on: windows-latest
+    env: { CARGO_INCREMENTAL: "0", AWS_LC_SYS_PREBUILT_NASM: "1", RUSTFLAGS: "-C target-feature=+crt-static" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: release }
+      - run: cargo build --release --locked
+      - name: Pack
+        id: pack
+        shell: pwsh
+        env: { STORE_NAME: "${{ inputs.name }}", STORE_PUBLISHER: "${{ inputs.publisher }}", STORE_PUBLISHER_NAME: "${{ inputs.publisher_name }}" }
+        run: ./microsoft-store/package/pack.ps1 -Exe target\release\aphelion.exe -Out dist
+      - uses: actions/upload-artifact@v5
+        with: { name: microsoft-store-package, path: dist, retention-days: 30 }
+      - name: Install, open, remove
+        shell: pwsh
+        env: { FILE: "${{ steps.pack.outputs.file }}", PUBLISHER: "${{ steps.pack.outputs.publisher }}", NAME: "${{ steps.pack.outputs.name }}", TOOLS: "${{ steps.pack.outputs.tools }}" }
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # The Store signs the real one. For trying, a copy gets a signature that only this machine trusts.
+          $copy = "$env:RUNNER_TEMP\try.msix"; Copy-Item $env:FILE $copy
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $env:PUBLISHER -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+          Export-Certificate $cert "$env:RUNNER_TEMP\try.cer" | Out-Null; Import-Certificate "$env:RUNNER_TEMP\try.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          & "$env:TOOLS\signtool.exe" sign /fd SHA256 /sha1 $cert.Thumbprint $copy; if ($LASTEXITCODE) { throw 'signtool' }
+          # Someone who had Aphelion from GitHub before.
+          $before = "$env:LOCALAPPDATA\Aphelion"; New-Item -ItemType Directory -Force "$before\web\Cache" | Out-Null; Set-Content "$before\mark.txt" 'mine'; Set-Content "$before\web\Cache\big" 'x'
+          Add-AppxPackage $copy
+          $app = Get-AppxPackage $env:NAME; if (-not $app) { throw 'not installed' }
+          $app | Format-List Name, Version, PackageFamilyName, SignatureKind
+          $data = "$env:LOCALAPPDATA\Packages\$($app.PackageFamilyName)"; $own = "$data\LocalState\Aphelion"
+          function Running { Get-Process Aphelion -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1 }
+          Start-Process "shell:AppsFolder\$($app.PackageFamilyName)!Aphelion"; Start-Sleep 15
+          $p = Running; if (-not $p) { throw 'Aphelion did not open' }
+          "window: $($p.MainWindowTitle)"; if ($p.Path -notlike '*\WindowsApps\*') { throw "ran from $($p.Path)" }
+          foreach ($f in "$own\aphelion.db", "$own\mark.txt") { if (-not (Test-Path $f)) { throw "missing: $f" } }
+          if (Test-Path "$own\web\Cache") { throw 'the cache came along' }
+          if (Test-Path "$before\aphelion.db") { throw 'wrote in the old folder' }
+          if (Test-Path "$data\LocalCache\Local\Aphelion") { throw 'Windows gave it a private copy instead' }
+          foreach ($k in 'HKCU:\Software\Classes\HushURL', 'HKCU:\Software\Clients\StartMenuInternet\Aphelion') { if (Test-Path $k) { throw "wrote in the registry: $k" } }
+          # A page on this computer, given to the one that is already open.
+          Set-Content "$env:RUNNER_TEMP\page.html" '<title>From a file</title>hello'
+          Start-Process "$env:LOCALAPPDATA\Microsoft\WindowsApps\aphelion.exe" -ArgumentList "`"$env:RUNNER_TEMP\page.html`""; Start-Sleep 6
+          $p = Running; "window: $($p.MainWindowTitle)"; if ($p.MainWindowTitle -notmatch 'From a file') { throw 'the file did not open' }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = [Drawing.Bitmap]::new($b.Width, $b.Height); [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); New-Item -ItemType Directory -Force try | Out-Null; $i.Save("$pwd\try\screen.png")
+          $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(10000)) { throw 'Aphelion did not close' }
+          Remove-AppxPackage $app.PackageFullName; Start-Sleep 5
+          if (Test-Path $own) { throw 'removing it left its data' }
+          if (-not (Test-Path "$before\mark.txt")) { throw 'removing it took the old folder' }
+          'Installs, opens, keeps its data in its own folder, and leaves nothing behind.'
+      - name: Microsoft's own check
+        # The App Certification Kit, which Microsoft also runs after you submit. It needs a screen of its own, so it may not finish here.
+        continue-on-error: true
+        timeout-minutes: 20
+        shell: pwsh
+        run: |
+          $kit = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"; if (-not (Test-Path $kit)) { 'The kit is not on this machine.'; exit 0 }
+          New-Item -ItemType Directory -Force try | Out-Null
+          & $kit reset; & $kit test -appxpackagepath "$env:RUNNER_TEMP\try.msix" -reportoutputpath "$pwd\try\check.xml"
+          $r = [xml](Get-Content try\check.xml -Raw); "Overall: $($r.REPORT.OVERALL_RESULT)"
+          $r.SelectNodes('//TEST') | Where-Object { $_.RESULT.InnerText -ne 'PASS' } | ForEach-Object { "$($_.RESULT.InnerText): $($_.NAME)"; $_.SelectNodes('.//MESSAGE') | ForEach-Object { "   $($_.TEXT)" } }
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with: { name: how-the-trial-went, path: try, retention-days: 5, if-no-files-found: ignore }

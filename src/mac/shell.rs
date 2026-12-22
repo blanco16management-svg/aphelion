@@ -45,7 +45,7 @@ impl Shell {
         window.setAppearance(NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }).as_deref());
         window.setBackgroundColor(Some(&color((0.035, 0.04, 0.052, 1.0))));
         window.setTabbingMode(NSWindowTabbingMode::Disallowed);
-        window.setTitle(&s(if private { "Hush Private" } else { "Hush" }));
+        window.setTitle(&s(if private { "Aphelion Private" } else { "Aphelion" }));
         window.center();
         if !private { window.setFrameAutosaveName(&s("main")); }
         let root = window.contentView().unwrap();
@@ -111,8 +111,11 @@ impl Shell {
     pub fn restyle(&self) {
         for p in self.floats.iter().map(|f| &f.panel).chain([&self.stage]) { p.setNeedsDisplay(true); }
     }
-    /// Where tabs start, whether Hush draws the window buttons, whether it is maximized.
+    /// Where tabs start, whether Aphelion draws the window buttons, whether it is maximized.
     pub fn frame(&self) -> (f64, bool, bool) {
+        // Pictures for the Microsoft Store show the window as it is on Windows.
+        #[cfg(feature = "drive")]
+        if std::env::var_os("APHELION_FRAME").is_some() { return (12.0, true, false) }
         (if self.window.styleMask().contains(NSWindowStyleMask::FullScreen) { 12.0 } else { 88.0 }, false, false)
     }
     pub fn stage(&self) -> (f64, f64) { let b = self.stage.bounds().size; (b.width, b.height) }
@@ -176,7 +179,7 @@ impl Shell {
     }
     /// What can be used on a panel right now.
     pub fn spots(&self, f: Float) -> Vec<Spot> { self.at(f).panel.ivars().hits.borrow().clone() }
-    /// Keys go to Hush first anyway.
+    /// Keys go to Aphelion first anyway.
     pub fn take_keys(&self) {}
     /// The mouse is on it.
     pub fn over(&self, f: Float) -> bool { self.at(f).on() && self.at(f).panel.ivars().over.get().is_some() }
@@ -260,7 +263,7 @@ impl Shell {
     pub fn view(&self, tor: bool, profile: &crate::profile::Profile) -> View { View::make(self, tor, profile, None) }
     /// Starts over with an empty private data store, through Tor or not.
     pub fn fresh_data(&self, tor: bool) -> Result<(), String> {
-        if tor && app::with(|a| a.plat.guard.borrow().is_none()) { return Err("Hush is still starting. Try again in a few seconds.".into()) }
+        if tor && app::with(|a| a.plat.guard.borrow().is_none()) { return Err("Aphelion is still starting. Try again in a few seconds.".into()) }
         let data = store_for(true, self.mtm());
         if tor && !super::tor::route(&data) { return Err("Tor couldn’t start.".into()) }
         *self.data.borrow_mut() = data;
@@ -329,7 +332,7 @@ fn slide(v: &NSView, on: bool) -> f64 {
     takes
 }
 
-/// What an empty field says, in Hush's own grey.
+/// What an empty field says, in Aphelion's own grey.
 fn invite(f: &NSTextField, hint: &str) {
     let look = attrs(13.0, ui::Weight::Regular, ui::GREY, ui::Align::Left).1;
     let text = unsafe { NSAttributedString::new_with_attributes(&s(hint), &look) };
@@ -361,7 +364,7 @@ pub struct BarState { pub win: Link }
 define_class!(
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
-    #[name = "HushBar"]
+    #[name = "AphelionBar"]
     #[ivars = BarState]
     pub struct Bar;
 
@@ -449,7 +452,7 @@ define_class!(
     /// What a panel lies in, and whether it is open. Clicks go through it once it is on its way out.
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
-    #[name = "HushBase"]
+    #[name = "AphelionBase"]
     #[ivars = Cell<bool>]
     struct Base;
 
@@ -461,7 +464,7 @@ define_class!(
 impl Base {
     fn new(mtm: MainThreadMarker) -> Retained<Self> { unsafe { msg_send![super(Self::alloc(mtm).set_ivars(Cell::new(false))), init] } }
 }
-/// A panel over the page: a shadow, and what Hush draws on it.
+/// A panel over the page: a shadow, and what Aphelion draws on it.
 struct Floating { base: Retained<Base>, panel: Retained<Panel> }
 impl Floating {
     fn new(mtm: MainThreadMarker, f: Float) -> Floating {
@@ -500,10 +503,10 @@ impl Floating {
 }
 
 define_class!(
-    /// Everything Hush draws over the page: suggestions, questions, the player, the lock.
+    /// Everything Aphelion draws over the page: suggestions, questions, the player, the lock.
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
-    #[name = "HushPanel"]
+    #[name = "AphelionPanel"]
     #[ivars = PanelState]
     pub struct Panel;
 
@@ -592,7 +595,7 @@ define_class!(
     /// The divider between two halves of a split, or between the page and the developer tools.
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
-    #[name = "HushGrip"]
+    #[name = "AphelionGrip"]
     #[ivars = (Grip, Link, Cell<bool>)]
     pub struct GripView;
 
@@ -637,5 +640,5 @@ impl GripView {
     }
 }
 
-/// Runs a block for a completion handler Hush doesn't need.
+/// Runs a block for a completion handler Aphelion doesn't need.
 pub fn nothing() -> RcBlock<dyn Fn()> { RcBlock::new(|| {}) }

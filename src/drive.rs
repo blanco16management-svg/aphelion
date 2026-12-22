@@ -1,10 +1,10 @@
-//! Test builds only: reads commands from the file in HUSH_DRIVE and prints what happened.
+//! Test builds only: reads commands from the file in APHELION_DRIVE and prints what happened.
 use crate::app;
 use crate::plat::{hands, key_win, later};
 use crate::win::{FLOATS, Float};
 
 pub fn start() {
-    let Ok(text) = std::env::var("HUSH_DRIVE").and_then(|p| std::fs::read_to_string(p).map_err(|_| std::env::VarError::NotPresent)) else { return };
+    let Ok(text) = std::env::var("APHELION_DRIVE").and_then(|p| std::fs::read_to_string(p).map_err(|_| std::env::VarError::NotPresent)) else { return };
     let mut at = 0.5;
     for line in text.lines().map(String::from).filter(|l| !l.is_empty()) {
         if let Some(s) = line.strip_prefix("wait ") { at += s.parse::<f64>().unwrap() } else {

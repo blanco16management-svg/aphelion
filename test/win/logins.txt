@@ -42,10 +42,10 @@ js document.title
 shield
 wait 1
 blocked
-new hush://settings#passwords
+new aphelion://settings#passwords
 wait 1
 shot logins-l-pass.png
-new hush://history
+new aphelion://history
 wait 1
 shot logins-l-hist.png
 quit

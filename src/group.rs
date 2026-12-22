@@ -25,7 +25,7 @@ const SITES: &[(&str, &[&str])] = &[
 const BANKS: &[&str] = &["avanza.se", "swedbank.se", "seb.se", "handelsbanken.se", "nordea.se", "nordea.com", "danskebank.se", "danskebank.dk", "lansforsakringar.se", "skandia.se", "icabanken.se", "sbab.se", "nordnet.se", "dnb.no", "sparebank1.no", "op.fi", "revolut.com", "wise.com", "n26.com", "paypal.com",
     "chase.com", "bankofamerica.com", "wellsfargo.com", "citi.com", "capitalone.com", "usbank.com", "hsbc.co.uk", "hsbc.com", "barclays.co.uk", "lloydsbank.com", "natwest.com", "santander.co.uk", "monzo.com", "ing.com", "ing.de", "ing.nl", "deutsche-bank.de", "commerzbank.de", "sparkasse.de", "dkb.de", "rabobank.nl", "abnamro.nl"];
 
-/// A kind of site many like to keep apart, and how Hush asks about that.
+/// A kind of site many like to keep apart, and how Aphelion asks about that.
 pub struct Apart { pub name: &'static str, pub color: &'static str, pub ask: &'static str, pub make: &'static str, pub open: &'static str }
 const BANK: Apart = Apart { name: "Bank", color: "Green", ask: "Keep your bank separate?", make: "Create Bank profile", open: "Open in Bank" };
 const SHOP: Apart = Apart { name: "Shopping", color: "Orange", ask: "Keep shopping separate?", make: "Create Shopping profile", open: "Open in Shopping" };

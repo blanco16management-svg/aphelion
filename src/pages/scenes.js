@@ -1,6 +1,7 @@
 // The pictures behind the home screen. Each is a small program for the graphics chip, so there is nothing to download
 // and they can move with the music. T is time, E how much is playing (0 to 1), M the mouse, and A, B, C the light of the hour.
-const SCENES={water:['Water',.62],field:['Field',.8],silk:['Silk',.42],orb:['Orb',.85],dots:['Dots',1]},GLSL={};
+// The galaxy has a file of its own.
+const SCENES={galaxy:['Galaxy',1],water:['Water',.62],field:['Field',.8],silk:['Silk',.42]},GLSL={};
 const HEAD=`precision highp float;uniform vec2 R,M,O;uniform float T,E;uniform vec2 I;uniform sampler2D X;uniform vec3 A,B,C;
 float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
@@ -39,40 +40,27 @@ GLSL.silk=`float f(vec2 p){float t=T*.05;p=mat2(.83,.56,-.56,.83)*p;p.x+=.46*sin
 void main(){vec2 u=((gl_FragCoord.xy+O)*2.-R)/R.y;vec2 q=u*.92+M*.035;vec3 K=lamp();float e=.008,a=f(q);vec2 g=vec2(f(q+vec2(e,0))-a,f(q+vec2(0,e))-a)/e;vec3 N=normalize(vec3(-g*.42,1.));
 float l=pow(max(dot(N,normalize(vec3(-.62,.42,.62))),0.),11.),b=pow(max(dot(N,normalize(vec3(.78,-.10,.58))),0.),9.),k=pow(max(dot(N,normalize(vec3(.2,-.8,.5))),0.),14.);
 vec3 c=vec3(.0028,.0038,.0065)+vec3(.23,.28,.38)*l*(.85+E*.25)+K*b*(.80+E*.35)+C*k*.9;c*=.50+.32*(a*.6+.7);c*=mix(.26,1.,smoothstep(.2,1.5,length((u+vec2(0,.2))*vec2(.8,.85))));done(c);}`;
-// A drop of dark glass with a window reflected in it.
-GLSL.orb=`float box(vec2 p,vec2 b,float s){vec2 q=abs(p)-b;return smoothstep(s,-s,max(q.x,q.y));}
-void main(){vec2 u=((gl_FragCoord.xy+O)*2.-R)/min(R.y,R.x/.95);u-=vec2(M.x*.018,.04+M.y*.014);vec3 K=lamp(),V=vec3(.10,.11,.13);float q=atan(u.y,u.x),r=.80*(1.+(.045+E*.012)*sin(q*2.+T*.31+.7)+(.030+E*.016)*sin(q*3.-T*.24+2.)+(.006+E*.022)*sin(q*5.+T*.9)+E*.012*sin(T*3.1)),l=length(u)/r,p=2.5/(R.y*r);
-vec3 c=vec3(.0035,.005,.010)+K*(.17+E*.06)*exp(-max(l-1.,0.)*1.9)*(.75+.25*u.x)+A*.25*exp(-l*l*.6);
-if(l<1.+p){float z=sqrt(max(1.-l*l,0.));vec3 N=normalize(vec3(u/r+.05*vec2(sin(u.y*3.+T*.3),cos(u.x*3.-T*.25))*z,z+.001)),e=2.*N.z*N-vec3(0,0,1);float f=pow(1.-z,2.4),s=smoothstep(-.75,.95,N.x+N.y*.18);
-vec3 i=vec3(.0025,.0035,.007)+K*f*(.22+1.35*s*s)*(1.+E*.35)+V*pow(1.-z,1.6)*smoothstep(.15,1.,-N.x)*.95+K*.34*pow(max(dot(N,normalize(vec3(.86,.12,.42))),0.),7.)*(1.-f);
-vec2 w=mat2(.88,-.47,.47,.88)*e.xy-vec2(-.02,.80);w.y+=w.x*w.x*.30;i+=vec3(.17,.20,.29)*box(w,vec2(.50,.17),.045)*(.55+.55*smoothstep(-.4,.5,w.x));i+=K*.10*box(mat2(.9,.4,-.4,.9)*e.xy-vec2(.1,-.86),vec2(.36,.05),.07);
-c=mix(c,i,smoothstep(1.+p,1.-p,l));}done(c);}`;
-// The ball of dots, as in ball.js but drawn by the graphics chip: one point for each dot. Music moves them outwards.
-// They are dim in the middle, where the clock and the search field are.
-const DOTS=[640,`precision highp float;attribute vec4 a;uniform vec2 R,M,O;uniform float T,E;varying float v;
-void main(){float q=T*.12+M.x*.10,c=cos(q),s=sin(q),w=a.w*6.283,x=a.x*c+a.z*s,b=a.z*c-a.x*s,y=a.y*.94-b*.34,z=a.y*.34+b*.94,d=(z+1.7)/2.7,r=.43*min(R.x*.9,R.y);
-float m=1.+.012*sin(T*.7+w)+E*(.02+.20*fract(a.w*7.3))*(.5+.5*sin(T*(1.5+fract(a.w*3.7)*2.2)+w));gl_Position=vec4(vec2(x,-y+M.y*.01)*m*r*2./R,0,1);gl_PointSize=max(1.7,r*.0085*(1.+d*1.5))+1.;v=(.78+E*.12)*(.10+d*d*.90)*mix(.24,1.,smoothstep(.30,.92,length(vec2(x,y))));}`,
-`precision highp float;varying float v;void main(){float l=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(1,1,1,v*smoothstep(1.,.62,l));}`];
 // Sunrise, day, evening, night: the light by the hour, blended in between. Mostly grey, with a trace of its color.
 const HOURS=[[0,[.022,.085,.20],[.040,.150,.360],[.030,.018,.060]],[5,[.05,.07,.17],[.07,.14,.33],[.06,.03,.07]],[7.5,[.20,.10,.07],[.16,.19,.34],[.12,.05,.05]],[11,[.05,.13,.19],[.09,.22,.36],[.02,.05,.07]],[16,[.06,.12,.19],[.09,.20,.36],[.04,.04,.07]],[19,[.17,.07,.12],[.13,.14,.38],[.11,.03,.09]],[22,[.03,.08,.20],[.05,.15,.37],[.04,.02,.08]],[24,[.022,.085,.20],[.040,.150,.360],[.030,.018,.060]]];
 function hue(d=new Date()){const h=d.getHours()+d.getMinutes()/60;let i=0;while(HOURS[i+1][0]<h)i++;const f=(h-HOURS[i][0])/(HOURS[i+1][0]-HOURS[i][0]);return[1,2,3].map(j=>{const c=HOURS[i][j].map((v,k)=>v+(HOURS[i+1][j][k]-v)*f),g=.3*c[0]+.59*c[1]+.11*c[2];return c.map(v=>g*1.15+(v-g)*.2)})}
 // One canvas that can show any of them. Nothing comes back when the graphics chip can't.
 function stage(c){const g=c.getContext('webgl',{antialias:false,alpha:false,powerPreference:'low-power',preserveDrawingBuffer:true});if(!g)return null;
 const tri=g.createBuffer(),made={},shader=(p,t,s)=>{const o=g.createShader(t);g.shaderSource(o,s);g.compileShader(o);g.attachShader(p,o)},ext=g.getExtension('KHR_parallel_shader_compile');let on=null,light=hue(),off=[0,0],spot=[0,1];
-g.bindBuffer(g.ARRAY_BUFFER,tri);g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);g.enableVertexAttribArray(0);g.clearColor(.031,.035,.039,1);g.blendFuncSeparate(g.SRC_ALPHA,g.ONE_MINUS_SRC_ALPHA,g.ZERO,g.ONE);
+g.bindBuffer(g.ARRAY_BUFFER,tri);g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);g.enableVertexAttribArray(0);
 g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL,1);g.bindTexture(g.TEXTURE_2D,g.createTexture());g.texImage2D(g.TEXTURE_2D,0,g.RGBA,1,1,0,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array(4));g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR);for(const w of[g.TEXTURE_WRAP_S,g.TEXTURE_WRAP_T])g.texParameteri(g.TEXTURE_2D,w,g.CLAMP_TO_EDGE);
 return{
-use(name,then){let m=made[name];if(!m){const p=g.createProgram(),d=name==='dots';shader(p,g.VERTEX_SHADER,d?DOTS[1]:'attribute vec2 a;void main(){gl_Position=vec4(a,0,1);}');shader(p,g.FRAGMENT_SHADER,d?DOTS[2]:HEAD+GLSL[name]);g.bindAttribLocation(p,0,'a');g.linkProgram(p);m=made[name]={p,U:null,n:0,b:tri};
-if(d){m.n=DOTS[0];const v=[];let r=7;for(let i=0;i<m.n;i++){const y=1-2*(i+.5)/m.n,q=Math.sqrt(1-y*y),a=i*2.399963;r=r*16807%2147483647;v.push(q*Math.cos(a),y,q*Math.sin(a),r/2147483647)}m.b=g.createBuffer();g.bindBuffer(g.ARRAY_BUFFER,m.b);g.bufferData(g.ARRAY_BUFFER,new Float32Array(v),g.STATIC_DRAW)}}
+use(name,then){let m=made[name];if(!m){const p=g.createProgram();shader(p,g.VERTEX_SHADER,'attribute vec2 a;void main(){gl_Position=vec4(a,0,1);}');shader(p,g.FRAGMENT_SHADER,HEAD+GLSL[name]);g.bindAttribLocation(p,0,'a');g.linkProgram(p);m=made[name]={p,U:null}}
 const ready=()=>{if(!m.U){if(ext&&!g.getProgramParameter(m.p,ext.COMPLETION_STATUS_KHR))return setTimeout(ready,12);if(!g.getProgramParameter(m.p,g.LINK_STATUS)){console.error(name,g.getProgramInfoLog(m.p));return then(false)}m.U={};for(const k of['R','M','O','T','E','I','A','B','C'])m.U[k]=g.getUniformLocation(m.p,k)}then(true)};
-this.pick=()=>{on=m;g.useProgram(m.p);g.bindBuffer(g.ARRAY_BUFFER,m.b);g.vertexAttribPointer(0,m.n?4:2,g.FLOAT,false,0,0);m.n?g.enable(g.BLEND):g.disable(g.BLEND)};ready()},
+this.pick=()=>{on=m;g.useProgram(m.p);g.vertexAttribPointer(0,2,g.FLOAT,false,0,0)};ready()},
 ink(q){g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,q);g.generateMipmap(g.TEXTURE_2D);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR_MIPMAP_LINEAR)},
 size(w,h,ox=0,oy=0){c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));off=[ox,oy];g.viewport(0,0,c.width,c.height)},
 relight(){light=hue()},
 stand(x,k){spot=[x,k]},
-draw(T,E=0,x=0,y=0){if(!on)return;const U=on.U;g.uniform2f(U.R,c.width,c.height);g.uniform2f(U.O,off[0],off[1]);g.uniform2f(U.M,x,y);g.uniform2f(U.I,spot[0],spot[1]);g.uniform1f(U.T,T);g.uniform1f(U.E,E);['A','B','C'].forEach((k,i)=>g.uniform3fv(U[k],light[i]));if(on.n){g.clear(g.COLOR_BUFFER_BIT);g.drawArrays(g.POINTS,0,on.n)}else g.drawArrays(g.TRIANGLES,0,3)}}}
+draw(T,E=0,x=0,y=0){if(!on)return;const U=on.U;g.uniform2f(U.R,c.width,c.height);g.uniform2f(U.O,off[0],off[1]);g.uniform2f(U.M,x,y);g.uniform2f(U.I,spot[0],spot[1]);g.uniform1f(U.T,T);g.uniform1f(U.E,E);['A','B','C'].forEach((k,i)=>g.uniform3fv(U[k],light[i]));g.drawArrays(g.TRIANGLES,0,3)}}}
+// One picture of the galaxy, made by a galaxy that is gone again right after.
+function snap(x,W,H){const c=document.createElement('canvas'),k=2,G=galaxy(c,{part:.03,fine:512,gasAt:2,keep:true,ready(){x.canvas.width=W*k;x.canvas.height=H*k;x.drawImage(c,0,0);setTimeout(()=>G.stop())}});if(!G)return;const z=seats(W,H).home;G.still=true;G.light=.5;G.size(W,H,k);G.sit({...z,sy:H*.48,zoom:H*.0068,calm:0})}
 // Small live previews to choose from, all drawn by one hidden canvas. Returns how to stop them.
 function previews(box,now,then){const hid=document.createElement('canvas'),s=stage(hid),W=300,H=188,all=[];let dead=false,T=31,k=0;if(s)s.size(W,H);
-for(const[id,[name]]of Object.entries(SCENES)){const b=document.createElement('button'),c=document.createElement('canvas'),t=document.createElement('span');b.type='button';b.className='scene';c.width=W;c.height=H;t.textContent=name;b.setAttribute('aria-pressed',id===now);b.append(c,t);b.onclick=()=>{for(const x of all)x.b.setAttribute('aria-pressed',x.b===b);then(id)};box.append(b);const o={b,c:c.getContext('2d'),ok:false,pick:null,hot:false};b.onpointerenter=()=>o.hot=true;b.onpointerleave=()=>o.hot=false;all.push(o);if(s){s.use(id,y=>o.ok=y);o.pick=s.pick}}
+for(const[id,[name]]of Object.entries(SCENES)){const b=document.createElement('button'),c=document.createElement('canvas'),t=document.createElement('span');b.type='button';b.className='scene';c.width=W;c.height=H;t.textContent=name;b.setAttribute('aria-pressed',id===now);b.append(c,t);b.onclick=()=>{for(const x of all)x.b.setAttribute('aria-pressed',x.b===b);then(id)};box.append(b);const o={b,c:c.getContext('2d'),ok:false,pick:null,hot:false};b.onpointerenter=()=>o.hot=true;b.onpointerleave=()=>o.hot=false;all.push(o);if(id==='galaxy'){snap(o.c,W,H);continue}if(s){s.use(id,y=>o.ok=y);o.pick=s.pick}}
 const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 (function go(){if(dead)return;k++;T+=.04;if(s&&box.offsetParent)for(const o of all)if(o.ok&&(!o.done||!calm&&(o.hot||k%2===0))){o.pick();s.draw(T,o.hot?.8:0);o.c.drawImage(hid,0,0);o.done=true}setTimeout(()=>requestAnimationFrame(go),25)})();return()=>dead=true}

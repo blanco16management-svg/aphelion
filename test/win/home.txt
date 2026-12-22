@@ -1,7 +1,7 @@
 wait 5
 shot home-1.png
 hits
-go hush://settings
+go aphelion://settings
 wait 1.5
 shot home-settings.png
 js document.title+' '+D.vault+' '+D.default

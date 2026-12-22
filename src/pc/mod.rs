@@ -3,17 +3,19 @@ mod draw;
 #[cfg(feature = "drive")]
 pub mod hands;
 mod shell;
+pub mod shop;
 pub mod update;
+mod ways;
 mod web;
 
 pub use draw::Icon;
 pub use shell::Shell;
+pub use ways::{changed as route_changed, drop_profile, wipe};
 pub use web::{Saved, View};
 
 /// Whether this system has profiles, other connections, clean links, the signal, the guard for your own network,
 /// the site report and "Fix this page".
-#[allow(dead_code)]
-pub const PROFILES: bool = false;
+pub const PROFILES: bool = true;
 
 use crate::app::{self, MENUS, with};
 use crate::win::{Key, Win};
@@ -27,7 +29,6 @@ use std::rc::Rc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::time::{Duration, Instant};
-use web::Env;
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2DownloadOperation;
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::TypedEventHandler;
@@ -49,13 +50,13 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCSTR, PWSTR, w};
 
-/// How a page script reaches Hush: channel, action, value.
+/// How a page script reaches Aphelion: channel, action, value.
 pub const POST_JS: &str = "((c,a,v)=>window.chrome?.webview?.postMessage({c,a,v:String(v)}))";
-/// Websites' notifications go through Hush, so they look and behave the same as on the Mac.
+/// Websites' notifications go through Aphelion, so they look and behave the same as on the Mac.
 pub const NOTIFY_SHIM: bool = true;
 pub const VAULT: &str = "Windows' Credential Manager";
 pub const SHOW_FILE: &str = "Show in folder";
-const APP_ID: &str = if cfg!(feature = "drive") { "Hush.Test" } else { "Hush.Browser" };
+const APP_ID: &str = if cfg!(feature = "drive") { "Aphelion.Test" } else { "Aphelion.Browser" };
 
 #[derive(Default)]
 pub struct State {
@@ -66,6 +67,10 @@ pub struct State {
     downloads: RefCell<HashMap<u32, (ICoreWebView2DownloadOperation, View)>>,
     /// Recent notifications. Clicking one only works while it is kept.
     toasts: RefCell<Vec<ToastNotification>>,
+    /// The profile each download came through, and whether that was Tor.
+    came: RefCell<HashMap<u32, (u32, bool)>>,
+    /// The newest download of an address in a private window. Nothing of those is written down.
+    last: RefCell<HashMap<String, u32>>,
 }
 
 fn hstr(s: &str) -> HSTRING { HSTRING::from(s) }
@@ -96,7 +101,7 @@ unsafe extern "system" fn hub_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         DO => run(wp.0),
         WM_TIMER => { unsafe { let _ = KillTimer(Some(h), wp.0); } run(wp.0) }
         DO_FROM_THREAD => { let all = std::mem::take(&mut *FROM_THREADS.lock().unwrap()); for f in all { f() } }
-        // Hush was started again while it runs, perhaps by a link in another program.
+        // Aphelion was started again while it runs, perhaps by a link in another program.
         WM_COPYDATA => {
             let d = unsafe { &*(lp.0 as *const COPYDATASTRUCT) };
             let url = if d.cbData == 0 || d.cbData > 60_000 || d.lpData.is_null() { String::new() } else { String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(d.lpData as *const u8, d.cbData as usize) }).into_owned() };
@@ -108,6 +113,16 @@ unsafe extern "system" fn hub_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
     LRESULT(0)
 }
 fn outside(u: &str) -> bool { ["http://", "https://", "file:"].iter().any(|p| u.get(..p.len()).is_some_and(|s| s.eq_ignore_ascii_case(p))) }
+/// What Aphelion was started with: an address, or a page that lies on this computer.
+fn given(a: String) -> Option<String> {
+    if outside(&a) { return Some(a) }
+    let p = std::fs::canonicalize(&a).ok().filter(|p| p.is_file() && p.extension().is_some_and(|e| PAGES.iter().any(|x| e.eq_ignore_ascii_case(x))))?;
+    // Without the \\?\ that Windows puts in front of a whole path.
+    let p = p.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    url::Url::from_file_path(p).ok().map(String::from)
+}
+/// Also in microsoft-store/package/AppxManifest.xml, where Windows learns which files Aphelion opens.
+const PAGES: [&str; 5] = ["htm", "html", "xhtml", "svg", "pdf"];
 fn open(url: Option<String>) {
     match url { Some(u) => { let w = app::normal(); w.new_tab(&u, true); w.shell.front() } None => app::fresh() }
 }
@@ -116,14 +131,17 @@ fn open(url: Option<String>) {
 
 type Fetched = Box<dyn FnOnce(Option<Vec<u8>>)>;
 thread_local!(static FETCHES: RefCell<HashMap<u32, Fetched>> = RefCell::default());
-/// Downloads a small file without cookies. None unless it worked.
+/// Downloads a small file without cookies, the way Everyday goes. None unless it worked.
 pub fn fetch(url: &str, done: impl FnOnce(Option<Vec<u8>>) + 'static) { fetch_in(0, url, done) }
+/// The way that profile goes.
 pub fn fetch_in(profile: u32, url: &str, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
-    if shut(profile).is_some() { return done(None) }
+    // The name goes through the door as well, so nobody else is asked for it.
+    let way = match ways::env(profile).port() { None => None, Some(p) => match ureq::Proxy::new(&format!("socks5h://127.0.0.1:{p}")) { Ok(p) => Some(p), Err(_) => return done(None) } };
     let (id, url) = (app::next_id(), url.to_string());
     FETCHES.with(|f| f.borrow_mut().insert(id, Box::new(done)));
     std::thread::spawn(move || {
-        let a: ureq::Agent = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(20))).timeout_recv_response(Some(Duration::from_secs(40))).timeout_recv_body(Some(Duration::from_secs(900))).user_agent("Mozilla/5.0").build().into();
+        let how = ureq::Agent::config_builder();
+        let a: ureq::Agent = if way.is_some() { how.proxy(way) } else { how }.timeout_connect(Some(Duration::from_secs(20))).timeout_recv_response(Some(Duration::from_secs(40))).timeout_recv_body(Some(Duration::from_secs(900))).user_agent("Mozilla/5.0").build().into();
         let data = a.get(&url).call().ok().filter(|r| r.status() == 200).and_then(|mut r| r.body_mut().with_config().limit(80_000_000).read_to_vec().ok());
         on_main(move || if let Some(f) = FETCHES.with(|f| f.borrow_mut().remove(&id)) { f(data) });
     });
@@ -180,31 +198,6 @@ pub fn key_win() -> Option<Rc<Win>> {
 /// On Windows, a browser without windows is closed.
 pub fn no_windows() { unsafe { PostQuitMessage(0) } }
 
-thread_local!(static SHARED: RefCell<Option<Rc<Env>>> = RefCell::default());
-fn shared_env() -> Rc<Env> { SHARED.with(|s| s.borrow_mut().get_or_insert_with(|| Env::new(false, None)).clone()) }
-/// The engine itself stopped. Starts a new one and loads the open pages again.
-fn revive(w: &Rc<Win>, v: &View) {
-    if !v.runs_in(&w.shell.env.borrow()) { return }
-    if w.private {
-        if w.shell.fresh_data(w.tor.get()).is_ok() { w.reopen() }
-        return;
-    }
-    SHARED.with(|s| s.take());
-    for w in app::windows().into_iter().filter(|w| !w.private) { *w.shell.env.borrow_mut() = shared_env(); w.reopen() }
-}
-/// Profiles and other connections don't work on Windows yet, so websites don't open there.
-fn shut(profile: u32) -> Option<&'static str> {
-    let p = crate::profile::get(profile);
-    if p.id != 0 { return Some("Profiles don’t work on Windows yet. Open this page in Everyday.") }
-    (p.route != crate::profile::Route::Normal).then_some("This connection doesn’t work on Windows yet, so Hush didn’t open the page.")
-}
-pub fn route_changed(_id: u32) {}
-/// Websites never opened in it, so it left nothing behind.
-#[allow(dead_code)]
-pub fn drop_profile(_p: &crate::profile::Profile) {}
-/// Cookies and everything else websites kept.
-pub fn wipe(w: &Rc<Win>) { if let Some(v) = w.web() { v.wipe() } }
-
 /// A private window's folder, once its engine has let go of it.
 fn erase_later(dir: PathBuf) { std::thread::spawn(move || erase(&dir, 40)); }
 fn erase(dir: &Path, tries: u32) {
@@ -220,50 +213,73 @@ fn reg(path: &str, name: &str, value: &str) {
     let v: Vec<u16> = value.encode_utf16().chain([0]).collect();
     unsafe { let _ = RegSetKeyValueW(HKEY_CURRENT_USER, &hstr(path), &hstr(name), REG_SZ.0, Some(v.as_ptr().cast()), (v.len() * 2) as u32); }
 }
+fn has(path: &str, name: &str) -> bool { unsafe { RegGetValueW(HKEY_CURRENT_USER, &hstr(path), &hstr(name), RRF_RT_REG_SZ, None, None, None) }.is_ok() }
 fn exe() -> String { std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default() }
 pub fn is_default() -> bool {
+    if shop::here() { return shop::is_default() }
     unsafe {
         let Ok(r) = CoCreateInstance::<_, IApplicationAssociationRegistration>(&ApplicationAssociationRegistration, None, CLSCTX_INPROC_SERVER) else { return false };
         let Ok(p) = r.QueryCurrentDefault(w!("https"), AT_URLPROTOCOL, AL_EFFECTIVE) else { return false };
-        let is = p.to_string().is_ok_and(|p| p == "HushURL");
+        let is = p.to_string().is_ok_and(|p| p == LINKS);
         CoTaskMemFree(Some(p.0.cast()));
         is
     }
 }
-/// Tells Windows that Hush is a browser and opens the page where you choose it.
+/// The name behind Windows' default-browser choice. Still Hush's: with another one, everyone who chose it would have to choose again.
+const LINKS: &str = "HushURL";
+/// Tells Windows that Aphelion is a browser and opens the page where you choose it.
 pub fn make_default() {
-    let (exe, me) = (exe(), r"Software\Clients\StartMenuInternet\Hush");
+    if shop::here() { return open_outside(&shop::choose_default()) }
+    register();
+    open_outside("ms-settings:defaultapps?registeredAppUser=Aphelion");
+}
+fn register() {
+    let (exe, me, links) = (exe(), r"Software\Clients\StartMenuInternet\Aphelion", format!(r"Software\Classes\{LINKS}"));
     let (icon, run) = (format!("{exe},0"), format!("\"{exe}\" \"%1\""));
     for (p, n, v) in [
-        (r"Software\Classes\HushURL", "", "Hush"), (r"Software\Classes\HushURL", "URL Protocol", ""), (r"Software\Classes\HushURL\DefaultIcon", "", &icon), (r"Software\Classes\HushURL\shell\open\command", "", &run),
-        (me, "", "Hush"), (&format!(r"{me}\DefaultIcon"), "", &icon), (&format!(r"{me}\shell\open\command"), "", &format!("\"{exe}\"")),
-        (&format!(r"{me}\Capabilities"), "ApplicationName", "Hush"), (&format!(r"{me}\Capabilities"), "ApplicationDescription", "A fast, quiet browser."), (&format!(r"{me}\Capabilities"), "ApplicationIcon", &icon),
-        (&format!(r"{me}\Capabilities\StartMenu"), "StartMenuInternet", "Hush"),
-        (&format!(r"{me}\Capabilities\URLAssociations"), "http", "HushURL"), (&format!(r"{me}\Capabilities\URLAssociations"), "https", "HushURL"),
-        (r"Software\RegisteredApplications", "Hush", &format!(r"{me}\Capabilities")),
+        (&links as &str, "", "Aphelion"), (&links, "URL Protocol", ""), (&format!(r"{links}\DefaultIcon"), "", &icon), (&format!(r"{links}\shell\open\command"), "", &run),
+        (me, "", "Aphelion"), (&format!(r"{me}\DefaultIcon"), "", &icon), (&format!(r"{me}\shell\open\command"), "", &format!("\"{exe}\"")),
+        (&format!(r"{me}\Capabilities"), "ApplicationName", "Aphelion"), (&format!(r"{me}\Capabilities"), "ApplicationDescription", "A fast, quiet browser."), (&format!(r"{me}\Capabilities"), "ApplicationIcon", &icon),
+        (&format!(r"{me}\Capabilities\StartMenu"), "StartMenuInternet", "Aphelion"),
+        (&format!(r"{me}\Capabilities\URLAssociations"), "http", LINKS), (&format!(r"{me}\Capabilities\URLAssociations"), "https", LINKS),
+        (r"Software\RegisteredApplications", "Aphelion", &format!(r"{me}\Capabilities")),
     ] { reg(p, n, v) }
     unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) }
-    open_outside("ms-settings:defaultapps?registeredAppUser=Hush");
+}
+/// Whoever registered Hush as a browser has Aphelion registered instead. Once: afterwards the new name is there.
+fn take_over() {
+    if !has(&format!(r"Software\Classes\{LINKS}\shell\open\command"), "") || has(r"Software\RegisteredApplications", "Aphelion") { return }
+    register();
+    unsafe {
+        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, w!(r"Software\RegisteredApplications"), w!("Hush"));
+        for k in [w!(r"Software\Clients\StartMenuInternet\Hush"), w!(r"Software\Classes\AppUserModelId\Hush.Browser")] { let _ = RegDeleteTreeW(HKEY_CURRENT_USER, k); }
+    }
 }
 
 // ── passwords ──
 
-fn target(origin: &str, user: &str) -> HSTRING { hstr(&format!("{APP_ID} {origin} {user}")) }
+/// What logins were filed under while this was Hush. They are still read there, and move when they are saved again.
+const OLD_ID: &str = if cfg!(feature = "drive") { "Hush.Test" } else { "Hush.Browser" };
+fn target(id: &str, origin: &str, user: &str) -> HSTRING { hstr(&format!("{id} {origin} {user}")) }
 pub fn secret(origin: &str, user: &str) -> Option<String> {
-    unsafe {
+    let read = |id: &str| unsafe {
         let mut c = std::ptr::null_mut();
-        CredReadW(&target(origin, user), CRED_TYPE_GENERIC, None, &mut c).ok()?;
+        CredReadW(&target(id, origin, user), CRED_TYPE_GENERIC, None, &mut c).ok()?;
         let b = std::slice::from_raw_parts((*c).CredentialBlob, (*c).CredentialBlobSize as usize).to_vec();
         CredFree(c.cast());
         String::from_utf8(b).ok()
-    }
+    };
+    read(APP_ID).or_else(|| read(OLD_ID))
 }
 pub fn set_secret(origin: &str, user: &str, pass: &str) -> Result<(), String> {
-    let (t, u, mut p) = (target(origin, user), hstr(user), pass.as_bytes().to_vec());
+    let (t, u, mut p) = (target(APP_ID, origin, user), hstr(user), pass.as_bytes().to_vec());
     let c = CREDENTIALW { Type: CRED_TYPE_GENERIC, TargetName: PWSTR(t.as_ptr() as _), UserName: PWSTR(u.as_ptr() as _), CredentialBlobSize: p.len() as u32, CredentialBlob: p.as_mut_ptr(), Persist: CRED_PERSIST_LOCAL_MACHINE, ..Default::default() };
-    unsafe { CredWriteW(&c, 0) }.map_err(|e| e.message())
+    unsafe { CredWriteW(&c, 0) }.map_err(|e| e.message())?;
+    forget_secret(OLD_ID, origin, user);
+    Ok(())
 }
-pub fn drop_secret(origin: &str, user: &str) { unsafe { let _ = CredDeleteW(&target(origin, user), CRED_TYPE_GENERIC, None); } }
+fn forget_secret(id: &str, origin: &str, user: &str) { unsafe { let _ = CredDeleteW(&target(id, origin, user), CRED_TYPE_GENERIC, None); } }
+pub fn drop_secret(origin: &str, user: &str) { for id in [APP_ID, OLD_ID] { forget_secret(id, origin, user) } }
 
 /// Whether Windows Hello (face, finger or PIN) is set up. Without it, locking would lock you out.
 static HELLO: AtomicBool = AtomicBool::new(false);
@@ -278,7 +294,7 @@ fn ask_unlock(w: &Rc<Win>) {
         let op: windows_future::IAsyncOperation<UserConsentVerificationResult> = unsafe { i.RequestVerificationForWindowAsync(HWND(h as _), &hstr("Unlock your private window"))? };
         op.when(move |r| if r == Ok(UserConsentVerificationResult::Verified) { on_main(move || if let Some(w) = shell::win_of(HWND(h as _)) { w.unlock() }) })
     };
-    if let Err(e) = ask() { eprintln!("hush: Windows Hello: {e}") }
+    if let Err(e) = ask() { eprintln!("aphelion: Windows Hello: {e}") }
 }
 
 // ── downloads ──
@@ -299,25 +315,51 @@ pub fn stop_download(id: u32) {
         None => app::download_ended(None, id, app::End::Stopped),
     }
 }
-pub fn resume_download(_w: &Rc<Win>, id: u32) -> bool {
+/// Remembers the way a new download goes.
+fn came_by(id: u32, path: &str, url: &str, private: bool, way: (u32, bool)) {
+    with(|a| {
+        a.plat.came.borrow_mut().insert(id, way);
+        if private { a.plat.last.borrow_mut().insert(url.into(), id); } else { a.store.borrow().download_came_by(path, way.0).ok(); }
+    });
+}
+/// What came through Tor in a private window never goes on without it.
+fn needs_tor(w: &Rc<Win>, id: Option<u32>) -> bool {
+    let bad = w.private && !w.tor.get() && id.and_then(|i| with(|a| a.plat.came.borrow().get(&i).copied())).is_some_and(|c| c.1);
+    if bad { w.shell.tell("This file came through Tor", "Turn on Tor in this window to download it again.") }
+    bad
+}
+pub fn resume_download(w: &Rc<Win>, id: u32) -> bool {
+    // Said once, by `download`.
+    if w.private && !w.tor.get() && with(|a| a.plat.came.borrow().get(&id).is_some_and(|c| c.1)) { return false }
     let Some(o) = operation(id) else { return false };
     let mut can = windows::core::BOOL(0);
     if unsafe { o.CanResume(&mut can).is_ok() && can.as_bool() && o.Resume().is_ok() } { return true }
-    drop_download(id);
+    cancel_download(id);
     false
 }
-/// Taken off the list: the half file goes as well.
-pub fn drop_download(id: u32) {
+/// The half file goes as well.
+fn cancel_download(id: u32) {
     if let Some(o) = operation(id) { unsafe { let _ = o.Cancel(); } }
     forget_download(id);
 }
-fn stop_downloads_of(h: HWND) {
-    let mine: Vec<u32> = with(|a| a.plat.downloads.borrow().iter().filter(|d| d.1.1.belongs(h)).map(|d| *d.0).collect());
-    for id in mine { drop_download(id); app::download_ended(None, id, app::End::Stopped) }
+/// Taken off the list, so it can't go on any more.
+pub fn drop_download(id: u32) {
+    cancel_download(id);
+    with(|a| { a.plat.came.borrow_mut().remove(&id); a.plat.last.borrow_mut().retain(|_, i| *i != id); });
 }
+fn stop_downloads(of: impl Fn(&View) -> bool) {
+    let mine: Vec<u32> = with(|a| a.plat.downloads.borrow().iter().filter(|d| of(&d.1.1)).map(|d| *d.0).collect());
+    for id in mine { cancel_download(id); app::download_ended(None, id, app::End::Stopped) }
+}
+fn stop_downloads_of(h: HWND) { stop_downloads(|v| v.belongs(h)) }
 fn drop_all_downloads() { let all: Vec<u32> = with(|a| a.plat.downloads.borrow().keys().copied().collect()); for id in all { drop_download(id) } }
-/// A tab of its own, which closes again as soon as the download begins.
-pub fn download(w: &Rc<Win>, url: &str) { w.new_tab(url, false); }
+/// A tab of its own in the profile it came through, which closes again as soon as the download begins.
+pub fn download(w: &Rc<Win>, url: &str) {
+    let last = with(|a| a.plat.last.borrow().get(url).copied());
+    if needs_tor(w, last) { return }
+    let profile = with(|a| a.store.borrow().download_way(url)).or_else(|| w.current().map(|t| t.profile.get()));
+    w.new_tab_in(url, false, profile);
+}
 
 // ── notifications ──
 
@@ -333,7 +375,8 @@ pub fn notify(title: &str, body: &str, site: &str, tab: u32, id: &str) {
         t.Activated(&TypedEventHandler::new(move |_, _| { let name = name.clone(); on_main(move || clicked(&name)); Ok(()) }))?;
         #[cfg(feature = "drive")]
         t.Failed(&TypedEventHandler::new(|_, e: windows::core::Ref<windows::UI::Notifications::ToastFailedEventArgs>| { println!("notification failed: {:?}", e.as_ref().and_then(|e| e.ErrorCode().ok())); Ok(()) }))?;
-        ToastNotificationManager::CreateToastNotifierWithId(&hstr(APP_ID))?.Show(&t)?;
+        let to = if shop::here() { ToastNotificationManager::CreateToastNotifier()? } else { ToastNotificationManager::CreateToastNotifierWithId(&hstr(APP_ID))? };
+        to.Show(&t)?;
         with(|a| { let mut l = a.plat.toasts.borrow_mut(); l.push(t); if l.len() > 40 { l.remove(0); } });
         Ok(())
     };
@@ -347,7 +390,7 @@ fn clicked(name: &str) {
         if let Some(t) = w.tab(tab) {
             w.select(tab);
             w.shell.front();
-            if let Some(v) = t.view.borrow().clone() { v.run(&format!("__hush.click({})", serde_json::Value::from(id)), true) }
+            if let Some(v) = t.view.borrow().clone() { v.run(&format!("__aphelion.click({})", serde_json::Value::from(id)), true) }
             return;
         }
     }
@@ -422,7 +465,7 @@ fn command_for(w: Option<&Rc<Win>>, k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt
         _ => MENUS.iter().flat_map(|m| m.1).find(|i| i.1.len() == 1 && i.1 != "y" && i.1.as_bytes()[0].is_ascii_alphanumeric() && i.1.as_bytes()[0].to_ascii_uppercase() as u16 == k.0 && (i.2 > 0) == shift)?.3,
     })
 }
-/// A key was pressed in a window or in a page. True when it was Hush's.
+/// A key was pressed in a window or in a page. True when it was Aphelion's.
 fn pressed(w: Option<Rc<Win>>, key: u32, again: bool) -> bool {
     let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
     let k = VIRTUAL_KEY(key as u16);
@@ -459,11 +502,11 @@ fn dark_menus() {
         if let Some(f) = GetProcAddress(m, PCSTR(136 as _)) { f(); }
     }
 }
-/// Gives the link to the Hush that is already running.
+/// Gives the link to the Aphelion that is already running.
 fn hand_over(url: &str) -> bool {
     for _ in 0..30 {
         unsafe {
-            if let Ok(h) = FindWindowExW(Some(HWND_MESSAGE), None, w!("HushHub"), None) {
+            if let Ok(h) = FindWindowExW(Some(HWND_MESSAGE), None, w!("AphelionHub"), None) {
                 let mut p = 0;
                 GetWindowThreadProcessId(h, Some(&mut p));
                 let _ = AllowSetForegroundWindow(p);
@@ -474,6 +517,16 @@ fn hand_over(url: &str) -> bool {
         std::thread::sleep(Duration::from_millis(100));
     }
     false
+}
+
+/// A Hush that still runs would go on writing in the folder that moves, so it has to close first. The one who uses it does
+/// that: closing its windows from here could lose tabs. False when they would rather not.
+fn hush_closed() -> bool {
+    while crate::store::moving() && unsafe { FindWindowExW(Some(HWND_MESSAGE), None, w!("HushHub"), None) }.is_ok() {
+        let again = unsafe { MessageBoxW(None, w!("Aphelion is the new name of Hush. It takes over your tabs, bookmarks and settings.\n\nClose all Hush windows, then choose Retry."), w!("Close Hush first"), MB_RETRYCANCEL | MB_ICONINFORMATION | MB_SETFOREGROUND) };
+        if again != IDRETRY { return false }
+    }
+    true
 }
 
 /// Test builds print how long starting takes.
@@ -487,40 +540,46 @@ fn mark(_what: &str) {
 pub fn main() {
     #[cfg(feature = "drive")]
     let _ = BEGAN.set(Instant::now());
-    let url = std::env::args().nth(1).filter(|a| outside(a));
+    let url = std::env::args().nth(1).and_then(given);
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let _ = SetCurrentProcessExplicitAppUserModelID(&hstr(APP_ID));
+        // In a package Windows gives the name.
+        if !shop::here() { let _ = SetCurrentProcessExplicitAppUserModelID(&hstr(APP_ID)); }
         // Tests bring their own data folder and run beside the real one.
-        if std::env::var_os("HUSH_DATA").is_none() {
-            let one = CreateMutexW(None, false, w!("HushBrowserRuns"));
+        if std::env::var_os("APHELION_DATA").is_none() {
+            let one = CreateMutexW(None, false, w!("AphelionBrowserRuns"));
             if GetLastError() == ERROR_ALREADY_EXISTS && hand_over(url.as_deref().unwrap_or("")) { return }
             std::mem::forget(one);
+            if !hush_closed() { return }
         }
         let _ = OleInitialize(None);
         dark_menus();
         let me: HINSTANCE = GetModuleHandleW(None).unwrap().into();
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(hub_proc), hInstance: me, lpszClassName: w!("HushHub"), ..Default::default() });
-        let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("HushHub"), None, WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(me), None).expect("message window");
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(hub_proc), hInstance: me, lpszClassName: w!("AphelionHub"), ..Default::default() });
+        let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("AphelionHub"), None, WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(me), None).expect("message window");
         HUB.store(h.0 as isize, Ordering::Relaxed);
     }
     shell::classes();
     // The engine takes the longest to start, so it goes first.
     let _ = std::fs::create_dir_all(crate::store::data_dir());
-    shared_env();
-    load_rules();
     app::begin();
+    ways::env(0);
+    load_rules();
     let private = crate::store::data_dir().join("private");
     if private.exists() { erase_later(private.clone()) }
     app::started();
+    ways::finish_drops();
     mark("window");
     if let Some(u) = url { open(Some(u)) }
     later(1.0, || {
         look_for_hello();
+        if shop::here() { return }
         std::thread::spawn(update::tidy);
+        // Tests leave the real registration alone.
+        if std::env::var_os("APHELION_DATA").is_none() { take_over() }
         let me = format!(r"Software\Classes\AppUserModelId\{APP_ID}");
-        reg(&me, "DisplayName", if cfg!(feature = "drive") { "Hush Test" } else { "Hush" });
-        if let Some(i) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("hush.png"))).filter(|i| i.exists()) { reg(&me, "IconUri", &i.display().to_string()) }
+        reg(&me, "DisplayName", if cfg!(feature = "drive") { "Aphelion Test" } else { "Aphelion" });
+        if let Some(i) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("aphelion.png"))).filter(|i| i.exists()) { reg(&me, "IconUri", &i.display().to_string()) }
     });
     #[cfg(feature = "drive")]
     crate::drive::start();
@@ -537,9 +596,35 @@ pub fn main() {
     // Pages first, so the engine writes down its cookies and lets go of the private folders.
     for w in app::windows() { w.close_all() }
     unsafe { while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); } }
-    SHARED.with(|s| s.take());
+    ways::close();
     erase(&private, 12);
     crate::update::leaving();
     // Everything is saved. Unloading piece by piece would run the engine's code after it is gone.
     unsafe { let _ = TerminateProcess(GetCurrentProcess(), 0); }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn logins_saved_by_hush_still_work() {
+        let (site, who) = ("https://old.test", "anna");
+        let save = |id: &str, pass: &str| {
+            let (t, mut p) = (target(id, site, who), pass.as_bytes().to_vec());
+            let c = CREDENTIALW { Type: CRED_TYPE_GENERIC, TargetName: PWSTR(t.as_ptr() as _), CredentialBlobSize: p.len() as u32, CredentialBlob: p.as_mut_ptr(), Persist: CRED_PERSIST_SESSION, ..Default::default() };
+            unsafe { CredWriteW(&c, 0) }.unwrap();
+        };
+        drop_secret(site, who);
+        assert_eq!(secret(site, who), None);
+        save(OLD_ID, "one");
+        assert_eq!(secret(site, who).as_deref(), Some("one"));
+        // Saved again: only the new name is left, and deleting takes both.
+        set_secret(site, who, "two").unwrap();
+        assert_eq!(secret(site, who).as_deref(), Some("two"));
+        forget_secret(APP_ID, site, who);
+        assert_eq!(secret(site, who), None);
+        save(OLD_ID, "three");
+        drop_secret(site, who);
+        assert_eq!(secret(site, who), None);
+    }
 }

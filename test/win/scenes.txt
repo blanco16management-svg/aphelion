@@ -1,18 +1,18 @@
 size 1280 820
-wait 4
-shot scenes-water.png
+wait 6
+shot scenes-galaxy.png
 js $('gear').click();1
 wait 1.5
 shot scenes-pick.png
 js document.querySelectorAll('.scene')[1].click();1
 wait 1.5
-shot scenes-field.png
+shot scenes-water.png
 js document.querySelectorAll('.scene')[2].click();1
 wait 1.5
-shot scenes-silk.png
+shot scenes-field.png
 js document.querySelectorAll('.scene')[3].click();1
 wait 1.5
-shot scenes-orb.png
+shot scenes-silk.png
 cmd 60
 wait 1.5
 shot scenes-settings.png

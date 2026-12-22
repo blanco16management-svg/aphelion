@@ -2,21 +2,22 @@
 html{scrollbar-gutter:stable}body{display:grid;grid-template-columns:220px minmax(0,1fr)}
 nav{position:sticky;top:0;height:100vh;padding:22px 12px;display:flex;flex-direction:column;gap:1px;overflow:auto}
 nav h4{font-size:12px;font-weight:400;color:var(--dim);padding:20px 8px 6px}
-nav button,nav label{justify-content:flex-start;gap:9px;width:100%;height:28px;flex:none;padding:0 8px;background:none;color:var(--dim);font-weight:400;border-radius:6px}nav button:hover{background:none;color:var(--text)}nav button.on{background:var(--card2);color:var(--text)}
+nav button,nav label{justify-content:flex-start;gap:9px;width:100%;height:28px;flex:none;padding:0 8px;background:none;color:var(--dim);font-weight:400;border-radius:6px}nav button:hover{background:none;color:var(--text)}nav button.on{background:var(--card2);color:var(--text)}nav button:focus-visible{outline-offset:-2px}
 nav svg{flex:none}
 nav label{display:flex;align-items:center}nav input{flex:1;min-width:0;height:28px;padding:0;background:none!important}
 main{width:min(620px,100% - 72px);margin-left:max(36px,50vw - 530px);padding:52px 0 120px}section{display:none}section.on{display:block}body:not(.finding) section.on{animation:show .18s cubic-bezier(.2,.7,.2,1)}@keyframes show{from{opacity:0;transform:translateY(4px)}}section>p{font-size:15px;line-height:1.5;color:var(--dim);margin-top:4px}.finding section>p{display:none}.finding nav button.on{background:none;color:var(--dim)}.finding section.on~section.on{margin-top:56px}
 .set{display:flex;align-items:center;gap:32px;min-height:40px;padding:8px 0}.set select{height:24px}.set>div:first-child{flex:1;min-width:0}.set b{display:block;font-weight:400;overflow-wrap:anywhere}.set span{display:block;color:var(--dim);max-width:440px;overflow-wrap:anywhere;text-wrap:pretty}.none1{padding:9px 0;color:var(--dim)}.set button:disabled{padding:0}
+/* A button without a shape ends where its words end, in line with the ones above it. */.set .quiet,.site .quiet{margin-right:-13px}
 .keys .set{padding:4px 0;min-height:28px}.keys b{font-weight:400;color:var(--mid)}kbd{font:inherit;color:var(--dim);letter-spacing:.04em}
-.scenes{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;padding:9px 0 14px}
+.scenes{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:9px 0 14px}
 .colors{display:flex;gap:10px}.colors button{width:16px;height:16px;padding:0;border-radius:50%;background:var(--c)}.colors .on{box-shadow:0 0 0 2px var(--bg),0 0 0 3.500px var(--c)}
 .who{display:flex;align-items:center;gap:32px;min-height:44px;margin-top:4px}.who>div{flex:1;min-width:0}.who b:after{content:"";display:inline-block;width:8px;height:8px;margin-left:8px;border-radius:50%;background:var(--c)}.who b{font-weight:510;display:block;overflow-wrap:anywhere}.who span{color:var(--dim)}
 .edit{padding:0 0 28px;animation:show .18s cubic-bezier(.2,.7,.2,1)}.edit .set span{max-width:380px}.edit input{width:200px}.edit h4{font-size:13px;font-weight:400;padding-top:9px}.edit h4+p{color:var(--dim)}.site{display:flex;align-items:center;height:32px;color:var(--mid)}.site b{flex:1;min-width:0;font-weight:400;overflow:hidden;text-overflow:ellipsis}.edit form{margin:8px 0}
-.mark{display:block;margin-bottom:28px}
+.mark svg{display:block;width:44px;height:44px;margin:0 0 24px -3px}
 @media(max-width:820px){body{grid-template-columns:52px minmax(0,1fr)}nav{padding:20px 8px}nav h4{font-size:0;padding:7px 0}nav label,nav button span{display:none}nav button{justify-content:center;padding:0}main{width:min(620px,100% - 44px);margin-left:max(20px,50vw - 362px);padding:40px 0 80px}}
-@media(max-width:560px){.scenes{grid-template-columns:repeat(3,1fr)}.set{gap:16px}}
+@media(max-width:560px){.scenes{grid-template-columns:repeat(2,1fr)}.set{gap:16px}}
 </style>
-<script>/*SCENES*/</script>
+<script>/*GALAXY*/</script><script>/*SCENES*/</script>
 <nav aria-label="Settings"><label>{{icon:search 16}}<input id=q placeholder="Search settings" aria-label="Search settings" autocomplete=off spellcheck=false></label></nav><main id=m></main>
 <script>
 const $=i=>document.getElementById(i),P=D.prefs,el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
@@ -42,8 +43,8 @@ const perms=D.allowed.map(([s,k,y])=>{const e=el('select');e.setAttribute('aria-
 const logins=D.logins.map(l=>{const r=row(nice(l[0]),l[1]||'No username',sure('Delete','Delete password?',()=>{send('unlogin',JSON.stringify(l));r.gone()},'Deleted'));return r});
 const sym={0:D.mac?['⌘']:['Ctrl'],1:D.mac?['⇧','⌘']:['Ctrl','Shift'],2:D.mac?['⌥','⌘']:['Ctrl','Shift']};
 const keys=(n,items)=>{const g=part(n,'');g.className+=' keys';for(const[t,k,m,tag]of items){if(tag>51&&tag<59)continue;const own=!D.mac&&{20:['Alt','←'],21:['Alt','→'],22:['Ctrl','H'],24:['F9'],40:['Ctrl','Tab'],41:['Ctrl','Shift','Tab']}[tag];g.lastChild.append(row(tag===51?'First tab, second tab…':t,'',el('kbd','',(own||[...sym[m],tag===51?'1 – 8':k.toUpperCase()]).join(D.mac?'':' + '))))}return g};
-const mark=el('div','mark');mark.innerHTML='<svg width=44 height=40 viewBox="0 0 44 40" fill="#f7f8f8" aria-hidden=true><rect width=7 height=40 rx=3.500 /><rect x=12 y=6 width=7 height=28 rx=3.500 opacity=.72 /><rect x=24 y=12 width=7 height=16 rx=3.500 opacity=.45 /><rect x=36 y=16.500 width=7 height=7 rx=3.500 opacity=.25 /></svg>';
-const scenes=el('div','scenes');previews(scenes,SCENES[P.scene]?P.scene:'water',n=>set('scene',n));
+const mark=el('div','mark');mark.innerHTML='{{mark}}';
+const scenes=el('div','scenes');previews(scenes,SCENES[P.scene]?P.scene:'galaxy',n=>set('scene',n));
 // ── profiles ──
 const dots=(now,then)=>{const c=el('div','colors');for(const[n,h]of D.accents){const b=el('button',now===n?'on':'');b.style.setProperty('--c',h);b.title=n;b.setAttribute('aria-label',n);b.onclick=()=>{for(const x of c.children)x.classList.toggle('on',x===b);then(n)};c.append(b)}return c};
 const ROUTES={normal:['Normal','Your internet connection as it is. Your internet provider can see which sites you visit.'],lookups:['Encrypted lookups','Your internet provider no longer sees your site lookups, but can often still tell which sites you visit.'],tor:['Tor','Hides your location from sites, and the sites you visit from your internet provider. Pages load slower.']};
@@ -66,54 +67,55 @@ for(const p of D.profiles)people.lastChild.append(person(p));
 window.made=p=>{D.profiles.push(p);people.lastChild.append(person(p,true))};
 const more=el('div');more.style.paddingTop='20px';more.append(btn('New profile',()=>send('newprofile'),'primary'));
 // ── updates ──
-const say=row('Check for updates',' ',btn('Check now',()=>send('update','check'))),act=say.lastChild;
+const say=row(D.update.is==='store'?'New versions':'Check for updates',' ',btn('Check now',()=>send('update','check'))),act=say.lastChild;
 const ago=t=>{if(!t)return'Not checked yet.';const m=Math.round((Date.now()/1000-t)/60);return'Last checked '+(m<2?'just now':m<60?m+' minutes ago':m<1440?Math.round(m/60)+' hours ago':Math.round(m/1440)+' days ago')+'.'};
 window.update=u=>{const s=say.querySelector('span');act.disabled=u.is==='checking'||u.is==='loading';act.className=u.is==='ready'||u.is==='told'?'primary':'';
-s.textContent={checking:'Checking…',loading:'Downloading version '+u.version+'…',ready:'Version '+u.version+' is ready. Restart Hush to install it.',told:'Version '+u.version+' is available. '+(u.why||''),failed:(u.why||"The update didn’t work.")+' '+ago(u.at),fresh:'Hush is up to date. '+ago(u.at)}[u.is]||ago(u.at);
+if(u.is==='store'){s.textContent='The Microsoft Store installs new versions.';act.textContent='Open the Store';act.onclick=()=>send('update','store');return}
+s.textContent={checking:'Checking…',loading:'Downloading version '+u.version+'…',ready:'Version '+u.version+' is ready. Restart Aphelion to install it.',told:'Version '+u.version+' is available. '+(u.why||''),failed:(u.why||"The update didn’t work.")+' '+ago(u.at),fresh:'Aphelion is up to date. '+ago(u.at)}[u.is]||ago(u.at);
 act.textContent=u.is==='ready'?'Restart now':u.is==='told'?'Download':'Check now';act.onclick=()=>u.is==='told'?location.href=D.home+'/releases/latest':send('update',u.is==='ready'?'restart':'check')};
 update(D.update);
 const link=(t,u)=>{const a=el('a','btn',t);a.href=u;return a};
 const S=[
 ['general','General','{{icon:gear 16}}','',[
- part('Browser','',row('Default browser',D.default?'Hush is your default browser.':'Open links from other apps in Hush.',D.default?null:btn('Set as default',()=>send('default'),'primary')),
+ part('Browser','',row('Default browser',D.default?'Aphelion is your default browser.':'Open links from other apps in Aphelion.',D.default?null:btn('Set as default',()=>send('default'),'primary')),
   pick('engine','Search engine','',D.engines.map(e=>[e,e])),
-  pick('start','When Hush opens','',[['tabs','Open my last tabs'],['home','Open the home screen']])),
+  pick('start','When Aphelion opens','',[['tabs','Open my last tabs'],['home','Open the home screen']])),
  part('Video','',sw('pop','Pop out videos when I switch tabs','The video keeps playing in a small window on top.')),
  part('Downloads','',place,sw('ask_save','Ask where to save each file')),
  ...others.length?[part('Import','',...others)]:[]]],
 ['home','Home screen','{{icon:home 16}}','',[
- part('Background','It moves with your music and changes with the time of day.',scenes,sw('home_motion','Animate the background','Turn this off to save battery.')),
+ part('Background','It moves with your music. You can turn the galaxy with the mouse.',scenes,sw('home_motion','Animate the background','Turn this off to save battery.')),
  part('Show on the home screen','',pick('clock','Clock','',[['24','24-hour (19:30)'],['12','12-hour (7:30)']]),sw('home_favs','Favorites','Drag them on the home screen to change the order.'),sw('home_music','Music player'),sw('home_count','Number of blocked trackers'))]],
 ['look','Appearance','{{icon:look 16}}','',[
  part('Color','',row('Accent color','Used for switches and selected items.',colors),sw('tint','Tint the top bar','The bar takes a little color from the page you are on.'))]],
 ['tabs','Tabs','{{icon:tabs 16}}','',[
- part('Tab groups','',sw('groups','Group tabs automatically','Puts similar tabs together, such as music or school. This happens on your computer.'),row('Remembered sites','When you move a tab to a group, Hush remembers the site.',sure('Reset','Reset groups?',()=>send('unlearn'),'Reset done'))),
+ part('Tab groups','',sw('groups','Group tabs automatically','Puts similar tabs together, such as music or school. This happens on your computer.'),row('Remembered sites','When you move a tab to a group, Aphelion remembers the site.',sure('Reset','Reset groups?',()=>send('unlearn'),'Reset done'))),
  part('Memory','',pick('sleep','Put unused tabs to sleep','Saves memory. A tab loads again when you click it.',[['15','After 15 minutes'],['30','After 30 minutes'],['120','After 2 hours'],['0','Never']]))]],
 ...D.more?[['profiles','Profiles','{{icon:people 16}}','Each profile has its own logins and its own connection. Use one to keep your bank or your work apart from everything else, in the same window.',[people,more]]]:[],
-['privacy','Privacy','{{icon:shield 16}}','Hush has no accounts and does not collect your data.',[
+['privacy','Privacy','{{icon:shield 16}}','Aphelion has no accounts and does not collect your data.',[
  part('Tracking','',sw('shield','Block ads and trackers'),...D.more?[sw('clean','Remove tracking from links','Takes out codes that show where you came from, such as fbclid.'),
   sw('signal','Tell sites not to sell or share my data','Sends the Global Privacy Control signal to every site. Some places, such as California, require sites to follow it. Elsewhere they may ignore it.')]:[]),
  ...D.more?[part('Your network','',sw('local','Ask before sites reach devices on your network','Such as your router, printer or TV.'),
   pick('resolver','Lookup service','For profiles with encrypted lookups. It sees which sites they look up, but not what you do there.',[['Quad9','Quad9'],['Mullvad','Mullvad'],['Cloudflare','Cloudflare']]))]:[],
  list('Sites with ads allowed','To allow ads on a site, click the shield in the address field.',shieldOff,'No sites.'),
- ...D.more?[list('Fixed sites','Where you used “Fix this page”. Hush protects you less there.',fixed,'No sites.')]:[],
+ ...D.more?[list('Fixed sites','Where you used “Fix this page”. Aphelion protects you less there.',fixed,'No sites.')]:[],
  part('Private windows','',sw('lock','Lock when I leave the window','Unlock with '+(D.mac?'Touch ID or your password':'Windows Hello')+'.')),
- part('Delete data','',sw('quit_clear','Delete history when Hush closes'),row('History','All pages you have visited.',sure('Delete','Delete all history?',()=>send('clear'),'Deleted')),row('Cookies and site data','This signs you out of all sites.',sure('Delete','Delete and sign out?',()=>send('wipe'),'Deleted')))]],
+ part('Delete data','',sw('quit_clear','Delete history when Aphelion closes'),row('History','All pages you have visited.',sure('Delete','Delete all history?',()=>send('clear'),'Deleted')),row('Cookies and site data','This signs you out of all sites.',sure('Delete','Delete and sign out?',()=>send('wipe'),'Deleted')))]],
 ['sites','Site permissions','{{icon:switches 16}}','Sites have to ask before they use your camera or microphone'+(D.more?', or reach devices on your network.':'.'),[
- part('Notifications','',sw('notify','Let sites ask to send notifications','You get them while Hush is open.')),list('Allowed and blocked sites','',perms,'No sites yet.')]],
+ part('Notifications','',sw('notify','Let sites ask to send notifications','You get them while Aphelion is open.')),list('Allowed and blocked sites','',perms,'No sites yet.')]],
 ['passwords','Passwords','{{icon:key 16}}','Saved in '+D.vault+'.',[
  part('Saving','',sw('save_logins','Ask to save passwords')),list('Saved passwords','',logins,'No saved passwords.')]],
 ['keys','Shortcuts','{{icon:keyboard 16}}','',D.menus.map(([n,i])=>keys(n,i))],
 ['dev','Developer','{{icon:code 16}}','',[
  part('Developer tools','Look at the code, network, storage and speed of a page.',row('Open developer tools','',el('kbd','',[...sym[2],'I'].join(D.mac?'':' + '))),pick('dock','Position','',[['bottom','Below the page'],['right','Next to the page']]))]],
 ['about','About','{{icon:info 16}}','Version '+D.version+(D.mac?' for Mac':' for Windows'),[
- part('Updates','',say,sw('update','Update automatically','Checks GitHub once a day and installs new versions when you restart.')),
- part('Introduction','',row('Show the introduction again','The steps from the first time you opened Hush.',btn('Show',()=>send('open','welcome')))),
- part('Open source','',row('Source code','Hush is free and open source (GPL-3.0).',link('GitHub',D.home)),row('Block lists','From EasyList and uBlock Origin.',link('EasyList','https://easylist.to')),row('Tor','Private windows can use the Tor network, through Arti.',link('Tor Project','https://www.torproject.org')))]]
+ part('Updates','',say,...D.update.is==='store'?[]:[sw('update','Update automatically','Checks GitHub once a day and installs new versions when you restart.')]),
+ part('Introduction','',row('Show the introduction again','The steps from the first time you opened Aphelion.',btn('Show',()=>send('open','welcome')))),
+ part('Open source','',row('Source code','Aphelion is free and open source (GPL-3.0).',link('GitHub',D.home)),row('Block lists','From EasyList and uBlock Origin.',link('EasyList','https://easylist.to')),row('Tor','Private windows can use the Tor network, through Arti.',link('Tor Project','https://www.torproject.org')))]]
 ];
-const HEADS={general:'Hush',privacy:'Your data',keys:'More'};
+const HEADS={general:'Aphelion',privacy:'Your data',keys:'More'};
 const nav=document.querySelector('nav');
-for(const[id,name,icon,sub,body]of S){if(HEADS[id])nav.append(el('h4','',HEADS[id]));const b=el('button');b.dataset.id=id;b.title=name;b.innerHTML=icon;b.append(el('span','',name));b.onclick=()=>go(id);nav.append(b);const s=el('section');s.id='s-'+id;if(id==='about')s.append(mark);s.append(el('h2','',id==='about'?'Hush':name));if(sub)s.append(el('p','',sub));s.append(...body);$('m').append(s)}
+for(const[id,name,icon,sub,body]of S){if(HEADS[id])nav.append(el('h4','',HEADS[id]));const b=el('button');b.dataset.id=id;b.title=name;b.innerHTML=icon;b.append(el('span','',name));b.onclick=()=>go(id);nav.append(b);const s=el('section');s.id='s-'+id;if(id==='about')s.append(mark);s.append(el('h2','',id==='about'?'Aphelion':name));if(sub)s.append(el('p','',sub));s.append(...body);$('m').append(s)}
 function go(id){if(!S.some(s=>s[0]===id))id='general';for(const s of document.querySelectorAll('section'))s.classList.toggle('on',s.id==='s-'+id);for(const b of nav.querySelectorAll('button')){b.classList.toggle('on',b.dataset.id===id);b.dataset.id===id?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')}scrollTo(0,0);history.replaceState(null,'','#'+id)}
 // Searching shows matching rows from every section at once.
 $('q').oninput=()=>{const f=$('q').value.trim().toLowerCase();document.body.classList.toggle('finding',!!f);if(!f){for(const e of document.querySelectorAll('main [hidden]'))e.hidden=false;return go(location.hash.slice(1))}

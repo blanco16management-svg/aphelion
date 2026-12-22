@@ -1,6 +1,6 @@
 # Block lists
 
-Hush reads these lists and updates them once a day from their own sites. They belong to the people who keep them:
+Aphelion reads these lists and updates them once a day from their own sites. They belong to the people who keep them:
 
 | File | From | License |
 | --- | --- | --- |

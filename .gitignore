@@ -3,5 +3,10 @@ build
 .DS_Store
 # Sketches from the design work
 design/*
-!design/icon-1.svg
+!design/icon.svg
+!design/icon-small.svg
+!design/icon-square.svg
+!design/icon-clear.svg
+!design/mark.svg
+!design/logo.py
 dist

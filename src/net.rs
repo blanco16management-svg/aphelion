@@ -1,4 +1,4 @@
-//! What a page talks to, how far Hush steps back when a site breaks, and the rules every connection follows.
+//! What a page talks to, how far Aphelion steps back when a site breaks, and the rules every connection follows.
 use crate::store::Store;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::{IpAddr, Ipv4Addr};
@@ -13,7 +13,7 @@ pub const FIX_MAX: u8 = 2;
 pub struct Report { pub hosts: BTreeMap<String, Seen> }
 #[derive(Default, Clone, Copy, Debug, PartialEq)]
 pub struct Seen { pub count: u32, pub stopped: u32 }
-/// One line of the report: a company, or the bare address when Hush doesn't know whose it is.
+/// One line of the report: a company, or the bare address when Aphelion doesn't know whose it is.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Party { pub name: String, pub count: u32, pub stopped: u32 }
 
@@ -25,11 +25,13 @@ impl Report {
         s.stopped += stopped as u32;
     }
     pub fn stopped(&self) -> u32 { self.hosts.values().map(|s| s.stopped).sum() }
-    /// Everyone except the site itself, the most talked to first.
+    /// Everyone, the most talked to first. The site itself only counts when something of its own was stopped.
     pub fn parties(&self, site: &str) -> Vec<Party> {
         let mut all: Vec<Party> = vec![];
-        for (h, s) in self.hosts.iter().filter(|(h, _)| !same_site(h, site)) {
-            let name = company(h).map_or_else(|| h.clone(), String::from);
+        let own = |h: &str| same_site(h, site);
+        let shown = self.hosts.iter().any(|(h, s)| own(h) && s.stopped > 0);
+        for (h, s) in self.hosts.iter().filter(|(h, _)| shown || !own(h)) {
+            let name = if own(h) { "This site".into() } else { company(h).map_or_else(|| h.clone(), String::from) };
             match all.iter_mut().find(|p| p.name == name) { Some(p) => { p.count += s.count; p.stopped += s.stopped } None => all.push(Party { name, count: s.count, stopped: s.stopped }) }
         }
         all.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
@@ -73,7 +75,7 @@ pub fn rules_changed(s: &Store) {
     let home = s.all_allowed().unwrap_or_default().into_iter().filter(|a| a.1 == LOCAL && a.2).map(|a| a.0).collect();
     *RULES.write().unwrap() = Some(Rules { shield: s.on("shield"), open, guard: s.on("local"), home, resolver: s.pref("resolver") });
 }
-/// A private window's answer isn't written down, so it counts from here until Hush closes.
+/// A private window's answer isn't written down, so it counts from here until Aphelion closes.
 pub fn let_home(host: &str) { if let Some(r) = RULES.write().unwrap().as_mut() { r.home.insert(host.into()); } }
 /// Addresses you opened as a page in this session, typed or clicked.
 static OPENED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
@@ -179,6 +181,9 @@ mod tests {
         for (h, s) in [("news.se", false), ("img.news.se", false), ("ads.example", true), ("ads.example", true), ("cdn.example", false)] { r.note(h, s) }
         assert_eq!(r.stopped(), 2);
         assert_eq!(r.parties("news.se"), [Party { name: "ads.example".into(), count: 2, stopped: 2 }, Party { name: "cdn.example".into(), count: 1, stopped: 0 }]);
+        // Its own trackers are in the total, so they are in the list too.
+        r.note("stats.news.se", true);
+        assert_eq!((r.stopped(), &r.parties("news.se")[0]), (3, &Party { name: "This site".into(), count: 3, stopped: 1 }));
         assert!(!same_site("badnews.se", "news.se"));
     }
     #[test]
@@ -206,7 +211,7 @@ mod tests {
         for (a, b) in [
             ("https://a.se/?utm_source=x", Some("https://a.se/")), ("https://a.se/p?id=3&utm_source=x&UTM_Medium=y&b=%20+c&&d#top?utm_source=z", Some("https://a.se/p?id=3&b=%20+c&&d#top?utm_source=z")),
             ("https://a.se/?gclid=1&fbclid=2#x", Some("https://a.se/#x")), ("https://a.se/?utm_source", Some("https://a.se/")),
-            ("https://a.se/?id=gclid&my_utm_source=1&source=utm", None), ("https://a.se/utm_source=1", None), ("https://a.se/#?gclid=1", None), ("hush://newtab?gclid=1", None), ("https://a.se/?", None),
+            ("https://a.se/?id=gclid&my_utm_source=1&source=utm", None), ("https://a.se/utm_source=1", None), ("https://a.se/#?gclid=1", None), ("aphelion://newtab?gclid=1", None), ("https://a.se/?", None),
         ] { assert_eq!(clean(a).as_deref(), b, "{a}") }
         // Names sites really use for something.
         for c in ["id", "q", "ref", "source", "token", "code", "state", "si", "s", "sid", "session", "lang", "cid", "campaign", "redirect", "url"] { assert!(!CODES.contains(&c), "{c}") }

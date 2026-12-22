@@ -1,17 +1,21 @@
-//! Hush's own pages, served from hush:// and never from the network, and the scripts it adds to websites.
+//! Aphelion's own pages, served from aphelion:// and never from the network, and the scripts it adds to websites.
 use crate::store::{ENGINES, PREFS, Store};
 use crate::{app, plat, tor, ui};
 use base64::Engine;
 use serde_json::{Value, json};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const CSS: &str = include_str!("pages/style.css");
-pub const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src hush: data:";
-/// Where Hush's own pages get their font. Websites can't load it, or they could tell who uses Hush.
-pub const FONT_AT: &str = "hush://font";
+pub const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src aphelion: data:";
+/// Where Aphelion's own pages get their font. Websites can't load it, or they could tell who uses Aphelion.
+pub const FONT_AT: &str = "aphelion://font";
 /// Shown in Settings and on the release page.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const HOMEPAGE: &str = "https://github.com/blanco16management-svg/hush";
+/// Where Aphelion lives on GitHub. The only place in the code that says so.
+macro_rules! repo { () => { "blanco16management-svg/aphelion" } }
+pub(crate) use repo;
+pub const HOMEPAGE: &str = concat!("https://github.com/", repo!());
 
 pub fn today() -> i64 { crate::store::now() / 86400 }
 
@@ -20,6 +24,8 @@ pub fn data_url(d: &[u8]) -> String {
     format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(d))
 }
 
+/// Whether the home screen was shown since Aphelion started. The first time, the logo opens into the galaxy.
+static OPENED: AtomicBool = AtomicBool::new(false);
 pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, playing: Value) -> Option<String> {
     let icon = |url: &str| store.icon(&crate::store::host_of(url)).map(|d| data_url(&d));
     let rows = |kind: &str, rows: Vec<crate::store::Page>| {
@@ -34,7 +40,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, playing:
         "newtab" if private => ("New tab", include_str!("pages/private.html"), json!({"tor": with_tor, "always": !with_tor && crate::profile::get(0).route == crate::profile::Route::Tor, "state": tor::state(), "engine": if with_tor { "DuckDuckGo".into() } else { store.pref("engine") }})),
         "newtab" => ("New tab", include_str!("pages/home.html"), json!({
             "favs": store.favorites().iter().map(|(u, t)| json!({"url": u, "title": t, "icon": icon(u)})).collect::<Vec<_>>(), "mine": store.get("favs").is_some(),
-            "blocked": store.blocked(today()), "engine": store.pref("engine"), "playing": playing,
+            "blocked": store.blocked(today()), "engine": store.pref("engine"), "playing": playing, "first": !OPENED.swap(true, Ordering::Relaxed),
             "prefs": {"scene": store.pref("scene"), "h24": store.pref("clock") != "12", "motion": store.on("home_motion"), "count": store.on("home_count"), "music": store.on("home_music"), "favs": store.on("home_favs")},
         })),
         // Private windows see none of what normal ones keep.
@@ -53,8 +59,9 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, playing:
             "logins": store.all_accounts().ok()?, "allowed": store.all_allowed().ok()?, "open": store.open_sites().ok()?, "menus": app::MENUS,
             "browsers": crate::store::others().iter().map(|o| json!([o.key, o.name])).collect::<Vec<_>>(), "version": VERSION, "home": HOMEPAGE, "mac": cfg!(target_os = "macos"), "vault": plat::VAULT, "update": crate::update::look(), "default": plat::is_default(), "show": plat::SHOW_FILE,
         })),
-        "welcome" => ("Welcome", include_str!("pages/welcome.html"), json!({
-            "browsers": crate::store::others().iter().map(|o| json!([o.key, o.name])).collect::<Vec<_>>(), "scene": store.pref("scene"), "bank": !plat::PROFILES || store.profiles().iter().any(|p| p.name == "Bank"),
+        // It opens the logo itself.
+        "welcome" => ("Welcome", include_str!("pages/welcome.html"), json!({ "first": !OPENED.swap(true, Ordering::Relaxed),
+            "browsers": crate::store::others().iter().map(|o| json!([o.key, o.name])).collect::<Vec<_>>(), "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "engine": store.pref("engine"), "favs": store.favorites(), "bank": !plat::PROFILES || store.profiles().iter().any(|p| p.name == "Bank"),
             "default": plat::is_default(), "mac": cfg!(target_os = "macos"),
         })),
         "dev" => ("Developer Tools", include_str!("pages/dev.html"), json!({"right": app::is_right(store), "mac": cfg!(target_os = "macos")})),
@@ -76,13 +83,13 @@ fn hex(c: ui::Rgb) -> String {
 
 /// Data is JSON in a non-script element with `<` escaped, so a page title can't become code here.
 fn shell(title: &str, body: &str, data: &Value, accent: &str) -> String {
-    let body = crate::icons::fill_in(&body.replace("/*SCENES*/", include_str!("pages/scenes.js")).replace("/*BALL*/", include_str!("pages/ball.js")));
+    let body = crate::icons::fill_in(&body.replace("{{mark}}", include_str!("../design/mark.svg").trim()).replace("/*SCENES*/", include_str!("pages/scenes.js")).replace("/*GALAXY*/", include_str!("pages/galaxy.js")));
     let data = data.to_string().replace('<', "\\u003c");
-    format!("<!doctype html><html lang=en><meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"{CSP}\"><title>{title}</title><style>@font-face{{font-family:Hush;src:url({FONT_AT});font-weight:100 900;font-display:block}}{CSS}:root{{--ac:{accent}}}</style><script type=application/json id=data>{data}</script><script>const D=JSON.parse(document.getElementById('data').textContent),send=(a,v='')=>({})('hush',a,String(v)),plate=(m,box)=>{{m.addEventListener('load',()=>{{const c=document.createElement('canvas');c.width=c.height=12;const x=c.getContext('2d');x.drawImage(m,0,0,12,12);const d=x.getImageData(0,0,12,12).data;let s=0,l=0;for(let i=0;i<d.length;i+=4){{const a=d[i+3]/255;s+=a;l+=a*(.3*d[i]+.59*d[i+1]+.11*d[i+2])/255}}if(s&&s<130&&l/s<.27)box.style.background='#e8ecf2'}})}},leave=(r,then)=>{{const key=r.contains(document.activeElement)&&document.activeElement.matches(':focus-visible'),near=r.nextElementSibling||r.previousElementSibling,end=()=>{{r.remove();if(key)near?.querySelector('button,select')?.focus();then?.()}};if(matchMedia('(prefers-reduced-motion:reduce)').matches)return end();r.style.overflow='hidden';r.style.pointerEvents='none';r.style.minHeight=0;r.animate([{{height:r.offsetHeight+'px',opacity:1}},{{height:0,paddingTop:0,paddingBottom:0,marginTop:0,opacity:0}}],{{duration:170,easing:'cubic-bezier(.3,.7,.2,1)'}}).onfinish=end}};</script>{body}</html>", plat::POST_JS)
+    format!("<!doctype html><html lang=en><meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"{CSP}\"><title>{title}</title><style>@font-face{{font-family:Aphelion;src:url({FONT_AT});font-weight:100 900;font-display:block}}{CSS}:root{{--ac:{accent}}}</style><script type=application/json id=data>{data}</script><script>const D=JSON.parse(document.getElementById('data').textContent),send=(a,v='')=>({})('aphelion',a,String(v)),plate=(m,box)=>{{m.addEventListener('load',()=>{{const c=document.createElement('canvas');c.width=c.height=12;const x=c.getContext('2d');x.drawImage(m,0,0,12,12);const d=x.getImageData(0,0,12,12).data;let s=0,l=0;for(let i=0;i<d.length;i+=4){{const a=d[i+3]/255;s+=a;l+=a*(.3*d[i]+.59*d[i+1]+.11*d[i+2])/255}}if(s&&s<130&&l/s<.27)box.style.background='#e8ecf2'}})}},leave=(r,then)=>{{const key=r.contains(document.activeElement)&&document.activeElement.matches(':focus-visible'),near=r.nextElementSibling||r.previousElementSibling,end=()=>{{r.remove();if(key)near?.querySelector('button,select')?.focus();then?.()}};if(matchMedia('(prefers-reduced-motion:reduce)').matches)return end();r.style.overflow='hidden';r.style.pointerEvents='none';r.style.minHeight=0;r.animate([{{height:r.offsetHeight+'px',opacity:1}},{{height:0,paddingTop:0,paddingBottom:0,marginTop:0,opacity:0}}],{{duration:170,easing:'cubic-bezier(.3,.7,.2,1)'}}).onfinish=end}};</script>{body}</html>", plat::POST_JS)
 }
 
 /// An error page has the website's address, so the font comes along inside it.
-fn own_font() -> String { format!("@font-face{{font-family:Hush;src:url(data:font/ttf;base64,{});font-weight:100 900}}", base64::engine::general_purpose::STANDARD.encode(ui::FONT)) }
+fn own_font() -> String { format!("@font-face{{font-family:Aphelion;src:url(data:font/ttf;base64,{});font-weight:100 900}}", base64::engine::general_purpose::STANDARD.encode(ui::FONT)) }
 pub fn error(url: &str, reason: &str) -> String {
     let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
     format!(include_str!("pages/error.html"), CSP = CSP, CSS = CSS, accent = hex(app::accent()), font = own_font(), host = esc(&crate::store::host_of(url)), reason = esc(reason), url = esc(url))
@@ -95,7 +102,7 @@ fn fill_in(js: &str) -> String {
     static KEY: OnceLock<String> = OnceLock::new();
     js.replace("%KEY%", KEY.get_or_init(|| format!("h{}", &tor::token()[..12]))).replace("%POST%", plat::POST_JS)
 }
-/// Runs in Hush's own isolated world where the system has one: websites can't see it.
+/// Runs in Aphelion's own isolated world where the system has one: websites can't see it.
 pub fn own_js(private: bool) -> String {
     let perms: serde_json::Map<String, Value> = if private || !app::pref_on("notify") { Default::default() } else {
         app::with(|a| a.store.borrow().all_allowed()).unwrap_or_default().into_iter().filter(|p| p.1 == "notifications").map(|p| (p.0, p.2.into())).collect()

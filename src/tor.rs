@@ -1,4 +1,4 @@
-//! "Use Tor": a Tor client inside Hush, offered to the web engine as a local SOCKS5 proxy.
+//! "Use Tor": a Tor client inside Aphelion, offered to the web engine as a local SOCKS5 proxy.
 //! If Tor isn't connected the page waits or fails. It never falls back to the normal connection.
 use crate::socks::{self, Door, Doors, Opened, Who};
 use arti_client::config::TorClientConfigBuilder;
@@ -66,7 +66,7 @@ pub fn proxy() -> Option<&'static Proxy> {
                 let Ok(rt) = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() else { return STATE.store(FAILED, Ordering::Relaxed) };
                 rt.block_on(async move {
                     if let Err(e) = serve(l, pass, asked).await {
-                        eprintln!("hush tor: {e}");
+                        eprintln!("aphelion tor: {e}");
                         STATE.store(FAILED, Ordering::Relaxed);
                     }
                 });
@@ -87,7 +87,7 @@ async fn serve(l: std::net::TcpListener, secret: String, mut asked: mpsc::Unboun
             match c.bootstrap().await {
                 Ok(()) => return STATE.store(ON, Ordering::Relaxed),
                 Err(e) => {
-                    eprintln!("hush tor: {e}");
+                    eprintln!("aphelion tor: {e}");
                     STATE.store(FAILED, Ordering::Relaxed);
                     tokio::select! { _ = tokio::time::sleep(std::time::Duration::from_secs(10)) => {} _ = AGAIN.notified() => {} }
                     STATE.store(CONNECTING, Ordering::Relaxed);
@@ -123,7 +123,7 @@ pub const GUARD_JS: &str = "(()=>{for(const k of ['RTCPeerConnection','webkitRTC
 const m=document.createElement('meta');m.httpEquiv='x-dns-prefetch-control';m.content='off';const r=document.documentElement;if(r){r.append(m);m.remove()}})();";
 /// Why a page didn't come, when that is because of Tor itself.
 pub fn why() -> Option<&'static str> {
-    match state() { ON => None, FAILED => Some("Tor can’t connect right now. Hush tries again by itself, and doesn’t use your own connection instead."), _ => Some("Tor is still connecting. Try again in a moment.") }
+    match state() { ON => None, FAILED => Some("Tor can’t connect right now. Aphelion tries again by itself, and doesn’t use your own connection instead."), _ => Some("Tor is still connecting. Try again in a moment.") }
 }
 /// Direct audio and video files can be fetched by macOS itself instead of WebKit, so they stay off here.
 #[cfg_attr(windows, allow(dead_code))]

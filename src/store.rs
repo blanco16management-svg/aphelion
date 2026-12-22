@@ -1,7 +1,8 @@
-//! Everything Hush remembers, in one local SQLite file. Private windows never touch it.
+//! Everything Aphelion remembers, in one local SQLite file. Private windows never touch it.
 use crate::profile::{Profile, Route};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub struct Store {
@@ -20,19 +21,91 @@ pub fn now() -> i64 {
 }
 
 pub fn data_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("HUSH_DATA") {
+    if let Some(dir) = std::env::var_os("APHELION_DATA") {
         return dir.into();
     }
     // Tests never touch what you really have.
     if cfg!(test) {
-        return std::env::temp_dir().join("hush-tests");
+        return std::env::temp_dir().join("aphelion-tests");
     }
-    if cfg!(windows) {
-        return PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Hush");
-    }
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support/Hush")
+    static AT: OnceLock<PathBuf> = OnceLock::new();
+    AT.get_or_init(|| match own_folder() { Some(own) => carry_over(&base(), own.join("Aphelion")), None => settle(&base()) }).clone()
 }
-/// Browsers Hush can copy from: key, name, and where they keep their data on a Mac and on Windows.
+/// Where programs keep their data.
+fn base() -> PathBuf {
+    if cfg!(windows) {
+        return PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default());
+    }
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support")
+}
+
+// ── from Hush ──
+// Aphelion was called Hush until 1.0. Whoever had it keeps everything.
+
+fn left_behind(base: &Path) -> bool {
+    base.join("Hush").is_dir() && std::fs::read_dir(base.join("Aphelion")).map_or(true, |mut d| d.next().is_none())
+}
+/// Everything still lies in Hush's folder, which a Hush that is running would go on using.
+pub fn moving() -> bool { std::env::var_os("APHELION_DATA").is_none() && left_behind(&base()) && own_folder().is_none_or(|o| !o.join("Aphelion").is_dir()) }
+/// Moves Hush's folder here the first time. If that doesn't work it is used where it is, so nobody starts empty.
+fn settle(base: &Path) -> PathBuf {
+    let (old, new) = (base.join("Hush"), base.join("Aphelion"));
+    if !left_behind(base) { return new }
+    // Only works on an empty folder, which would be in the way.
+    let _ = std::fs::remove_dir(&new);
+    // On Windows the web engine holds on to its files for a moment after Hush has closed.
+    for _ in 0..if cfg!(windows) { 24 } else { 1 } {
+        if std::fs::rename(&old, &new).is_ok() { return new }
+        std::thread::sleep(std::time::Duration::from_millis(if cfg!(windows) { 250 } else { 0 }));
+    }
+    old
+}
+
+// ── from the version on GitHub to the one from the Microsoft Store ──
+
+/// The edition from the Store has a folder of its own, which Windows deletes together with Aphelion.
+#[cfg(windows)]
+fn own_folder() -> Option<PathBuf> { crate::plat::shop::folder(&base()) }
+#[cfg(not(windows))]
+fn own_folder() -> Option<PathBuf> { None }
+/// What only makes pages load faster, and is made again by itself. Private windows' folders never move.
+const LEAVE: [&str; 9] = ["Cache", "Code Cache", "GPUCache", "GrShaderCache", "ShaderCache", "DawnGraphiteCache", "DawnWebGPUCache", "component_crx_cache", "private"];
+/// The first time, everything from the version that was here before is copied, and stays there as well.
+/// It gets its name when it is complete, so a start that was cut off begins again.
+fn carry_over(base: &Path, own: PathBuf) -> PathBuf {
+    if own.is_dir() { return own }
+    let full = |d: &PathBuf| std::fs::read_dir(d).is_ok_and(|mut d| d.next().is_some());
+    let Some(old) = ["Aphelion", "Hush"].iter().map(|n| base.join(n)).find(full) else { return own };
+    let half = own.with_extension("new");
+    let _ = std::fs::remove_dir_all(&half);
+    if let Err(e) = copy_all(&old, &half) { eprintln!("aphelion: copying {}: {e}", old.display()) }
+    if std::fs::rename(&half, &own).is_err() { let _ = std::fs::remove_dir_all(&half); }
+    own
+}
+/// Files before folders, so the database comes first. One that can't be read, such as a lock, doesn't stop the rest.
+fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    let mut all: Vec<_> = std::fs::read_dir(from)?.flatten().filter_map(|e| Some((e.file_type().ok()?, e))).collect();
+    all.sort_by_key(|e| e.0.is_dir());
+    for (kind, e) in all {
+        let name = e.file_name();
+        if LEAVE.iter().any(|l| name == *l) { continue }
+        if kind.is_dir() { copy_all(&e.path(), &to.join(name))? } else if kind.is_file() && let Err(why) = std::fs::copy(e.path(), to.join(&name)) {
+            if why.kind() == std::io::ErrorKind::StorageFull { return Err(why) }
+        }
+    }
+    Ok(())
+}
+/// The database file, which was hush.db. What waits beside it is written into it first, so one rename moves all of it.
+/// While a Hush still has it open that fails, and it keeps its name until the next start.
+pub fn database(dir: &Path) -> PathBuf {
+    let (old, new) = (dir.join("hush.db"), dir.join("aphelion.db"));
+    if new.exists() || !old.exists() { return new }
+    let whole = || Connection::open(&old)?.query_row("PRAGMA journal_mode=DELETE", [], |r| r.get::<_, String>(0));
+    if whole().is_ok_and(|m| m == "delete") && std::fs::rename(&old, &new).is_ok() { new } else { old }
+}
+
+/// Browsers Aphelion can copy from: key, name, and where they keep their data on a Mac and on Windows.
 const OTHERS: &[(&str, &str, &str, &str)] = &[
     ("chrome", "Chrome", "Google/Chrome", "Google/Chrome/User Data"),
     ("edge", "Edge", "Microsoft Edge", "Microsoft/Edge/User Data"),
@@ -41,7 +114,7 @@ const OTHERS: &[(&str, &str, &str, &str)] = &[
 pub struct Other { pub key: &'static str, pub name: &'static str, pub dir: PathBuf }
 /// The ones with something to copy, the one used last first.
 pub fn others() -> Vec<Other> {
-    let base = match std::env::var_os("HUSH_OTHERS").filter(|_| cfg!(feature = "drive")) {
+    let base = match std::env::var_os("APHELION_OTHERS").filter(|_| cfg!(feature = "drive")) {
         Some(p) => PathBuf::from(p),
         None if cfg!(windows) => PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()),
         None => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support"),
@@ -68,7 +141,7 @@ fn last_used(dir: &Path) -> Option<PathBuf> {
 /// Every setting and what it is until you change it.
 pub const PREFS: &[(&str, &str)] = &[
     ("engine", "Google"), ("start", "tabs"), ("accent", "Blue"), ("tint", "1"), ("clock", "24"),
-    ("scene", "water"), ("home_favs", "1"), ("home_music", "1"), ("home_count", "1"), ("home_motion", "1"),
+    ("scene", "galaxy"), ("home_favs", "1"), ("home_music", "1"), ("home_count", "1"), ("home_motion", "1"),
     ("groups", "1"), ("sleep", "30"), ("shield", "1"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
     ("ask_save", "0"), ("folder", ""), ("quit_clear", "0"), ("dock", "bottom"), ("dock_size", "360"), ("dock_width", "480"),
     ("update", "1"), ("pop", "0"), ("clean", "1"), ("signal", "1"), ("local", "1"), ("resolver", "Quad9"),
@@ -118,6 +191,9 @@ impl Store {
         )?;
         // Which profile a file came through. Fails when it is already there.
         db.execute("ALTER TABLE downloads ADD COLUMN profile INTEGER NOT NULL DEFAULT 0", []).ok();
+        // Aphelion's own pages started with hush:// before 1.0.
+        for t in ["visits", "bookmarks", "downloads"] { db.execute(&format!("UPDATE OR IGNORE {t} SET url='aphelion'||substr(url,5) WHERE url>='hush://' AND url<'hush:/0'"), [])?; }
+        db.execute(r#"UPDATE settings SET v=replace(v,'"u":"hush://','"u":"aphelion://') WHERE k='session'"#, [])?;
         let s = Self { db };
         crate::net::rules_changed(&s);
         Ok(s)
@@ -473,7 +549,7 @@ pub fn site_name(host: &str) -> String {
 pub fn resolve(typed: &str, engine: &str) -> String {
     let t = typed.trim();
     let lower = t.to_ascii_lowercase();
-    if ["http://", "https://", "hush://", "file://"].iter().any(|s| lower.starts_with(s)) {
+    if ["http://", "https://", "aphelion://", "file://"].iter().any(|s| lower.starts_with(s)) {
         return t.into();
     }
     let host = t.split(['/', '?', '#']).next().unwrap_or("");
@@ -496,7 +572,7 @@ mod tests {
     }
     #[test]
     fn the_profile_used_last_is_the_one_to_copy() {
-        let d = std::env::temp_dir().join(format!("hush-others-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("aphelion-others-{}", std::process::id()));
         for p in ["Default", "Profile 2"] { std::fs::create_dir_all(d.join(p)).unwrap(); }
         assert_eq!(last_used(&d), None);
         std::fs::write(d.join("Default/Bookmarks"), "{}").unwrap();
@@ -580,12 +656,129 @@ mod tests {
             assert_eq!(site_name(h), n);
         }
     }
+    fn folder(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("aphelion-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+    #[test]
+    fn what_was_in_hush_moves_along() {
+        let d = folder("move");
+        let (old, new) = (d.join("Hush"), d.join("Aphelion"));
+        // Nobody had Hush: the new folder, and nothing is made yet.
+        assert_eq!((settle(&d), left_behind(&d), new.exists()), (new.clone(), false, false));
+        std::fs::create_dir_all(old.join("web/Default")).unwrap();
+        std::fs::write(old.join("web/Default/Cookies"), "c").unwrap();
+        // An empty folder in the way doesn't count.
+        std::fs::create_dir(&new).unwrap();
+        assert!(left_behind(&d));
+        assert_eq!(settle(&d), new);
+        assert!(!old.exists() && std::fs::read_to_string(new.join("web/Default/Cookies")).unwrap() == "c");
+        // Someone opens an old Hush again: Aphelion keeps what it has.
+        std::fs::create_dir(&old).unwrap();
+        std::fs::write(old.join("hush.db"), "other").unwrap();
+        assert_eq!((left_behind(&d), settle(&d)), (false, new.clone()));
+        assert!(new.join("web/Default/Cookies").exists() && old.join("hush.db").exists());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_will_not_move_is_used_where_it_is() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = folder("stuck");
+        let may = |m: u32| std::fs::set_permissions(&d, std::fs::Permissions::from_mode(m)).unwrap();
+        std::fs::create_dir(d.join("Hush")).unwrap();
+        std::fs::write(d.join("Hush/hush.db"), "x").unwrap();
+        may(0o500);
+        let got = settle(&d);
+        may(0o700);
+        assert_eq!(got, d.join("Hush"));
+        assert!(!d.join("Aphelion").exists() && d.join("Hush/hush.db").exists());
+        // The next start tries again.
+        assert_eq!(settle(&d), d.join("Aphelion"));
+        assert!(d.join("Aphelion/hush.db").exists());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn the_store_edition_starts_with_what_was_here() {
+        let d = std::env::temp_dir().join(format!("aphelion-carry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (old, own) = (d.join("Aphelion"), d.join("Packages/x/LocalState/Aphelion"));
+        // Nothing here before: nothing is made.
+        assert_eq!((carry_over(&d, own.clone()), own.exists()), (own.clone(), false));
+        for (f, t) in [("aphelion.db", "tabs"), ("web/Default/Cookies", "in"), ("web/Default/Cache/1", "big"), ("private/7/x", "secret")] { let f = old.join(f); std::fs::create_dir_all(f.parent().unwrap()).unwrap(); std::fs::write(f, t).unwrap(); }
+        // A start that was cut off left a half.
+        std::fs::create_dir_all(own.with_extension("new").join("half")).unwrap();
+        carry_over(&d, own.clone());
+        let read = |f: &str| std::fs::read_to_string(own.join(f)).ok();
+        assert_eq!((read("aphelion.db").as_deref(), read("web/Default/Cookies").as_deref()), (Some("tabs"), Some("in")));
+        assert!(!own.join("web/Default/Cache").exists() && !own.join("private").exists() && !own.join("half").exists() && !own.with_extension("new").exists());
+        // The old version keeps its own, and only the first start copies.
+        assert!(old.join("aphelion.db").exists());
+        std::fs::write(own.join("aphelion.db"), "newer").unwrap();
+        carry_over(&d, own.clone());
+        assert_eq!(read("aphelion.db").as_deref(), Some("newer"));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+    #[test]
+    fn the_old_database_gets_its_new_name_whole() {
+        let d = folder("db");
+        assert_eq!(database(&d), d.join("aphelion.db"));
+        let old = Store::open(&d.join("hush.db")).unwrap();
+        old.visit("https://a.se/", "A").unwrap();
+        // Hush still has it open, and part of it is only in the file beside it.
+        assert!(d.join("hush.db-wal").exists());
+        assert_eq!(database(&d), d.join("hush.db"));
+        old.visit("https://b.se/", "B").unwrap();
+        drop(old);
+        assert_eq!(database(&d), d.join("aphelion.db"));
+        assert!(!d.join("hush.db").exists() && !d.join("hush.db-wal").exists());
+        assert_eq!(Store::open(&database(&d)).unwrap().history("", 9).unwrap().len(), 2);
+        // Later starts leave it alone, also when an old one turns up beside it.
+        std::fs::write(d.join("hush.db"), "other").unwrap();
+        assert_eq!(database(&d), d.join("aphelion.db"));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn a_crash_loses_nothing_on_the_way_to_the_new_name() {
+        let d = folder("crash");
+        let old = Store::open(&d.join("live.db")).unwrap();
+        old.visit("https://a.se/", "A").unwrap();
+        // What a Hush that was killed leaves: the file, and the newest changes still beside it.
+        for e in ["", "-wal"] { std::fs::copy(d.join(format!("live.db{e}")), d.join(format!("hush.db{e}"))).unwrap(); }
+        assert!(std::fs::metadata(d.join("hush.db-wal")).unwrap().len() > 0);
+        assert_eq!(Store::open(&database(&d)).unwrap().history("", 9).unwrap()[0].url, "https://a.se/");
+        drop(old);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn saved_hush_addresses_still_open() {
+        let d = folder("old-addresses");
+        let at = d.join("hush.db");
+        let s = Store::open(&at).unwrap();
+        for u in ["hush://settings#passwords", "https://hush.se/?u=hush://x", "hushed://a"] { s.visit(u, "hush://title").unwrap(); s.toggle_bookmark(u, "T").unwrap(); }
+        s.set("session", r#"[{"at":1,"tabs":[{"p":true,"t":"about \"u\":\"hush://x","u":"hush://newtab"},{"t":"H","u":"https://hush.se/"},{"t":"S","u":"hush://settings#home"}]}]"#).unwrap();
+        s.set("favs", r#"[["https://hush.se/","Hush"]]"#).unwrap();
+        drop(s);
+        let s = Store::open(&at).unwrap();
+        let mut seen: Vec<String> = s.history("", 9).unwrap().into_iter().map(|p| p.url).collect();
+        seen.sort();
+        assert_eq!(seen, ["aphelion://settings#passwords", "https://hush.se/?u=hush://x", "hushed://a"]);
+        assert!(s.is_bookmarked("aphelion://settings#passwords") && !s.is_bookmarked("hush://settings#passwords") && s.is_bookmarked("https://hush.se/?u=hush://x"));
+        let v: serde_json::Value = serde_json::from_str(&s.get("session").unwrap()).unwrap();
+        let t = |i: usize, k: &str| v[0]["tabs"][i][k].as_str().unwrap().to_string();
+        assert_eq!([t(0, "u"), t(1, "u"), t(2, "u"), t(0, "t")], ["aphelion://newtab", "https://hush.se/", "aphelion://settings#home", r#"about "u":"hush://x"#]);
+        assert_eq!(s.favorites(), [("https://hush.se/".to_string(), "Hush".to_string())]);
+        drop(s);
+        std::fs::remove_dir_all(d).unwrap();
+    }
     #[test]
     fn imports_a_made_up_brave_profile() {
-        let d = std::env::temp_dir().join(format!("hush-import-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("aphelion-import-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        // SAFETY: this is the only test that reads or writes HUSH_DATA.
-        unsafe { std::env::set_var("HUSH_DATA", &d) };
+        // SAFETY: this is the only test that reads or writes APHELION_DATA.
+        unsafe { std::env::set_var("APHELION_DATA", &d) };
         std::fs::write(d.join("Bookmarks"), r#"{"roots":{"bar":{"type":"folder","children":[{"type":"url","url":"https://b.se/","name":"B"},{"type":"url","url":"javascript:1","name":"x"}]}}}"#).unwrap();
         let c = Connection::open(d.join("History")).unwrap();
         c.execute_batch("CREATE TABLE urls(url,title,visit_count,last_visit_time,hidden); INSERT INTO urls VALUES('https://h.se/','H',3,13400000000000000,0),('chrome://x','x',1,1,0);").unwrap();

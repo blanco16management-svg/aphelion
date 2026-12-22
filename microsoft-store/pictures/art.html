@@ -1,0 +1,31 @@
+<!doctype html><meta charset=utf-8><!-- One picture for the Store, or for the page on GitHub (kinds page, banner and button). make.mjs opens this page for each of them. ?kind=shot&i=0&n=6&src=... -->
+<style>
+@font-face{font-family:A;src:url(../../fonts/InterVariable.ttf);font-weight:100 900}
+*{margin:0;box-sizing:border-box}body{background:#08090a;overflow:hidden;font-family:A,sans-serif;color:#f7f8f8}canvas{position:fixed;inset:0;width:100vw;height:100vh}
+#w{position:fixed;left:50%;top:50%;width:1440px;height:810px;transform:translate(-50%,-50%);border-radius:10px;box-shadow:0 0 0 1px #ffffff1f,0 30px 90px #000c,0 8px 24px #0009;display:none}
+#o{position:fixed;inset:0;width:100vw;height:100vh;display:none}
+#f{position:fixed;left:50%;top:50%;width:1440px;height:810px;transform:translate(-50%,-50%);display:none}#f i{position:absolute;top:16px;width:12px;height:12px;border-radius:9px}
+.round body{background:none;height:100vh;clip-path:inset(0 round var(--r))}#b{position:fixed;inset:0;background:#08090a}
+#h{isolation:isolate;position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:flex-end;padding-bottom:64px;text-align:center}#h b{font-size:132px;line-height:1;letter-spacing:-.05em;font-weight:600}#h p{font-size:34px;letter-spacing:-.02em;margin-top:22px;color:#d0d6e0}#h:before{content:'';position:absolute;inset:40% 0 0;z-index:-1;background:linear-gradient(#08090a00,#08090acc 60%,#08090a)}
+#d{position:fixed;inset:0;display:none;align-items:center;justify-content:center;gap:11px;border-radius:99px;font-weight:500;font-size:18px;letter-spacing:-.01em}
+#t{position:fixed;left:0;right:0;display:none;text-align:center;font-weight:600;letter-spacing:-.035em}#t svg{display:block;margin:0 auto}
+</style><div id=b></div><canvas id=c></canvas><img id=w><div id=f><i style='left:16px;background:#ff5f57'></i><i style='left:36px;background:#febc2e'></i><i style='left:56px;background:#28c840'></i></div><div id=t></div><div id=h><b>Aphelion</b><p>A fast browser for Mac and Windows that blocks ads and trackers.</p></div><div id=d></div><img id=o src=../../design/icon-square.svg><script src=../../src/pages/galaxy.js></script><script>
+const q=new URLSearchParams(location.search),k=q.get('kind'),W=innerWidth,H=innerHeight,i=+q.get('i'),n=+q.get('n');
+const base=seats(W,H).home,SEAT_OF={
+// One galaxy, n pictures wide. Every picture shows its own part of it.
+shot:{...base,sx:W*n/2-W*i,sy:H*.52,far:420,above:.17,around:.62,roll:-.045,zoom:W*n*.0031,calm:0,gas:.6,sky:1},
+// The same galaxy behind the pictures on GitHub, with less room around the window.
+page:{...base,sx:W*n/2-W*i,sy:H*.52,far:420,above:.17,around:.62,roll:-.045,zoom:W*n*.0031,calm:0,gas:.6,sky:1},
+banner:{...base,sx:W/2,sy:H*.36,zoom:W*.0036,above:.46,far:170,calm:0},
+hero:{...base,sx:W/2,sy:H*.44,zoom:W*.0043,above:.50,far:170,calm:0},
+poster:{...base,sx:W/2,sy:H*.36,zoom:W*.0062,above:.74,far:170,roll:-.42,calm:.95,wx:W/2,wy:H*.86,ww:W,wh:H*.3},
+box:{...base,sx:W/2,sy:H*.38,zoom:W*.0052,above:.62,far:170,roll:-.26,calm:.95,wx:W/2,wy:H*.86,ww:W,wh:H*.3}};
+const shot=k==='shot'||k==='page';if(k==='page'||k==='banner'||k==='button'){document.documentElement.classList.add('round');document.documentElement.style.setProperty('--r',k==='button'?'99px':'22px')}
+if(k==='icon')o.style.display='block';
+else if(k==='button'){c.remove();const l=q.get('light');b.style.background=l?'#e6e6e6':'#17181a';d.style.cssText='display:flex;color:'+(l?'#08090a':'#f7f8f8');d.textContent=q.get('text')}
+else{
+const G=galaxy(c,{part:shot?.9:.3,fine:2048,gasAt:2,keep:true,ready:()=>{G.at(4);G.sit(SEAT_OF[k]);G.draw();document.title='ready'}});
+G.still=true;G.small=shot?.55:.62;G.light=shot?.62:1;G.size(W,H,devicePixelRatio);
+if(k==='page')f.style.display='block';if(k==='banner')h.style.display='flex';if(shot){w.src=q.get('src');w.style.display='block'}
+if(k==='poster'||k==='box'){t.style.display='block';const s=k==='poster'?W*.125:W*.105;t.style.top=(k==='poster'?.765:.735)*H+'px';t.style.fontSize=s+'px';t.textContent='Aphelion'}
+}</script>

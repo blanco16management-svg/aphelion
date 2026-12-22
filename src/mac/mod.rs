@@ -31,7 +31,7 @@ use std::collections::HashMap;
 use std::ptr::NonNull;
 use std::rc::Rc;
 
-/// How a page script reaches Hush: channel, action, value.
+/// How a page script reaches Aphelion: channel, action, value.
 pub const POST_JS: &str = "((c,a,v)=>webkit.messageHandlers[c].postMessage({a,v}))";
 /// WebKit views have no notifications of their own.
 pub const NOTIFY_SHIM: bool = true;
@@ -132,6 +132,7 @@ pub fn wipe(_w: &Rc<Win>) { ways::wipe() }
 
 // ── passwords ──
 
+/// The bundle id stays what it was when this was Hush. Website data, saved logins and the default-browser choice hang on it.
 fn service(origin: &str) -> String { format!("{} {origin}", NSBundle::mainBundle().bundleIdentifier().unwrap_or_else(|| s("se.hush.browser"))) }
 pub fn secret(origin: &str, user: &str) -> Option<String> {
     security_framework::passwords::get_generic_password(&service(origin), user).ok().and_then(|b| String::from_utf8(b).ok())
@@ -322,7 +323,7 @@ fn load_rules() {
                     let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm()) }) else { return };
                     let made = RcBlock::new(move |r: *mut WKContentRuleList, e: *mut NSError| {
                         let r = unsafe { Retained::retain(r) };
-                        if r.is_none() { eprintln!("hush: list {name} failed: {:?}", unsafe { e.as_ref() }) }
+                        if r.is_none() { eprintln!("aphelion: list {name} failed: {:?}", unsafe { e.as_ref() }) }
                         use_rules(name, r);
                     });
                     unsafe { store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(Some(&s(&id)), Some(&s(&json)), Some(&made)) };
@@ -357,7 +358,7 @@ fn use_rules(name: &'static str, r: Option<Retained<WKContentRuleList>>) {
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "HushApp"]
+    #[name = "AphelionApp"]
     pub struct AppDelegate;
 
     unsafe impl NSObjectProtocol for AppDelegate {}
@@ -416,7 +417,7 @@ fn clicked(name: &str) {
             w.select(tab);
             w.shell.front();
             NSApplication::sharedApplication(mtm()).activate();
-            if let Some(v) = t.view.borrow().clone() { v.run(&format!("__hush.click({})", serde_json::Value::from(id)), true) }
+            if let Some(v) = t.view.borrow().clone() { v.run(&format!("__aphelion.click({})", serde_json::Value::from(id)), true) }
             return;
         }
     }
@@ -490,12 +491,12 @@ fn menus(target: &AppDelegate) {
         i.setTag(tag as isize);
         i
     };
-    let m = add("Hush");
-    m.addItem(&item("About Hush", Some(sel!(orderFrontStandardAboutPanel:)), ""));
+    let m = add("Aphelion");
+    m.addItem(&item("About Aphelion", Some(sel!(orderFrontStandardAboutPanel:)), ""));
     m.addItem(&own("Settings", ",", 60));
     m.addItem(&NSMenuItem::separatorItem(mtm));
-    m.addItem(&item("Hide Hush", Some(sel!(hide:)), "h"));
-    m.addItem(&item("Quit Hush", Some(sel!(terminate:)), "q"));
+    m.addItem(&item("Hide Aphelion", Some(sel!(hide:)), "h"));
+    m.addItem(&item("Quit Aphelion", Some(sel!(terminate:)), "q"));
     for (name, items) in MENUS {
         let m = add(name);
         for (t, k, md, tag) in *items {
@@ -515,11 +516,33 @@ fn menus(target: &AppDelegate) {
     app.setMainMenu(Some(&bar));
 }
 
+/// A Hush that still runs would go on writing in the folder that moves, so it has to quit first. False when you would rather not.
+/// The system shows the question: this early, one of our own couldn't be used with VoiceOver.
+fn hush_quit() -> bool {
+    use objc2_core_foundation::{CFString, CFURL, CFUserNotification, kCFUserNotificationPlainAlertLevel};
+    let me = NSRunningApplication::currentApplication();
+    let Some(id) = me.bundleIdentifier().filter(|_| crate::store::moving()) else { return true };
+    let old = || NSRunningApplication::runningApplicationsWithBundleIdentifier(&id).iter().filter(|r| r.processIdentifier() != me.processIdentifier()).collect::<Vec<_>>();
+    let icon = NSBundle::mainBundle().resourcePath().and_then(|p| CFURL::from_file_path(format!("{p}/Aphelion.icns")));
+    let t = CFString::from_static_str;
+    while !old().is_empty() {
+        let mut answer = 0;
+        let failed = unsafe { CFUserNotification::display_alert(0.0, kCFUserNotificationPlainAlertLevel, icon.as_deref(), None, None, Some(&t("Quit Hush first")), Some(&t("Aphelion is the new name of Hush. It takes over your tabs, bookmarks and settings.")), Some(&t("Quit Hush")), Some(&t("Cancel")), None, &mut answer) };
+        // The two lowest bits say which button. The first one is 0.
+        if failed != 0 || answer & 3 != 0 { return false }
+        // The usual way, so it saves its tabs.
+        for r in old() { r.terminate(); }
+        for _ in 0..80 { if old().is_empty() { break } NSRunLoop::mainRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.1)); }
+    }
+    true
+}
+
 pub fn main() {
-    app::begin();
     let mtm = mtm();
     let a = NSApplication::sharedApplication(mtm);
     a.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    if !hush_quit() { return }
+    app::begin();
     let d: Retained<AppDelegate> = unsafe { msg_send![AppDelegate::alloc(mtm), init] };
     a.setDelegate(Some(ProtocolObject::from_ref(&*d)));
     let _hold = d.retain();

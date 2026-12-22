@@ -1,6 +1,6 @@
 <style>
 :root{--bg:#08090a}body{overflow:hidden;height:100vh}
-#w{position:fixed;inset:0;width:100%;height:100%;opacity:0;transition:opacity .5s ease-out}#w.on{opacity:1}
+#w,#g{position:fixed;inset:0;width:100%;height:100%;opacity:0;transition:opacity .5s ease-out}#w.on,#g.on{opacity:1}.pour #g{transition:none}#w:not(.on){pointer-events:none}
 #time{position:fixed;left:0;right:0;display:flex;justify-content:center;font-weight:590;line-height:1;letter-spacing:-.05em;margin-left:-.05em;color:var(--text);pointer-events:none;user-select:none}
 #time span{display:inline-block}#time .mid{position:relative;top:-.09em}#time .in{animation:in .3s ease-out}@keyframes in{from{opacity:0}}
 #line{position:fixed;left:24px;right:24px;text-align:center;font-size:22px;font-weight:590;letter-spacing:-.018em;line-height:1.3;color:var(--text)}
@@ -17,8 +17,10 @@
 #menu{position:fixed;z-index:9;min-width:140px;padding:5px;border-radius:8px;background:#1e1f22;box-shadow:0 8px 28px #0009}#menu button{display:flex;justify-content:flex-start;width:100%;background:none;border-radius:4px;font-weight:400;padding:0 9px}#menu button:hover{background:#2c2d31}
 dialog{margin:auto;width:min(380px,92vw);padding:24px;border:0;border-radius:10px;color:var(--text);background:#17181a;box-shadow:0 16px 56px #000b}dialog::backdrop{background:#08090ab3}dialog h2{font-size:15px;margin-bottom:12px}dialog label{display:block;color:var(--dim);margin:14px 0 6px}dialog input{width:100%;background:#222326}dialog input:focus{background:#2a2b2f}dialog div{display:flex;justify-content:flex-end;gap:8px;margin-top:24px}
 #sheet{position:fixed;right:22px;bottom:62px;width:320px;max-height:calc(100vh - 84px);overflow:auto;padding:18px;border-radius:10px;background:#17181a;box-shadow:0 16px 56px #000b;z-index:8}#sheet,#menu,dialog[open]{animation:rise .16s cubic-bezier(.2,.7,.2,1)}#sheet.bye{opacity:0;transform:translateY(4px);transition:opacity .12s ease-in,transform .12s ease-in}@keyframes rise{from{opacity:0;transform:translateY(6px)}}dialog[open]::backdrop{animation:in .16s ease-out}#sheet h2{font-size:13px;font-weight:510;letter-spacing:0;margin-bottom:12px}
-#scenes{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}#opts{margin:16px 0 10px}#opts label{display:flex;align-items:center;justify-content:space-between;height:32px;color:var(--mid)}#more{padding:0}
-.move #time,.move #line,.move #under{transition:top .4s ease-out}
+#scenes{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}#opts{margin:16px 0 10px}#opts label{display:flex;align-items:center;justify-content:space-between;height:32px;color:var(--mid)}#more{padding:0}
+/* While the logo opens, there is only the logo. */
+.pour #time,.pour #line,.pour #under,.pour .corner{opacity:0}#time,#line,#under,.corner{transition:opacity .7s ease-out}
+.move #time,.move #line,.move #under{transition:top .4s ease-out,opacity .7s ease-out}
 @media(max-width:420px),(max-height:560px){#count{display:none}}#now.tight{display:none}
 </style>
 <canvas id=w aria-hidden=true></canvas>
@@ -33,10 +35,10 @@ dialog{margin:auto;width:min(380px,92vw);padding:24px;border:0;border-radius:10p
 <button id=gear class=corner aria-label="Home screen settings">{{icon:sliders 20}}</button>
 <div id=sheet role=dialog aria-label="Home screen" hidden><h2>Home screen</h2><div id=scenes></div><div id=opts></div><button id=more type=button class=quiet>All settings</button></div>
 <dialog id=d><form method=dialog><h2></h2><label for=du>Address</label><input id=du placeholder="soundcloud.com" autocomplete=off spellcheck=false><label for=dn>Name</label><input id=dn placeholder="Optional" autocomplete=off><div><button type=button class=quiet id=dc>Cancel</button><button class=primary>Save</button></div></form></dialog>
-<script>/*SCENES*/</script>
+<script>/*GALAXY*/</script><script>/*SCENES*/</script>
 <script>
 const $=i=>document.getElementById(i),P=D.prefs,el=(t,c)=>{const e=document.createElement(t);if(c)e.className=c;return e};
-let now=D.playing,energy=0,favs=D.favs,mine=D.mine;if(!SCENES[P.scene])P.scene='water';
+let now=D.playing,energy=0,favs=D.favs,mine=D.mine;if(!SCENES[P.scene])P.scene='galaxy';
 // ── words ──
 const hour=new Date().getHours(),day=new Date().getDay();
 const SAY=hour<5?["Still up? Same.","The internet is quieter now.","One more tab, then bed.","Nobody else is awake. Enjoy it.","Tomorrow you will not thank you."]
@@ -48,31 +50,46 @@ if(day==5&&hour>14)SAY.push("It’s Friday. Close the work tabs.");if(day==1&&ho
 const pick=a=>a[Math.floor(Math.random()*a.length)];$('line').textContent=pick(SAY);
 const n=D.blocked;$('count').textContent=n==1?'1 tracker blocked today':(n?n.toLocaleString():'No')+' trackers blocked today';
 function engine(n){$('q').placeholder=`Search ${n} or type a site`}engine(D.engine);
-$('f').onsubmit=e=>{e.preventDefault();if($('q').value.trim())send('go',$('q').value)};
-// ── clock, standing on the water ──
+$('f').onsubmit=e=>{e.preventDefault();if(!$('q').value.trim())return;if(G)G.go(seat().leaving,4.5);send('go',$('q').value)};
+// ── clock ──
 let shown='',S,Y;const two=x=>String(x).padStart(2,'0');
 function tell(){const t=new Date();let h=t.getHours();if(!P.h24)h=h%12||12;return(P.h24?two(h):h)+':'+two(t.getMinutes())}
 function clock(){const t=tell();if(t!==shown){const T=$('time');if(t.length!==shown.length){T.replaceChildren(...[...t].map(c=>{const s=el('span',c===':'?'mid':'');s.textContent=c;return s}))}else[...t].forEach((c,i)=>{if(c!==shown[i]){const s=el('span','in');s.textContent=c;T.children[i].replaceWith(s)}});T.setAttribute('aria-label',t);shown=t;if(ready)ink()}setTimeout(clock,60050-Date.now()%60000)}
 // The clock stands on the surface of the water. The other scenes keep it there, so nothing jumps between them.
-let lift=0;const wet=()=>P.scene==='water',ROW=34;
-function fit(){const W=innerWidth,H=innerHeight;S=Math.min(H,W/1.12);const f=Math.max(64,.2*S),gap=Math.max(34,S*.06),song=!$('now').hidden,foot=P.count&&H>560&&W>420?60:28;let y=H/2+.00667*S;
+let lift=0,quiet=null;const wet=()=>P.scene==='water',far=()=>P.scene==='galaxy',ROW=34;
+function fit(){const W=innerWidth,H=innerHeight;if(far())return below(W,H);S=Math.min(H,W/1.12);const f=Math.max(64,.2*S),gap=Math.max(34,S*.06),song=!$('now').hidden,foot=P.count&&H>560&&W>420?60:28;let y=H/2+.00667*S;
 // What has to fit below: the search box, a row of favorites, and the player when something is on.
 const need=44+(P.favs?20+ROW:0)+(song?24+40:0)+foot;lift=Math.min(Math.max(0,y+gap+need-H),Math.max(0,y-f*.852-60));y-=lift;Y=y;
 const left=H-Y-gap-44-20-(song?64:0)-foot,rows=Math.max(1,Math.floor(left/ROW));$('favs').style.maxHeight=rows*ROW+'px';$('now').style.marginBottom=foot+'px';$('now').classList.toggle('tight',song&&left<ROW-6);
-$('time').style.fontSize=f+'px';$('time').style.top=Y-f*.852+'px';$('line').style.top=Math.max(16,Y-f*.852-34)+'px';$('under').style.top=Y+gap+'px'}
+$('time').style.display='';$('time').style.fontSize=f+'px';$('time').style.top=Y-f*.852+'px';$('line').style.top=Math.max(16,Y-f*.852-34)+'px';$('under').style.top=Y+gap+'px'}
+// With the galaxy, everything stands in the dark under it.
+function below(W,H){const song=!$('now').hidden,foot=P.count&&H>560&&W>420?60:28,f=Math.min(88,Math.max(0,H*.098)),clock=H>470,line=29,need=(clock?f*.72+20:0)+line+22+44+(P.favs?20+ROW:0)+(song?64:0)+foot;
+const top=Math.max(16,Math.min(H*.565,H-need)),l=top+(clock?f*.72+20:0),u=l+line+22,left=H-u-64-(song?64:0)-foot,rows=Math.max(1,Math.floor(left/ROW));lift=0;
+$('time').style.display=clock?'':'none';$('time').style.fontSize=f+'px';$('time').style.top=top-f*.14+'px';$('line').style.top=l+'px';$('under').style.top=u+'px';$('favs').style.maxHeight=rows*ROW+'px';$('now').style.marginBottom=foot+'px';$('now').classList.toggle('tight',song&&left<ROW-6);
+quiet={y:top,h:Math.min(H,u+150)-top}}
 // ── the scene ──
 let s,scale,raf=0,T=20+Math.random()*60,last=0,slow=0,seen=performance.now(),mx=0,my=0,cx=0,cy=0,speed=1,E=0,ready=false;const q=el('canvas'),calm=matchMedia('(prefers-reduced-motion:reduce)').matches,still=()=>!P.motion||calm;
 // The water mirrors the clock, so it gets the clock as a picture.
 function ink(){if(!s||!wet())return;q.width=1024;q.height=512;const x=q.getContext('2d'),t=$('time'),f=parseFloat(t.style.fontSize),k=t.getBoundingClientRect(),mid=k.left+k.width/2;x.font='590 380px '+getComputedStyle(document.body).fontFamily;x.textAlign='center';x.fillStyle='#fff';for(const c of t.children){const b=c.getBoundingClientRect();x.fillText(c.textContent,512+(b.left+(b.width+.05*f)/2-mid)*380/f,c.textContent===':'?458.3:492.5)}s.ink(q);s.stand((mid*2-innerWidth)/S*1.8,f/(.2371*S));if(!raf)wake()}
-function size(){fit();if(!ready)return;const r=Math.min(devicePixelRatio||1,2)*scale;s.size(innerWidth*r,innerHeight*r,0,wet()?-lift*r:0);if(!raf)draw(0)}
+function size(){fit();if(far())return G&&place(false);if(!ready)return;const r=Math.min(devicePixelRatio||1,2)*scale;s.size(innerWidth*r,innerHeight*r,0,wet()?-lift*r:0);if(!raf)draw(0)}
 function draw(dt){speed+=((performance.now()-seen<75000||energy?1:0)-speed)*Math.min(1,dt*.8);E+=(energy-E)*Math.min(1,dt*1.4);T+=dt*speed*(1+E*.7);const k=Math.min(1,dt*3.2);cx+=(mx-cx)*k;cy+=(my-cy)*k;s.draw(T,E,cx,cy)}
 function loop(t){raf=0;if(document.hidden||!ready)return;const dt=Math.min(.1,(t-last)/1000||.016);last=t;draw(dt);if(dt>.024&&dt<.1){if(++slow>24&&scale>.3){scale*=.8;slow=0;size()}}else if(slow)slow--;if(speed>.01||energy)raf=requestAnimationFrame(loop)}
-function wake(){seen=performance.now();if(ready&&!raf&&!still()&&!document.hidden){last=performance.now();raf=requestAnimationFrame(loop)}}
-function start(){const c=$('w');s=stage(c);if(!s)return;c.addEventListener('webglcontextlost',()=>{ready=false;c.classList.remove('on')});setInterval(()=>{s.relight();if(!raf&&ready)draw(0)},60000);show()}
+function wake(){seen=performance.now();if(far()){if(G){G.energy=energy;G.still=still();G.wake()}return}if(ready&&!raf&&!still()&&!document.hidden){last=performance.now();raf=requestAnimationFrame(loop)}}
+// ── the galaxy ──
+let G=null,typing=false;
+function seat(){const z=seats(innerWidth,innerHeight),y=Math.max(40,quiet.y*.53),k=Math.min(1.25,quiet.y/innerHeight/.52),to=o=>({...o,sy:y,zoom:o.zoom*k,wy:quiet.y+quiet.h/2,wh:quiet.h,ww:Math.min(innerWidth,880)});return{home:to(z.home),typing:to(z.typing),leaving:to(z.leaving)}}
+function place(glide){const z=seat()[typing?'typing':'home'];G.size(innerWidth,innerHeight,Math.min(devicePixelRatio||1,2));glide?G.go(z,3.2):G.sit(z)}
+function galaxyOn(){const c=el('canvas'),pour=D.first&&!still();c.id='g';c.setAttribute('aria-hidden',true);$('w').before(c);D.first=false;const show=()=>document.body.classList.remove('pour');
+G=galaxy(c,{ready(){if(!G)return;c.classList.add('on');if(pour){G.pour(seat().home);setTimeout(show,620)}}});if(!G){c.remove();return show()}
+G.still=still();G.energy=energy;place(false);if(pour)setTimeout(show,2600);
+c.onpointerdown=e=>{if(e.button)return;c.setPointerCapture(e.pointerId);G.touch(e.clientX,e.clientY);c.onpointermove=e=>G.touch(e.clientX,e.clientY)};c.onpointerup=c.onpointercancel=()=>{c.onpointermove=null;G.release()}}
+function galaxyOff(){G?.stop();G=null;$('g')?.remove()}
+$('q').addEventListener('input',()=>{const t=!!$('q').value;if(t!==typing){typing=t;if(G)place(true)}});
+function start(){if(far())return galaxyOn();const c=$('w');s=stage(c);if(!s)return;c.addEventListener('webglcontextlost',()=>{ready=false;c.classList.remove('on')});setInterval(()=>{s.relight();if(!raf&&ready)draw(0)},60000);show()}
 function show(){const name=P.scene;scale=SCENES[name][1];s.use(name,ok=>{if(!ok||name!==P.scene)return;s.pick();ready=true;slow=0;size();ink();draw(0);$('w').classList.add('on');wake()})}
 // Fades to the new one. The clock moves to where that scene has room for it.
-function change(name){P.scene=name;send('set',JSON.stringify(['scene',name]));$('w').classList.remove('on');document.body.classList.add('move');setTimeout(()=>{ready=false;fit();show();setTimeout(()=>{document.body.classList.remove('move');size();ink()},500)},s?320:0)}
-addEventListener('resize',()=>{size();ink();wake()});addEventListener('pointermove',e=>{mx=e.clientX/innerWidth*2-1;my=1-e.clientY/innerHeight*2;wake()},{passive:true});addEventListener('keydown',wake);document.addEventListener('visibilitychange',wake);
+function change(name){P.scene=name;send('set',JSON.stringify(['scene',name]));$('w').classList.remove('on');$('g')?.classList.remove('on');document.body.classList.add('move');setTimeout(()=>{ready=false;galaxyOff();fit();s||far()?far()?galaxyOn():show():start();setTimeout(()=>{document.body.classList.remove('move');size();ink()},500)},s||G?320:0)}
+addEventListener('resize',()=>{size();ink();wake()});addEventListener('pointermove',e=>{if(G&&!still())G.lean(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2);mx=e.clientX/innerWidth*2-1;my=1-e.clientY/innerHeight*2;wake()},{passive:true});addEventListener('keydown',wake);document.addEventListener('visibilitychange',wake);
 // ── favorites ──
 const save=()=>{mine=true;send('favs',JSON.stringify(favs.map(f=>[f.url,f.title])))};
 function tile(f){const a=el('a','fav'),b=el('b');a.href=f.url;a.draggable=false;b.textContent=f.title;if(f.icon){const i=el('i'),m=new Image();plate(m,i);m.src=f.icon;m.alt='';m.onerror=()=>i.remove();i.append(m);a.append(i)}a.append(b);a.oncontextmenu=e=>{e.preventDefault();menu(e,f)};hold(a,f);return a}
@@ -90,12 +107,12 @@ a.style.transform=`translate(${e.clientX-sx}px,${e.clientY-sy}px) `};
 const up=()=>{if(!on)return;on=false;if(moved){const t=a.style.transform;a.classList.remove('drag');a.style.transform='';a.animate([{transform:t},{transform:'none'}],{duration:180,easing:'cubic-bezier(.2,.8,.2,1)'});save()}};addEventListener('pointermove',mv);addEventListener('pointerup',up);addEventListener('pointercancel',up);a.addEventListener('click',e=>{if(moved){e.preventDefault();moved=false}})}
 // ── now playing ──
 const swap=(m,on)=>document.querySelectorAll(`[data-m=${m}] svg`).forEach((v,i)=>v.toggleAttribute('hidden',!!i!==!!on));
-function playing(p){now=p;energy=p&&p.playing&&!p.muted?1:0;const N=$('now');N.hidden=!p||!P.music;if(p){N.querySelector('b').textContent=p.title;N.querySelector('span').textContent=p.artist;const A=$('art');A.style.backgroundImage=p.art?`url("${p.art}")`:'';A.innerHTML=p.art?'':'{{icon:note 22}}';swap('toggle',p.playing);swap('mute',p.muted);N.querySelector('[data-m=next]').hidden=!p.next;N.querySelector('[data-m=prev]').hidden=!p.prev}const was=lift;fit();if(was!==lift&&ready){size();ink()}wake()}
+function playing(p){now=p;energy=p&&p.playing&&!p.muted?1:0;const N=$('now');N.hidden=!p||!P.music;if(p){N.querySelector('b').textContent=p.title;N.querySelector('span').textContent=p.artist;const A=$('art');A.style.backgroundImage=p.art?`url("${p.art}")`:'';A.innerHTML=p.art?'':'{{icon:note 22}}';swap('toggle',p.playing);swap('mute',p.muted);N.querySelector('[data-m=next]').hidden=!p.next;N.querySelector('[data-m=prev]').hidden=!p.prev}const was=lift;fit();if(was!==lift&&ready){size();ink()}if(G)place(true);wake()}
 for(const b of document.querySelectorAll('[data-m]'))b.onclick=()=>send('media',b.dataset.m);$('say').onclick=()=>send('media','show');$('say').onkeydown=e=>{if(e.key=='Enter')send('media','show')};
 // ── choosing a scene, right here ──
 let stop=null,bye=0;const sheet=$('sheet'),isOpen=()=>!sheet.hidden&&!sheet.classList.contains('bye');
 function choose(on){clearTimeout(bye);if(!on){stop?.();stop=null;sheet.classList.add('bye');bye=setTimeout(()=>{sheet.hidden=true},130);return}
 sheet.classList.remove('bye');sheet.hidden=false;$('scenes').replaceChildren();stop=previews($('scenes'),P.scene,change);$('opts').replaceChildren(...[['motion','home_motion','Animate'],['favs','home_favs','Favorites'],['music','home_music','Music player'],['count','home_count','Blocked trackers']].map(([k,key,t])=>{const r=el('label'),b=el('button','sw');b.type='button';b.setAttribute('role','switch');b.setAttribute('aria-label',t);b.setAttribute('aria-checked',P[k]);b.onclick=()=>{P[k]=!P[k];b.setAttribute('aria-checked',P[k]);send('set',JSON.stringify([key,P[k]?'1':'0']));list();playing(now);size()};r.append(t,b);return r}))}
 $('gear').onclick=()=>choose(!isOpen());$('more').onclick=()=>send('open','settings');addEventListener('pointerdown',e=>{if(isOpen()&&!sheet.contains(e.target)&&!$('gear').contains(e.target))choose(false)});addEventListener('keydown',e=>{if(e.key==='Escape'&&isOpen()){choose(false);$('gear').focus()}});
-clock();list();fit();playing(now);requestAnimationFrame(()=>setTimeout(start,0));
+if(D.first&&far()&&!still())document.body.classList.add('pour');clock();list();fit();playing(now);requestAnimationFrame(()=>setTimeout(start,0));
 </script>

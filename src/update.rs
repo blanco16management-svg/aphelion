@@ -1,12 +1,13 @@
-//! New versions of Hush. Once a day it asks GitHub for the newest release, downloads it, checks that it is genuine,
-//! and puts it in place when Hush closes. Nothing about you is sent, and it can be turned off in Settings.
+//! New versions of Aphelion. Once a day it asks GitHub for the newest release, downloads it, checks that it is genuine,
+//! and puts it in place when Aphelion closes. Nothing about you is sent, and it can be turned off in Settings.
+//! The edition from the Microsoft Store does none of this: there, the Store brings new versions.
 use crate::{app, pages, plat};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 
-const NEWEST: &str = "https://api.github.com/repos/blanco16management-svg/hush/releases/latest";
-const FILES: &str = "https://github.com/blanco16management-svg/hush/releases/download/";
+const NEWEST: &str = concat!("https://api.github.com/repos/", pages::repo!(), "/releases/latest");
+const FILES: &str = concat!("https://github.com/", pages::repo!(), "/releases/download/");
 
 #[derive(Clone, Default, PartialEq, Debug)]
 enum Now {
@@ -14,9 +15,9 @@ enum Now {
     Idle,
     Checking,
     Loading(String),
-    /// Checked and waiting for Hush to close.
+    /// Checked and waiting for Aphelion to close.
     Ready(String),
-    /// There is one, but Hush can't put it in by itself.
+    /// There is one, but Aphelion can't put it in by itself.
     Told(String, String),
     Failed(String),
     Fresh,
@@ -33,6 +34,7 @@ pub fn ready() -> Option<String> { NOW.with_borrow(|n| if let Now::Ready(v) = n 
 
 /// Hourly, a look at whether a day has passed.
 pub fn started() {
+    if plat::update::elsewhere() { return }
     let n = TURN.get() + 1;
     TURN.set(n);
     fn turn(n: u32, wait: f64) {
@@ -49,6 +51,7 @@ pub fn started() {
 fn checked() -> i64 { app::with(|a| a.store.borrow().get("update_at")).and_then(|t| t.parse().ok()).unwrap_or(0) }
 
 pub fn asked(what: &str) {
+    if plat::update::elsewhere() { return plat::update::open_elsewhere() }
     match what {
         "check" if !NOW.with_borrow(|n| matches!(n, Now::Checking | Now::Loading(_) | Now::Ready(_))) => check(true),
         "restart" => restart(),
@@ -57,6 +60,7 @@ pub fn asked(what: &str) {
 }
 /// For the Settings page.
 pub fn look() -> Value {
+    if plat::update::elsewhere() { return json!({"is": "store"}) }
     let (is, version, why) = match NOW.with_borrow(Clone::clone) {
         Now::Idle => ("idle", String::new(), String::new()), Now::Checking => ("checking", String::new(), String::new()), Now::Fresh => ("fresh", String::new(), String::new()),
         Now::Loading(v) => ("loading", v, String::new()), Now::Ready(v) => ("ready", v, String::new()), Now::Told(v, w) => ("told", v, w), Now::Failed(w) => ("failed", String::new(), w),
@@ -71,7 +75,7 @@ fn set(n: Now) {
     let js = format!("update({})", look());
     for w in app::windows() {
         w.shell.redraw();
-        for t in w.tabs.borrow().iter().filter(|t| t.url.borrow().starts_with("hush://settings")) { if let Some(v) = t.view.borrow().clone() { v.run(&js, false) } }
+        for t in w.tabs.borrow().iter().filter(|t| t.url.borrow().starts_with("aphelion://settings")) { if let Some(v) = t.view.borrow().clone() { v.run(&js, false) } }
     }
 }
 
@@ -100,16 +104,16 @@ fn check(by_hand: bool) {
 /// Once, and out of the way.
 fn say(v: String) {
     let Some(w) = plat::key_win().filter(|w| !w.private).or_else(|| app::windows().into_iter().find(|w| !w.private)) else { return };
-    w.ask(crate::win::Ask { title: format!("Hush {v} is ready"), sub: "It installs the next time you open Hush.".into(), acts: vec![("Restart now", Box::new(|_| restart())), ("Later", Box::new(|_| {}))], tab: None, skip: None });
+    w.ask(crate::win::Ask { title: format!("Aphelion {v} is ready"), sub: "It installs the next time you open Aphelion.".into(), acts: vec![("Restart now", Box::new(|_| restart())), ("Later", Box::new(|_| {}))], tab: None, skip: None });
 }
-/// Closes Hush, puts the new version in and opens it again with the same tabs.
+/// Closes Aphelion, puts the new version in and opens it again with the same tabs.
 pub fn restart() {
     if ready().is_none() { return }
     AGAIN.set(true);
     app::with(|a| a.store.borrow().set("resume", "1").ok());
     plat::quit();
 }
-/// Hush is closing: the last thing that happens.
+/// Aphelion is closing: the last thing that happens.
 pub fn leaving() {
     if let Some(p) = STAGED.take() { plat::update::put_in(&p, AGAIN.get()) }
 }
@@ -132,7 +136,7 @@ pub fn is_same(d: &[u8], sha: &str) -> bool { ring::digest::digest(&ring::digest
 
 /// Test builds can look for updates on this computer instead.
 #[cfg(feature = "drive")]
-fn local() -> Option<String> { std::env::var("HUSH_UPDATE").ok().filter(|u| u.starts_with("http://127.0.0.1:")) }
+fn local() -> Option<String> { std::env::var("APHELION_UPDATE").ok().filter(|u| u.starts_with("http://127.0.0.1:")) }
 #[cfg(not(feature = "drive"))]
 fn local() -> Option<String> { None }
 fn newest_url() -> String { local().unwrap_or(if cfg!(feature = "drive") { String::new() } else { NEWEST.into() }) }
@@ -149,14 +153,14 @@ mod tests {
     #[test]
     fn takes_only_our_own_files() {
         let sha = "a".repeat(64);
-        let r = |url: &str, digest: &str| json!({"tag_name": "v0.4.0", "assets": [{"name": "Other.dmg", "browser_download_url": "x"}, {"name": "Hush.dmg", "browser_download_url": url, "digest": digest}]});
-        let ok = format!("{FILES}v0.4.0/Hush.dmg");
-        let n = newest(&r(&ok, &format!("sha256:{sha}")), "Hush.dmg").unwrap();
+        let r = |url: &str, digest: &str| json!({"tag_name": "v0.4.0", "assets": [{"name": "Other.dmg", "browser_download_url": "x"}, {"name": "Aphelion.dmg", "browser_download_url": url, "digest": digest}]});
+        let ok = format!("{FILES}v0.4.0/Aphelion.dmg");
+        let n = newest(&r(&ok, &format!("sha256:{sha}")), "Aphelion.dmg").unwrap();
         assert_eq!((n.version.as_str(), n.url.as_str()), ("0.4.0", ok.as_str()));
-        assert!(newest(&r("https://evil.example/Hush.dmg", &format!("sha256:{sha}")), "Hush.dmg").is_none());
-        assert!(newest(&r(&format!("http{}", &FILES[5..]), &format!("sha256:{sha}")), "Hush.dmg").is_none());
-        assert!(newest(&r(&ok, ""), "Hush.dmg").is_none() && newest(&r(&ok, "md5:1"), "Hush.dmg").is_none() && newest(&json!({}), "Hush.dmg").is_none());
-        assert!(newest(&r(&ok, &format!("sha256:{sha}")), "Hush-Setup.exe").is_none());
+        assert!(newest(&r("https://evil.example/Aphelion.dmg", &format!("sha256:{sha}")), "Aphelion.dmg").is_none());
+        assert!(newest(&r(&format!("http{}", &FILES[5..]), &format!("sha256:{sha}")), "Aphelion.dmg").is_none());
+        assert!(newest(&r(&ok, ""), "Aphelion.dmg").is_none() && newest(&r(&ok, "md5:1"), "Aphelion.dmg").is_none() && newest(&json!({}), "Aphelion.dmg").is_none());
+        assert!(newest(&r(&ok, &format!("sha256:{sha}")), "Aphelion-Setup.exe").is_none());
     }
     #[test]
     fn notices_a_damaged_download() {

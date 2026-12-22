@@ -2,7 +2,7 @@ name: Windows
 on:
   push:
     branches: [main]
-    paths: ["src/**", "app/**", "lists/**", "test/**", "Cargo.*", "build.rs", ".github/workflows/windows.yml"]
+    paths: ["src/**", "app/**", "design/mark.svg", "lists/**", "test/**", "Cargo.*", "build.rs", ".github/workflows/windows.yml"]
   workflow_dispatch:
 concurrency: { group: windows, cancel-in-progress: true }
 permissions: { contents: read }
@@ -16,7 +16,7 @@ jobs:
         with: { shared-key: test }
       - run: cargo build --features drive
       - uses: actions/upload-artifact@v5
-        with: { name: hush-test, path: target/debug/hush.exe, retention-days: 3 }
+        with: { name: aphelion-test, path: target/debug/aphelion.exe, retention-days: 3 }
   test:
     runs-on: windows-latest
     env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_INCREMENTAL: "0", AWS_LC_SYS_PREBUILT_NASM: "1" }
@@ -31,12 +31,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        names: ["home again-home keys", "dev side", "music logins", "split news", "tor big", "speed more", "look load", "read scenes", "update update-bad", "stress1 stress2", "stress3 stress4"]
+        names: ["home again-home keys", "dev side", "music logins", "split news", "tor big", "speed more", "look load", "read scenes", "profiles", "update update-bad", "stress1 stress2", "stress3 stress4"]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6
-        with: { name: hush-test, path: exe }
-      - run: ./test/win/run.ps1 -Exe "$pwd\exe\hush.exe" -Names "${{ matrix.names }}"
+        with: { name: aphelion-test, path: exe }
+      - run: ./test/win/run.ps1 -Exe "$pwd\exe\aphelion.exe" -Names "${{ matrix.names }}"
         shell: pwsh
       - if: always()
         run: echo "NAME=$('${{ matrix.names }}'.Replace(' ', '-'))" >> $env:GITHUB_ENV

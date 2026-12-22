@@ -1,4 +1,4 @@
-//! Hush's icons, one set for the bar, the panels and Hush's own pages. Things are solid shapes, actions are lines.
+//! Aphelion's icons, one set for the bar, the panels and Aphelion's own pages. Things are solid shapes, actions are lines.
 use crate::ui::Op;
 use std::f64::consts::PI;
 
@@ -34,7 +34,7 @@ const ALL: &[(&str, &str)] = &[
     ("next", "! R 3 1.3 3.4 3.6 14.4 10 3.4 16.4 B 14.2 4.2 2.4 11.6 1.1"),
     ("previous", "! R 3 1.3 16.6 3.6 5.6 10 16.6 16.4 B 3.4 4.2 2.4 11.6 1.1"),
     ("lock", "! B 3.8 8.4 12.4 9.2 2.8 -P 2 1.8 10 12.2 10 13.8 ~ M 6.6 8.6 L 6.6 6.6 C 6.6 2.1 13.4 2.1 13.4 6.6 L 13.4 8.6"),
-    ("hush", "! B 2.6 3.6 2.5 12.8 1.25 B 6.8 5.6 2.5 8.8 1.25 B 11 7.4 2.5 5.2 1.25 B 15.2 8.7 2.5 2.6 1.25"),
+    ("aphelion", "! M 16.21 3.79 C 18.82 6.39 18.16 11.29 14.72 14.72 C 11.29 18.16 6.39 18.82 3.79 16.21 C 1.18 13.61 1.84 8.71 5.28 5.28 C 8.71 1.84 13.61 1.18 16.21 3.79 Z M 12.96 7.04 C 11.35 5.44 8.3 5.9 6.13 8.07 C 3.97 10.23 3.51 13.29 5.11 14.89 C 6.71 16.49 9.77 16.03 11.93 13.87 C 14.1 11.7 14.56 8.65 12.96 7.04 Z"),
     ("up", "M 5 12.4 L 10 7.4 L 15 12.4"),
     ("down", "M 5 7.6 L 10 12.6 L 15 7.6"),
     ("tabs", "! B 2.4 6.8 11.6 10 2.8 ~ M 6.6 3.8 L 13.6 3.8 C 15.6 3.8 17 5.2 17 7.2 L 17 12.6"),
@@ -183,7 +183,7 @@ fn backwards(ops: &[Op]) -> Vec<Op> {
     out
 }
 
-/// The same icon for Hush's own pages.
+/// The same icon for Aphelion's own pages.
 pub fn svg(name: &str, size: u32) -> String {
     let n = |v: f64| { let v = (v * 100.0).round() / 100.0; format!("{v}") };
     let parts: String = get(name).into_iter().map(|(fill, ops)| {

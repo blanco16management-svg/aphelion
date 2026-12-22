@@ -1,0 +1,11 @@
+size 1440 810
+wait 2
+profile Bank Green lookups bank.example
+profile Work Blue normal work.example
+go aphelion://settings
+wait 2
+js go('profiles');1
+wait 1.5
+shot 4-profiles.png
+wait 0.5
+quit

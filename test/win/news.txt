@@ -3,7 +3,7 @@ new https://www.aftonbladet.se/
 wait 7
 blocked
 js document.querySelectorAll('iframe').length+' frames, title '+document.title
-own typeof __hush+' '+location.host
+own typeof __aphelion+' '+location.host
 js (()=>{const i=new Image;i.src='https://static.doubleclick.net/a.gif';const s=document.createElement('script');s.src='https://securepubads.g.doubleclick.net/tag/js/gpt.js';document.body.append(i,s)})();1
 wait 2
 blocked

@@ -23,7 +23,7 @@ pub fn route(data: &WKWebsiteDataStore) -> bool {
     set(data, Some((p.port, &token(), &p.secret)));
     true
 }
-/// Sends a data store, or a session of Hush's own, through a door.
+/// Sends a data store, or a session of Aphelion's own, through a door.
 /// A door that couldn't be opened leads to a port where nobody answers.
 pub fn lead(to: &AnyObject, door: Option<&Door>) { set(to, Some(door.map_or((9, "", ""), |d| (d.port, &d.name, &d.secret)))) }
 /// Back to the normal connection. WebKit forgets that it was told to use no proxy when its network part starts again,
@@ -36,9 +36,9 @@ pub fn clear(to: &AnyObject) { let _: () = unsafe { msg_send![to, setProxyConfig
 fn set(to: &AnyObject, proxy: Option<(u16, &str, &str)>) {
     let text = |s: &str| CString::new(s).unwrap();
     let (port, user, pass) = proxy.unwrap_or((9, "", ""));
-    let (host, port, user, pass, none) = (text("127.0.0.1"), text(&port.to_string()), text(user), text(pass), text("hush.invalid"));
+    let (host, port, user, pass, none) = (text("127.0.0.1"), text(&port.to_string()), text(user), text(pass), text("aphelion.invalid"));
     // SAFETY: Network.framework objects are Objective-C objects returned with one reference; it only gives none when
-    // out of memory. proxyConfigurations exists since macOS 14, the oldest version Hush runs on.
+    // out of memory. proxyConfigurations exists since macOS 14, the oldest version Aphelion runs on.
     unsafe {
         let end = Retained::from_raw(nw_endpoint_create_host(host.as_ptr(), port.as_ptr())).expect("endpoint");
         let conf = Retained::from_raw(nw_proxy_config_create_socksv5(Retained::as_ptr(&end).cast_mut())).expect("proxy");

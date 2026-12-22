@@ -1,7 +1,7 @@
 size 1240 700
 wait 3
 shot home.png
-new hush://settings
+new aphelion://settings
 wait 1.5
 shot settings.png
 new https://en.wikipedia.org/wiki/Synthesizer

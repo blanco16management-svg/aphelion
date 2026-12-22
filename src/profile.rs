@@ -19,7 +19,7 @@ impl Route {
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Profile {
-    /// 0 is Everyday: always there, and it keeps the logins Hush already had.
+    /// 0 is Everyday: always there, and it keeps the logins Aphelion already had.
     pub id: u32,
     pub name: String,
     /// One of `ui::ACCENTS`.
@@ -31,7 +31,6 @@ pub struct Profile {
 impl Profile {
     pub fn everyday() -> Profile { Profile { id: 0, name: "Everyday".into(), color: "Silver".into(), route: Route::Normal, key: String::new() } }
     /// The key as systems want it written: 8-4-4-4-12.
-    #[cfg_attr(windows, allow(dead_code))]
     pub fn uuid(&self) -> Option<String> {
         let k = &self.key;
         (k.len() == 32 && k.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("{}-{}-{}-{}-{}", &k[..8], &k[8..12], &k[12..16], &k[16..20], &k[20..]))

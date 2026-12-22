@@ -1,71 +1,95 @@
 <style>
 :root{--bg:#08090a;--y:clamp(90px,50vh - 200px,24vh)}html{overflow:hidden}body{overflow:hidden;height:100vh;transition:opacity .32s ease-in}body.gone{opacity:0}
-/* One ball for the whole introduction. It starts in the middle and moves up when there is something to choose. */
-#ball{position:fixed;left:50%;top:0;margin-left:-170px;opacity:0;transform:translateY(calc(40vh - 200px));transition:transform .8s cubic-bezier(.3,.75,.15,1),opacity 1s ease-out;pointer-events:none}
-#ball.on{opacity:1}.busy #ball{transform:translateY(calc(var(--y) - 170px)) scale(.5)}
+/* You build your galaxy: it starts dark, and every choice lights a part of it. */
+#g{position:fixed;inset:0;width:100%;height:100%}.star{position:fixed;left:0;top:0;width:5px;height:5px;margin:-2.5px;border-radius:50%;background:#fff;pointer-events:none}
 section{position:fixed;left:24px;right:24px;display:flex;flex-direction:column;align-items:center;text-align:center;visibility:hidden}
-section.on{visibility:visible}#hello,#done{top:calc(40vh + 128px)}.step{top:calc(var(--y) + 84px)}
+section.on{visibility:visible}#hello{top:60vh}#done{top:54vh}.step{top:clamp(150px,39vh,400px)}
 h1{font-size:32px;line-height:1.15;letter-spacing:-.024em;text-wrap:balance}#hello h1,#done h1{font-size:44px;letter-spacing:-.03em}
 section>p{font-size:15px;line-height:1.55;color:var(--dim);max-width:540px;margin-top:12px;text-wrap:balance;white-space:pre-line}
 /* Each part comes in just after the one above it. */
 section.on>*{animation:in .5s cubic-bezier(.2,.7,.2,1) both}section.on>:nth-child(2){animation-delay:.05s}section.on>:nth-child(3){animation-delay:.1s}section.on>:nth-child(4){animation-delay:.15s}section.on>:nth-child(5){animation-delay:.2s}
-@keyframes in{from{opacity:0;transform:translateY(10px)}}section.off{visibility:visible;animation:out .16s ease-in forwards}@keyframes out{to{opacity:0;transform:translateY(-6px)}}
-.act{display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:32px}.act button{height:38px;border-radius:19px;padding:0 20px;font-size:14px}.act .quiet{height:32px;font-size:13px}.act button:active{transform:scale(.97)}
-.what{margin-top:28px}#from{display:flex;flex-direction:column;width:min(280px,100%)}
-#from button{justify-content:space-between;width:100%;height:42px;padding:0 14px;border-radius:8px;background:none;color:var(--dim);font-size:15px;font-weight:400}#from button:hover{background:var(--card)}#from button[aria-checked=true]{color:var(--text)}
-#from svg{opacity:0;transform:scale(.6);transition:opacity .12s,transform .18s cubic-bezier(.2,1.4,.4,1)}#from [aria-checked=true] svg{opacity:1;transform:none}
-#scenes{display:flex;flex-wrap:wrap;justify-content:center;gap:16px 14px;max-width:960px}#scenes .scene{width:clamp(120px,15.5vw,176px);text-align:center;font-size:13px}#scenes canvas{border-radius:6px}
-#site{width:min(300px,100%);height:42px;font-size:15px;text-align:center;border-radius:8px}
-#at{position:fixed;left:0;right:0;bottom:26px;display:flex;justify-content:center;align-items:center;gap:14px;color:var(--dim);opacity:0;transition:opacity .3s}#at.on{opacity:1}#at button{height:24px;padding:0}
-@media(max-height:560px){#ball{transform:translateY(calc(21vh - 170px)) scale(.46)}.busy #ball{opacity:0;transform:translateY(calc(9vh - 170px)) scale(.3)}#hello,#done{top:calc(21vh + 72px)}.step{top:10vh}#at{bottom:12px}}
+@keyframes in{from{opacity:0;transform:translateY(var(--from,10px))}}section.off{visibility:visible;animation:out .16s ease-in forwards}@keyframes out{to{opacity:0;transform:translateY(var(--to,-6px))}}
+/* Going back, everything moves the other way. */
+.back{--from:-10px;--to:6px}
+.act{display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:32px}.act button{height:38px;border-radius:19px;padding:0 20px;font-size:14px}.act .quiet{height:32px;font-size:13px}.act button{transition:background .1s,color .1s,transform .1s}.act button:active{transform:scale(.97)}.act .primary:disabled{background:#e5e5e6;color:#08090a;opacity:.5;transform:none}
+.what{margin-top:28px}#from{display:flex;flex-direction:column;gap:2px;width:min(300px,100%)}
+#from button,#engines button,#sites button{justify-content:space-between;width:100%;height:42px;padding:0 14px;border-radius:8px;background:none;color:var(--dim);font-size:15px;font-weight:400}#from button:hover,#engines button:hover,#sites button:hover{background:var(--card)}#from button:focus-visible,#engines button:focus-visible,#sites button:focus-visible{outline-offset:-2px}#from button:active,#engines button:active,#sites button:active{background:var(--card2)}#from button[aria-checked=true],#engines button[aria-checked=true],#sites button[aria-checked=true]{color:var(--text);background:var(--card)}#from button[aria-checked=true]:hover,#engines button[aria-checked=true]:hover,#sites button[aria-checked=true]:hover{background:var(--card2)}
+#from svg,#engines svg,#sites svg{opacity:0;transform:scale(.6);transition:opacity .12s,transform .18s cubic-bezier(.2,1.4,.4,1)}#from [aria-checked=true] svg,#engines [aria-checked=true] svg,#sites [aria-checked=true] svg{opacity:1;transform:none}
+#engines,#sites{display:grid;gap:2px;width:min(420px,100%);grid-template-columns:1fr 1fr}#sites{width:min(560px,100%);grid-template-columns:repeat(3,1fr)}
+#site{width:min(300px,100%);height:42px;padding:0 14px;font-size:15px;border-radius:8px}
+/* The count stays in the middle, with or without a way back beside it. */
+#at{position:fixed;left:0;right:0;bottom:26px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:24px;column-gap:14px;font-variant-numeric:tabular-nums;color:var(--dim);opacity:0;transition:opacity .3s}#at.on{opacity:1}#at button{height:24px;padding:0;justify-self:end}#at span{grid-column:2}
+@media(max-height:640px){#hello,#done{top:44vh}.step{top:12vh}#at{bottom:12px}}
 </style>
-<canvas id=ball aria-hidden=true></canvas>
-<section id=hello><h1>Welcome to Hush</h1><p>Hush blocks ads and trackers from the start.
+<canvas id=g aria-hidden=true></canvas>
+<section id=hello><h1>Welcome to Aphelion</h1><p>Aphelion blocks ads and trackers from the start.
 Setting it up takes a minute.</p><div class=act><button class=primary data-go>Get started</button></div></section>
-<section id=import class=step><h1>Bring your bookmarks</h1><p>Hush can copy bookmarks and history from the browser you used before.
+<section id=import class=step><h1>Bring your bookmarks</h1><p>Aphelion can copy bookmarks and history from the browser you used before.
 Passwords are not copied.</p><div id=from class=what role=group aria-label="Browsers"></div><div class=act><button class=primary id=take>Import</button><button class=quiet data-go>Not now</button></div></section>
-<section id=scene class=step><h1>Choose your home screen</h1><p>This is what you see in every new tab.
-It moves with your music.</p><div id=scenes class=what></div><div class=act><button class=primary data-go>Continue</button></div></section>
+<section id=engine class=step><h1>Choose your search engine</h1><p>It answers when you type in the address field.</p><div id=engines class=what role=radiogroup aria-label="Search engine"></div><div class=act><button class=primary data-go>Continue</button></div></section>
+<section id=favorites class=step><h1>Choose your favorites</h1><p>They are on your home screen. You can change them at any time.</p><div id=sites class=what role=group aria-label="Sites"></div><div class=act><button class=primary data-go>Continue</button></div></section>
 <section id=bank class=step><h1>Keep your bank separate</h1><p>A Bank profile has its own logins.
 Sites you open outside it can’t see them.</p><input id=site class=what placeholder="Your bank, like bank.com" aria-label="Your bank’s address" autocomplete=off autocapitalize=off spellcheck=false><div class=act><button class=primary id=make>Create Bank profile</button><button class=quiet data-go>Not now</button></div></section>
-<section id=default class=step><h1>Make Hush your default browser</h1><p>Links from other apps then open in Hush.</p><div class=act><button class=primary id=be>Make default</button><button class=quiet data-go>Not now</button></div></section>
-<section id=done><h1>Hush is ready</h1><p id=tip></p><div class=act><button class=primary id=start>Start browsing</button></div></section>
+<section id=default class=step><h1>Make Aphelion your default browser</h1><p>Links from other apps then open in Aphelion.</p><div class=act><button class=primary id=be>Make default</button><button class=quiet data-go>Not now</button></div></section>
+<section id=done><h1>Aphelion is ready</h1><p id=tip></p><div class=act><button class=primary id=start>Start browsing</button></div></section>
 <div id=at><button class=quiet id=back>Back</button><span role=status></span></div>
-<script>/*SCENES*/</script><script>/*BALL*/</script>
+<script>/*GALAXY*/</script>
 <script>
-const $=i=>document.getElementById(i),STEPS=['hello',...D.browsers.length?['import']:[],'scene',...D.bank?[]:['bank'],...D.default?[]:['default'],'done'],N=STEPS.length-2;let at=-1,stop=null;
-const dots=ball($('ball'),{size:340}),main=()=>$(STEPS[at])?.querySelector('.primary');
-// The ball gets more complete with every step, and is whole when everything is done.
-function show(i){const old=$(STEPS[at]),now=$(STEPS[i]);if(!now||i===at)return;const first=at<0;at=i;
+const $=i=>document.getElementById(i),STEPS=['hello','engine',...D.browsers.length?['import']:[],'favorites',...D.bank?[]:['bank'],...D.default?[]:['default'],'done'],N=STEPS.length-2;let at=-1;
+const main=()=>$(STEPS[at])?.querySelector('.primary');
+// ── the galaxy ──
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches,B={core:0,all:0,spots:[]},WHERE={hello:'hello',engine:'engine',import:'import',favorites:'favorites',bank:'lock',default:'lock',done:'done'},view=()=>seats(innerWidth,innerHeight)[WHERE[STEPS[Math.max(0,at)]]];
+const G=galaxy($('g'),{ready(){if(G&&!calm)G.pour(view(),true)}});
+if(G){G.build=B;G.spin=-.02}else setTimeout(()=>open(),300);
+function place(glide){if(!G)return;if(!glide)G.size(innerWidth,innerHeight,Math.min(devicePixelRatio||1,2));glide?G.go(view(),1.9):G.sit(view())}
+addEventListener('resize',()=>place(false));addEventListener('pointermove',e=>G?.lean(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),{passive:true});
+$('g').onpointerdown=e=>{$('g').setPointerCapture(e.pointerId);G?.touch(e.clientX,e.clientY);$('g').onpointermove=e=>G?.touch(e.clientX,e.clientY)};$('g').onpointerup=$('g').onpointercancel=()=>{$('g').onpointermove=null;G?.release()};
+// A place on one of the arms for each favorite.
+const arm=i=>{const r=24+i*5.2,a=1.85*Math.log(r/8)+i%2*Math.PI;return[r*Math.cos(a),r*Math.sin(a)]};
+// A star flies from the button to its place and lights it.
+function fly(from,i){const p=arm(i),land=()=>{B.spots=B.spots.filter(s=>s.i!==i);if(chosen.has(i))B.spots.push(Object.assign([p[0],p[1],1],{i}));G?.wake()};if(!G||calm||!from)return land();
+const r=from.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,[u,v]=G.spot(p),s=document.createElement('div');s.className='star';document.body.append(s);
+s.animate([{transform:`translate(${x}px,${y}px) scale(1.4)`,opacity:0},{transform:`translate(${x+(u-x)*.35+60*(i%2?1:-1)}px,${y+(v-y)*.55}px) scale(1.2)`,opacity:1,offset:.5},{transform:`translate(${u}px,${v}px) scale(.5)`,opacity:1}],{duration:560,easing:'cubic-bezier(.5,0,.6,1)'}).onfinish=()=>{s.remove();land()}}
+// The galaxy has more light with every step, and all of it when everything is done.
+function show(i){const old=$(STEPS[at]),now=$(STEPS[i]);if(!now||i===at)return;const first=at<0;document.body.classList.toggle('back',i<at);at=i;
 if(old){old.classList.remove('on');old.classList.add('off');setTimeout(()=>old.classList.remove('off'),160)}
 setTimeout(()=>{if(STEPS[at]===now.id){now.classList.add('on');(now.id==='bank'&&!$('site').hidden?$('site'):main())?.focus({preventScroll:true,focusVisible:false})}},old?140:0);
 const step=i>0&&i<=N;document.body.classList.toggle('busy',step);$('at').classList.toggle('on',step);$('at').inert=!step;if(step)$('at').lastChild.textContent=i+' of '+N;$('back').hidden=i<2;
-if(!first)dots.to(i>N?1:.62+.3*i/(N+1));stop?.();stop=null;if(now.id==='scene'){$('scenes').replaceChildren();stop=previews($('scenes'),D.scene,s=>{D.scene=s;send('set',JSON.stringify(['scene',s]))})}
+const id=now.id;B.core=i<1?0:id==='engine'?Math.max(B.core,.45):1;B.all=i>N?1:id==='bank'||id==='default'?.45:0;if(!first)place(true);if(i>N)G?.ring();if(id==='favorites'&&!sown){sown=true;setTimeout(()=>{for(const i of chosen)fly(null,i)},700)}
 if(now.id==='default')watch()}
-const next=()=>show(at+1);for(const b of document.querySelectorAll('[data-go]'))b.onclick=next;$('back').onclick=()=>show(at-1);
+const next=()=>{if(STEPS[at]==='favorites')keepFavorites();show(at+1)};for(const b of document.querySelectorAll('[data-go]'))b.onclick=next;$('back').onclick=()=>{keepFavorites();show(at-1)};
 // What a step did is said in its own words, and the way on becomes the only button.
-function said(id,title,text){const s=$(id);s.querySelector('h1').textContent=title;s.querySelector('p').textContent=text;for(const e of s.querySelectorAll('h1,p,.act')){e.style.animation='none';e.offsetWidth;e.style.animation=''}for(const e of s.querySelectorAll('.what,.act .quiet'))e.hidden=true;const b=s.querySelector('.primary');b.disabled=false;b.textContent='Continue';b.onclick=next;b.focus({preventScroll:true,focusVisible:false})}
+function said(id,title,text){const s=$(id);s.querySelector('h1').textContent=title;s.querySelector('p').textContent=text;for(const e of s.querySelectorAll('h1,p,.act')){e.style.animation='none';e.offsetWidth;e.style.animation=''}for(const e of s.querySelectorAll('.what,.act .quiet'))e.hidden=true;const b=s.querySelector('.primary');b.disabled=false;b.style.minWidth='';b.textContent='Continue';b.onclick=next;b.focus({preventScroll:true,focusVisible:false})}
 const list=a=>a.length>1?a.slice(0,-1).join(', ')+' and '+a.at(-1):a[0],many=(n,one,more)=>n.toLocaleString('en').replace(/,/g,' ')+' '+(n===1?one:more);
+// ── search engine and favorites ──
+const tick='{{icon:check 18}}',choice=(name,role,on)=>{const b=document.createElement('button');b.type='button';b.setAttribute('role',role);b.setAttribute('aria-checked',on);b.innerHTML='<span></span>'+tick;b.firstChild.textContent=name;return b};
+for(const e of D.engines){const b=choice(e,'radio',e===D.engine);b.onclick=()=>{for(const x of $('engines').children)x.setAttribute('aria-checked',x===b);B.core=1;G?.ring(.8);send('set',JSON.stringify(['engine',e]))};$('engines').append(b)}
+let sown=false,changed=false;const KNOWN=[...D.favs],host1=u=>new URL(u).hostname.replace(/^www\./,'');for(const f of[['https://www.youtube.com/','YouTube'],['https://open.spotify.com/','Spotify'],['https://soundcloud.com/','SoundCloud'],['https://claude.ai/','Claude'],['https://discord.com/app','Discord'],['https://github.com/','GitHub'],['https://www.reddit.com/','Reddit'],['https://en.wikipedia.org/','Wikipedia'],['https://www.instagram.com/','Instagram'],['https://x.com/','X'],['https://www.netflix.com/','Netflix'],['https://mail.google.com/','Gmail']])if(KNOWN.length<12&&!KNOWN.some(k=>host1(k[0])===host1(f[0])))KNOWN.push(f);
+const chosen=new Set(D.favs.map((_,i)=>i));KNOWN.forEach((f,i)=>{const b=choice(f[1],'checkbox',chosen.has(i));b.onclick=()=>{changed=true;chosen.has(i)?chosen.delete(i):chosen.add(i);b.setAttribute('aria-checked',chosen.has(i));chosen.has(i)?fly(b,i):fly(null,i)};$('sites').append(b)});
+const keepFavorites=()=>{if(changed)send('favs',JSON.stringify(KNOWN.filter((_,i)=>chosen.has(i))));changed=false};function icon(){}
 // ── import ──
 const from=new Set(D.browsers.slice(0,1).map(b=>b[0]));
-for(const[key,name]of D.browsers){const b=document.createElement('button');b.type='button';b.setAttribute('role','checkbox');b.setAttribute('aria-checked',from.has(key));b.innerHTML='<span></span>{{icon:check 18}}';b.firstChild.textContent=name;b.onclick=()=>{from.has(key)?from.delete(key):from.add(key);b.setAttribute('aria-checked',from.has(key));$('take').disabled=!from.size};$('from').append(b)}
+for(const[key,name]of D.browsers){const b=choice(name,'checkbox',from.has(key));b.onclick=()=>{from.has(key)?from.delete(key):from.add(key);b.setAttribute('aria-checked',from.has(key));$('take').disabled=!from.size};$('from').append(b)}
 if(D.browsers.length===1){$('from').remove();$('take').textContent='Import from '+D.browsers[0][1]}
-let wait=[],sum=[0,0],bad='';const ask=()=>wait.length?setTimeout(()=>send('import',wait[0]),60):said('import',sum[0]+sum[1]?'Everything is copied':'Nothing was copied',sum[0]+sum[1]?list([sum[0]&&many(sum[0],'bookmark','bookmarks'),sum[1]&&many(sum[1],'page from your history','pages from your history')].filter(Boolean))+(sum[0]+sum[1]===1?' is':' are')+' now in Hush.':bad||'The other browser has no bookmarks or history yet.');
-$('take').onclick=()=>{wait=[...from];if(!wait.length)return;$('take').disabled=true;$('take').textContent='Importing…';ask()};
+let wait=[],sum=[0,0],bad='';const ask=()=>wait.length?setTimeout(()=>send('import',wait[0]),60):said('import',sum[0]+sum[1]?'Everything is copied':'Nothing was copied',sum[0]+sum[1]?list([sum[0]&&many(sum[0],'bookmark','bookmarks'),sum[1]&&many(sum[1],'page from your history','pages from your history')].filter(Boolean))+(sum[0]+sum[1]===1?' is':' are')+' now in Aphelion.':bad||'The other browser has no bookmarks or history yet.');
+$('take').onclick=()=>{wait=[...from];if(!wait.length)return;$('take').style.minWidth=$('take').offsetWidth+'px';$('take').disabled=true;$('take').textContent='Importing…';ask()};
 function imported(text,key,marks,pages){sum[0]+=marks||0;sum[1]+=pages||0;if(!marks&&!pages)bad=text;wait.shift();ask()}
 // ── bank ──
 const host=t=>{t=t.trim();if(!t)return'';try{const h=new URL(/^https?:\/\//i.test(t)?t:'https://'+t).hostname.replace(/^www\./,'');return/^[^.]+(\.[^.]+)+$/.test(h)?h:null}catch{return null}};
 $('site').oninput=()=>$('make').disabled=host($('site').value)===null;
-$('make').onclick=()=>{const h=host($('site').value);if(h===null)return;send('bank',h);said('bank','Bank profile created',h?h+' always opens in it.\nIts tabs are marked with a color.':'To open a tab in it, use New Tab in, in the menu.\nIts tabs are marked with a color.')};
+$('make').onclick=()=>{const h=host($('site').value);if(h===null)return;send('bank',h);G?.ring();said('bank','Bank profile created',h?h+' always opens in it.\nIts tabs are marked with a color.':'To open a tab in it, use New Tab in, in the menu.\nIts tabs are marked with a color.')};
 // ── default browser ──
 let looks=0;function watch(){clearInterval(looks);looks=setInterval(()=>{if(STEPS[at]!=='default')return clearInterval(looks);send('isdefault')},900)}
-$('be').onclick=()=>{send('default');$('default').querySelector('p').textContent=D.mac?'Your Mac asks you to confirm.':'Choose Hush in the Windows settings that just opened.'};
-function isdefault(y){if(y&&STEPS[at]==='default'){clearInterval(looks);said('default','Hush is your default browser','Links from other apps open here.')}}
+$('be').onclick=()=>{send('default');$('default').querySelector('p').textContent=D.mac?'Your Mac asks you to confirm.':'Choose Aphelion in the Windows settings that just opened.'};
+function isdefault(y){if(y&&STEPS[at]==='default'){clearInterval(looks);said('default','Aphelion is your default browser','Links from other apps open here.')}}
 // ── start and end ──
 const key=D.mac?'⌘':'Ctrl+';$('tip').textContent=`${key}L searches and ${key}T opens a new tab.\nYou can change everything in Settings.`;
 $('start').onclick=()=>{document.body.classList.add('gone');setTimeout(()=>send('start'),330)};
-addEventListener('keydown',e=>{if(at<0)return open();if(e.key==='Enter'&&!e.target.closest('button')&&!e.repeat){e.preventDefault();const b=main();if(b&&!b.disabled)b.click()}else if(e.key==='Escape'&&at>0&&at<=N)next()});
+// Arrows choose, Space switches a browser on or off, Return is the light button and Esc goes on without.
+function arrows(e){const d={ArrowDown:1,ArrowRight:1,ArrowUp:-1,ArrowLeft:-1}[e.key],id=STEPS[at],all=[...document.querySelectorAll({import:'#from:not([hidden]) button',engine:'#engines button',favorites:'#sites button'}[id]||'#none')];if(!d||!all.length)return;e.preventDefault();
+if(id==='engine'){const n=all[(all.findIndex(b=>b.getAttribute('aria-checked')==='true')+d+all.length)%all.length];n.click();n.focus({preventScroll:true,focusVisible:false})}else{const i=all.indexOf(document.activeElement);all[i<0?d>0?0:all.length-1:Math.min(all.length-1,Math.max(0,i+d))].focus({preventScroll:true})}}
+addEventListener('keydown',e=>{if(at<0)return open();const on=e.target.closest('button');arrows(e);if(e.key==='Enter'&&(!on||on.closest('.what'))&&!e.repeat){e.preventDefault();const b=main();if(b&&!b.disabled)b.click()}else if(e.key==='Escape'&&at>0&&at<=N)next()});
 addEventListener('pointerdown',()=>{if(at<0)open()});
-function open(){if(at<0){dots.to(.62);show(0)}}
-$('ball').classList.add('on');dots.gather(.62);setTimeout(open,matchMedia('(prefers-reduced-motion:reduce)').matches?300:2900);
+function open(){if(at<0)show(0)}
+place(false);setTimeout(open,calm?300:2300);
 </script>

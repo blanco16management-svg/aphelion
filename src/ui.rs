@@ -1,4 +1,4 @@
-//! How Hush looks: the bar, suggestions, corner notes and the little player. Both the Mac and the
+//! How Aphelion looks: the bar, suggestions, corner notes and the little player. Both the Mac and the
 //! Windows version draw exactly this; each only supplies the brush.
 use crate::net::Party;
 use std::cell::{Cell, RefCell};
@@ -63,7 +63,7 @@ pub trait Paint {
     fn shape(&self, ops: &[Op], stroke: Option<f64>, c: C);
     fn picture(&self, img: &crate::plat::Icon, at: R, radius: f64);
 
-    /// One of Hush's own icons, `size` points wide.
+    /// One of Aphelion's own icons, `size` points wide.
     fn sign(&self, name: &str, at: R, size: f64, c: C) {
         let k = size / 20.0;
         let (x, y) = (at.x + (at.w - size) / 2.0, at.y + (at.h - size) / 2.0);
@@ -434,7 +434,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         let (edge, at) = (at.x + at.w, r(at.x, at.y, wide, at.h));
         let pic = if t.pinned { at.mid(17.0, 17.0) } else { r(at.x + 12.0, Y + 6.0, 16.0, 16.0) };
         if t.home {
-            p.sign("hush", pic, 14.5, blend(GREY, INK, front));
+            p.sign("aphelion", pic, 14.5, blend(GREY, INK, front));
         } else if let Some(i) = &t.icon {
             // Black marks without a background of their own would vanish on the dark bar.
             if i.dark() { p.fill(pic.inset(-1.5), 5.0, white(0.93)) }
@@ -559,10 +559,10 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     }
     if let Some(on) = l.vpn {
         x -= TOOL;
-        // The ball itself, too small for anything but a glance.
+        // The spiral itself, too small for anything but a glance.
         let at = r(x, ROW2, TOOL, 32.0);
         button("", at, Hit::Vpn, 0.0, GREY);
-        Ball::new(6.5, 1.0).paint(p, x + 16.0, ROW2 + 16.0, 6.5, if on { Gather::Whole } else { Gather::Coming }, true);
+        Swirl::new(6.5, 1.0).paint(p, x + 16.0, ROW2 + 16.0, 6.5, if on { Gather::Whole } else { Gather::Coming }, true);
     }
     let a = address_box(l, full);
     p.fill(a, 8.0, white(if l.typing { 0.1 } else { 0.055 + 0.025 * lit(&Hit::Address).min(1.0) }));
@@ -573,7 +573,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     if l.typing {
         p.sign(if l.listing { "tabs" } else { "search" }, r(a.x + 9.0, a.y, 24.0, 32.0), 15.0, GREY);
     } else if !l.web {
-        p.sign(if l.empty { "search" } else { "hush" }, r(a.x + 9.0, a.y, 24.0, 32.0), 15.0, GREY);
+        p.sign(if l.empty { "search" } else { "aphelion" }, r(a.x + 9.0, a.y, 24.0, 32.0), 15.0, GREY);
     } else {
         let mut small = |name: &str, x: f64, h: Hit, c: C| {
             let at = r(x, a.y, 29.0, 32.0);
@@ -603,7 +603,7 @@ pub fn is_dark(spots: impl Iterator<Item = [f64; 4]>) -> bool {
     for [r, g, b, a] in spots { n += 1.0; solid += a; light += a * (0.3 * r + 0.59 * g + 0.11 * b); }
     solid > 0.0 && solid < n * 0.9 && light / solid < 0.27
 }
-/// Windows' own buttons, which Hush draws itself there.
+/// Windows' own buttons, which Aphelion draws itself there.
 pub fn caption(p: &dyn Paint, full: f64, zoomed: bool, over: Option<&Hit>, down: Option<&Hit>) -> Vec<(R, Hit)> {
     [("minimize", Hit::Minimize), (if zoomed { "restore" } else { "maximize" }, Hit::Maximize), ("x", Hit::Exit)].into_iter().enumerate().map(|(i, (name, h))| {
         let at = r(full - 138.0 + 46.0 * i as f64, 0.0, 46.0, 36.0);
@@ -794,7 +794,7 @@ pub fn player(p: &dyn Paint, s: &Song, over: At) -> Vec<Spot> {
 
 // ── the site panel ──
 
-/// What a page is up to, and how much Hush holds back on it.
+/// What a page is up to, and how much Aphelion holds back on it.
 pub struct Site<'a> {
     pub host: &'a str,
     /// Which profile, and how it is connected.
@@ -879,28 +879,30 @@ pub fn site(p: &dyn Paint, s: &Site, accent: Rgb, over: At) -> Vec<Spot> {
     hits
 }
 
-// ── the ball of dots ──
+// ── the small spiral ──
 
 /// How far the dots have come. It always follows something real: a connection, or a page on its way.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Gather { Apart, Coming, Whole }
 struct Dot { x: f64, y: f64, z: f64, late: f64, own: f64, f: Cell<f64> }
-/// Evenly spread dots that drift apart, gather into a ball, and turn. `ball.js` is the same thing for pages.
-pub struct Ball { dots: Vec<Dot>, turn: Cell<f64>, time: Cell<f64>, last: Cell<Option<Instant>>, since: Cell<Option<Instant>>, born: Instant }
+/// A small spiral of dots, like the galaxy on the home screen. They drift apart, gather, and turn.
+pub struct Swirl { dots: Vec<Dot>, turn: Cell<f64>, time: Cell<f64>, last: Cell<Option<Instant>>, since: Cell<Option<Instant>>, born: Instant }
 /// Nearly whole: as far as they get until the connection really is up.
 const HOLD: f64 = 0.74;
-impl Ball {
-    /// Fewer dots for a smaller ball. `f`: where they start, 0 apart and 1 together.
-    pub fn new(radius: f64, f: f64) -> Ball {
+impl Swirl {
+    /// Fewer dots for a smaller one. `f`: where they start, 0 apart and 1 together.
+    pub fn new(radius: f64, f: f64) -> Swirl {
         let n = (460.0 * (radius / 104.0).powf(1.4)).clamp(36.0, 460.0).round();
         let mut seed = 7_u64;
         let mut rnd = || { seed = seed * 16807 % 2_147_483_647; seed as f64 / 2_147_483_647.0 };
         let dots = (0..n as usize).map(|i| {
-            let y = 1.0 - 2.0 * (i as f64 + 0.5) / n;
-            let (r, a) = ((1.0 - y * y).sqrt(), i as f64 * 2.399963);
-            Dot { x: r * a.cos(), y, z: r * a.sin(), late: rnd(), own: rnd() * std::f64::consts::TAU, f: Cell::new(f) }
+            // Two arms, wound like the galaxy's on the home screen, and denser in the middle.
+            let far = ((i as f64 + 0.5) / n).powf(1.25).max(0.02);
+            let loose = (rnd() - 0.5) * (0.55 + 1.6 * (1.0 - far));
+            let a = 1.7 * (far / 0.06).ln() + (i % 2) as f64 * std::f64::consts::PI + loose;
+            Dot { x: far * a.cos(), y: (rnd() - 0.5) * 0.10, z: far * a.sin(), late: rnd(), own: rnd() * std::f64::consts::TAU, f: Cell::new(f) }
         }).collect();
-        Ball { dots, turn: Cell::new(0.0), time: Cell::new(0.0), last: Cell::new(None), since: Cell::new(None), born: Instant::now() }
+        Swirl { dots, turn: Cell::new(0.0), time: Cell::new(0.0), last: Cell::new(None), since: Cell::new(None), born: Instant::now() }
     }
     /// Draws it around a point, moved on by the time since the last drawing. `calm`: no movement at all.
     pub fn paint(&self, p: &dyn Paint, x: f64, y: f64, radius: f64, how: Gather, calm: bool) {
@@ -924,7 +926,7 @@ impl Ball {
             let e = f * f * (3.0 - 2.0 * f);
             let m = 1.0 + (1.0 - e) * (0.12 + d.late * 0.62) + (1.0 - e) * 0.05 * (self.time.get() + d.own).sin();
             let (a, b) = (d.x * cos + d.z * sin, d.z * cos - d.x * sin);
-            let (up, z) = (d.y * 0.94 - b * 0.34, d.y * 0.34 + b * 0.94);
+            let (up, z) = (d.y * 0.77 - b * 0.64, d.y * 0.64 + b * 0.77);
             let depth = (z + 1.7) / 2.7;
             let dot = (1.0 + depth * 1.5) * size;
             p.fill(r(x + a * m * radius - dot, y + up * m * radius - dot, dot * 2.0, dot * 2.0), dot, white(((0.2 + e * 0.62) * (0.18 + depth * depth * 1.05)).min(1.0) * shown));
@@ -933,12 +935,12 @@ impl Ball {
 }
 
 /// In the middle of a tab whose page takes long. `says`: what it is waiting for, when that isn't the site.
-pub fn slow(p: &dyn Paint, ball: &Ball, at: R, says: Option<&str>, calm: bool) {
+pub fn slow(p: &dyn Paint, ball: &Swirl, at: R, says: Option<&str>, calm: bool) {
     let b = slow_box(at);
     ball.paint(p, b.x + b.w / 2.0, b.y + 110.0, SLOW, Gather::Coming, calm);
     if let Some(s) = says { p.text(s, r(b.x, b.y + 214.0, b.w, 24.0), 13.0, Regular, GREY, Center) }
 }
-/// How large that ball is, and all it covers with the words under it.
+/// How large it is, and all it covers with the words under it.
 pub const SLOW: f64 = 56.0;
 pub fn slow_box(at: R) -> R { r(at.x + at.w / 2.0 - 120.0, at.y + at.h * 0.46 - 110.0, 240.0, 240.0) }
 
@@ -948,9 +950,9 @@ pub const VPN: f64 = 280.0;
 const VPN_BALL: f64 = 62.0;
 const PLACE: f64 = 32.0;
 pub fn vpn_height(places: usize) -> f64 { 288.0 + places as f64 * PLACE + 10.0 }
-pub fn vpn_ball() -> Ball { Ball::new(VPN_BALL, 0.0) }
+pub fn vpn_ball() -> Swirl { Swirl::new(VPN_BALL, 0.0) }
 /// `how`: how far the connection is. `says`: that in words.
-pub fn vpn(p: &dyn Paint, ball: &Ball, how: Gather, says: (&str, &str), places: &[(&str, &str)], picked: usize, over: At, calm: bool) -> Vec<Spot> {
+pub fn vpn(p: &dyn Paint, ball: &Swirl, how: Gather, says: (&str, &str), places: &[(&str, &str)], picked: usize, over: At, calm: bool) -> Vec<Spot> {
     sheet(p, r(0.0, 0.0, VPN, vpn_height(places.len())));
     ball.paint(p, VPN / 2.0, 118.0, VPN_BALL, how, calm);
     p.text(says.0, r(18.0, 222.0, VPN - 36.0, 22.0), 13.5, Medium, INK, Center);

@@ -62,9 +62,9 @@ impl View {
             let own = WKWebViewConfiguration::new(mtm);
             let c = popup.unwrap_or(&own);
             let control = WKUserContentController::new(mtm);
-            let world = WKContentWorld::worldWithName(&s("hush"), mtm);
-            control.addScriptMessageHandler_name(ProtocolObject::from_ref(&**d), &s("hush"));
-            control.addScriptMessageHandler_contentWorld_name(ProtocolObject::from_ref(&**d), &world, &s("hushwatch"));
+            let world = WKContentWorld::worldWithName(&s("aphelion"), mtm);
+            control.addScriptMessageHandler_name(ProtocolObject::from_ref(&**d), &s("aphelion"));
+            control.addScriptMessageHandler_contentWorld_name(ProtocolObject::from_ref(&**d), &world, &s("aphelionwatch"));
             app::with(|a| {
                 for (_, r) in a.plat.rules.borrow().iter() { control.addContentRuleList(r) }
                 if let Some(g) = a.plat.guard.borrow().as_ref().filter(|_| tor) { control.addContentRuleList(g) }
@@ -72,7 +72,7 @@ impl View {
             c.setUserContentController(&control);
             if popup.is_none() {
                 c.setWebsiteDataStore(&data);
-                c.setURLSchemeHandler_forURLScheme(Some(ProtocolObject::from_ref(&**d)), &s("hush"));
+                c.setURLSchemeHandler_forURLScheme(Some(ProtocolObject::from_ref(&**d)), &s("aphelion"));
                 let p = c.preferences();
                 // WebKit's pretend camera, so tests never touch the real one.
                 #[cfg(feature = "drive")]
@@ -115,7 +115,7 @@ impl View {
         unsafe {
             let c = self.control();
             c.removeAllUserScripts();
-            let world = WKContentWorld::worldWithName(&s("hush"), mtm);
+            let world = WKContentWorld::worldWithName(&s("aphelion"), mtm);
             let page = |js: &str| c.addUserScript(&WKUserScript::initWithSource_injectionTime_forMainFrameOnly(WKUserScript::alloc(mtm), &s(js), start, false));
             c.addUserScript(&WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(WKUserScript::alloc(mtm), &s(&pages::own_js(self.info.private)), start, false, &world));
             page(&pages::page_js(self.tor()));
@@ -128,10 +128,10 @@ impl View {
         let Some(d) = (unsafe { self.web.navigationDelegate() }) else { return };
         if self.info.agent.replace(on) == on { return }
         unsafe {
-            if on { let _: () = msg_send![&self.control(), addScriptMessageHandler: &*d, name: ns_string!("hushdev")]; } else { self.control().removeScriptMessageHandlerForName(ns_string!("hushdev")) }
+            if on { let _: () = msg_send![&self.control(), addScriptMessageHandler: &*d, name: ns_string!("apheliondev")]; } else { self.control().removeScriptMessageHandlerForName(ns_string!("apheliondev")) }
         }
         self.scripts();
-        if on { self.run(&pages::agent_js(), false) } else { self.run("window.__hushdev&&__hushdev({c:'off'})", false) }
+        if on { self.run(&pages::agent_js(), false) } else { self.run("window.__apheliondev&&__apheliondev({c:'off'})", false) }
     }
 
     pub fn tor(&self) -> bool { self.info.route == Route::Tor }
@@ -142,8 +142,8 @@ impl View {
         let (web, Some(u)) = (self.web.clone(), NSURL::URLWithString(&s(url))) else { return };
         self.calm(url, move || unsafe { web.loadRequest(&NSURLRequest::requestWithURL(&u)); });
     }
-    /// Hush's own pages never wait.
-    fn calm(&self, url: &str, f: impl FnOnce() + 'static) { if url.starts_with("hush:") { f() } else { ways::when_calm(self.tor(), f) } }
+    /// Aphelion's own pages never wait.
+    fn calm(&self, url: &str, f: impl FnOnce() + 'static) { if url.starts_with("aphelion:") { f() } else { ways::when_calm(self.tor(), f) } }
     pub fn restore(&self, saved: Saved, url: &str) { let web = self.web.clone(); self.calm(url, move || unsafe { web.setInteractionState(Some(&saved.0)) }) }
     pub fn rest(&self) -> Option<Saved> { unsafe { self.web.interactionState() }.map(Saved) }
     pub fn reload(&self) { unsafe { self.web.reload() }; }
@@ -168,7 +168,7 @@ impl View {
             self.reload();
         }
     }
-    /// Safari's own inspector, for breakpoints and everything else Hush's tools don't do.
+    /// Safari's own inspector, for breakpoints and everything else Aphelion's tools don't do.
     pub fn engine_tools(&self) {
         if self.web.respondsToSelector(sel!(_inspector)) {
             let i: Option<Retained<AnyObject>> = unsafe { msg_send![&self.web, _inspector] };
@@ -190,7 +190,7 @@ impl View {
             })
         });
         unsafe {
-            let world = if own { WKContentWorld::worldWithName(&s("hush"), mtm) } else { WKContentWorld::pageWorld(mtm) };
+            let world = if own { WKContentWorld::worldWithName(&s("aphelion"), mtm) } else { WKContentWorld::pageWorld(mtm) };
             self.web.evaluateJavaScript_inFrame_inContentWorld_completionHandler(&s(js), None, &world, Some(&b));
         }
     }
@@ -294,7 +294,7 @@ fn value(o: Option<&AnyObject>) -> Value {
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
-    #[name = "HushDelegate"]
+    #[name = "AphelionDelegate"]
     #[ivars = OnceCell<Weak<Win>>]
     pub struct Delegate;
 
@@ -311,7 +311,7 @@ define_class!(
         fn found_none(&self, v: &WKWebView, _t: &NSString) { if let Some(w) = self.win() { w.on_found(&self.view(v), Some(0), 0) } }
         #[unsafe(method(_webView:contentRuleListWithIdentifier:performedAction:forURL:))]
         fn acted_(&self, v: &WKWebView, list: &NSString, a: &AnyObject, url: &NSURL) { self.acted(v, &list.to_string(), a, url) }
-        /// Camera and microphone: Hush asks once per site and remembers.
+        /// Camera and microphone: Aphelion asks once per site and remembers.
         #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
         unsafe fn capture(&self, v: &WKWebView, o: &WKSecurityOrigin, _f: &WKFrameInfo, kind: WKMediaCaptureType, done: &DynBlock<dyn Fn(WKPermissionDecision)>) {
             let done = done.copy();
@@ -360,7 +360,7 @@ define_class!(
                 -1001 => "The site took too long to answer.",
                 -1004 => "The site isn’t answering.",
                 -1005 => "The connection was cut.",
-                -1206..=-1200 | -1022 => "The connection to this site isn’t secure, so Hush didn’t open it.",
+                -1206..=-1200 | -1022 => "The connection to this site isn’t secure, so Aphelion didn’t open it.",
                 _ => "The page couldn’t be loaded.",
             };
             let me = self.view(v);
@@ -515,7 +515,7 @@ impl Delegate {
     fn is(&self, n: &NSNotification, f: &NSTextField) -> bool {
         n.object().is_some_and(|o| std::ptr::eq(Retained::as_ptr(&o) as *const u8, f as *const _ as *const u8))
     }
-    /// Hush's own handle for a WebKit view.
+    /// Aphelion's own handle for a WebKit view.
     fn view(&self, v: &WKWebView) -> View {
         let known = self.win().and_then(|w| w.tabs.borrow().iter().flat_map(|t| [t.view.borrow().clone(), t.dev.borrow().clone()]).flatten().find(|x| std::ptr::eq(&*x.web, v)));
         known.unwrap_or_else(|| View { web: unsafe { Retained::retain(v as *const _ as *mut WKWebView) }.unwrap(), info: Rc::default() })
@@ -523,10 +523,10 @@ impl Delegate {
 
     fn opened(&self, v: &WKWebView, c: &WKWebViewConfiguration, a: &WKNavigationAction) -> Option<Retained<WKWebView>> {
         let url = unsafe { a.request() }.URL().and_then(|u| u.absoluteString()).map(|u| u.to_string()).unwrap_or_default();
-        let w = self.win().filter(|_| !url.starts_with("hush:") && !url.starts_with("file:"))?;
+        let w = self.win().filter(|_| !url.starts_with("aphelion:") && !url.starts_with("file:"))?;
         let old = self.view(v);
-        // Links in Hush's own pages and tools open as normal tabs.
-        if old.url().starts_with("hush:") { w.new_tab(&url, true); return None }
+        // Links in Aphelion's own pages and tools open as normal tabs.
+        if old.url().starts_with("aphelion:") { w.new_tab(&url, true); return None }
         let from = crate::profile::get(old.info.profile);
         let v = w.popup(&url, |shell| View::make(shell, w.tor.get(), &from, Some(c)));
         // It stays with the page that opened it, also when another tab was in front.
@@ -577,7 +577,7 @@ impl Delegate {
         let (open, fix) = (app::site_open(&host), app::with(|a| a.store.borrow().fix(short)));
         let clean = app::pref_on("clean") && fix == 0;
         let signal = app::pref_on("signal") && fix == 0;
-        let home = net::is_local(&host) || text.starts_with("file:") || text.starts_with("hush:");
+        let home = net::is_local(&host) || text.starts_with("file:") || text.starts_with("aphelion:");
         let local = app::pref_on("local") && !home && self.win().and_then(|w| w.may(short, net::LOCAL)) != Some(true);
         let own_signal = p.respondsToSelector(sel!(setGlobalPrivacyControlEnabled:));
         if own_signal { let _: () = unsafe { msg_send![p, setGlobalPrivacyControlEnabled: signal] }; }
@@ -637,13 +637,13 @@ impl Delegate {
         let kind = unsafe { a.navigationType() };
         let Some(w) = self.win() else { return P::Cancel };
         match scheme.as_str() {
-            // Only Hush itself (the address bar and its own pages) may open hush:// or local files.
-            "hush" | "file" => {
+            // Only Aphelion itself (the address bar and its own pages) may open aphelion:// or local files.
+            "aphelion" | "file" => {
                 let me = self.view(v);
                 let from = unsafe { v.URL() }.and_then(|u| u.scheme()).map(|s| s.to_string());
                 let typed = kind == WKNavigationType::Other && w.tab_of(&me).is_some_and(|t| *t.url.borrow() == text);
                 let history = matches!(kind, WKNavigationType::BackForward | WKNavigationType::Reload);
-                if main && (from.as_deref() == Some("hush") || from.is_none() || typed || history) { P::Allow } else { P::Cancel }
+                if main && (from.as_deref() == Some("aphelion") || from.is_none() || typed || history) { P::Allow } else { P::Cancel }
             }
             "http" | "https" => {
                 if unsafe { a.shouldPerformDownload() } { return P::Download }
@@ -678,16 +678,16 @@ impl Delegate {
         let get = |k: &str| d.objectForKey(&*s(k)).and_then(|o| o.downcast::<NSString>().ok()).map(|s| s.to_string()).unwrap_or_default();
         let f = unsafe { m.frameInfo() };
         let o = unsafe { f.securityOrigin() };
-        // The page channel exists on every site, so only Hush's own pages count as `own`.
-        let (own, host) = unsafe { (o.protocol().to_string() == "hush", o.host().to_string()) };
-        if get("a") == "seen" && unsafe { m.name() }.to_string() == "hushwatch" { let me = self.view(&web); return get("v").split(' ').take(200).for_each(|u| w.seen(&me, u, false)) }
+        // The page channel exists on every site, so only Aphelion's own pages count as `own`.
+        let (own, host) = unsafe { (o.protocol().to_string() == "aphelion", o.host().to_string()) };
+        if get("a") == "seen" && unsafe { m.name() }.to_string() == "aphelionwatch" { let me = self.view(&web); return get("v").split(' ').take(200).for_each(|u| w.seen(&me, u, false)) }
         w.on_message(&self.view(&web), own, unsafe { f.isMainFrame() }, host.trim_start_matches("www."), &unsafe { m.name() }.to_string(), &get("a"), &get("v"));
     }
 
     fn serve(&self, t: &ProtocolObject<dyn WKURLSchemeTask>) {
         let req = unsafe { t.request() };
         let Some(url) = req.URL() else { return };
-        let doc = req.mainDocumentURL().and_then(|u| u.scheme()).is_none_or(|s| s.to_string() == "hush");
+        let doc = req.mainDocumentURL().and_then(|u| u.scheme()).is_none_or(|s| s.to_string() == "aphelion");
         let name = url.host().map(|h| h.to_string()).unwrap_or_default();
         let (private, tor) = self.win().map_or((true, false), |w| (w.private && name != "dev", w.tor.get()));
         if doc && name == "font" { return Self::answer(t, &url, "font/ttf", crate::ui::FONT) }

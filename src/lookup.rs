@@ -20,7 +20,6 @@ use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
 /// Calls find each other through helper servers, and the engine asks the system where those are.
-#[cfg_attr(windows, allow(dead_code))]
 pub const GUARD_JS: &str = include_str!("pages/ice.js");
 
 /// A way in for one profile. None if it couldn't be opened.
@@ -58,7 +57,7 @@ pub enum Why {
 impl Why {
     pub fn text(&self) -> String {
         match self {
-            Why::Service(s) => format!("{s} isn’t answering. This profile looks up addresses there, and Hush doesn’t ask the network you are on instead."),
+            Why::Service(s) => format!("{s} isn’t answering. This profile looks up addresses there, and Aphelion doesn’t ask the network you are on instead."),
             Why::NoSite => "There is no site at this address.".into(),
             Why::OwnName => "Encrypted lookups don’t know names on your own network. Use the number address of the device, such as 192.168.1.1.".into(),
             Why::Local => "This address leads to a device on your own network.".into(),
@@ -104,7 +103,7 @@ async fn connect(host: &str, port: u16) -> std::result::Result<TcpStream, Why> {
     Ok(s)
 }
 
-/// Whether Hush goes there. A page you open yourself may be anyone's; links in mails often are.
+/// Whether Aphelion goes there. A page you open yourself may be anyone's; links in mails often are.
 fn check(host: &str, f: &Found, r: &Rules, trackers: &HashSet<String>, opened: bool) -> std::result::Result<(), Why> {
     if f.ips.is_empty() { return Err(Why::NoSite) }
     if r.guard && !r.home.contains(host) && f.ips.iter().any(|i| net::is_private(*i)) { return Err(Why::Local) }
@@ -189,7 +188,7 @@ async fn send(s: &'static Service, q: Vec<u8>) -> Option<Vec<u8>> {
                     if now.failed.is_some_and(|f| f.0 == s.name && f.1.elapsed().as_secs() < 2) { return None }
                     match Line::open(s).await {
                         Ok(l) => { now.line = Some((s.name, l.clone())); now.failed = None; l }
-                        Err(e) => { eprintln!("hush lookups: {}: {e}", s.name); now.line = None; now.failed = Some((s.name, Instant::now())); return None }
+                        Err(e) => { eprintln!("aphelion lookups: {}: {e}", s.name); now.line = None; now.failed = Some((s.name, Instant::now())); return None }
                     }
                 }
             }

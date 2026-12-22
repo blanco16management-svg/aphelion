@@ -13,7 +13,7 @@ const p=Object.getOwnPropertyDescriptor(MS,'metadata');if(p?.set)Object.definePr
 const act=c=>{if(c==='toggle'){if(cur){cur.paused?play.call(cur).catch(()=>{}):cur.pause();return true}}else{const f=acts[c==='next'?'nexttrack':'previoustrack'];if(f){f({action:c==='next'?'nexttrack':'previoustrack'});return true}}return false};
 const pass=c=>{for(let i=0;i<frames.length;i++)frames[i].postMessage({[K]:c},'*')};
 D.addEventListener(K+'c',e=>{if(!act(e.detail))pass(e.detail)});addEventListener('message',e=>{const c=e.data&&e.data[K];if(c){e.stopImmediatePropagation();if(!act(c))pass(c)}},true);
-// Notifications. The engine has none of its own here, so Hush carries them to the system.
+// Notifications. The engine has none of its own here, so Aphelion carries them to the system.
 if(%NOTIFY%&&isSecureContext&&top===window){const live=new Map(),ids=new WeakMap();let n=0;
 const ask=(k,d)=>{let r;const f=e=>{r=e.detail};D.addEventListener(K+'r',f);emit('n',JSON.stringify([k,d]));D.removeEventListener(K+'r',f);return r},perm=()=>ask('perm')||'default';
 const fire=(o,t)=>{const e=new Event(t,{cancelable:true});o.dispatchEvent(e);if(typeof o['on'+t]==='function')o['on'+t](e)};

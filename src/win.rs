@@ -12,9 +12,9 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
-pub const HOME: &str = "hush://newtab";
+pub const HOME: &str = "aphelion://newtab";
 /// The introduction. Alone in a window, it has the whole window to itself.
-pub const WELCOME: &str = "hush://welcome";
+pub const WELCOME: &str = "aphelion://welcome";
 
 #[derive(Clone, Default, serde::Deserialize)]
 #[serde(default)]
@@ -60,11 +60,11 @@ pub struct Tab {
     pub video: Cell<bool>,
     /// Nothing has been shown in it yet. If its address turns out to be a download, it closes again.
     pub empty: Cell<bool>,
-    /// It shows Hush's own page about what went wrong, which doesn't belong in the history.
+    /// It shows Aphelion's own page about what went wrong, which doesn't belong in the history.
     pub failed: Cell<bool>,
     /// Its page is on the way and the view is still bare. After a moment the dots show meanwhile, at `at`.
     pub bare: Cell<bool>,
-    pub dots: RefCell<Option<Rc<ui::Ball>>>,
+    pub dots: RefCell<Option<Rc<ui::Swirl>>>,
     pub at: Cell<R>,
     /// "Fix this page" loads it again; then comes the question whether that helped.
     pub fixing: Cell<bool>,
@@ -94,7 +94,7 @@ impl Tab {
 }
 
 const TYPE: &str = "Search or type a site";
-/// Hush's own pages that a private window doesn't have.
+/// Aphelion's own pages that a private window doesn't have.
 const PAGES: [&str; 4] = ["downloads", "history", "bookmarks", "settings"];
 const FIND_TAB: &str = "Search tabs";
 /// How it is going with Tor, in words. `on`: also when all is well.
@@ -179,7 +179,7 @@ pub struct Win {
     soon: Cell<bool>,
     /// The VPN panel, its ball and the country that was picked.
     pub vpn: Cell<bool>,
-    globe: RefCell<Option<ui::Ball>>,
+    globe: RefCell<Option<ui::Swirl>>,
     place: Cell<usize>,
     /// Where the keyboard is on a panel, once it was used there.
     focus: Cell<Option<(Float, usize, &'static str)>>,
@@ -222,8 +222,8 @@ impl Win {
             used: Cell::new(now()), saved: RefCell::default(), asleep: Cell::new(false), tint: Cell::new(None), icon: RefCell::default(), loading: Cell::new(false), progress: Cell::new(0.0), login: RefCell::default(),
             noise: Cell::new(false), muted: Cell::new(false), media: RefCell::default(), art: RefCell::default(), heard: Cell::new(0), pinned: Cell::new(false), reader: Cell::new(None), video: Cell::new(false), empty: Cell::new(true), failed: Cell::new(false), bare: Cell::new(false), dots: RefCell::default(), at: Cell::default(), fixing: Cell::new(false), profile: Cell::new(0), report: RefCell::default(), dev: RefCell::default(), device: Cell::new(None),
         });
-        // Hush's own pages belong to no profile, so they start in Everyday.
-        tab.profile.set(cur.as_ref().filter(|_| near && !url.starts_with("hush:")).map_or(0, |t| t.profile.get()));
+        // Aphelion's own pages belong to no profile, so they start in Everyday.
+        tab.profile.set(cur.as_ref().filter(|_| near && !url.starts_with("aphelion:")).map_or(0, |t| t.profile.get()));
         let mut tabs = self.tabs.borrow_mut();
         let at = cur.filter(|_| near).and_then(|c| tabs.iter().position(|t| t.id == c.id)).map_or(tabs.len(), |i| i + 1);
         tabs.insert(at, tab.clone());
@@ -289,7 +289,7 @@ impl Win {
             let (me, id, v) = (self.me.clone(), tab.id, v.clone());
             plat::later(1.0, move || if let Some((w, t)) = me.upgrade().and_then(|w| w.tab(id).map(|t| (w, t))) {
                 if t.bare.get() && t.view.borrow().as_ref().is_some_and(|x| x.same(&v)) {
-                    *t.dots.borrow_mut() = Some(Rc::new(ui::Ball::new(ui::SLOW, 0.0)));
+                    *t.dots.borrow_mut() = Some(Rc::new(ui::Swirl::new(ui::SLOW, 0.0)));
                     w.place();
                     w.turn();
                 }
@@ -469,7 +469,7 @@ impl Win {
         app::save_soon();
     }
 
-    /// Moving a tab by hand also teaches Hush where that site belongs.
+    /// Moving a tab by hand also teaches Aphelion where that site belongs.
     pub fn teach(&self, id: u32, name: &str) {
         let Some(tab) = self.tab(id) else { return };
         let host = tab.host();
@@ -644,7 +644,7 @@ impl Win {
         let marks = self.marks();
         let tabs = self.order().iter().map(|t| ui::TabLook {
             id: t.id, profile: marks.iter().find(|m| m.id == t.profile.get()).map(|m| ui::accent(&m.color)), name: if t.icon.borrow().is_some() { crate::store::short_title(&t.name(), &t.host()) } else { t.name() }, group: t.group.borrow().clone(), icon: t.icon.borrow().clone(),
-            home: t.url.borrow().starts_with("hush:"), asleep: t.asleep.get(), loud: t.loud(), muted: t.muted.get(), pinned: t.pinned.get(),
+            home: t.url.borrow().starts_with("aphelion:"), asleep: t.asleep.get(), loud: t.loud(), muted: t.muted.get(), pinned: t.pinned.get(),
         }).collect();
         // A new tab may turn out to belong to the group that is open, so that waits for its page.
         if let Some(t) = &t { if t.group.borrow().is_some() || !(t.web() && t.loading.get()) { *self.open.borrow_mut() = t.group.borrow().clone() } }
@@ -809,7 +809,7 @@ impl Win {
 
     fn main_menu(&self) -> Vec<Item> {
         let c = |t: &str, tag: i32| Item::act(t, &format!("run:{tag}"));
-        let mut all = if crate::update::ready().is_some() { vec![c("Restart to Update Hush", 61), Item::Line] } else { vec![] };
+        let mut all = if crate::update::ready().is_some() { vec![c("Restart to Update Aphelion", 61), Item::Line] } else { vec![] };
         let t = self.current();
         all.push(c("New Tab", 1));
         if plat::PROFILES && !self.private { all.push(Item::Sub("New Tab in".into(), self.profile_menu())) }
@@ -861,7 +861,7 @@ impl Win {
         let sub = names.iter().map(|n| Item::act(n, &format!("group:{id}:{n}"))).collect();
         let mut items = vec![act(if t.pinned.get() { "Unpin Tab" } else { "Pin Tab" }, "pin")];
         if t.video.get() { items.push(act("Pop Out Video", "pop")) }
-        items.extend([act(if t.muted.get() { "Unmute Tab" } else { "Mute Tab" }, "mute"), act("Mute All Other Tabs", "hushothers"), Item::Line, act("Open Side by Side", "split"), act("Duplicate", "copy")]);
+        items.extend([act(if t.muted.get() { "Unmute Tab" } else { "Mute Tab" }, "mute"), act("Mute All Other Tabs", "muteothers"), Item::Line, act("Open Side by Side", "split"), act("Duplicate", "copy")]);
         if t.web() && !t.pinned.get() { items.push(Item::Sub("Move This Site to Group".into(), sub)) }
         let all = if self.private { vec![] } else { profile::all() };
         if all.len() > 1 {
@@ -891,7 +891,7 @@ impl Win {
             "mute" => self.mute(id),
             "pin" => if let Some(t) = self.tab(id) { self.pin(id, !t.pinned.get()) },
             "pop" => self.pop_video(id),
-            "hushothers" => for t in self.order() { if t.id != id && !t.muted.get() { self.mute(t.id) } },
+            "muteothers" => for t in self.order() { if t.id != id && !t.muted.get() { self.mute(t.id) } },
             "copy" => if let Some(t) = self.tab(id) { let u = t.url.borrow().clone(); self.new_tab_in(&u, true, Some(t.profile.get())); },
             "new" => drop(self.new_tab_in(HOME, true, Some(id))),
             "into" => if let Ok(p) = more.parse() { self.move_to(id, p) },
@@ -909,7 +909,7 @@ impl Win {
     pub fn page(&self, name: &str) {
         // A private window has no settings or lists of its own.
         if self.private { let w = app::normal(); w.page(name); return w.shell.front() }
-        let url = format!("hush://{name}");
+        let url = format!("aphelion://{name}");
         if name == "downloads" { self.show_shelf(false) }
         // Settings and lists open once; asking again goes to the open one, freshly loaded.
         let old = self.tabs.borrow().iter().find(|t| t.url.borrow().split('#').next() == url.split('#').next()).cloned();
@@ -929,7 +929,7 @@ impl Win {
     pub fn show_address(&self) {
         if self.shell.typing() { return }
         let url = self.current().map(|t| t.url.borrow().clone()).unwrap_or_default();
-        self.shell.set_address(&if url == HOME { String::new() } else if url.starts_with("http") { host_of(&url) } else { url.strip_prefix("hush://").map(|n| { let mut c = n.split(['#', '?']).next().unwrap_or("").chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }).unwrap_or(url) });
+        self.shell.set_address(&if url == HOME { String::new() } else if url.starts_with("http") { host_of(&url) } else { url.strip_prefix("aphelion://").map(|n| { let mut c = n.split(['#', '?']).next().unwrap_or("").chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }).unwrap_or(url) });
         self.shell.redraw();
     }
     pub fn focus_address(&self) {
@@ -972,7 +972,7 @@ impl Win {
         let icon = t.icon.borrow().clone();
         let letter = icon.is_none() && t.web();
         let mark = Some(profile::get(t.profile.get())).filter(|p| p.id != 0).map(|p| ui::accent(&p.color));
-        ui::Row { title: t.name(), side: "Open tab".into(), sign: "hush", icon, letter, mark, loud: t.loud() && !t.muted.get(), ..Default::default() }
+        ui::Row { title: t.name(), side: "Open tab".into(), sign: "aphelion", icon, letter, mark, loud: t.loud() && !t.muted.get(), ..Default::default() }
     }
     fn face(&self, host: &str) -> Option<plat::Icon> {
         if self.private { return None }
@@ -1277,7 +1277,7 @@ impl Win {
     /// Opens by itself when something happens, and leaves again unless you are looking at it.
     pub fn peek_shelf(&self) {
         // The page shows the same, and more of it.
-        if self.current().is_some_and(|t| *t.url.borrow() == "hush://downloads") { return }
+        if self.current().is_some_and(|t| *t.url.borrow() == "aphelion://downloads") { return }
         if self.shelf.get() && self.peek.get() == 0 { return self.show(Float::Shelf) }
         let n = app::tick();
         self.show_shelf(true);
@@ -1323,13 +1323,13 @@ impl Win {
     pub fn read(&self) {
         let (Some(t), Some(v)) = (self.current(), self.web()) else { return };
         let Some(on) = t.reader.get() else { return };
-        if on { return v.run("globalThis.__hushread?.close()", true) }
+        if on { return v.run("globalThis.__aphelionread?.close()", true) }
         let (me, id) = (self.me.clone(), t.id);
         v.js(&pages::reader_js(), true, move |r| if let Some((w, t)) = me.upgrade().and_then(|w| w.tab(id).map(|t| (w, t))) {
             let ok = r == Ok(Value::Bool(true));
             t.reader.set(ok.then_some(true));
             w.shell.redraw();
-            if !ok { w.shell.tell("The reader doesn’t work here", "Hush couldn’t find an article on this page.") }
+            if !ok { w.shell.tell("The reader doesn’t work here", "Aphelion couldn’t find an article on this page.") }
         });
     }
     /// Asks the page whether it is an article. Again a moment later, for sites that build themselves slowly.
@@ -1349,7 +1349,7 @@ impl Win {
         let Some(t) = self.current() else { return };
         if self.shell.typing() { self.end_typing() }
         // Typed into a private window, these open where they belong.
-        if let Some(name) = url.strip_prefix("hush://").filter(|n| self.private && PAGES.contains(&n.split('#').next().unwrap_or_default())) { return self.page(name) }
+        if let Some(name) = url.strip_prefix("aphelion://").filter(|n| self.private && PAGES.contains(&n.split('#').next().unwrap_or_default())) { return self.page(name) }
         if self.reroute(&t, url) { return }
         self.wake(&t);
         *t.url.borrow_mut() = url.into();
@@ -1519,16 +1519,16 @@ impl Win {
         });
     }
 
-    /// `own`: from Hush's own page. `host`: the site that sent it, for everything else.
+    /// `own`: from Aphelion's own page. `host`: the site that sent it, for everything else.
     pub fn on_message(&self, v: &View, own: bool, main: bool, host: &str, channel: &str, a: &str, x: &str) {
         match channel {
-            "hush" if own && main => match self.dev_of(v) {
+            "aphelion" if own && main => match self.dev_of(v) {
                 Some(t) => self.dev_message(&t, a, x),
                 None => app::page_action(&self.rc(), v, a, x),
             },
             // Comes from the website, so it has to be plain data before it may enter the tools' own page.
-            "hushdev" => if let (Some(d), Ok(j)) = (self.tab_of(v).and_then(|t| t.dev.borrow().clone()), serde_json::from_str::<Value>(x)) { d.run(&format!("recv({})", j.to_string().replace('<', "\\u003c")), false) },
-            "hushwatch" => match a {
+            "apheliondev" => if let (Some(d), Ok(j)) = (self.tab_of(v).and_then(|t| t.dev.borrow().clone()), serde_json::from_str::<Value>(x)) { d.run(&format!("recv({})", j.to_string().replace('<', "\\u003c")), false) },
+            "aphelionwatch" => match a {
                 "failed" if !self.private => app::count(x),
                 "login" if main => self.login(v, x),
                 "media" => self.media_message(v, x),
@@ -1539,7 +1539,7 @@ impl Win {
                 "askperm" if main => {
                     let (me, v) = (self.me.clone(), v.clone());
                     self.permission(self.tab_of(&v).map(|t| t.id), host, "notifications", Box::new(move |yes| {
-                        if me.upgrade().is_some() { v.run(&format!("__hush.perm({yes})"), true) }
+                        if me.upgrade().is_some() { v.run(&format!("__aphelion.perm({yes})"), true) }
                     }));
                 }
                 "notify" if main && self.may(host, "notifications") == Some(true) => {
@@ -1605,7 +1605,7 @@ impl Win {
 
     // ── when a page doesn't work ──
 
-    /// Hush steps back one step on this site and loads the page again. Nothing is remembered from a private window,
+    /// Aphelion steps back one step on this site and loads the page again. Nothing is remembered from a private window,
     /// so there it goes all the way at once and ends with the window.
     pub fn fix(&self) {
         let Some(t) = self.current().filter(|t| t.web()) else { return };
@@ -1632,7 +1632,7 @@ impl Win {
         acts.push(("Undo", Box::new(|w| w.unfix())));
         self.ask(Ask {
             title: "Does the page work now?".into(),
-            sub: if most { "Hush’s protection is off on this site now.\nIf it still doesn’t work, the site itself may be broken." } else { "Hush no longer changes this page, but still blocks ads." }.into(),
+            sub: if most { "Aphelion’s protection is off on this site now.\nIf it still doesn’t work, the site itself may be broken." } else { "Aphelion no longer changes this page, but still blocks ads." }.into(),
             acts, tab: Some(id), skip: None,
         });
     }
@@ -1767,7 +1767,7 @@ impl Win {
     // ── developer tools ──
 
     pub fn dev(&self, panel: &str) {
-        let Some(t) = self.current().filter(|t| !t.url.borrow().starts_with("hush:")) else { return self.shell.tell("Developer tools only work on websites", "Open a website first.") };
+        let Some(t) = self.current().filter(|t| !t.url.borrow().starts_with("aphelion:")) else { return self.shell.tell("Developer tools only work on websites", "Open a website first.") };
         let open = t.dev.borrow().clone();
         match open {
             Some(d) if panel.is_empty() => {
@@ -1780,7 +1780,7 @@ impl Win {
             None => {
                 let d = self.shell.view(false, &profile::Profile::everyday());
                 *t.dev.borrow_mut() = Some(d.clone());
-                d.load(&format!("hush://dev#{panel}"));
+                d.load(&format!("aphelion://dev#{panel}"));
                 if let Some(v) = t.view.borrow().clone() { v.agent(true) }
             }
         }
@@ -1789,11 +1789,11 @@ impl Win {
     fn dev_message(&self, t: &Rc<Tab>, a: &str, x: &str) {
         let (Some(v), Some(d)) = (t.view.borrow().clone(), t.dev.borrow().clone()) else { return };
         match a {
-            "agent" => v.run(&format!("window.__hushdev&&__hushdev({x})"), false),
+            "agent" => v.run(&format!("window.__apheliondev&&__apheliondev({x})"), false),
             "eval" => {
                 let Ok([id, code]) = serde_json::from_str::<[String; 2]>(x) else { return };
-                let wrap = if code.contains("await") { format!("__hushdev.run({id},async($0,$,$$)=>(\n{code}\n));0") } else { format!("__hushdev.run({id},($0,$,$$)=>(\n{code}\n));0") };
-                v.run("window.__hushdev&&__hushdev({c:'typed'})", false);
+                let wrap = if code.contains("await") { format!("__apheliondev.run({id},async($0,$,$$)=>(\n{code}\n));0") } else { format!("__apheliondev.run({id},($0,$,$$)=>(\n{code}\n));0") };
+                v.run("window.__apheliondev&&__apheliondev({c:'typed'})", false);
                 let (v2, d) = (v.clone(), d.clone());
                 v.js(&wrap, false, move |r| if r.is_err() {
                     // Not one expression: run it as statements, like typing it in a script.

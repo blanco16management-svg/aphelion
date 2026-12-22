@@ -118,6 +118,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "aphelion"
+version = "1.0.0"
+dependencies = [
+ "adblock",
+ "arti-client",
+ "base64",
+ "block2",
+ "dispatch2",
+ "getrandom 0.4.4",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-core-text",
+ "objc2-foundation",
+ "objc2-local-authentication",
+ "objc2-quartz-core",
+ "objc2-user-notifications",
+ "objc2-web-kit",
+ "psl",
+ "regex",
+ "ring",
+ "rusqlite",
+ "rustls",
+ "security-framework",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tor-rtcompat",
+ "ureq",
+ "url",
+ "webpki-roots",
+ "webview2-com",
+ "windows",
+ "windows-future",
+ "windows-numerics",
+ "winresource",
+]
+
+[[package]]
 name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1687,46 +1727,6 @@ checksum = "57a3db5ea5923d99402c94e9feb261dc5ee9b4efa158b0315f788cf549cc200c"
 dependencies = [
  "humantime",
  "serde",
-]
-
-[[package]]
-name = "hush"
-version = "0.3.0"
-dependencies = [
- "adblock",
- "arti-client",
- "base64",
- "block2",
- "dispatch2",
- "getrandom 0.4.4",
- "objc2",
- "objc2-app-kit",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-core-text",
- "objc2-foundation",
- "objc2-local-authentication",
- "objc2-quartz-core",
- "objc2-user-notifications",
- "objc2-web-kit",
- "psl",
- "regex",
- "ring",
- "rusqlite",
- "rustls",
- "security-framework",
- "serde",
- "serde_json",
- "tokio",
- "tor-rtcompat",
- "ureq",
- "url",
- "webpki-roots",
- "webview2-com",
- "windows",
- "windows-future",
- "windows-numerics",
- "winresource",
 ]
 
 [[package]]

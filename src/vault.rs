@@ -1,9 +1,9 @@
 //! Saved logins. Passwords live in the system's own vault (the Mac keychain, or Windows Credential
-//! Manager); Hush's own file only knows which accounts exist.
+//! Manager); Aphelion's own file only knows which accounts exist.
 use crate::{app, plat};
 
-/// Tried in Hush's isolated world on the main frame. Reports a login when a form is sent.
-pub const CATCH_JS: &str = r#"(()=>{if(top!==window)return;const post=(a,v)=>(%POST%)('hushwatch',a,v);const vis=e=>e.getClientRects().length>0;let last='';
+/// Tried in Aphelion's isolated world on the main frame. Reports a login when a form is sent.
+pub const CATCH_JS: &str = r#"(()=>{if(top!==window)return;const post=(a,v)=>(%POST%)('aphelionwatch',a,v);const vis=e=>e.getClientRects().length>0;let last='';
 const grab=()=>{const p=[...document.querySelectorAll('input[type=password]')].filter(e=>e.value&&vis(e));if(!p.length)return;const w=p[p.length-1],all=[...(w.form||document).querySelectorAll('input')];
 const before=all.slice(0,all.indexOf(w)).filter(e=>e.type==='text'||e.type==='email'||e.type==='tel').reverse();
 const u=(all.find(e=>/username/.test(e.autocomplete)&&e.value)||before.find(e=>e.value)||[...document.querySelectorAll('input[type=email]')].find(e=>e.value))?.value||'';
