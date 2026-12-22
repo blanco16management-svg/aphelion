@@ -685,7 +685,8 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         match m {
             WM_NCHITTEST => return through(h, &w, lp),
             WM_ERASEBKGND => return LRESULT(1),
-            WM_PAINT => paint(h, |dc| s.paint_bar(&w, dc)),
+            // Buttons come and go beside the address while you type in it.
+            WM_PAINT => { s.place_edit(); paint(h, |dc| s.paint_bar(&w, dc)) }
             WM_CTLCOLOREDIT => return text_colors(&w, HDC(wp.0 as _), s.brush.get(), s.field.get()),
             WM_COMMAND if (wp.0 >> 16) as u32 == EN_CHANGE && !s.quiet.get() && s.typing.get() => w.typed(),
             WM_MOUSEMOVE => {

@@ -1,0 +1,10 @@
+wait 5
+new http://127.0.0.1:8931/dev
+wait 2
+js (async()=>{const one=(t,i)=>new Promise(r=>{const e=document.createElement(t);if(t=='script')e.src='/post?'+i;else{e.rel='stylesheet';e.href='/post?'+i}e.onload=e.onerror=r;document.head.append(e)}),run=async(t,k)=>{const s=performance.now();for(let i=0;i<150;i++)await one(t,t+k+i);return (performance.now()-s)/150};await run('link',0);const a=[],b=[];for(let k=1;k<4;k++){a.push(await run('link',k));b.push(await run('script',k))}window.took='unchecked '+a.map(x=>x.toFixed(2))+' ms, checked '+b.map(x=>x.toFixed(2))+' ms each'})();1
+wait 12
+js window.took
+new https://www.aftonbladet.se/
+wait 6
+js (t=>'page ready '+Math.round(t.domContentLoadedEventEnd)+' ms, loaded '+Math.round(t.loadEventEnd)+' ms, '+performance.getEntriesByType('resource').length+' files')(performance.getEntriesByType('navigation')[0])
+quit

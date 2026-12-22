@@ -631,9 +631,11 @@ impl Win {
     }
 
     pub fn page(&self, name: &str) {
+        // A private window has no settings or lists of its own.
+        if self.private { let w = app::normal(); w.page(name); return w.shell.front() }
         let url = format!("hush://{name}");
         // Settings and lists open once; asking again goes to the open one, freshly loaded.
-        let old = self.tabs.borrow().iter().find(|t| *t.url.borrow() == url).cloned();
+        let old = self.tabs.borrow().iter().find(|t| t.url.borrow().split('#').next() == Some(&*url)).cloned();
         match old {
             Some(t) => { self.select(t.id); if let Some(v) = t.view.borrow().clone() { v.reload() } }
             None if self.current().is_some_and(|t| *t.url.borrow() == HOME) => self.go(&url),

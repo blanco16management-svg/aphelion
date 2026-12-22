@@ -320,7 +320,7 @@ fn load_rules() {
 // ── shortcuts ──
 
 /// Ones that Windows people expect in another place than on a Mac.
-const OWN_KEYS: &[(i32, &str)] = &[(20, "Alt+Left"), (21, "Alt+Right"), (22, "Ctrl+H"), (40, "Ctrl+Tab"), (41, "Ctrl+Shift+Tab")];
+const OWN_KEYS: &[(i32, &str)] = &[(20, "Alt+Left"), (21, "Alt+Right"), (22, "Ctrl+H"), (40, "Ctrl+Tab"), (41, "Ctrl+Shift+Tab"), (60, "Ctrl+,")];
 fn shortcut_text(tag: i32) -> String {
     if let Some(k) = OWN_KEYS.iter().find(|k| k.0 == tag) { return k.1.into() }
     MENUS.iter().flat_map(|m| m.1).find(|i| i.3 == tag).map(|i| format!("Ctrl+{}{}", if i.2 > 0 { "Shift+" } else { "" }, i.1.to_uppercase())).unwrap_or_default()

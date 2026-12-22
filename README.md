@@ -82,6 +82,7 @@ On Windows, Microsoft's engine also checks sites against its list of dangerous o
 ## Good to know
 
 - Hush uses the engine your system already has: WebKit on Mac, WebView2 on Windows. That keeps it small and gets you security updates with the system.
+- Apple hasn't looked through the Mac download yet, so your Mac stops it the first time. Open **System Settings**, then **Privacy & Security**, and choose **Open Anyway**.
 - The Windows download isn't signed yet, so Windows says it doesn't know the maker. Choose **More info**, then **Run anyway**.
 - There are no extensions. That is on purpose.
 - Google turns most Tor visitors away, so those windows search with DuckDuckGo.

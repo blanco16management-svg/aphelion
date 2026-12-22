@@ -1,0 +1,20 @@
+wait 3
+new http://127.0.0.1:8931/loud
+wait 1.5
+js go();1
+wait 0.5
+press ctrl+l
+wait 1.5
+shot field.png
+player on
+wait 0.6
+shot player.png
+press ctrl+shift+n
+wait 5
+wins
+press ctrl+comma
+wait 1.5
+wins
+dump
+shot settings.png
+quit
