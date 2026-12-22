@@ -151,19 +151,22 @@ mod tests {
         let d = door(&to).unwrap();
         let name = |n: &str, p: &str| [&[1, n.len() as u8], n.as_bytes(), &[p.len() as u8], p.as_bytes()].concat();
         let ask = |h: &str, p: u16| [&[5, 1, 0, 3, h.len() as u8], h.as_bytes(), &p.to_be_bytes()].concat();
-        let right = name(&d.name, &d.secret);
-        assert_eq!(say(d.port, &[&[5, 1, 0]], 2), [5, 0xff]);
-        assert_eq!(say(d.port, &[&[5, 1, 2], &name("someone", &d.secret)], 4), [5, 2, 1, 1]);
-        assert_eq!(say(d.port, &[&[5, 1, 2], &name(&d.name, "wrong")], 4), [5, 2, 1, 1]);
+        // Windows' engine only says hello.
+        let (hello, yes) = if LOCKED { ([&[5, 1, 2][..], &name(&d.name, &d.secret)].concat(), vec![5, 2, 1, 0]) } else { (vec![5, 1, 0], vec![5, 0]) };
+        if LOCKED {
+            assert_eq!(say(d.port, &[&[5, 1, 0]], 2), [5, 0xff]);
+            assert_eq!(say(d.port, &[&[5, 1, 2], &name("someone", &d.secret)], 4), [5, 2, 1, 1]);
+            assert_eq!(say(d.port, &[&[5, 1, 2], &name(&d.name, "wrong")], 4), [5, 2, 1, 1]);
+        }
         assert_eq!(say(d.port, &[b"GET / HTTP/1.1\r\n\r\n"], 9), b"");
-        assert_eq!(say(d.port, &[&[5, 1, 2], &right, &ask("nowhere", 1)], 14)[4..6], [5, 4]);
+        assert_eq!(say(d.port, &[&hello, &ask("nowhere", 1)], yes.len() + 10)[yes.len()..][..2], [5, 4]);
         // Goes through, and is cut the moment the door closes.
         let mut s = std::net::TcpStream::connect(("127.0.0.1", d.port)).unwrap();
         s.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
-        s.write_all(&[&[5, 1, 2][..], &right, &ask("127.0.0.1", there)].concat()).unwrap();
-        let mut b = [0; 14];
+        s.write_all(&[hello, ask("127.0.0.1", there)].concat()).unwrap();
+        let mut b = vec![0; yes.len() + 10];
         s.read_exact(&mut b).unwrap();
-        assert_eq!(b[..6], [5, 2, 1, 0, 5, 0]);
+        assert_eq!(b[..yes.len() + 2], [&yes[..], &[5, 0]].concat());
         s.write_all(b"hello").unwrap();
         s.read_exact(&mut b[..5]).unwrap();
         assert_eq!(&b[..5], b"hello");

@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        names: ["home again-home keys", "dev side", "music logins", "split news", "tor big", "speed more", "look load", "read scenes", "profiles", "update update-bad", "stress1 stress2", "stress3 stress4"]
+        names: ["home again-home keys", "dev side", "music logins", "split news", "tor big", "speed more", "look load", "read scenes", "profiles", "routes", "update update-bad", "stress1 stress2", "stress3 stress4"]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6

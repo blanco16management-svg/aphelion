@@ -1,0 +1,36 @@
+size 1280 820
+wait 4
+in 0 https://example.com/
+wait 4
+js document.title
+profiles
+say Everyday goes another way, and the engine has to start over for that
+route 0 lookups
+wait 8
+lookups
+in 0 https://example.org/
+wait 5
+js document.title
+lookups
+say through Tor
+route 0 tor
+wait 25
+torstate
+in 0 https://check.torproject.org/
+wait 14
+js document.title
+js typeof RTCPeerConnection
+torstate
+shot routes-tor.png
+say and back
+route 0 normal
+wait 8
+in 0 https://example.com/
+wait 5
+js document.title
+js typeof RTCPeerConnection
+wipe
+wait 2
+profiles
+wait 0.5
+quit
