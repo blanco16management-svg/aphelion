@@ -1,0 +1,7 @@
+wait 3
+update check
+wait 5
+ask
+shot update-note.png
+wait 0.5
+update restart

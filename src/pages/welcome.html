@@ -1,0 +1,71 @@
+<style>
+:root{--bg:#08090a;--y:clamp(90px,50vh - 200px,24vh)}html{overflow:hidden}body{overflow:hidden;height:100vh;transition:opacity .32s ease-in}body.gone{opacity:0}
+/* One ball for the whole introduction. It starts in the middle and moves up when there is something to choose. */
+#ball{position:fixed;left:50%;top:0;margin-left:-170px;opacity:0;transform:translateY(calc(40vh - 200px));transition:transform .8s cubic-bezier(.3,.75,.15,1),opacity 1s ease-out;pointer-events:none}
+#ball.on{opacity:1}.busy #ball{transform:translateY(calc(var(--y) - 170px)) scale(.5)}
+section{position:fixed;left:24px;right:24px;display:flex;flex-direction:column;align-items:center;text-align:center;visibility:hidden}
+section.on{visibility:visible}#hello,#done{top:calc(40vh + 128px)}.step{top:calc(var(--y) + 84px)}
+h1{font-size:32px;line-height:1.15;letter-spacing:-.024em;text-wrap:balance}#hello h1,#done h1{font-size:44px;letter-spacing:-.03em}
+section>p{font-size:15px;line-height:1.55;color:var(--dim);max-width:540px;margin-top:12px;text-wrap:balance;white-space:pre-line}
+/* Each part comes in just after the one above it. */
+section.on>*{animation:in .5s cubic-bezier(.2,.7,.2,1) both}section.on>:nth-child(2){animation-delay:.05s}section.on>:nth-child(3){animation-delay:.1s}section.on>:nth-child(4){animation-delay:.15s}section.on>:nth-child(5){animation-delay:.2s}
+@keyframes in{from{opacity:0;transform:translateY(10px)}}section.off{visibility:visible;animation:out .16s ease-in forwards}@keyframes out{to{opacity:0;transform:translateY(-6px)}}
+.act{display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:32px}.act button{height:38px;border-radius:19px;padding:0 20px;font-size:14px}.act .quiet{height:32px;font-size:13px}.act button:active{transform:scale(.97)}
+.what{margin-top:28px}#from{display:flex;flex-direction:column;width:min(280px,100%)}
+#from button{justify-content:space-between;width:100%;height:42px;padding:0 14px;border-radius:8px;background:none;color:var(--dim);font-size:15px;font-weight:400}#from button:hover{background:var(--card)}#from button[aria-checked=true]{color:var(--text)}
+#from svg{opacity:0;transform:scale(.6);transition:opacity .12s,transform .18s cubic-bezier(.2,1.4,.4,1)}#from [aria-checked=true] svg{opacity:1;transform:none}
+#scenes{display:flex;flex-wrap:wrap;justify-content:center;gap:16px 14px;max-width:960px}#scenes .scene{width:clamp(120px,15.5vw,176px);text-align:center;font-size:13px}#scenes canvas{border-radius:6px}
+#site{width:min(300px,100%);height:42px;font-size:15px;text-align:center;border-radius:8px}
+#at{position:fixed;left:0;right:0;bottom:26px;display:flex;justify-content:center;align-items:center;gap:14px;color:var(--dim);opacity:0;transition:opacity .3s}#at.on{opacity:1}#at button{height:24px;padding:0}
+@media(max-height:560px){#ball{transform:translateY(calc(21vh - 170px)) scale(.46)}.busy #ball{opacity:0;transform:translateY(calc(9vh - 170px)) scale(.3)}#hello,#done{top:calc(21vh + 72px)}.step{top:10vh}#at{bottom:12px}}
+</style>
+<canvas id=ball aria-hidden=true></canvas>
+<section id=hello><h1>Welcome to Hush</h1><p>Hush blocks ads and trackers from the start.
+Setting it up takes a minute.</p><div class=act><button class=primary data-go>Get started</button></div></section>
+<section id=import class=step><h1>Bring your bookmarks</h1><p>Hush can copy bookmarks and history from the browser you used before.
+Passwords are not copied.</p><div id=from class=what role=group aria-label="Browsers"></div><div class=act><button class=primary id=take>Import</button><button class=quiet data-go>Not now</button></div></section>
+<section id=scene class=step><h1>Choose your home screen</h1><p>This is what you see in every new tab.
+It moves with your music.</p><div id=scenes class=what></div><div class=act><button class=primary data-go>Continue</button></div></section>
+<section id=bank class=step><h1>Keep your bank separate</h1><p>A Bank profile has its own logins.
+Sites you open outside it can’t see them.</p><input id=site class=what placeholder="Your bank, like bank.com" aria-label="Your bank’s address" autocomplete=off autocapitalize=off spellcheck=false><div class=act><button class=primary id=make>Create Bank profile</button><button class=quiet data-go>Not now</button></div></section>
+<section id=default class=step><h1>Make Hush your default browser</h1><p>Links from other apps then open in Hush.</p><div class=act><button class=primary id=be>Make default</button><button class=quiet data-go>Not now</button></div></section>
+<section id=done><h1>Hush is ready</h1><p id=tip></p><div class=act><button class=primary id=start>Start browsing</button></div></section>
+<div id=at><button class=quiet id=back>Back</button><span role=status></span></div>
+<script>/*SCENES*/</script><script>/*BALL*/</script>
+<script>
+const $=i=>document.getElementById(i),STEPS=['hello',...D.browsers.length?['import']:[],'scene',...D.bank?[]:['bank'],...D.default?[]:['default'],'done'],N=STEPS.length-2;let at=-1,stop=null;
+const dots=ball($('ball'),{size:340}),main=()=>$(STEPS[at])?.querySelector('.primary');
+// The ball gets more complete with every step, and is whole when everything is done.
+function show(i){const old=$(STEPS[at]),now=$(STEPS[i]);if(!now||i===at)return;const first=at<0;at=i;
+if(old){old.classList.remove('on');old.classList.add('off');setTimeout(()=>old.classList.remove('off'),160)}
+setTimeout(()=>{if(STEPS[at]===now.id){now.classList.add('on');(now.id==='bank'&&!$('site').hidden?$('site'):main())?.focus({preventScroll:true,focusVisible:false})}},old?140:0);
+const step=i>0&&i<=N;document.body.classList.toggle('busy',step);$('at').classList.toggle('on',step);$('at').inert=!step;if(step)$('at').lastChild.textContent=i+' of '+N;$('back').hidden=i<2;
+if(!first)dots.to(i>N?1:.62+.3*i/(N+1));stop?.();stop=null;if(now.id==='scene'){$('scenes').replaceChildren();stop=previews($('scenes'),D.scene,s=>{D.scene=s;send('set',JSON.stringify(['scene',s]))})}
+if(now.id==='default')watch()}
+const next=()=>show(at+1);for(const b of document.querySelectorAll('[data-go]'))b.onclick=next;$('back').onclick=()=>show(at-1);
+// What a step did is said in its own words, and the way on becomes the only button.
+function said(id,title,text){const s=$(id);s.querySelector('h1').textContent=title;s.querySelector('p').textContent=text;for(const e of s.querySelectorAll('h1,p,.act')){e.style.animation='none';e.offsetWidth;e.style.animation=''}for(const e of s.querySelectorAll('.what,.act .quiet'))e.hidden=true;const b=s.querySelector('.primary');b.disabled=false;b.textContent='Continue';b.onclick=next;b.focus({preventScroll:true,focusVisible:false})}
+const list=a=>a.length>1?a.slice(0,-1).join(', ')+' and '+a.at(-1):a[0],many=(n,one,more)=>n.toLocaleString('en').replace(/,/g,' ')+' '+(n===1?one:more);
+// ── import ──
+const from=new Set(D.browsers.slice(0,1).map(b=>b[0]));
+for(const[key,name]of D.browsers){const b=document.createElement('button');b.type='button';b.setAttribute('role','checkbox');b.setAttribute('aria-checked',from.has(key));b.innerHTML='<span></span>{{icon:check 18}}';b.firstChild.textContent=name;b.onclick=()=>{from.has(key)?from.delete(key):from.add(key);b.setAttribute('aria-checked',from.has(key));$('take').disabled=!from.size};$('from').append(b)}
+if(D.browsers.length===1){$('from').remove();$('take').textContent='Import from '+D.browsers[0][1]}
+let wait=[],sum=[0,0],bad='';const ask=()=>wait.length?setTimeout(()=>send('import',wait[0]),60):said('import',sum[0]+sum[1]?'Everything is copied':'Nothing was copied',sum[0]+sum[1]?list([sum[0]&&many(sum[0],'bookmark','bookmarks'),sum[1]&&many(sum[1],'page from your history','pages from your history')].filter(Boolean))+(sum[0]+sum[1]===1?' is':' are')+' now in Hush.':bad||'The other browser has no bookmarks or history yet.');
+$('take').onclick=()=>{wait=[...from];if(!wait.length)return;$('take').disabled=true;$('take').textContent='Importing…';ask()};
+function imported(text,key,marks,pages){sum[0]+=marks||0;sum[1]+=pages||0;if(!marks&&!pages)bad=text;wait.shift();ask()}
+// ── bank ──
+const host=t=>{t=t.trim();if(!t)return'';try{const h=new URL(/^https?:\/\//i.test(t)?t:'https://'+t).hostname.replace(/^www\./,'');return/^[^.]+(\.[^.]+)+$/.test(h)?h:null}catch{return null}};
+$('site').oninput=()=>$('make').disabled=host($('site').value)===null;
+$('make').onclick=()=>{const h=host($('site').value);if(h===null)return;send('bank',h);said('bank','Bank profile created',h?h+' always opens in it.\nIts tabs are marked with a color.':'To open a tab in it, use New Tab in, in the menu.\nIts tabs are marked with a color.')};
+// ── default browser ──
+let looks=0;function watch(){clearInterval(looks);looks=setInterval(()=>{if(STEPS[at]!=='default')return clearInterval(looks);send('isdefault')},900)}
+$('be').onclick=()=>{send('default');$('default').querySelector('p').textContent=D.mac?'Your Mac asks you to confirm.':'Choose Hush in the Windows settings that just opened.'};
+function isdefault(y){if(y&&STEPS[at]==='default'){clearInterval(looks);said('default','Hush is your default browser','Links from other apps open here.')}}
+// ── start and end ──
+const key=D.mac?'⌘':'Ctrl+';$('tip').textContent=`${key}L searches and ${key}T opens a new tab.\nYou can change everything in Settings.`;
+$('start').onclick=()=>{document.body.classList.add('gone');setTimeout(()=>send('start'),330)};
+addEventListener('keydown',e=>{if(at<0)return open();if(e.key==='Enter'&&!e.target.closest('button')&&!e.repeat){e.preventDefault();const b=main();if(b&&!b.disabled)b.click()}else if(e.key==='Escape'&&at>0&&at<=N)next()});
+addEventListener('pointerdown',()=>{if(at<0)open()});
+function open(){if(at<0){dots.to(.62);show(0)}}
+$('ball').classList.add('on');dots.gather(.62);setTimeout(open,matchMedia('(prefers-reduced-motion:reduce)').matches?300:2900);
+</script>

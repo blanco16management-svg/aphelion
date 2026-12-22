@@ -1,10 +1,16 @@
 //! How Hush looks: the bar, suggestions, corner notes and the little player. Both the Mac and the
 //! Windows version draw exactly this; each only supplies the brush.
-use std::f64::consts::PI;
+use crate::net::Party;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::time::Instant;
 
-pub const ROW1: f64 = 42.0;
-pub const BAR: f64 = 84.0;
-pub const PICK: f64 = 38.0;
+pub const ROW1: f64 = 40.0;
+pub const BAR: f64 = 78.0;
+pub const PICK: f64 = 34.0;
+/// Pages lie inside the window: this much of it shows around them, and corners this round.
+pub const FRAME: f64 = 8.0;
+pub const ROUND: f64 = 8.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct R { pub x: f64, pub y: f64, pub w: f64, pub h: f64 }
@@ -13,7 +19,12 @@ pub fn r(x: f64, y: f64, w: f64, h: f64) -> R {
 }
 impl R {
     pub fn has(&self, x: f64, y: f64) -> bool { x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h }
-    fn inset(&self, d: f64) -> R { r(self.x + d, self.y + d, self.w - 2.0 * d, self.h - 2.0 * d) }
+    pub fn inset(&self, d: f64) -> R { r(self.x + d, self.y + d, self.w - 2.0 * d, self.h - 2.0 * d) }
+    /// The part of it inside another.
+    fn cut(&self, o: &R) -> R {
+        let (a, b) = (self.x.max(o.x), (self.x + self.w).min(o.x + o.w));
+        r(a.min(o.x + o.w), self.y, b - a, self.h)
+    }
     fn mid(&self, w: f64, h: f64) -> R { r(self.x + (self.w - w) / 2.0, self.y + (self.h - h) / 2.0, w, h) }
 }
 pub type Rgb = (f64, f64, f64);
@@ -21,6 +32,13 @@ pub type Rgb = (f64, f64, f64);
 pub type C = (f64, f64, f64, f64);
 pub fn white(a: f64) -> C { (1.0, 1.0, 1.0, a) }
 pub fn tone(c: Rgb, a: f64) -> C { (c.0, c.1, c.2, a) }
+/// Near-black, and three strengths of text on it. Color is only for what has a state.
+pub const NIGHT: C = (0.031, 0.035, 0.039, 1.0);
+pub const PANEL: C = (0.09, 0.094, 0.102, 1.0);
+pub const INK: C = (0.969, 0.973, 0.973, 1.0);
+const SOFT: C = (0.816, 0.839, 0.878, 1.0);
+pub const GREY: C = (0.541, 0.561, 0.596, 1.0);
+const FAINT: C = (0.541, 0.561, 0.596, 0.38);
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Align { Left, Center, Right }
@@ -35,6 +53,13 @@ pub trait Paint {
     /// One line, cut with "…", centered in height.
     fn text(&self, s: &str, at: R, size: f64, w: Weight, c: C, a: Align);
     fn width(&self, s: &str, size: f64, w: Weight) -> f64;
+    /// From one color to another, downwards or from left to right.
+    fn fade(&self, at: R, from: C, to: C, across: bool);
+    /// Only paints inside this until `unclip`.
+    fn clip(&self, at: R);
+    fn unclip(&self);
+    /// How see-through all that follows is, until the next call.
+    fn dim(&self, a: f64);
     fn shape(&self, ops: &[Op], stroke: Option<f64>, c: C);
     fn picture(&self, img: &crate::plat::Icon, at: R, radius: f64);
 
@@ -42,16 +67,26 @@ pub trait Paint {
     fn sign(&self, name: &str, at: R, size: f64, c: C) {
         let k = size / 20.0;
         let (x, y) = (at.x + (at.w - size) / 2.0, at.y + (at.h - size) / 2.0);
-        for (filled, ops) in icon(name) {
+        for (filled, ops) in crate::icons::get(name) {
             let ops: Vec<Op> = ops.into_iter().map(|o| o.map(|a, b| (x + a * k, y + b * k))).collect();
-            self.shape(&ops, if filled { None } else { Some(1.65 * k.max(0.82)) }, c);
+            self.shape(&ops, if filled { None } else { Some(if matches!(name, "minimize" | "maximize" | "restore") { 1.0 } else { crate::icons::LINE * k.max(0.72) }) }, c);
         }
     }
-    fn letter(&self, name: &str, tint: Rgb, at: R) {
-        self.fill(at, at.w * 0.28, tone(tint, 1.0));
+    fn letter(&self, name: &str, at: R) {
+        self.fill(at, 4.0, white(0.12));
         let l: String = name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_default();
-        self.text(&l, at, at.h * 0.62, Semibold, white(0.95), Center);
+        self.text(&l, at, at.h * 0.62, Medium, SOFT, Center);
     }
+}
+
+// ── type ──
+
+/// Inter: its text cut for small sizes, its display cut for headings, the same on every system.
+pub const FONT: &[u8] = include_bytes!("../fonts/InterVariable.ttf");
+/// Where the text cut ends and the display cut begins, in points.
+pub fn optical(size: f64) -> f64 { size.clamp(14.0, 32.0) }
+impl Weight {
+    pub fn number(self) -> f64 { match self { Weight::Regular => 400.0, Weight::Medium => 510.0, Weight::Semibold => 590.0 } }
 }
 
 // ── icons ──
@@ -69,124 +104,64 @@ impl Op {
     }
 }
 
-/// Drawn on a 20 × 20 grid. `!` fills what follows, `~` outlines it. M, L, C and Z as in SVG;
-/// O circle (x y r), A arc (x y r from to, in degrees), B rounded box (x y w h r), S star (x y outer inner).
-fn icon_src(name: &str) -> &'static str {
-    match name {
-        "back" => "M 12 4.8 L 6.8 10 L 12 15.2",
-        "forward" => "M 8 4.8 L 13.2 10 L 8 15.2",
-        "reload" => "A 10 10.3 5.7 15 312 M 14.7 2.9 L 14.7 6.6 L 11 6.6",
-        "x" => "M 5.8 5.8 L 14.2 14.2 M 14.2 5.8 L 5.8 14.2",
-        "plus" => "M 10 4.6 L 10 15.4 M 4.6 10 L 15.4 10",
-        "star" => "S 10 10.4 7.4 3.3",
-        "starred" => "! S 10 10.4 7.4 3.3",
-        "split" => "B 3 4.4 14 11.2 2.4 M 10 4.4 L 10 15.6",
-        "menu" => "! O 4.9 10 1.4 O 10 10 1.4 O 15.1 10 1.4",
-        "shield" => "M 10 2.9 L 15.7 5 L 15.7 9.7 C 15.7 13.3 13.3 15.9 10 17.2 C 6.7 15.9 4.3 13.3 4.3 9.7 L 4.3 5 Z M 7.5 10 L 9.3 11.8 L 12.6 8.3",
-        "shield-off" => "M 10 2.9 L 15.7 5 L 15.7 9.7 C 15.7 13.3 13.3 15.9 10 17.2 C 6.7 15.9 4.3 13.3 4.3 9.7 L 4.3 5 Z M 7.8 8 L 12.2 12.4 M 12.2 8 L 7.8 12.4",
-        "key" => "O 6.9 13.1 3.1 M 9.2 10.8 L 15.8 4.2 M 13.2 6.8 L 15.6 9.2",
-        "sound" => "! M 3.2 7.9 L 6 7.9 L 9.9 4.4 L 9.9 15.6 L 6 12.1 L 3.2 12.1 Z ~ A 10.2 10 2.9 -52 52 A 10.2 10 5.9 -52 52",
-        "mute" => "! M 3.2 7.9 L 6 7.9 L 9.9 4.4 L 9.9 15.6 L 6 12.1 L 3.2 12.1 Z ~ M 12.9 7.9 L 17.1 12.1 M 17.1 7.9 L 12.9 12.1",
-        "clock" => "O 10 10 6.6 M 10 6.2 L 10 10 L 12.6 11.7",
-        "go" => "M 4.2 10 L 15.4 10 M 10.9 5.5 L 15.4 10 L 10.9 14.5",
-        "search" => "O 8.9 8.9 4.9 M 12.6 12.6 L 16.2 16.2",
-        "download" => "M 10 3.6 L 10 12 M 6.4 8.6 L 10 12.2 L 13.6 8.6 M 4.2 15.9 L 15.8 15.9",
-        "note" => "! O 5.9 14.5 2.1 O 13.4 13 2.1 ~ M 7.9 14.4 L 7.9 5.4 L 15.4 3.9 L 15.4 12.9",
-        "play" => "! M 6.6 4.3 L 15.8 10 L 6.6 15.7 Z",
-        "pause" => "! B 5.4 4.4 3.4 11.2 0.9 B 11.2 4.4 3.4 11.2 0.9",
-        "next" => "! M 4.8 4.9 L 12.4 10 L 4.8 15.1 Z B 13.2 4.9 1.9 10.2 0.6",
-        "previous" => "! M 15.2 4.9 L 7.6 10 L 15.2 15.1 Z B 4.9 4.9 1.9 10.2 0.6",
-        "lock" => "B 4.7 9 10.6 7.6 2.2 M 6.9 8.8 L 6.9 6.8 C 6.9 2.7 13.1 2.7 13.1 6.8 L 13.1 8.8",
-        "hush" => "! B 2.6 3.6 2.5 12.8 1.25 B 6.8 5.6 2.5 8.8 1.25 B 11 7.4 2.5 5.2 1.25 B 15.2 8.7 2.5 2.6 1.25",
-        "minimize" => "M 5 10 L 15 10",
-        "maximize" => "B 5.2 5.2 9.6 9.6 1",
-        "restore" => "B 4.6 7 8.4 8.4 1 M 7.2 4.6 L 14.2 4.6 C 14.9 4.6 15.4 5.1 15.4 5.8 L 15.4 12.8",
-        "alert" => "O 10 10 6.8 M 10 6.4 L 10 10.6 M 10 13.3 L 10 13.4",
-        _ => "",
-    }
-}
+// ── the window ──
 
-fn arc(out: &mut Vec<Op>, x: f64, y: f64, rad: f64, from: f64, to: f64) {
-    let n = ((to - from).abs() / 90.0).ceil().max(1.0) as usize;
-    let step = (to - from) / n as f64 * PI / 180.0;
-    let k = 4.0 / 3.0 * (step / 4.0).tan() * rad;
-    let mut a = from * PI / 180.0;
-    out.push(Op::Move(x + rad * a.cos(), y + rad * a.sin()));
-    for _ in 0..n {
-        let b = a + step;
-        out.push(Op::Curve([x + rad * a.cos() - k * a.sin(), y + rad * a.sin() + k * a.cos(), x + rad * b.cos() + k * b.sin(), y + rad * b.sin() - k * b.cos(), x + rad * b.cos(), y + rad * b.sin()]));
-        a = b;
-    }
+/// Behind everything: near-black, with a hint of the site's own color from the top. The bar and the
+/// area under it are two views, so `top` says how far down the window this one begins.
+pub fn backdrop(p: &dyn Paint, w: f64, h: f64, top: f64, look: &Backdrop) {
+    const FAR: f64 = 260.0;
+    p.fill(r(0.0, 0.0, w, h), 0.0, NIGHT);
+    let Some(c) = look.tint.filter(|_| !look.private) else { return };
+    // Bright colors are toned down, or a white site would wash out the tabs.
+    let most = 0.2 - 0.13 * (0.3 * c.0 + 0.59 * c.1 + 0.11 * c.2);
+    let end = (FAR - top).min(h);
+    if end > 0.0 { p.fade(r(0.0, 0.0, w, end), tone(c, most * (1.0 - top / FAR)), tone(c, most * (1.0 - (top + end) / FAR)), false) }
 }
+#[derive(Clone, Copy, PartialEq, Default)]
+pub struct Backdrop { pub private: bool, pub accent: Rgb, pub tint: Option<Rgb> }
 
-fn icon(name: &str) -> Vec<(bool, Vec<Op>)> {
-    let mut out = vec![(false, vec![])];
-    let mut words = icon_src(name).split(' ');
-    while let Some(w) = words.next() {
-        let mut n = || words.next().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
-        let ops = &mut out.last_mut().unwrap().1;
-        match w {
-            "!" => out.push((true, vec![])),
-            "~" => out.push((false, vec![])),
-            "M" => ops.push(Op::Move(n(), n())),
-            "L" => ops.push(Op::Line(n(), n())),
-            "C" => ops.push(Op::Curve([n(), n(), n(), n(), n(), n()])),
-            "Z" => ops.push(Op::Close),
-            "A" => arc(ops, n(), n(), n(), n(), n()),
-            "O" => { arc(ops, n(), n(), n(), 0.0, 360.0); ops.push(Op::Close) }
-            "S" => {
-                let (x, y, a, b) = (n(), n(), n(), n());
-                for i in 0..10 {
-                    let (t, d) = ((i as f64 * 36.0 - 90.0) * PI / 180.0, if i % 2 == 0 { a } else { b });
-                    let p = (x + d * t.cos(), y + d * t.sin());
-                    ops.push(if i == 0 { Op::Move(p.0, p.1) } else { Op::Line(p.0, p.1) });
-                }
-                ops.push(Op::Close);
-            }
-            "B" => {
-                let (x, y, w, h, c) = (n(), n(), n(), n(), n());
-                let k = c * 0.4477;
-                ops.extend([Op::Move(x + c, y), Op::Line(x + w - c, y), Op::Curve([x + w - k, y, x + w, y + k, x + w, y + c]), Op::Line(x + w, y + h - c), Op::Curve([x + w, y + h - k, x + w - k, y + h, x + w - c, y + h]),
-                    Op::Line(x + c, y + h), Op::Curve([x + k, y + h, x, y + h - k, x, y + h - c]), Op::Line(x, y + c), Op::Curve([x, y + k, x + k, y, x + c, y]), Op::Close]);
-            }
-            _ => {}
-        }
-    }
-    out.retain(|p| !p.1.is_empty());
-    out
+/// The area pages lie in, with a ring around the active half of a split.
+pub fn bed(p: &dyn Paint, w: f64, h: f64, look: &Backdrop, cards: &[(R, bool)]) {
+    backdrop(p, w, h, BAR, look);
+    for (c, _) in cards.iter().filter(|c| c.1) { p.line(c.inset(-1.5), ROUND + 1.5, 1.5, tone(look.accent, 1.0)) }
 }
 
 // ── the bar ──
 
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Hit {
-    Tab(u32), Close(u32), Sound(u32), Group(String), New,
-    Back, Forward, Reload, Star, Split, Shield, Login, Address, Music, Downloads, Menu,
+    Tab(u32), Close(u32), Sound(u32), Group(String), New, Tabs,
+    Back, Forward, Reload, Star, Split, Shield, Login, Reader, Pop, Address, Music, Downloads, Vpn, Menu,
     Minimize, Maximize, Exit,
 }
 
+#[derive(Clone)]
 pub struct TabLook {
     pub id: u32,
     pub name: String,
     pub group: Option<String>,
     pub icon: Option<crate::plat::Icon>,
-    pub color: Rgb,
     pub home: bool,
     pub asleep: bool,
     pub loud: bool,
     pub muted: bool,
+    pub pinned: bool,
+    /// The color of its profile. None in Everyday.
+    pub profile: Option<Rgb>,
 }
 
 #[derive(Default)]
 pub struct BarLook {
+    /// Nothing but the window's own buttons: the page takes the whole window.
+    pub alone: bool,
     pub tabs: Vec<TabLook>,
     pub active: u32,
+    /// The group that is open.
+    pub open: Option<String>,
     pub half: Option<u32>,
+    pub back_drop: Backdrop,
     pub private: bool,
     pub accent: Rgb,
-    pub tint: Option<Rgb>,
-    /// Solid behind the bar, or a see-through window.
-    pub glass: bool,
     /// Room for the Mac's window buttons, or for Windows' own on the right.
     pub start: f64,
     pub caption: bool,
@@ -196,52 +171,177 @@ pub struct BarLook {
     pub loading: bool,
     pub progress: f64,
     pub web: bool,
+    /// Nothing is open yet, so the field invites you to type.
+    pub empty: bool,
     pub insecure: bool,
     pub starred: bool,
     pub open_shield: bool,
     pub login: bool,
+    /// The page has an article to read; true while it is shown that way.
+    pub reader: Option<bool>,
+    /// The page has a video that can pop out.
+    pub video: bool,
     pub typing: bool,
-    /// Tor: None is off, then whether it is connected.
-    pub tor: Option<bool>,
+    /// The address field is searching open tabs.
+    pub listing: bool,
+    /// What the address field says about Tor, when it says anything.
+    pub tor: Option<&'static str>,
+    /// Whether the VPN is on, when there is one and it isn't off.
+    pub vpn: Option<bool>,
     pub music: Option<bool>,
-    /// Running downloads, 0 to 1; above 1 when all are done.
+    /// Running downloads, 0 to 1; 2 when something finished, 3 once you have seen it.
     pub download: Option<f64>,
+    /// A new version waits for a restart.
+    pub update: bool,
 }
+
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+enum Slot { Tab(u32), Group(String), New }
+/// How the tabs are moving right now. The bar is drawn from scratch every time; this is what it remembers.
+#[derive(Default)]
+pub struct Motion {
+    /// How far the tabs are scrolled, and how far they can be.
+    pub scroll: Cell<f64>,
+    pub most: Cell<f64>,
+    /// Bring the active tab into view. Also when the window has another width than `full`.
+    pub reveal: Cell<bool>,
+    full: Cell<f64>,
+    /// Tabs keep this width while the mouse is still up there closing them.
+    pub hold: Cell<Option<f64>>,
+    pub width: Cell<f64>,
+    /// A tab being dragged, and where its left edge is.
+    pub drag: Cell<Option<(u32, f64)>>,
+    /// Jump instead of glide.
+    pub still: Cell<bool>,
+    at: Cell<f64>,
+    seen: RefCell<HashMap<Slot, (f64, f64)>>,
+    /// What was in the row the last time, in order. Whatever left since then folds up in its old place.
+    order: RefCell<Vec<(Slot, Option<TabLook>)>>,
+    /// How far each tab is on its way to being the active one, and each group to being open.
+    front: RefCell<HashMap<Slot, f64>>,
+    /// The light in the address while a page loads: of which tab, how far, and how bright.
+    load: Cell<(u32, f64, f64)>,
+    last: Cell<Option<Instant>>,
+    /// Something hasn't arrived yet: draw again soon.
+    pub moving: Cell<bool>,
+    /// The button that is held down, and one whose keyboard shortcut was just used.
+    pub down: RefCell<Option<Hit>>,
+    pub tapped: RefCell<Option<Hit>>,
+    /// How lit each button is right now.
+    lit: RefCell<HashMap<Hit, f64>>,
+    dt: Cell<f64>,
+}
+impl Motion {
+    pub fn slide(&self, by: f64) {
+        let to = (self.scroll.get() + by).clamp(0.0, self.most.get());
+        self.scroll.set(to);
+        self.at.set(to);
+    }
+    fn begin(&self) -> f64 {
+        let now = Instant::now();
+        let dt = self.last.replace(Some(now)).map_or(1.0, |t| (now - t).as_secs_f64());
+        let was = self.moving.replace(false);
+        self.dt.set((if was { dt } else { 1.0 / 60.0 }).min(0.05));
+        if self.still.get() { 1.0 } else { 1.0 - (-self.dt.get() * 24.0).exp() }
+    }
+    /// How lit a button is: up to 1 under the mouse, brighter while it is pressed. It lights up fast and goes out a little slower.
+    fn lit(&self, h: &Hit, over: Option<&Hit>) -> f64 {
+        let held = self.down.borrow().is_some();
+        let to = if self.tapped.borrow().as_ref() == Some(h) || self.down.borrow().as_ref() == Some(h) && over == Some(h) { PRESSED } else if over == Some(h) && !held { 1.0 } else { 0.0 };
+        let up = to > self.lit.borrow().get(h).copied().unwrap_or(0.0);
+        self.ease(&self.lit, h, to, 0.0, if up { 45.0 } else { 18.0 })
+    }
+    /// Moves one of several values towards 0 or 1. `new`: where it starts when it wasn't there before.
+    fn ease<K: Clone + Eq + std::hash::Hash>(&self, all: &RefCell<HashMap<K, f64>>, key: &K, to: f64, new: f64, speed: f64) -> f64 {
+        let mut all = all.borrow_mut();
+        let was = all.get(key).copied().unwrap_or(new);
+        let mut v = if self.still.get() { to } else { was + (to - was) * (1.0 - (-self.dt.get() * speed).exp()) };
+        if (v - to).abs() < 0.02 { v = to } else { self.moving.set(true) }
+        if v == 0.0 { all.remove(key); } else { all.insert(key.clone(), v); }
+        v
+    }
+    /// How much of the address is lit, and how brightly. It never runs backwards, and fills up before it goes out.
+    fn loading(&self, id: u32, on: bool, to: f64) -> (f64, f64) {
+        let (was, mut at, mut see) = self.load.get();
+        let k = |speed: f64| if self.still.get() { 1.0 } else { 1.0 - (-self.dt.get() * speed).exp() };
+        if was != id { (at, see) = (to, on as u8 as f64) } else if on {
+            if see == 0.0 || to < at - 0.3 { at = 0.0 }
+            at += (to.max(at) - at) * k(10.0);
+            see += (1.0 - see) * k(24.0);
+        } else {
+            at += (1.0 - at) * k(24.0);
+            see += (0.0 - see) * k(10.0);
+        }
+        let to = if on { to.max(at) } else { 1.0 };
+        if see > 0.02 && ((to - at).abs() > 0.002 || !on || see < 0.98) { self.moving.set(true) } else { see = see.round() }
+        self.load.set((id, at, see));
+        (at, see)
+    }
+    fn go(&self, from: f64, to: f64, k: f64) -> f64 {
+        let v = from + (to - from) * k;
+        if (v - to).abs() < 0.4 { to } else { self.moving.set(true); v }
+    }
+}
+
+/// How much brighter a pressed button is than one that is only pointed at.
+const PRESSED: f64 = 1.7;
+/// From one color to another.
+fn blend(a: C, b: C, k: f64) -> C { let (k, q) = (k.clamp(0.0, 1.0), |a: f64, b: f64, k: f64| a + (b - a) * k); (q(a.0, b.0, k), q(a.1, b.1, k), q(a.2, b.2, k), q(a.3, b.3, k)) }
 
 pub const BLUE: Rgb = (0.039, 0.518, 1.0);
 pub const ACCENTS: [(&str, Rgb); 6] = [("Blue", BLUE), ("Violet", (0.545, 0.42, 1.0)), ("Pink", (1.0, 0.27, 0.52)), ("Orange", (1.0, 0.5, 0.13)), ("Green", (0.17, 0.76, 0.42)), ("Silver", (0.56, 0.6, 0.67))];
 pub fn accent(name: &str) -> Rgb {
     ACCENTS.iter().find(|a| a.0 == name).map_or(BLUE, |a| a.1)
 }
-fn group_color(name: &str) -> Rgb {
+pub fn group_color(name: &str) -> Rgb {
     const C: [Rgb; 8] = [(1.0, 0.35, 0.52), (0.35, 0.68, 1.0), (0.45, 0.83, 0.5), (1.0, 0.67, 0.27), (0.7, 0.53, 1.0), (0.27, 0.82, 0.83), (1.0, 0.86, 0.36), (1.0, 0.48, 0.35)];
     let known = ["Music", "Code", "School", "Shopping", "AI", "Social", "Money", "Watch"];
     C[known.iter().position(|k| *k == name).unwrap_or_else(|| name.bytes().map(usize::from).sum::<usize>() % C.len())]
 }
 
-/// Where the address text goes. Matches `bar`.
+const TOOL: f64 = 32.0;
+const ROW2: f64 = ROW1 + 1.0;
+/// The address, in the middle of the window when there is room for that. Matches `bar`.
 pub fn address_box(l: &BarLook, full: f64) -> R {
-    let mut right = 10.0 + 34.0 * 2.0;
-    right += if l.music.is_some() { 34.0 } else { 0.0 } + if l.download.is_some() { 34.0 } else { 0.0 };
-    r(118.0, ROW1 + 1.0, full - 118.0 - right - 6.0, 32.0)
+    let tools = 2.0 + [l.music.is_some(), l.download.is_some(), l.vpn.is_some()].iter().filter(|b| **b).count() as f64;
+    let (left, right) = (10.0 + TOOL * 3.0 + 8.0, full - 10.0 - TOOL * tools - 8.0);
+    let half = (full / 2.0 - left).min(right - full / 2.0).min(330.0);
+    if half < 210.0 { r(left, ROW2, right - left, 32.0) } else { r(full / 2.0 - half, ROW2, half * 2.0, 32.0) }
+}
+/// How many buttons the address has at its right end.
+fn keys(l: &BarLook) -> f64 { if l.web { [!l.private, l.reader.is_some(), l.video, l.login].iter().filter(|b| **b).count() as f64 } else { 0.0 } }
+/// Room for what it says about Tor, and the words, unless they would leave nothing for the address.
+const TOR: f64 = 146.0;
+fn on_tor(l: &BarLook, a: &R) -> Option<&'static str> { l.tor.filter(|_| a.w - 50.0 - 29.0 * keys(l) - TOR > 90.0) }
+/// Where its text goes, clear of the buttons on both sides. It starts in the same place when you type.
+pub fn address_text(l: &BarLook, full: f64) -> R {
+    let a = address_box(l, full);
+    if l.typing { return r(a.x + 38.0, a.y, a.w - 54.0, a.h) }
+    let right = 12.0 + 29.0 * keys(l) + if on_tor(l, &a).is_some() { TOR } else { 0.0 };
+    let left = if l.insecure { 116.0 } else { 38.0 };
+    r(a.x + left, a.y, a.w - left - right, a.h)
 }
 
 /// Draws the bar and returns what can be clicked. Later entries lie on top.
-pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>) -> Vec<(R, Hit)> {
-    let hot = |h: &Hit| over == Some(h);
+pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion) -> Vec<(R, Hit)> {
+    let lit = |h: &Hit| m.lit(h, over);
     let mut hits = vec![];
-    let all = r(0.0, 0.0, full, BAR);
-    p.fill(all, 0.0, if l.private { (0.024, 0.024, 0.03, if l.glass { 0.96 } else { 1.0 }) } else { (0.062, 0.068, 0.084, if l.glass { 0.82 } else { 1.0 }) });
-    if let Some(c) = l.tint.filter(|_| !l.private) {
-        p.fill(all, 0.0, tone(c, 0.15));
-    }
+    backdrop(p, full, BAR, 0.0, &l.back_drop);
+    if l.alone { return if l.caption { caption(p, full, l.zoomed, over, m.down.borrow().as_ref()) } else { hits } }
     let blue = tone(l.accent, 1.0);
+    let ease = m.begin();
+    if m.full.replace(full) != full { m.reveal.set(true) }
 
-    // Row 1: groups and tabs.
-    let open = l.tabs.iter().find(|t| t.id == l.active).and_then(|t| t.group.clone());
+    // Row 1: pinned tabs, then groups and tabs. Those scroll when they don't fit.
+    const Y: f64 = 8.0;
+    const H: f64 = 28.0;
+    const PILL: f64 = H / 2.0;
+    const GAP: f64 = 4.0;
+    const PIN: f64 = 38.0;
+    let open = l.open.clone();
     let mut pills: Vec<(&str, usize, bool)> = vec![];
     let mut row: Vec<(Option<usize>, Option<&TabLook>)> = vec![];
-    for t in &l.tabs {
+    for t in l.tabs.iter().filter(|t| !t.pinned) {
         if let Some(g) = &t.group {
             match pills.iter_mut().find(|p| p.0 == g) {
                 Some(p) => { p.1 += 1; p.2 |= t.loud && !t.muted }
@@ -251,161 +351,252 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>) -> Vec<(R,
                 }
             }
         }
-        if t.group.is_none() || t.group == open {
-            row.push((None, Some(t)));
+        if t.group.is_none() || t.group == open { row.push((None, Some(t))) }
+    }
+    let pins: Vec<&TabLook> = l.tabs.iter().filter(|t| t.pinned).collect();
+    let pinned = if pins.is_empty() { 0.0 } else { pins.len() as f64 * (PIN + GAP) + 6.0 };
+    let pill_w = |q: &(&str, usize, bool)| (p.width(q.0, 12.5, Medium) + p.width(&q.1.to_string(), 12.5, Medium) + 44.0).min(170.0);
+    let fixed: f64 = pills.iter().map(|q| pill_w(q) + GAP).sum();
+    let n = row.iter().filter(|x| x.1.is_some()).count().max(1) as f64;
+    let end = if l.caption { 138.0 + 10.0 } else { 10.0 };
+    // Private windows say so, before anything else.
+    let word = if l.private { p.width("Private", 12.5, Medium) + 18.0 } else { 0.0 };
+    if l.private { p.text("Private", r(l.start + 4.0, Y, word, H), 12.5, Medium, SOFT, Left) }
+    let start = l.start + word;
+    let left = start + pinned;
+    let room = (full - left - end - TOOL * 2.0 - 4.0).max(60.0);
+    let natural = ((room - fixed) / n - GAP).clamp(124.0, 212.0);
+    let tab_w = m.hold.get().map_or(natural, |h| natural.min(h));
+    m.width.set(tab_w);
+    // Where everything belongs, counted from the first tab.
+    let mut x = 0.0;
+    let mut spots: Vec<(f64, f64)> = Vec::with_capacity(row.len());
+    for (pill, _) in &row {
+        let w = pill.map_or(tab_w, |i| pill_w(&pills[i]));
+        spots.push((x, w));
+        x += w + GAP;
+    }
+    m.most.set((x - GAP - room).max(0.0));
+    if m.reveal.take() {
+        if let Some(i) = row.iter().position(|q| q.1.is_some_and(|t| t.id == l.active)) {
+            let (a, w) = spots[i];
+            let s = m.scroll.get();
+            m.scroll.set(if a - 24.0 < s { a - 24.0 } else if a + w + 24.0 > s + room { a + w + 24.0 - room } else { s });
         }
     }
-    const Y: f64 = 7.0;
-    const H: f64 = 30.0;
-    let gap = 4.0;
-    let pill_w = |q: &(&str, usize, bool)| (p.width(q.0, 12.5, Medium) + p.width(&q.1.to_string(), 12.0, Medium) + 44.0).min(170.0);
-    let fixed: f64 = pills.iter().map(|q| pill_w(q) + gap).sum();
-    let n = row.iter().filter(|x| x.1.is_some()).count().max(1) as f64;
-    let end = if l.caption { 138.0 + 16.0 } else { 10.0 };
-    let tab_w = ((full - l.start - fixed - 34.0 - end) / n - gap).clamp(34.0, 216.0);
-    let mut x = l.start;
-    let mut plain = false;
-    for (pill, tab) in &row {
-        if let Some(q) = pill.map(|i| &pills[i]) {
-            let at = r(x, Y, pill_w(q), H);
-            let h = Hit::Group(q.0.into());
-            let on = open.as_deref() == Some(q.0);
-            p.fill(at, 9.0, white(if hot(&h) { 0.13 } else if on { 0.035 } else { 0.075 }));
-            p.fill(r(x + 11.0, Y + 11.5, 7.0, 7.0), 3.5, tone(group_color(q.0), if on { 0.6 } else { 1.0 }));
-            let nw = p.width(&q.1.to_string(), 12.0, Medium);
-            p.text(q.0, r(x + 24.0, Y, at.w - nw - 41.0, H), 12.5, Medium, white(if on { 0.6 } else { 0.86 }), Left);
-            if q.2 && !on {
-                p.sign("sound", r(x + at.w - 25.0, Y, 18.0, H), 13.0, white(0.75));
-            } else {
-                p.text(&q.1.to_string(), r(x + at.w - nw - 11.0, Y, nw + 2.0, H), 12.0, Medium, white(0.5), Left);
-            }
-            hits.push((at, h));
-            x += at.w + gap;
-            plain = false;
+    m.scroll.set(m.scroll.get().clamp(0.0, m.most.get()));
+    m.at.set(m.go(m.at.get(), m.scroll.get(), ease));
+    let from = left - m.at.get();
+    // Each one glides from where it was last drawn. Hits are where it is going.
+    let first = m.seen.borrow().is_empty();
+    let mut seen = HashMap::new();
+    let mut glide = |s: Slot, to: (f64, f64)| {
+        let old = m.seen.borrow().get(&s).copied().unwrap_or(if first { to } else { (to.0, 0.0) });
+        let at = (m.go(old.0, to.0, ease), m.go(old.1, to.1, ease));
+        seen.insert(s, at);
+        at
+    };
+    let strip = r(left - 3.0, 0.0, room + 6.0, ROW1);
+    let slots: Vec<Slot> = row.iter().map(|(pill, tab)| match (pill, tab) { (Some(i), _) => Slot::Group(pills[*i].0.into()), (_, Some(t)) => Slot::Tab(t.id), _ => Slot::New }).collect();
+    let shown: Vec<R> = slots.iter().zip(&spots).map(|(s, to)| { let (x, w) = glide(s.clone(), *to); r(from + x, Y, w, H) }).collect();
+    // Tabs that were closed, or whose group was, fold up between their neighbors.
+    let mut order: Vec<(Slot, Option<TabLook>)> = slots.iter().cloned().zip(row.iter().map(|q| q.1.cloned())).collect();
+    let mut gone: Vec<(TabLook, R)> = vec![];
+    let (mut next, mut after) = (0.0, 0);
+    for (s, t) in m.order.take() {
+        if let Some(i) = slots.iter().position(|q| *q == s) {
+            next = spots[i].0 + spots[i].1 + GAP;
+            after = order.iter().position(|q| q.0 == s).map_or(0, |i| i + 1);
+        } else if let Some(t) = t.filter(|t| !pins.iter().any(|p| p.id == t.id)) {
+            let (x, w) = glide(s.clone(), (next, 0.0));
+            if w < 1.0 { continue }
+            gone.push((t.clone(), r(from + x, Y, w, H)));
+            order.insert(after, (s, Some(t)));
+            after += 1;
         }
-        let Some(t) = tab else { continue };
-        let at = r(x, Y, tab_w, H);
-        let on = t.id == l.active;
+    }
+    *m.order.borrow_mut() = order;
+    let plus = glide(Slot::New, (x.min(room + GAP), 30.0)).0;
+
+    let tab = |t: &TabLook, at: R, lifted: bool, hits: &mut Vec<(R, Hit)>, to: R| {
+        let front = m.ease(&m.front, &Slot::Tab(t.id), (t.id == l.active) as u8 as f64, if first { 1.0 } else { 0.0 }, 28.0);
         let half = Some(t.id) == l.half;
-        let hover = [Hit::Tab(t.id), Hit::Close(t.id), Hit::Sound(t.id)].iter().any(&hot);
-        if on || half || hover {
-            p.fill(at, 9.0, white(if on { 0.135 } else if half { 0.085 } else { 0.06 }));
-            if on { p.line(at.inset(0.5), 8.5, 1.0, white(0.05)); }
-        } else if plain {
-            p.fill(r(x - gap / 2.0 - 0.5, Y + 8.0, 1.0, H - 16.0), 0.0, white(0.09));
-        }
-        plain = !(on || half || hover);
-        hits.push((at, Hit::Tab(t.id)));
-        let sound = t.loud || t.muted;
-        let small = tab_w < 62.0;
-        let mark = |at: R, size: f64| {
-            if hot(&Hit::Sound(t.id)) { p.fill(at, 6.0, white(0.13)); }
-            p.sign(if t.muted { "mute" } else { "sound" }, at, size, if t.muted { (1.0, 0.45, 0.42, 1.0) } else { white(0.88) });
-        };
-        let pic = if small { at.mid(16.0, 16.0) } else { r(x + 10.0, Y + 7.0, 16.0, 16.0) };
-        if small && sound {
-            mark(at.mid(22.0, 22.0), 15.0);
-            hits.push((at.mid(22.0, 22.0), Hit::Sound(t.id)));
-        } else if t.home {
-            p.sign("hush", pic, 14.5, if on { blue } else { white(0.55) });
+        let (own, closing, sound) = (lit(&Hit::Tab(t.id)), lit(&Hit::Close(t.id)), lit(&Hit::Sound(t.id)));
+        let hover = own.max(closing).max(sound).min(1.0);
+        if lifted { p.fill(at, PILL, (0.13, 0.133, 0.14, 1.0)) }
+        let rest = (if half { 0.08_f64 } else { 0.0 }).max(0.055 * hover);
+        // While it opens or closes, what is in it keeps its size and only shows as far as there is room.
+        let (grows, wide) = ((at.w - to.w).abs() > 0.5, at.w.max(to.w));
+        p.dim((at.w / 60.0).min(1.0));
+        if rest + front > 0.0 { p.fill(at, PILL, white(rest + (0.14 - rest) * front)) }
+        hits.push((to.cut(&strip), Hit::Tab(t.id)));
+        if grows { p.dim(((at.w - 40.0) / (wide - 40.0)).clamp(0.0, 1.0)); p.clip(at) }
+        let (edge, at) = (at.x + at.w, r(at.x, at.y, wide, at.h));
+        let pic = if t.pinned { at.mid(17.0, 17.0) } else { r(at.x + 12.0, Y + 6.0, 16.0, 16.0) };
+        if t.home {
+            p.sign("hush", pic, 14.5, blend(GREY, INK, front));
         } else if let Some(i) = &t.icon {
             // Black marks without a background of their own would vanish on the dark bar.
             if i.dark() { p.fill(pic.inset(-1.5), 5.0, white(0.93)) }
             p.picture(i, pic, 4.0);
         } else {
-            p.letter(&t.name, t.color, pic);
+            p.letter(&t.name, pic);
         }
-        if !small {
-            let close = (on || hover) && tab_w >= 84.0;
-            let mut right = if close { 29.0 } else { 9.0 };
-            if sound {
-                let s = r(x + tab_w - right - 21.0, Y + 4.0, 22.0, 22.0);
-                mark(s, 14.5);
-                hits.push((s, Hit::Sound(t.id)));
-                right += 24.0;
+        if let Some(c) = t.profile { mark(p, pic, c) }
+        let loud = t.loud || t.muted;
+        if t.pinned && loud {
+            let dot = r(at.x + at.w - 16.0, Y + 1.0, 15.0, 15.0);
+            p.fill(dot, 7.5, NIGHT);
+            p.sign(if t.muted { "mute" } else { "sound" }, dot, 11.0, if t.muted { RED } else { INK });
+        }
+        if !t.pinned {
+            // Buttons in a tab: as high as the tab for the mouse, a smaller circle for the eye. The title keeps clear of
+            // them all the time, so nothing in it moves when they show.
+            let place = |n: f64| r(edge - 2.0 - 28.0 * n, Y, 28.0, H);
+            let there = |n: f64| r(to.x + to.w - 2.0 - 28.0 * n, Y, 28.0, H).cut(&strip);
+            if loud {
+                let s = place(2.0);
+                if sound > 0.0 { p.fill(s.mid(20.0, 20.0), 10.0, white(0.1 * sound)) }
+                p.sign(if t.muted { "mute" } else { "sound" }, s, 14.0, if t.muted { RED } else { blend(GREY, INK, sound.max(front * 0.6)) });
+                hits.push((there(2.0), Hit::Sound(t.id)));
             }
-            p.text(&t.name, r(x + 34.0, Y, tab_w - 34.0 - right, H), 12.5, if on { Medium } else { Regular }, white(if on { 0.97 } else if t.asleep { 0.45 } else { 0.7 }), Left);
-            if close {
-                let c = r(x + tab_w - 26.0, Y + 5.0, 20.0, 20.0);
-                let h = Hit::Close(t.id);
-                if hot(&h) { p.fill(c, 6.0, white(0.15)); }
-                p.sign("x", c, 13.0, white(if hot(&h) { 0.95 } else { 0.6 }));
-                hits.push((c, h));
+            let quiet = if t.asleep { tone((GREY.0, GREY.1, GREY.2), 0.7) } else { GREY };
+            p.text(&t.name, r(at.x + 35.0, Y, wide - 35.0 - 30.0 - if loud { 26.0 } else { 0.0 }, H), 12.5, Medium, blend(blend(quiet, SOFT, hover), INK, front), Left);
+            let close = front.max(hover);
+            if close > 0.0 {
+                let c = place(1.0);
+                if closing > 0.0 { p.fill(c.mid(20.0, 20.0), 10.0, white(0.1 * closing)) }
+                let ink = blend(GREY, INK, closing);
+                p.sign("x", c, 12.5, (ink.0, ink.1, ink.2, ink.3 * close));
+                hits.push((there(1.0), Hit::Close(t.id)));
             }
         }
-        x += tab_w + gap;
+        if grows { p.unclip() }
+        p.dim(1.0);
+    };
+
+    for (i, t) in pins.iter().enumerate() {
+        let to = (i as f64 * (PIN + GAP), PIN);
+        let (x, w) = glide(Slot::Tab(t.id), to);
+        let at = r(start + x, Y, w, H);
+        let mut own = vec![];
+        tab(t, at, false, &mut own, at);
+        hits.push((r(start + to.0, Y, PIN, H), Hit::Tab(t.id)));
     }
+    p.clip(strip);
+    // An open group lies in a tray, which comes and goes with it.
+    let opened = |g: &str| m.ease(&m.front, &Slot::Group(g.into()), (open.as_deref() == Some(g)) as u8 as f64, if first { 1.0 } else { 0.0 }, 28.0);
+    let trays: Vec<f64> = pills.iter().map(|q| opened(q.0)).collect();
+    for (q, k) in pills.iter().zip(&trays).filter(|t| *t.1 > 0.0) {
+        let mine = (0..row.len()).filter(|i| row[*i].0.is_some_and(|i| pills[i].0 == q.0) || row[*i].1.is_some_and(|t| t.group.as_deref() == Some(q.0))).map(|i| shown[i]);
+        let mine: Vec<R> = mine.chain(gone.iter().filter(|g| g.0.group.as_deref() == Some(q.0)).map(|g| g.1)).collect();
+        let (a, b) = mine.iter().fold((f64::MAX, f64::MIN), |(a, b), r| (a.min(r.x), b.max(r.x + r.w)));
+        p.fill(r(a - 2.0, Y - 2.0, b - a + 4.0, H + 4.0), PILL + 2.0, white(0.05 * k));
+    }
+    for (t, at) in &gone { tab(t, *at, false, &mut vec![], r(at.x, at.y, tab_w, at.h)) }
+    let mut last = None;
+    for (i, (pill, t)) in row.iter().enumerate() {
+        let (at, to) = (shown[i], r(left - m.scroll.get() + spots[i].0, Y, spots[i].1, H));
+        if let Some(q) = pill.map(|i| &pills[i]) {
+            let h = Hit::Group(q.0.into());
+            let (on, k) = (open.as_deref() == Some(q.0), pill.map_or(0.0, |i| trays[i]));
+            let glow = lit(&h);
+            p.fill(at, PILL, white(0.05 * (1.0 - k) + 0.04 * glow));
+            p.fill(r(at.x + 12.0, Y + 10.5, 7.0, 7.0), 3.5, tone(group_color(q.0), 1.0));
+            let nw = p.width(&q.1.to_string(), 12.5, Medium);
+            p.text(q.0, r(at.x + 24.0, Y, at.w - nw - 41.0, H), 12.5, Medium, blend(SOFT, INK, glow.max(k)), Left);
+            if q.2 && !on { p.sign("sound", r(at.x + at.w - 25.0, Y, 18.0, H), 13.0, SOFT) } else { p.text(&q.1.to_string(), r(at.x + at.w - nw - 11.0, Y, nw + 2.0, H), 12.5, Medium, GREY, Left) }
+            hits.push((to.cut(&strip), h));
+        }
+        let Some(t) = t else { continue };
+        if let Some((_, x)) = m.drag.get().filter(|d| d.0 == t.id) { last = Some((*t, r(x, Y, at.w, H), to)); continue }
+        tab(t, at, false, &mut hits, to);
+    }
+    if let Some((t, at, to)) = last { tab(t, at, true, &mut hits, to) }
+    // More tabs this way.
+    let dark = |a: f64| (NIGHT.0, NIGHT.1, NIGHT.2, a);
+    if m.at.get() > 1.0 { p.fade(r(strip.x, 0.0, 22.0, ROW1), dark(0.95), dark(0.0), true) }
+    if m.at.get() < m.most.get() - 1.0 { p.fade(r(strip.x + strip.w - 22.0, 0.0, 22.0, ROW1), dark(0.0), dark(0.95), true) }
+    p.unclip();
+    *m.seen.borrow_mut() = seen;
+
     let mut button = |name: &str, at: R, h: Hit, size: f64, c: C| {
-        if hot(&h) && c.3 > 0.3 { p.fill(at, 9.0, white(0.09)); }
-        p.sign(name, at, size, c);
+        let glow = if c == FAINT { 0.0 } else { lit(&h) };
+        if glow > 0.0 { p.fill(at.mid(28.0, 28.0), 14.0, white(0.08 * glow)) }
+        p.sign(name, at, size, if c == GREY { blend(c, INK, glow) } else { c });
         hits.push((at, h));
     };
-    button("plus", r(x, Y, 30.0, H), Hit::New, 16.0, white(0.7));
+    // Right behind the last tab, also while that one still grows or folds up.
+    let last = shown.iter().chain(gone.iter().map(|g| &g.1)).map(|r| r.x + r.w + GAP - left).fold(0.0, f64::max);
+    let plus = plus.max(last.min(room + GAP));
+    button("plus", r(left + plus, Y, 30.0, H), Hit::New, 16.0, GREY);
+    button("down", r(full - end - 30.0, Y, 30.0, H), Hit::Tabs, 15.0, if l.listing { INK } else { GREY });
 
     // Row 2: buttons and address.
-    let y = ROW1 + 1.0;
-    let dim = |on: bool| white(if on { 0.8 } else { 0.22 });
-    button("back", r(10.0, y, 32.0, 32.0), Hit::Back, 18.0, dim(l.back));
-    button("forward", r(44.0, y, 32.0, 32.0), Hit::Forward, 18.0, dim(l.forward));
-    button(if l.loading { "x" } else { "reload" }, r(78.0, y, 32.0, 32.0), Hit::Reload, 17.0, dim(true));
-    let mut x = full - 10.0 - 32.0;
-    button("menu", r(x, y, 32.0, 32.0), Hit::Menu, 18.0, dim(true));
-    x -= 34.0;
-    button("split", r(x, y, 32.0, 32.0), Hit::Split, 18.0, if l.half.is_some() { blue } else { dim(true) });
+    let dim = |on: bool| if on { GREY } else { FAINT };
+    let spot = |i: f64| r(10.0 + TOOL * i, ROW2, TOOL, 32.0);
+    button("back", spot(0.0), Hit::Back, 18.0, dim(l.back));
+    button("forward", spot(1.0), Hit::Forward, 18.0, dim(l.forward));
+    button(if l.loading { "x" } else { "reload" }, spot(2.0), Hit::Reload, 17.0, dim(true));
+    let mut x = full - 10.0 - TOOL;
+    button("menu", r(x, ROW2, TOOL, 32.0), Hit::Menu, 18.0, dim(true));
+    if l.update { p.fill(r(x + 21.0, ROW2 + 5.0, 7.0, 7.0), 3.5, blue) }
+    x -= TOOL;
+    button("split", r(x, ROW2, TOOL, 32.0), Hit::Split, 18.0, if l.half.is_some() { INK } else { GREY });
     if let Some(d) = l.download {
-        x -= 34.0;
-        let at = r(x, y, 32.0, 32.0);
-        button("download", at, Hit::Downloads, 16.5, if d > 1.0 { blue } else { dim(true) });
+        x -= TOOL;
+        let at = r(x, ROW2, TOOL, 32.0);
+        button("download", at, Hit::Downloads, 16.5, if d == 2.0 { INK } else { GREY });
         if d <= 1.0 {
             let mut ring = vec![];
-            arc(&mut ring, x + 16.0, y + 16.0, 13.5, -90.0, -90.0 + 360.0 * d.clamp(0.03, 1.0));
-            p.shape(&ring, Some(2.0), blue);
+            ring.extend(crate::icons::arc(x + 16.0, ROW2 + 16.0, 13.5, -90.0, -90.0 + 360.0 * d.clamp(0.03, 1.0)));
+            p.shape(&ring, Some(1.5), blue);
         }
     }
     if let Some(on) = l.music {
-        x -= 34.0;
-        button("note", r(x, y, 32.0, 32.0), Hit::Music, 17.0, if on { blue } else { dim(true) });
+        x -= TOOL;
+        button("note", r(x, ROW2, TOOL, 32.0), Hit::Music, 17.0, if on { INK } else { GREY });
+    }
+    if let Some(on) = l.vpn {
+        x -= TOOL;
+        // The ball itself, too small for anything but a glance.
+        let at = r(x, ROW2, TOOL, 32.0);
+        button("", at, Hit::Vpn, 0.0, GREY);
+        Ball::new(6.5, 1.0).paint(p, x + 16.0, ROW2 + 16.0, 6.5, if on { Gather::Whole } else { Gather::Coming }, true);
     }
     let a = address_box(l, full);
-    p.fill(a, 11.0, white(if l.typing { 0.1 } else if hot(&Hit::Address) { 0.095 } else { 0.065 }));
-    if l.typing {
-        p.line(a.inset(0.75), 10.25, 1.5, blue);
-    } else {
-        p.line(a.inset(0.5), 10.5, 1.0, white(0.04));
-    }
+    p.fill(a, 8.0, white(if l.typing { 0.1 } else { 0.055 + 0.025 * lit(&Hit::Address).min(1.0) }));
+    // Loading fills the address itself.
+    let (part, bright) = m.loading(l.active, l.loading, l.progress.clamp(0.0, 1.0));
+    if bright > 0.0 && !l.typing { p.clip(r(a.x, a.y, a.w * part, a.h)); p.fill(a, 8.0, white(0.06 * bright)); p.unclip() }
     hits.push((a, Hit::Address));
     if l.typing {
-        p.sign("search", r(a.x + 7.0, y, 24.0, 32.0), 15.5, white(0.5));
-    } else if l.web {
+        p.sign(if l.listing { "tabs" } else { "search" }, r(a.x + 9.0, a.y, 24.0, 32.0), 15.0, GREY);
+    } else if !l.web {
+        p.sign(if l.empty { "search" } else { "hush" }, r(a.x + 9.0, a.y, 24.0, 32.0), 15.0, GREY);
+    } else {
         let mut small = |name: &str, x: f64, h: Hit, c: C| {
-            let at = r(x, y + 3.0, 28.0, 26.0);
-            if hot(&h) { p.fill(at, 8.0, white(0.1)); }
-            p.sign(name, at, 16.0, c);
+            let at = r(x, a.y, 29.0, 32.0);
+            let glow = lit(&h);
+            if glow > 0.0 { p.fill(at.mid(24.0, 24.0), 12.0, white(0.08 * glow)) }
+            p.sign(name, at, 15.5, if c == GREY { blend(c, INK, glow) } else { c });
             hits.push((at, h));
         };
-        small(if l.open_shield { "shield-off" } else { "shield" }, a.x + 4.0, Hit::Shield, if l.open_shield { (1.0, 0.65, 0.3, 1.0) } else { white(0.6) });
-        if !l.private {
-            small(if l.starred { "starred" } else { "star" }, a.x + a.w - 32.0, Hit::Star, if l.starred { blue } else { white(0.5) });
-        }
-        if l.login {
-            small("key", a.x + a.w - 62.0, Hit::Login, blue);
-        }
-        if l.insecure {
-            p.text("Not secure", r(a.x + 38.0, y, 90.0, 32.0), 12.0, Medium, (1.0, 0.65, 0.3, 1.0), Left);
-        }
+        small(if l.open_shield { "shield-off" } else { "shield" }, a.x + 5.0, Hit::Shield, if l.open_shield { AMBER } else { GREY });
+        let mut x = a.x + a.w - 34.0;
+        let mut next = |on: bool, name: &str, h: Hit, c: C| if on { small(name, x, h, c); x -= 29.0 };
+        next(!l.private, if l.starred { "starred" } else { "star" }, Hit::Star, if l.starred { INK } else { GREY });
+        next(l.reader.is_some(), "reader", Hit::Reader, if l.reader == Some(true) { INK } else { GREY });
+        next(l.video, "pop", Hit::Pop, GREY);
+        next(l.login, "key", Hit::Login, INK);
+        if l.insecure { p.text("Not secure", r(a.x + 38.0, a.y, 90.0, 32.0), 13.0, Regular, AMBER, Left) }
     }
-    if let Some(on) = l.tor.filter(|_| !l.typing) {
-        p.text(if on { "Location hidden" } else { "Connecting to Tor" }, r(a.x + a.w - 152.0, y, 140.0, 32.0), 12.0, Medium, if on { blue } else { white(0.6) }, Right);
-    }
-    if l.loading {
-        p.fill(r(0.0, BAR - 1.0, full, 1.0), 0.0, white(0.06));
-        p.fill(r(0.0, BAR - 2.5, full * l.progress.clamp(0.04, 1.0), 2.5), 1.25, blue);
-    } else {
-        p.fill(r(0.0, BAR - 1.0, full, 1.0), 0.0, white(0.07));
-    }
-    if l.caption { hits.extend(caption(p, full, l.zoomed, over)) }
+    if let Some(says) = on_tor(l, &a).filter(|_| !l.typing) { p.text(says, r(a.x + a.w - 14.0 - 29.0 * keys(l) - TOR + 8.0, a.y, TOR - 8.0, 32.0), 13.0, Regular, GREY, Right) }
+    if l.caption { hits.extend(caption(p, full, l.zoomed, over, m.down.borrow().as_ref())) }
     hits
 }
+const AMBER: C = (0.91, 0.69, 0.29, 1.0);
+const RED: C = (0.94, 0.44, 0.44, 1.0);
 /// From spots spread over an icon (red, green, blue, opacity): a dark mark on a see-through background.
 pub fn is_dark(spots: impl Iterator<Item = [f64; 4]>) -> bool {
     let (mut n, mut solid, mut light) = (0.0, 0.0, 0.0);
@@ -413,106 +604,543 @@ pub fn is_dark(spots: impl Iterator<Item = [f64; 4]>) -> bool {
     solid > 0.0 && solid < n * 0.9 && light / solid < 0.27
 }
 /// Windows' own buttons, which Hush draws itself there.
-pub fn caption(p: &dyn Paint, full: f64, zoomed: bool, over: Option<&Hit>) -> Vec<(R, Hit)> {
+pub fn caption(p: &dyn Paint, full: f64, zoomed: bool, over: Option<&Hit>, down: Option<&Hit>) -> Vec<(R, Hit)> {
     [("minimize", Hit::Minimize), (if zoomed { "restore" } else { "maximize" }, Hit::Maximize), ("x", Hit::Exit)].into_iter().enumerate().map(|(i, (name, h))| {
         let at = r(full - 138.0 + 46.0 * i as f64, 0.0, 46.0, 36.0);
-        if over == Some(&h) { p.fill(at, 0.0, if h == Hit::Exit { (0.77, 0.17, 0.11, 1.0) } else { white(0.1) }); }
-        p.sign(name, at, 15.0, white(0.9));
+        let held = down == Some(&h);
+        if over == Some(&h) { p.fill(at, 0.0, if h == Hit::Exit { (0.77, 0.17, 0.11, if held { 0.8 } else { 1.0 }) } else { white(if held { 0.06 } else { 0.1 }) }); }
+        p.sign(name, at, 15.0, SOFT);
         (at, h)
     }).collect()
 }
 
-// ── suggestions, notes, player ──
+// ── what floats over the page ──
 
-fn sheet(p: &dyn Paint, b: R, radius: f64) {
-    p.fill(b, radius, (0.098, 0.108, 0.135, 1.0));
-    p.line(b.inset(0.5), radius - 0.5, 1.0, white(0.13));
+/// What a click on a panel means: which row, and what to do with it.
+pub type Spot = (R, usize, &'static str);
+/// Where the mouse is on a panel, and whether it holds down what is there.
+pub type At = Option<(f64, f64, bool)>;
+fn on(over: At, at: &R) -> bool { over.is_some_and(|(x, y, _)| at.has(x, y)) }
+/// As `Motion::lit`, for panels, where it changes at once.
+fn glow(over: At, at: &R) -> f64 { match over { Some((x, y, held)) if at.has(x, y) => if held { PRESSED } else { 1.0 }, _ => 0.0 } }
+
+/// The keyboard is here.
+pub fn focus(p: &dyn Paint, s: &Spot, accent: Rgb) {
+    let (at, name) = (s.0, s.2);
+    let (at, round) = match name {
+        "all" | "open" | "place" | "shield" => (at, 6.0),
+        "show" if at.w > 100.0 => (at.inset(6.0), 6.0),
+        "clear" => (at.mid(at.w + 8.0, 26.0), 6.0),
+        _ if at.w == at.h && at.w < 40.0 => (at.mid(28.0, 28.0), 14.0),
+        _ => (at, at.w.min(at.h) / 2.0),
+    };
+    p.line(at, round, 2.0, tone(accent, 1.0));
 }
 
-pub fn drop_height(n: usize) -> f64 { n as f64 * PICK + 12.0 }
-/// `rows`: text, note on the right, icon name.
-pub fn drop(p: &dyn Paint, rows: &[(String, String, &'static str)], picked: Option<usize>, accent: Rgb, w: f64) {
-    sheet(p, r(0.0, 0.0, w, drop_height(rows.len())), 14.0);
-    for (i, (title, side, sign)) in rows.iter().enumerate() {
-        let y = 6.0 + i as f64 * PICK;
-        let on = picked == Some(i);
-        if on { p.fill(r(6.0, y, w - 12.0, PICK), 9.0, tone(accent, 1.0)); }
-        p.sign(sign, r(16.0, y, 18.0, PICK), 16.0, white(if on { 0.95 } else { 0.55 }));
-        let sw = p.width(side, 12.5, Regular).min(240.0);
-        p.text(title, r(46.0, y, w - sw - 84.0, PICK), 13.5, Regular, white(0.95), Left);
-        p.text(side, r(w - sw - 20.0, y, sw + 4.0, PICK), 12.5, Regular, white(if on { 0.85 } else { 0.5 }), Left);
+pub const SHEET: f64 = 10.0;
+fn sheet(p: &dyn Paint, b: R) {
+    p.fill(b, SHEET, PANEL);
+}
+fn small_button(p: &dyn Paint, name: &str, at: R, over: At, c: C) {
+    let k = glow(over, &at);
+    if k > 0.0 { p.fill(at.mid(28.0, 28.0), 14.0, white(0.07 * k)) }
+    p.sign(name, at, 16.0, if k > 0.0 { INK } else { c });
+}
+
+/// One line in the list under the address.
+#[derive(Default, Clone)]
+pub struct Row {
+    pub title: String,
+    pub side: String,
+    pub sign: &'static str,
+    pub icon: Option<crate::plat::Icon>,
+    /// A letter instead of an icon.
+    pub letter: bool,
+    pub dot: Option<Rgb>,
+    /// The color of its profile, as on the tab itself.
+    pub mark: Option<Rgb>,
+    pub loud: bool,
+    /// The tab you are on.
+    pub here: bool,
+    pub close: bool,
+}
+const HEAD: f64 = 34.0;
+pub fn drop_height(n: usize, head: bool) -> f64 { n.max(head as usize) as f64 * PICK + 12.0 + if head { HEAD } else { 0.0 } }
+/// Which row a point is on.
+pub fn drop_row(y: f64, n: usize, head: bool) -> Option<usize> {
+    let y = y - 6.0 - if head { HEAD } else { 0.0 };
+    (y >= 0.0).then_some((y / PICK) as usize).filter(|i| *i < n)
+}
+/// `head`: a line above the rows, for the list of open tabs. `more`: rows above and below what is shown.
+pub fn drop(p: &dyn Paint, rows: &[Row], picked: Option<usize>, w: f64, over: At, head: Option<&str>, more: (bool, bool)) -> Vec<Spot> {
+    let h = drop_height(rows.len(), head.is_some());
+    sheet(p, r(0.0, 0.0, w, h));
+    let mut hits = vec![];
+    let mut y = 6.0;
+    if let Some(t) = head {
+        p.text(t, r(14.0, 6.0, w - 28.0, HEAD - 4.0), 12.0, Regular, GREY, Left);
+        y += HEAD;
+        if rows.is_empty() { p.text("No results", r(14.0, y, w - 28.0, PICK), 13.0, Regular, GREY, Left) }
     }
+    // Group colors keep a column of their own at the edge.
+    let dots = rows.iter().any(|q| q.dot.is_some());
+    for (i, q) in rows.iter().enumerate() {
+        let at = r(6.0, y + i as f64 * PICK, w - 12.0, PICK);
+        let sel = picked == Some(i);
+        if sel { p.fill(at, 6.0, white(0.12)) } else { p.fill(at, 6.0, white(0.045 * glow(over, &at))) }
+        let pic = r(13.0, at.y + (PICK - 16.0) / 2.0, 16.0, 16.0);
+        if let Some(ic) = &q.icon {
+            if ic.dark() { p.fill(pic.inset(-1.5), 5.0, white(0.93)) }
+            p.picture(ic, pic, 4.0);
+        } else if q.letter { p.letter(&q.title, pic) } else { p.sign(q.sign, r(11.0, at.y, 20.0, PICK), 15.0, if sel { INK } else { GREY }) }
+        if let Some(c) = q.mark { mark(p, pic, c) }
+        let mut right = w - 18.0;
+        // Under the mouse, a tab shows how to close it instead of where it is.
+        let closing = q.close && on(over, &at);
+        if q.close {
+            let x = r(w - 38.0, at.y + 5.0, 24.0, 24.0);
+            if closing {
+                if on(over, &x) { p.fill(x, 12.0, white(0.08)) }
+                p.sign("x", x, 13.0, if on(over, &x) { INK } else { GREY });
+            }
+            hits.push((x, i, "close"));
+        }
+        if closing { right = w - 46.0 } else {
+            if let Some(c) = q.dot { p.fill(r(right - 7.0, at.y + PICK / 2.0 - 3.5, 7.0, 7.0), 3.5, tone(c, 1.0)) }
+            if dots { right -= 18.0 }
+            let sw = p.width(&q.side, 13.0, Regular).min(w * 0.36);
+            p.text(&q.side, r(right - sw, at.y, sw + 2.0, PICK), 13.0, Regular, GREY, Left);
+            right -= sw + 14.0;
+        }
+        if q.loud { p.sign("sound", r(right - 18.0, at.y, 18.0, PICK), 14.0, SOFT); right -= 26.0 }
+        p.text(&q.title, r(39.5, at.y, right - 39.5, PICK), 13.0, if q.here { Medium } else { Regular }, if q.here || sel { INK } else { SOFT }, Left);
+    }
+    // A hint that the list goes on.
+    for (show, y, sign) in [(more.0, 6.0 + if head.is_some() { HEAD } else { 0.0 } - 12.0, "up"), (more.1, h - 13.0, "down")] { if show { p.sign(sign, r(0.0, y, w, 12.0), 11.0, GREY) } }
+    hits
 }
 
-pub const NOTE: (f64, f64) = (372.0, 118.0);
-fn note_buttons(p: &dyn Paint, names: &[&str]) -> Vec<R> {
+pub const NOTE: f64 = 380.0;
+pub fn note_height(sub: &str) -> f64 { 98.0 + 20.0 * sub.lines().count() as f64 }
+fn note_buttons(p: &dyn Paint, names: &[&str], y: f64) -> Vec<R> {
     let mut x = 18.0;
     names.iter().map(|n| {
         let w = p.width(n, 13.0, Medium) + 28.0;
         x += w + 8.0;
-        r(x - w - 8.0, 72.0, w, 30.0)
+        r(x - w - 8.0, y, w, 28.0)
     }).collect()
 }
-pub fn note(p: &dyn Paint, title: &str, sub: &str, names: &[&str], accent: Rgb) -> Vec<R> {
-    sheet(p, r(0.0, 0.0, NOTE.0, NOTE.1), 16.0);
-    p.text(title, r(18.0, 14.0, NOTE.0 - 36.0, 22.0), 14.0, Semibold, white(0.96), Left);
-    p.text(sub, r(18.0, 38.0, NOTE.0 - 36.0, 20.0), 13.0, Regular, white(0.62), Left);
-    let at = note_buttons(p, names);
-    for (i, (b, n)) in at.iter().zip(names).enumerate() {
-        p.fill(*b, 9.0, if i == 0 { tone(accent, 1.0) } else { white(0.09) });
-        p.text(n, *b, 13.0, Medium, white(0.97), Center);
-    }
-    at
+pub fn note(p: &dyn Paint, title: &str, sub: &str, names: &[&str], over: At) -> Vec<Spot> {
+    let h = note_height(sub);
+    sheet(p, r(0.0, 0.0, NOTE, h));
+    p.text(title, r(18.0, 14.0, NOTE - 36.0, 22.0), 13.5, Medium, INK, Left);
+    for (i, l) in sub.lines().enumerate() { p.text(l, r(18.0, 36.0 + 20.0 * i as f64, NOTE - 36.0, 20.0), 13.0, Regular, GREY, Left) }
+    note_buttons(p, names, h - 44.0).into_iter().zip(names).enumerate().map(|(i, (b, n))| {
+        let k = glow(over, &b);
+        if i == 0 { p.fill(b, 14.0, white(if k > 1.0 { 0.78 } else { 0.89 + 0.11 * k })); p.text(n, b, 13.0, Medium, NIGHT, Center) } else { pill(p, n, b, over) }
+        (b, i, "")
+    }).collect()
 }
 
-pub struct Song<'a> { pub title: &'a str, pub artist: &'a str, pub art: Option<&'a crate::plat::Icon>, pub playing: bool, pub muted: bool, pub next: bool, pub prev: bool }
-pub const PLAYER: (f64, f64) = (340.0, 150.0);
-/// The names match what the page script and the home screen use.
-pub fn player(p: &dyn Paint, s: &Song, accent: Rgb) -> Vec<(R, &'static str)> {
-    let (w, h) = PLAYER;
-    sheet(p, r(0.0, 0.0, w, h), 18.0);
-    let art = r(16.0, 16.0, 60.0, 60.0);
-    match s.art {
-        Some(i) => p.picture(i, art, 13.0),
-        None => { p.fill(art, 13.0, white(0.08)); p.sign("note", art, 26.0, white(0.7)) }
+/// The find field. The text box itself lies on top, from `FIND_TEXT`.
+pub const FIND: (f64, f64) = (412.0, 46.0);
+pub const FIND_TEXT: R = R { x: 42.0, y: 13.0, w: 190.0, h: 20.0 };
+/// `count`: which match this is and how many there are. None while nothing is typed.
+pub fn finder(p: &dyn Paint, count: Option<(usize, usize)>, over: At) -> Vec<Spot> {
+    let (w, h) = FIND;
+    sheet(p, r(0.0, 0.0, w, h));
+    p.sign("search", r(14.0, 0.0, 20.0, h), 15.0, GREY);
+    let any = count.is_some_and(|c| c.1 > 0);
+    if let Some((i, n)) = count {
+        let t = match n { 0 => "No results".into(), 1000.. => format!("{i} of 1000+"), _ => format!("{i} of {n}") };
+        p.text(&t, r(w - 206.0, 0.0, 92.0, h), 13.0, Regular, if n == 0 { AMBER } else { GREY }, Right);
     }
-    p.text(s.title, r(90.0, 22.0, w - 108.0, 24.0), 14.5, Semibold, white(0.97), Left);
-    p.text(s.artist, r(90.0, 46.0, w - 108.0, 20.0), 13.0, Regular, white(0.6), Left);
-    let mut hits = vec![(r(0.0, 0.0, w, 84.0), "show")];
-    let y = 92.0;
+    [("up", "back", 102.0, any), ("down", "next", 70.0, any), ("x", "close", 38.0, true)].into_iter().filter_map(|(sign, what, x, live)| {
+        let at = r(w - x, 8.0, 30.0, 30.0);
+        small_button(p, sign, at, over.filter(|_| live), if live { GREY } else { FAINT });
+        live.then_some((at, 0, what))
+    }).collect()
+}
+
+pub struct Song<'a> { pub title: &'a str, pub artist: &'a str, pub art: Option<&'a crate::plat::Icon>, pub playing: bool, pub muted: bool, pub next: bool, pub prev: bool, pub video: bool }
+pub const PLAYER: (f64, f64) = (328.0, 138.0);
+/// The names match what the page script and the home screen use.
+pub fn player(p: &dyn Paint, s: &Song, over: At) -> Vec<Spot> {
+    let (w, h) = PLAYER;
+    sheet(p, r(0.0, 0.0, w, h));
+    let art = r(16.0, 16.0, 56.0, 56.0);
+    match s.art {
+        Some(i) => p.picture(i, art, 4.0),
+        None => { p.fill(art, 4.0, white(0.06)); p.sign("note", art, 24.0, GREY) }
+    }
+    p.text(s.title, r(86.0, 20.0, w - 104.0, 24.0), 13.5, Medium, INK, Left);
+    p.text(s.artist, r(86.0, 43.0, w - 104.0, 20.0), 13.0, Regular, GREY, Left);
+    let mut hits = vec![(r(0.0, 0.0, w, 80.0), 0, "show")];
+    let y = 84.0;
     let main = r(w / 2.0 - 21.0, y, 42.0, 42.0);
-    p.fill(main, 21.0, tone(accent, 1.0));
-    p.sign(if s.playing { "pause" } else { "play" }, main, 20.0, white(1.0));
-    hits.push((main, "toggle"));
-    for (on, name, sign, x) in [(s.prev, "prev", "previous", w / 2.0 - 71.0), (s.next, "next", "next", w / 2.0 + 35.0), (true, "mute", if s.muted { "mute" } else { "sound" }, w - 54.0)] {
+    p.fill(main, 21.0, white(0.08 * glow(over, &main)));
+    p.sign(if s.playing { "pause" } else { "play" }, main, 24.0, INK);
+    hits.push((main, 0, "toggle"));
+    for (live, show, name, sign, x) in [(s.prev, true, "prev", "previous", w / 2.0 - 71.0), (s.next, true, "next", "next", w / 2.0 + 35.0), (true, true, "mute", if s.muted { "mute" } else { "sound" }, w - 43.0), (true, s.video, "pop", "pop", 7.0)] {
+        if !show { continue }
         let at = r(x, y + 3.0, 36.0, 36.0);
-        if name == "mute" { p.fill(at, 11.0, white(0.07)); }
-        p.sign(sign, at, 18.0, if name == "mute" && s.muted { (1.0, 0.45, 0.42, 1.0) } else { white(if on { 0.92 } else { 0.22 }) });
-        if on { hits.push((at, name)); }
+        let k = if live { glow(over, &at) } else { 0.0 };
+        p.fill(at.mid(32.0, 32.0), 16.0, white(0.07 * k));
+        p.sign(sign, at, 18.0, if name == "mute" && s.muted { RED } else if !live { FAINT } else { blend(GREY, INK, k) });
+        if live { hits.push((at, 0, name)) }
     }
     hits
 }
 
-pub fn locked(p: &dyn Paint, w: f64, h: f64, accent: Rgb, how: &str) {
-    p.fill(r(0.0, 0.0, w, h), 0.0, (0.02, 0.022, 0.028, 1.0));
-    let m = h / 2.0;
-    p.sign("lock", r(0.0, m - 78.0, w, 60.0), 46.0, tone(accent, 1.0));
-    p.text("This window is locked", r(0.0, m + 2.0, w, 28.0), 19.0, Semibold, white(0.96), Center);
-    p.text(how, r(0.0, m + 32.0, w, 22.0), 13.5, Regular, white(0.6), Center);
+// ── the site panel ──
+
+/// What a page is up to, and how much Hush holds back on it.
+pub struct Site<'a> {
+    pub host: &'a str,
+    /// Which profile, and how it is connected.
+    pub line: &'a str,
+    pub stopped: u32,
+    /// The companies on screen, how many there are in all, and whether all of them are asked for.
+    pub parties: &'a [Party],
+    pub all: usize,
+    pub open: bool,
+    /// Ads and trackers are blocked here, from 0 to 1 while the switch slides. None: they are allowed everywhere, in Settings.
+    pub shield: Option<f64>,
+    /// How far "Fix this page" went, and whether it can go further.
+    pub fix: u8,
+    pub further: bool,
+}
+pub const SITE: f64 = 344.0;
+/// This many companies show before you ask for the rest.
+pub const FEW: usize = 5;
+pub const PARTY: f64 = 26.0;
+pub fn site_height(s: &Site) -> f64 { 96.0 + s.parties.len().max(1) as f64 * PARTY + if s.all > FEW { PARTY } else { 0.0 } + 14.0 + 38.0 + 38.0 + 10.0 }
+fn small_pill(p: &dyn Paint, name: &str, right: f64, y: f64, over: At) -> R {
+    let w = p.width(name, 13.0, Medium) + 28.0;
+    let b = r(right - w, y + 5.0, w, 28.0);
+    pill(p, name, b, over);
+    b
+}
+fn pill(p: &dyn Paint, name: &str, b: R, over: At) {
+    p.fill(b, 14.0, white(0.08 + 0.05 * glow(over, &b)));
+    p.text(name, b, 13.0, Medium, INK, Center);
+}
+/// The same switch as in Settings. `at` is its row; it sits at the right end, 10 points in. `is`: 0 off, 1 on, and in between while it slides.
+fn switch(p: &dyn Paint, at: R, is: f64, accent: Rgb, over: At) {
+    let s = r(at.x + at.w - 40.0, at.y + (at.h - 18.0) / 2.0, 30.0, 18.0);
+    let k = glow(over, &at);
+    let off = if k > 0.0 { (0.263, 0.271, 0.294, 1.0) } else { (0.212, 0.22, 0.239, 1.0) };
+    p.fill(s, 9.0, blend(off, tone(accent, if k > 0.0 { 0.9 } else { 1.0 }), is));
+    // The knob gets a little wider while you hold it.
+    let wide = if k > 1.0 { 17.0 } else { 14.0 };
+    p.fill(r(s.x + 2.0 + (26.0 - wide) * is, s.y + 2.0, wide, 14.0), 7.0, white(1.0));
+}
+pub fn site(p: &dyn Paint, s: &Site, accent: Rgb, over: At) -> Vec<Spot> {
+    const X: f64 = 18.0;
+    let (w, h) = (SITE, site_height(s));
+    let wide = w - X * 2.0;
+    sheet(p, r(0.0, 0.0, w, h));
+    let mut hits = vec![];
+    p.text(s.host, r(X, 14.0, wide, 22.0), 13.5, Medium, INK, Left);
+    p.text(s.line, r(X, 36.0, wide, 20.0), 13.0, Regular, GREY, Left);
+    p.text(&match s.stopped { 0 => "Nothing stopped".into(), 1 => "1 request stopped".into(), n => format!("{n} requests stopped") }, r(X, 70.0, wide, 22.0), 13.0, Medium, INK, Left);
+    let mut y = 94.0;
+    if s.parties.is_empty() { p.text("No other companies on this page", r(X, y, wide, PARTY), 13.0, Regular, GREY, Left); y += PARTY }
+    for q in s.parties {
+        let side = match (q.stopped, q.count) { (0, 1) => "1 request".into(), (0, n) => format!("{n} requests"), (a, b) if a == b => format!("{a} stopped"), (a, b) => format!("{a} of {b} stopped") };
+        let sw = p.width(&side, 13.0, Regular);
+        p.text(&q.name, r(X, y, wide - sw - 14.0, PARTY), 13.0, Regular, SOFT, Left);
+        p.text(&side, r(w - X - sw, y, sw + 2.0, PARTY), 13.0, Regular, GREY, Left);
+        y += PARTY;
+    }
+    if s.all > FEW {
+        let at = r(8.0, y, w - 16.0, PARTY);
+        p.text(&if s.open { "Show fewer".into() } else { format!("Show all {}", s.all) }, r(X, y, wide, PARTY), 13.0, Regular, if on(over, &at) { INK } else { GREY }, Left);
+        hits.push((at, 0, "all"));
+        y += PARTY;
+    }
+    y += 16.0;
+    let row = r(8.0, y, w - 16.0, 38.0);
+    p.text("Block ads and trackers", r(X, y, wide, 38.0), 13.0, Regular, INK, Left);
+    match s.shield {
+        Some(is) => { switch(p, row, is, accent, over); hits.push((row, 0, "shield")) }
+        None => hits.push((small_pill(p, "Turned off in Settings", w - X, y, over), 0, "settings")),
+    }
+    y += 38.0;
+    // After a fix the same row says how things stand, and offers the way back.
+    p.text(match s.fix { 0 => "Page not working?", _ if s.further => "Still not working?", _ => "Protection is off here" }, r(X, y, wide, 38.0), 13.0, Regular, INK, Left);
+    let mut right = w - X;
+    if s.fix == 0 || s.further {
+        let b = small_pill(p, if s.fix == 0 { "Fix this page" } else { "Try more" }, right, y, over);
+        hits.push((b, 0, "fix"));
+        right = b.x - 8.0;
+    }
+    if s.fix > 0 { hits.push((small_pill(p, "Undo", right, y, over), 0, "undo")) }
+    hits
+}
+
+// ── the ball of dots ──
+
+/// How far the dots have come. It always follows something real: a connection, or a page on its way.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Gather { Apart, Coming, Whole }
+struct Dot { x: f64, y: f64, z: f64, late: f64, own: f64, f: Cell<f64> }
+/// Evenly spread dots that drift apart, gather into a ball, and turn. `ball.js` is the same thing for pages.
+pub struct Ball { dots: Vec<Dot>, turn: Cell<f64>, time: Cell<f64>, last: Cell<Option<Instant>>, since: Cell<Option<Instant>>, born: Instant }
+/// Nearly whole: as far as they get until the connection really is up.
+const HOLD: f64 = 0.74;
+impl Ball {
+    /// Fewer dots for a smaller ball. `f`: where they start, 0 apart and 1 together.
+    pub fn new(radius: f64, f: f64) -> Ball {
+        let n = (460.0 * (radius / 104.0).powf(1.4)).clamp(36.0, 460.0).round();
+        let mut seed = 7_u64;
+        let mut rnd = || { seed = seed * 16807 % 2_147_483_647; seed as f64 / 2_147_483_647.0 };
+        let dots = (0..n as usize).map(|i| {
+            let y = 1.0 - 2.0 * (i as f64 + 0.5) / n;
+            let (r, a) = ((1.0 - y * y).sqrt(), i as f64 * 2.399963);
+            Dot { x: r * a.cos(), y, z: r * a.sin(), late: rnd(), own: rnd() * std::f64::consts::TAU, f: Cell::new(f) }
+        }).collect();
+        Ball { dots, turn: Cell::new(0.0), time: Cell::new(0.0), last: Cell::new(None), since: Cell::new(None), born: Instant::now() }
+    }
+    /// Draws it around a point, moved on by the time since the last drawing. `calm`: no movement at all.
+    pub fn paint(&self, p: &dyn Paint, x: f64, y: f64, radius: f64, how: Gather, calm: bool) {
+        let now = Instant::now();
+        let dt = self.last.replace(Some(now)).map_or(0.0, |l| (now - l).as_secs_f64().min(0.1));
+        if how != Gather::Coming { self.since.set(None) } else if self.since.get().is_none() { self.since.set(Some(now)) }
+        let gone = self.since.get().map_or(0.0, |s| (now - s).as_secs_f64());
+        if !calm {
+            self.time.set(self.time.get() + dt);
+            self.turn.set(self.turn.get() + dt * if how == Gather::Coming { 0.62 } else { 0.12 });
+        }
+        let near = if calm { 1.0 } else { 1.0 - 0.92_f64.powf(dt * 60.0) };
+        // Never there from one moment to the next.
+        let shown = if calm { 1.0 } else { ((now - self.born).as_secs_f64() / 0.35).min(1.0) };
+        let (sin, cos) = self.turn.get().sin_cos();
+        let size = (radius / 104.0).sqrt().max(0.4);
+        for d in &self.dots {
+            let aim = match how { Gather::Apart => 0.0, Gather::Whole => 1.0, Gather::Coming if calm => HOLD, Gather::Coming => HOLD * ((gone / 2.9 - d.late * 0.45) / 0.55).clamp(0.0, 1.0) };
+            let f = d.f.get() + (aim - d.f.get()) * near;
+            d.f.set(f);
+            let e = f * f * (3.0 - 2.0 * f);
+            let m = 1.0 + (1.0 - e) * (0.12 + d.late * 0.62) + (1.0 - e) * 0.05 * (self.time.get() + d.own).sin();
+            let (a, b) = (d.x * cos + d.z * sin, d.z * cos - d.x * sin);
+            let (up, z) = (d.y * 0.94 - b * 0.34, d.y * 0.34 + b * 0.94);
+            let depth = (z + 1.7) / 2.7;
+            let dot = (1.0 + depth * 1.5) * size;
+            p.fill(r(x + a * m * radius - dot, y + up * m * radius - dot, dot * 2.0, dot * 2.0), dot, white(((0.2 + e * 0.62) * (0.18 + depth * depth * 1.05)).min(1.0) * shown));
+        }
+    }
+}
+
+/// In the middle of a tab whose page takes long. `says`: what it is waiting for, when that isn't the site.
+pub fn slow(p: &dyn Paint, ball: &Ball, at: R, says: Option<&str>, calm: bool) {
+    let b = slow_box(at);
+    ball.paint(p, b.x + b.w / 2.0, b.y + 110.0, SLOW, Gather::Coming, calm);
+    if let Some(s) = says { p.text(s, r(b.x, b.y + 214.0, b.w, 24.0), 13.0, Regular, GREY, Center) }
+}
+/// How large that ball is, and all it covers with the words under it.
+pub const SLOW: f64 = 56.0;
+pub fn slow_box(at: R) -> R { r(at.x + at.w / 2.0 - 120.0, at.y + at.h * 0.46 - 110.0, 240.0, 240.0) }
+
+// ── the VPN panel ──
+
+pub const VPN: f64 = 280.0;
+const VPN_BALL: f64 = 62.0;
+const PLACE: f64 = 32.0;
+pub fn vpn_height(places: usize) -> f64 { 288.0 + places as f64 * PLACE + 10.0 }
+pub fn vpn_ball() -> Ball { Ball::new(VPN_BALL, 0.0) }
+/// `how`: how far the connection is. `says`: that in words.
+pub fn vpn(p: &dyn Paint, ball: &Ball, how: Gather, says: (&str, &str), places: &[(&str, &str)], picked: usize, over: At, calm: bool) -> Vec<Spot> {
+    sheet(p, r(0.0, 0.0, VPN, vpn_height(places.len())));
+    ball.paint(p, VPN / 2.0, 118.0, VPN_BALL, how, calm);
+    p.text(says.0, r(18.0, 222.0, VPN - 36.0, 22.0), 13.5, Medium, INK, Center);
+    p.text(says.1, r(18.0, 244.0, VPN - 36.0, 20.0), 13.0, Regular, GREY, Center);
+    let mut hits = vec![(r(VPN / 2.0 - 90.0, 28.0, 180.0, 180.0), 0, "ball")];
+    for (i, (_, name)) in places.iter().enumerate() {
+        let at = r(6.0, 282.0 + i as f64 * PLACE, VPN - 12.0, PLACE);
+        if i == picked { p.fill(at, 6.0, white(0.09)) } else { p.fill(at, 6.0, white(0.045 * glow(over, &at))) }
+        p.text(name, at, 13.0, Regular, if i == picked { INK } else { SOFT }, Center);
+        hits.push((at, i, "place"));
+    }
+    hits
+}
+
+// ── downloads ──
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum State { Running, Done, Stopped, Failed, Gone }
+pub struct File { pub name: String, pub line: String, pub part: f64, pub state: State }
+pub const SHELF: f64 = 384.0;
+const FILE: f64 = 52.0;
+pub fn shelf_height(n: usize) -> f64 { if n == 0 { 112.0 } else { 50.0 + n as f64 * FILE + 46.0 } }
+pub fn shelf(p: &dyn Paint, files: &[File], accent: Rgb, over: At) -> Vec<Spot> {
+    let (w, h) = (SHELF, shelf_height(files.len()));
+    sheet(p, r(0.0, 0.0, w, h));
+    let mut hits = vec![];
+    p.text("Downloads", r(18.0, 8.0, 200.0, 38.0), 13.5, Medium, INK, Left);
+    if files.iter().any(|f| f.state != State::Running) {
+        let at = r(w - 70.0, 13.0, 56.0, 28.0);
+        p.text("Clear", r(at.x, at.y, at.w - 4.0, at.h), 13.0, Regular, if on(over, &at) { INK } else { GREY }, Right);
+        hits.push((at, 0, "clear"));
+    }
+    if files.is_empty() { p.text("No downloads yet", r(18.0, 38.0, w - 36.0, 22.0), 13.0, Regular, GREY, Left) }
+    for (i, f) in files.iter().enumerate() {
+        let at = r(8.0, 50.0 + i as f64 * FILE, w - 16.0, FILE);
+        let done = f.state == State::Done;
+        if done { p.fill(at, 6.0, white(0.045 * glow(over, &at))) }
+        if done { hits.push((at, i, "open")) }
+        let ext = f.name.rsplit_once('.').map(|e| e.1.to_uppercase()).filter(|e| e.len() < 5);
+        match ext { Some(e) => p.text(&e, r(18.0, at.y, 40.0, FILE), 12.0, Regular, GREY, Left), None => p.sign("file", r(16.0, at.y, 20.0, FILE), 17.0, GREY) }
+        let keys: &[(&str, &'static str)] = match f.state { State::Running => &[("x", "stop")], State::Done => &[("folder", "show")], State::Stopped | State::Failed => &[("x", "drop"), ("reload", "retry")], State::Gone => &[("x", "drop")] };
+        let mut right = w - 10.0;
+        for (sign, what) in keys {
+            let b = r(right - 32.0, at.y + 10.0, 32.0, 32.0);
+            small_button(p, sign, b, over, GREY);
+            hits.push((b, i, what));
+            right -= 34.0;
+        }
+        let tw = right - 62.0 - 6.0;
+        let run = f.state == State::Running;
+        p.text(&f.name, r(62.0, at.y + if run { 4.0 } else { 7.0 }, tw, 20.0), 13.0, Medium, if f.state == State::Gone { GREY } else { INK }, Left);
+        p.text(&f.line, r(62.0, at.y + if run { 22.0 } else { 26.0 }, tw, 18.0), 12.0, Regular, if f.state == State::Failed { AMBER } else { GREY }, Left);
+        if run {
+            let b = r(62.0, at.y + 44.0, tw, 2.0);
+            p.fill(b, 1.0, white(0.1));
+            p.fill(r(b.x, b.y, (b.w * f.part.clamp(0.0, 1.0)).max(2.0), b.h), 1.0, tone(accent, 1.0));
+        }
+    }
+    let all = r(8.0, h - 42.0, w - 16.0, 34.0);
+    p.text("Show all downloads", r(18.0, all.y, all.w, all.h), 13.0, Regular, if on(over, &all) { INK } else { GREY }, Left);
+    hits.push((all, 0, "all"));
+    hits
+}
+/// What kind of file it is, by its ending.
+pub fn file_kind(name: &str) -> &'static str {
+    let ext = name.rsplit_once('.').map_or(String::new(), |e| e.1.to_lowercase());
+    match ext.as_str() {
+        "zip" | "rar" | "7z" | "gz" | "tar" | "xz" | "bz2" => "Archive",
+        "dmg" | "pkg" | "exe" | "msi" | "app" | "iso" | "deb" => "App",
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "heic" | "avif" | "tiff" => "Picture",
+        "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" => "Video",
+        "mp3" | "wav" | "flac" | "aac" | "m4a" | "ogg" | "aiff" | "aif" | "mid" => "Sound",
+        "pdf" => "PDF",
+        "doc" | "docx" | "txt" | "md" | "rtf" | "pages" | "xls" | "xlsx" | "csv" | "numbers" | "ppt" | "pptx" | "key" => "Document",
+        _ => "File",
+    }
+}
+/// "12.4 MB"
+pub fn bytes(n: f64) -> String {
+    match n {
+        n if n >= 1e9 => format!("{:.2} GB", n / 1e9),
+        n if n >= 1e8 => format!("{:.0} MB", n / 1e6),
+        n if n >= 1e6 => format!("{:.1} MB", n / 1e6),
+        n if n >= 1e3 => format!("{:.0} KB", n / 1e3),
+        n => format!("{n:.0} bytes"),
+    }
+}
+/// "20 s left"
+pub fn left(secs: f64) -> String {
+    match secs {
+        s if s < 60.0 => format!("{:.0} s left", s.max(1.0).ceil()),
+        s if s < 3600.0 => format!("{:.0} min left", (s / 60.0).ceil()),
+        s => format!("{:.0} h {:.0} min left", (s / 3600.0).floor(), (s % 3600.0 / 60.0).floor()),
+    }
+}
+
+/// Which profile a tab is in: a short line under its icon. Groups have dots, so the two can't be mixed up.
+fn mark(p: &dyn Paint, pic: R, c: Rgb) { p.fill(r(pic.x + pic.w / 2.0 - 5.0, pic.y + pic.h + 2.0, 10.0, 2.0), 1.0, tone(c, 1.0)) }
+
+/// The line between two pages, or between a page and its tools.
+pub fn grip(p: &dyn Paint, at: R, hot: bool) {
+    let c = white(if hot { 0.5 } else { 0.2 });
+    if at.w > at.h { p.fill(at.mid(32.0, 2.0), 1.0, c) } else { p.fill(at.mid(2.0, 32.0), 1.0, c) }
+}
+
+/// Laid out like the page a private window opens with.
+pub fn locked(p: &dyn Paint, w: f64, h: f64, how: &str) {
+    p.fill(r(0.0, 0.0, w, h), 0.0, NIGHT);
+    let size = (w * 0.034).clamp(28.0, 40.0);
+    let y = BAR + (h - BAR) * 0.45 - size;
+    p.text("Locked", r(24.0, y, w - 48.0, size * 1.3), size, Semibold, INK, Center);
+    p.text(how, r(24.0, y + size * 1.3 + 8.0, w - 48.0, 24.0), 15.0, Regular, GREY, Center);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Draws nothing, but measures text like a real brush would.
+    struct Blank;
+    impl Paint for Blank {
+        fn fill(&self, _: R, _: f64, _: C) {}
+        fn line(&self, _: R, _: f64, _: f64, _: C) {}
+        fn fade(&self, _: R, _: C, _: C, _: bool) {}
+        fn clip(&self, _: R) {}
+        fn unclip(&self) {}
+        fn dim(&self, _a: f64) {}
+        fn text(&self, _: &str, _: R, _: f64, _: Weight, _: C, _: Align) {}
+        fn width(&self, s: &str, size: f64, _: Weight) -> f64 { s.chars().count() as f64 * size * 0.55 }
+        fn shape(&self, _: &[Op], _: Option<f64>, _: C) {}
+        fn picture(&self, _: &crate::plat::Icon, _: R, _: f64) {}
+    }
+    fn look(n: u32, pins: u32, active: u32) -> BarLook {
+        let tabs = (1..=n).map(|id| TabLook { id, name: format!("Tab {id}"), group: None, icon: None, home: false, asleep: false, loud: false, muted: false, pinned: id <= pins, profile: None }).collect();
+        BarLook { tabs, active, start: 88.0, web: true, ..Default::default() }
+    }
+    fn spot(hits: &[(R, Hit)], h: Hit) -> R { hits.iter().find(|x| x.1 == h).unwrap_or_else(|| panic!("{h:?}")).0 }
     #[test]
-    fn every_icon_has_a_shape_inside_its_grid() {
-        for n in ["back", "forward", "reload", "x", "plus", "star", "starred", "split", "menu", "shield", "shield-off", "key", "sound", "mute", "clock", "go", "search", "download", "note", "play", "pause", "next", "previous", "lock", "hush", "minimize", "maximize", "restore", "alert"] {
-            let i = icon(n);
-            assert!(!i.is_empty(), "{n}");
-            for o in i.iter().flat_map(|p| &p.1) {
-                let xs: &[f64] = match o { Op::Move(x, y) | Op::Line(x, y) => &[*x, *y], Op::Curve(c) => c, Op::Close => &[] };
-                assert!(xs.iter().all(|v| (0.0..=20.0).contains(v)), "{n} {o:?}");
+    fn tabs_scroll_instead_of_shrinking_away() {
+        let m = Motion::default();
+        m.still.set(true);
+        let l = look(40, 2, 40);
+        m.reveal.set(true);
+        let hits = bar(&Blank, &l, 1200.0, None, &m);
+        assert!(m.width.get() >= 112.0 && m.most.get() > 2000.0);
+        // The active tab came into view, whole, and left of the plus button.
+        let t = spot(&hits, Hit::Tab(40));
+        assert!(t.w >= 112.0 && t.x + t.w <= spot(&hits, Hit::New).x, "{t:?}");
+        // Pinned ones stay where they are and don't scroll.
+        assert_eq!(spot(&hits, Hit::Tab(1)).x, 88.0);
+        assert_eq!(spot(&hits, Hit::Tab(1)).w, 38.0);
+        // What is scrolled out of sight can't be clicked.
+        assert_eq!(spot(&hits, Hit::Tab(3)).w, 0.0);
+        m.slide(-1e9);
+        assert_eq!(m.scroll.get(), 0.0);
+        let hits = bar(&Blank, &l, 1200.0, None, &m);
+        assert!(spot(&hits, Hit::Tab(3)).w >= 112.0 && spot(&hits, Hit::Tab(40)).w == 0.0);
+    }
+    #[test]
+    fn closing_tabs_keeps_the_next_close_button_under_the_mouse() {
+        let m = Motion::default();
+        m.still.set(true);
+        bar(&Blank, &look(8, 0, 1), 1200.0, None, &m);
+        let w = m.width.get();
+        m.hold.set(Some(w));
+        bar(&Blank, &look(5, 0, 1), 1200.0, None, &m);
+        assert_eq!(m.width.get(), w);
+        m.hold.set(None);
+        bar(&Blank, &look(5, 0, 1), 1200.0, None, &m);
+        assert!(m.width.get() > w);
+    }
+    #[test]
+    fn the_bar_fits_every_window_width() {
+        for full in [600.0, 760.0, 900.0, 1280.0, 2560.0] {
+            for caption in [false, true] {
+                let m = Motion::default();
+                m.still.set(true);
+                let l = BarLook { music: Some(true), download: Some(0.5), vpn: Some(true), tor: Some("Connecting to Tor"), login: true, reader: Some(false), video: true, caption, start: if caption { 12.0 } else { 88.0 }, ..look(12, 1, 3) };
+                let hits = bar(&Blank, &l, full, None, &m);
+                let (a, t) = (address_box(&l, full), address_text(&l, full));
+                assert!(a.x >= spot(&hits, Hit::Reload).x + 32.0 && a.x + a.w <= spot(&hits, Hit::Vpn).x, "{full}");
+                assert!(t.w > 60.0 && t.x > a.x && t.x + t.w < a.x + a.w, "{full} {t:?}");
+                assert!(spot(&hits, Hit::New).x + 30.0 <= spot(&hits, Hit::Tabs).x + 0.01, "{full}");
+                for (r, h) in &hits { assert!(r.x >= 0.0 && r.x + r.w <= full + 0.01, "{full} {h:?} {r:?}") }
             }
         }
+    }
+    #[test]
+    fn sizes_and_times_read_well() {
+        assert_eq!([512.0, 12_400.0, 12_400_000.0, 480_000_000.0, 2_100_000_000.0].map(bytes), ["512 bytes", "12 KB", "12.4 MB", "480 MB", "2.10 GB"]);
+        assert_eq!([0.2, 20.0, 90.0, 4000.0].map(left), ["1 s left", "20 s left", "2 min left", "1 h 6 min left"]);
     }
 }

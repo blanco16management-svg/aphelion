@@ -3,14 +3,20 @@ mod draw;
 #[cfg(feature = "drive")]
 pub mod hands;
 mod shell;
+pub mod update;
 mod web;
 
 pub use draw::Icon;
 pub use shell::Shell;
 pub use web::{Saved, View};
 
+/// Whether this system has profiles, other connections, clean links, the signal, the guard for your own network,
+/// the site report and "Fix this page".
+#[allow(dead_code)]
+pub const PROFILES: bool = false;
+
 use crate::app::{self, MENUS, with};
-use crate::win::Win;
+use crate::win::{Key, Win};
 use crate::{block, pages};
 use adblock::Engine;
 use adblock::lists::{FilterSet, ParseOptions};
@@ -49,8 +55,6 @@ pub const POST_JS: &str = "((c,a,v)=>window.chrome?.webview?.postMessage({c,a,v:
 pub const NOTIFY_SHIM: bool = true;
 pub const VAULT: &str = "Windows' Credential Manager";
 pub const SHOW_FILE: &str = "Show in folder";
-/// Pages are windows of their own here and cover everything, so the divider needs room beside them.
-pub const SEAM: f64 = 6.0;
 const APP_ID: &str = if cfg!(feature = "drive") { "Hush.Test" } else { "Hush.Browser" };
 
 #[derive(Default)]
@@ -58,7 +62,8 @@ pub struct State {
     engine: RefCell<Option<Engine>>,
     /// Blocked since the counter was last saved.
     blocked: Cell<i64>,
-    downloads: RefCell<HashMap<u32, ICoreWebView2DownloadOperation>>,
+    /// Running ones and ones that can go on. Each keeps its page, because the engine may stop with it.
+    downloads: RefCell<HashMap<u32, (ICoreWebView2DownloadOperation, View)>>,
     /// Recent notifications. Clicking one only works while it is kept.
     toasts: RefCell<Vec<ToastNotification>>,
 }
@@ -112,14 +117,32 @@ fn open(url: Option<String>) {
 type Fetched = Box<dyn FnOnce(Option<Vec<u8>>)>;
 thread_local!(static FETCHES: RefCell<HashMap<u32, Fetched>> = RefCell::default());
 /// Downloads a small file without cookies. None unless it worked.
-pub fn fetch(url: &str, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+pub fn fetch(url: &str, done: impl FnOnce(Option<Vec<u8>>) + 'static) { fetch_in(0, url, done) }
+pub fn fetch_in(profile: u32, url: &str, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+    if shut(profile).is_some() { return done(None) }
     let (id, url) = (app::next_id(), url.to_string());
     FETCHES.with(|f| f.borrow_mut().insert(id, Box::new(done)));
     std::thread::spawn(move || {
-        let a: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(40))).user_agent("Mozilla/5.0").build().into();
-        let data = a.get(&url).call().ok().filter(|r| r.status() == 200).and_then(|mut r| r.body_mut().with_config().limit(30_000_000).read_to_vec().ok());
+        let a: ureq::Agent = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(20))).timeout_recv_response(Some(Duration::from_secs(40))).timeout_recv_body(Some(Duration::from_secs(900))).user_agent("Mozilla/5.0").build().into();
+        let data = a.get(&url).call().ok().filter(|r| r.status() == 200).and_then(|mut r| r.body_mut().with_config().limit(80_000_000).read_to_vec().ok());
         on_main(move || if let Some(f) = FETCHES.with(|f| f.borrow_mut().remove(&id)) { f(data) });
     });
+}
+/// Slow work beside the main thread, and its answer back on it.
+pub fn beside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(T) + 'static) {
+    thread_local!(static WAITING: RefCell<HashMap<u32, Box<dyn std::any::Any>>> = RefCell::default());
+    type Done<T> = Box<dyn FnOnce(T)>;
+    let id = app::next_id();
+    WAITING.with(|w| w.borrow_mut().insert(id, Box::new(Box::new(done) as Done<T>)));
+    std::thread::spawn(move || {
+        let got = work();
+        on_main(move || if let Some(f) = WAITING.with(|w| w.borrow_mut().remove(&id)).and_then(|f| f.downcast::<Done<T>>().ok()) { f(got) });
+    });
+}
+pub fn quit() {
+    app::save();
+    with(|a| a.quitting.set(true));
+    no_windows();
 }
 pub fn copy(t: &str) {
     let t: Vec<u16> = t.encode_utf16().chain([0]).collect();
@@ -144,6 +167,8 @@ pub fn reveal(path: &str) {
         if !p.is_null() { let _ = SHOpenFolderAndSelectItems(p, None, 0); ILFree(Some(p)) }
     }
 }
+/// Files from the web carry Windows' own mark, so it still warns about programs.
+pub fn open_file(path: &str) { open_outside(path) }
 fn open_outside(url: &str) { unsafe { ShellExecuteW(None, w!("open"), &hstr(url), None, None, SW_SHOWNORMAL); } }
 
 thread_local!(static LAST: Cell<isize> = const { Cell::new(0) });
@@ -167,6 +192,17 @@ fn revive(w: &Rc<Win>, v: &View) {
     SHARED.with(|s| s.take());
     for w in app::windows().into_iter().filter(|w| !w.private) { *w.shell.env.borrow_mut() = shared_env(); w.reopen() }
 }
+/// Profiles and other connections don't work on Windows yet, so websites don't open there.
+fn shut(profile: u32) -> Option<&'static str> {
+    let p = crate::profile::get(profile);
+    if p.id != 0 { return Some("Profiles don’t work on Windows yet. Open this page in Everyday.") }
+    (p.route != crate::profile::Route::Normal).then_some("This connection doesn’t work on Windows yet, so Hush didn’t open the page.")
+}
+pub fn route_changed(_id: u32) {}
+/// Websites never opened in it, so it left nothing behind.
+#[allow(dead_code)]
+pub fn drop_profile(_p: &crate::profile::Profile) {}
+/// Cookies and everything else websites kept.
 pub fn wipe(w: &Rc<Win>) { if let Some(v) = w.web() { v.wipe() } }
 
 /// A private window's folder, once its engine has let go of it.
@@ -247,9 +283,41 @@ fn ask_unlock(w: &Rc<Win>) {
 
 // ── downloads ──
 
-fn keep_download(id: u32, op: ICoreWebView2DownloadOperation) { with(|a| a.plat.downloads.borrow_mut().insert(id, op)); }
-fn forget_download(id: u32) { with(|a| a.plat.downloads.borrow_mut().remove(&id)); }
-fn downloading() -> bool { with(|a| !a.plat.downloads.borrow().is_empty()) }
+fn keep_download(id: u32, op: ICoreWebView2DownloadOperation, v: View) { with(|a| a.plat.downloads.borrow_mut().insert(id, (op, v))); }
+fn forget_download(id: u32) {
+    let old = with(|a| a.plat.downloads.borrow_mut().remove(&id));
+    if let Some((_, v)) = old { if !loads(&v) { v.let_go() } }
+}
+/// A page that was closed stays until what it was downloading is done.
+fn loads(v: &View) -> bool { with(|a| a.plat.downloads.borrow().values().any(|d| d.1.same(v))) }
+fn operation(id: u32) -> Option<ICoreWebView2DownloadOperation> { with(|a| a.plat.downloads.borrow().get(&id).map(|d| d.0.clone())) }
+fn downloading() -> bool { with(|a| a.downloads.borrow().iter().any(|d| d.state == crate::ui::State::Running)) }
+/// Pausing keeps what is already here, so it can go on later.
+pub fn stop_download(id: u32) {
+    match operation(id) {
+        Some(o) => unsafe { if o.Pause().is_err() { let _ = o.Cancel(); } },
+        None => app::download_ended(None, id, app::End::Stopped),
+    }
+}
+pub fn resume_download(_w: &Rc<Win>, id: u32) -> bool {
+    let Some(o) = operation(id) else { return false };
+    let mut can = windows::core::BOOL(0);
+    if unsafe { o.CanResume(&mut can).is_ok() && can.as_bool() && o.Resume().is_ok() } { return true }
+    drop_download(id);
+    false
+}
+/// Taken off the list: the half file goes as well.
+pub fn drop_download(id: u32) {
+    if let Some(o) = operation(id) { unsafe { let _ = o.Cancel(); } }
+    forget_download(id);
+}
+fn stop_downloads_of(h: HWND) {
+    let mine: Vec<u32> = with(|a| a.plat.downloads.borrow().iter().filter(|d| d.1.1.belongs(h)).map(|d| *d.0).collect());
+    for id in mine { drop_download(id); app::download_ended(None, id, app::End::Stopped) }
+}
+fn drop_all_downloads() { let all: Vec<u32> = with(|a| a.plat.downloads.borrow().keys().copied().collect()); for id in all { drop_download(id) } }
+/// A tab of its own, which closes again as soon as the download begins.
+pub fn download(w: &Rc<Win>, url: &str) { w.new_tab(url, false); }
 
 // ── notifications ──
 
@@ -320,16 +388,17 @@ fn load_rules() {
 // ── shortcuts ──
 
 /// Ones that Windows people expect in another place than on a Mac.
-const OWN_KEYS: &[(i32, &str)] = &[(20, "Alt+Left"), (21, "Alt+Right"), (22, "Ctrl+H"), (40, "Ctrl+Tab"), (41, "Ctrl+Shift+Tab"), (60, "Ctrl+,")];
+const OWN_KEYS: &[(i32, &str)] = &[(20, "Alt+Left"), (21, "Alt+Right"), (22, "Ctrl+H"), (24, "F9"), (40, "Ctrl+Tab"), (41, "Ctrl+Shift+Tab"), (60, "Ctrl+,")];
 fn shortcut_text(tag: i32) -> String {
     if let Some(k) = OWN_KEYS.iter().find(|k| k.0 == tag) { return k.1.into() }
-    MENUS.iter().flat_map(|m| m.1).find(|i| i.3 == tag).map(|i| format!("Ctrl+{}{}", if i.2 > 0 { "Shift+" } else { "" }, i.1.to_uppercase())).unwrap_or_default()
+    MENUS.iter().flat_map(|m| m.1).find(|i| i.3 == tag && !i.1.is_empty()).map(|i| format!("Ctrl+{}{}", if i.2 > 0 { "Shift+" } else { "" }, i.1.to_uppercase())).unwrap_or_default()
 }
 fn command_for(w: Option<&Rc<Win>>, k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt: bool) -> Option<i32> {
     Some(match k {
         VK_F12 => 70,
         VK_F5 | VK_BROWSER_REFRESH => 10,
         VK_F6 => 4,
+        VK_F9 => 24,
         VK_F3 => if w.is_none_or(|w| w.shell.finding().is_empty()) { 11 } else if shift { 13 } else { 12 },
         VK_BROWSER_BACK => 20,
         VK_BROWSER_FORWARD => 21,
@@ -344,6 +413,8 @@ fn command_for(w: Option<&Rc<Win>>, k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt
         VK_NEXT => 40,
         VK_PRIOR => 41,
         VK_H if !shift => 22,
+        // Loads the page again everywhere else on Windows. Reader has F9.
+        VK_R if shift => 10,
         VK_OEM_COMMA => 60,
         VK_OEM_PLUS | VK_ADD => 14,
         VK_OEM_MINUS | VK_SUBTRACT => 15,
@@ -365,6 +436,9 @@ fn pressed(w: Option<Rc<Win>>, key: u32, again: bool) -> bool {
             if n >= 3 { later(0.0, app::erase_private); return true }
         } else { w.shell.escapes.set((0, None)) }
     }
+    // Tab, the arrows, Return, Space, Esc and F6 work in an open panel, unless you are typing in the bar.
+    let key = match k { VK_TAB => Some(if down(VK_SHIFT) { Key::Back } else { Key::Next }), VK_DOWN => Some(Key::Down), VK_UP => Some(Key::Up), VK_RETURN | VK_SPACE => Some(Key::Go), VK_ESCAPE => Some(Key::Leave), VK_F6 => Some(Key::Into), _ => None };
+    if let (Some(key), false) = (key, down(VK_CONTROL) || down(VK_MENU)) { if w.as_ref().is_some_and(|w| !w.locked.get() && !w.shell.writing() && w.key(key)) { return true } }
     if k == VK_F11 {
         if !again { later(0.0, move || if let Some(w) = w.filter(|w| !w.locked.get()) { w.shell.fullscreen(!w.shell.is_full()) }) }
         return true;
@@ -443,6 +517,7 @@ pub fn main() {
     if let Some(u) = url { open(Some(u)) }
     later(1.0, || {
         look_for_hello();
+        std::thread::spawn(update::tidy);
         let me = format!(r"Software\Classes\AppUserModelId\{APP_ID}");
         reg(&me, "DisplayName", if cfg!(feature = "drive") { "Hush Test" } else { "Hush" });
         if let Some(i) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("hush.png"))).filter(|i| i.exists()) { reg(&me, "IconUri", &i.display().to_string()) }
@@ -458,11 +533,13 @@ pub fn main() {
         }
     }
     save_count();
+    drop_all_downloads();
     // Pages first, so the engine writes down its cookies and lets go of the private folders.
     for w in app::windows() { w.close_all() }
     unsafe { while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); } }
     SHARED.with(|s| s.take());
     erase(&private, 12);
+    crate::update::leaving();
     // Everything is saved. Unloading piece by piece would run the engine's code after it is gone.
     unsafe { let _ = TerminateProcess(GetCurrentProcess(), 0); }
 }

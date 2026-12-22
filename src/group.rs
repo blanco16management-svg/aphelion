@@ -19,8 +19,20 @@ const SITES: &[(&str, &[&str])] = &[
     ("Shopping", &["amazon.se", "amazon.com", "blocket.se", "tradera.com", "prisjakt.nu", "pricerunner.se", "webhallen.com", "inet.se", "zalando.se", "ikea.com", "elgiganten.se", "netonnet.se", "ebay.com", "thomann.de", "klarna.com"]),
     ("Mail & docs", &["mail.google.com", "docs.google.com", "drive.google.com", "calendar.google.com", "outlook.live.com", "outlook.office.com", "notion.so", "icloud.com", "sheets.google.com"]),
     ("News", &["svt.se", "aftonbladet.se", "expressen.se", "dn.se", "svd.se", "omni.se", "bbc.com", "theverge.com", "macrumors.com", "sr.se"]),
-    ("Money", &["skatteverket.se", "verksamt.se", "stripe.com", "avanza.se", "swedbank.se", "seb.se", "handelsbanken.se", "nordea.se", "polar.sh", "bolagsverket.se"]),
+    ("Money", &["skatteverket.se", "verksamt.se", "stripe.com", "polar.sh", "bolagsverket.se"]),
+    ("Money", BANKS),
 ];
+const BANKS: &[&str] = &["avanza.se", "swedbank.se", "seb.se", "handelsbanken.se", "nordea.se", "nordea.com", "danskebank.se", "danskebank.dk", "lansforsakringar.se", "skandia.se", "icabanken.se", "sbab.se", "nordnet.se", "dnb.no", "sparebank1.no", "op.fi", "revolut.com", "wise.com", "n26.com", "paypal.com",
+    "chase.com", "bankofamerica.com", "wellsfargo.com", "citi.com", "capitalone.com", "usbank.com", "hsbc.co.uk", "hsbc.com", "barclays.co.uk", "lloydsbank.com", "natwest.com", "santander.co.uk", "monzo.com", "ing.com", "ing.de", "ing.nl", "deutsche-bank.de", "commerzbank.de", "sparkasse.de", "dkb.de", "rabobank.nl", "abnamro.nl"];
+
+/// A kind of site many like to keep apart, and how Hush asks about that.
+pub struct Apart { pub name: &'static str, pub color: &'static str, pub ask: &'static str, pub make: &'static str, pub open: &'static str }
+const BANK: Apart = Apart { name: "Bank", color: "Green", ask: "Keep your bank separate?", make: "Create Bank profile", open: "Open in Bank" };
+const SHOP: Apart = Apart { name: "Shopping", color: "Orange", ask: "Keep shopping separate?", make: "Create Shopping profile", open: "Open in Shopping" };
+pub fn apart(host: &str) -> Option<&'static Apart> {
+    let shops = SITES.iter().find(|s| s.0 == "Shopping").map_or(&[][..], |s| s.1);
+    if BANKS.iter().any(|s| on_site(host, s)) { Some(&BANK) } else if shops.iter().any(|s| on_site(host, s)) { Some(&SHOP) } else { None }
+}
 
 const WORDS: &[(&str, &[&str])] = &[
     ("Music", &["logic pro", "mixing", "mastering", "beat", "beats", "vocal", "vocals", "chord", "chords", "synth", "bpm", "instrumental", "remix", "lyrics", "plugin", "vst", "reverb", "compressor", "808", "sample pack", "producer", "music production", "musik", "låt", "låttext", "ackord", "mixa", "trummor", "sång"]),
@@ -119,6 +131,12 @@ mod tests {
         ] {
             assert_eq!(c(host, title, &format!("https://{host}/"), None).as_deref(), want, "{host} {title}");
         }
+    }
+    #[test]
+    fn banks_and_shops_can_be_kept_apart() {
+        let kind = |h: &str| apart(h).map(|k| k.name);
+        assert_eq!([kind("internetbanken.swedbank.se"), kind("amazon.se"), kind("skatteverket.se"), kind("notswedbank.se")], [Some("Bank"), Some("Shopping"), None, None]);
+        assert_eq!(c("nordea.se", "", "https://nordea.se/", None).as_deref(), Some("Money"));
     }
     #[test]
     fn opener_and_learning() {

@@ -40,3 +40,29 @@ Root: HKCU; Subkey: "Software\Classes\AppUserModelId\Hush.Browser"; Flags: dontc
 Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: none; ValueName: "Hush"; Flags: dontcreatekey uninsdeletevalue
 [Run]
 Filename: "{app}\Hush.exe"; Description: "Open Hush"; Flags: nowait postinstall skipifsilent
+; Hush updates itself with this same installer, silently, and asks to be opened again when you chose to restart.
+Filename: "{app}\Hush.exe"; Flags: nowait; Check: OpenAgain
+[Code]
+function OpenAgain: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;
+// An update starts while Hush is still closing. Its file stays locked until it is really gone.
+function InitializeSetup: Boolean;
+var
+  F: TFileStream;
+  I: Integer;
+  App: String;
+begin
+  Result := True;
+  App := ExpandConstant('{localappdata}\Programs\Hush\Hush.exe');
+  if (ExpandConstant('{param:UPDATE|0}') = '1') and FileExists(App) then
+    for I := 1 to 150 do
+      try
+        F := TFileStream.Create(App, fmOpenReadWrite or fmShareExclusive);
+        F.Free;
+        Break;
+      except
+        Sleep(100);
+      end;
+end;

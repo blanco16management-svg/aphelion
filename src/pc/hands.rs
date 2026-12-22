@@ -10,13 +10,14 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::HSTRING;
 
-pub fn quit() { crate::app::save(); crate::app::with(|a| a.quitting.set(true)); super::no_windows() }
+pub fn quit() { super::quit() }
 pub fn id(w: &Win) -> String { format!("{:?} key {}", w.shell.hwnd.0, unsafe { GetForegroundWindow() } == w.shell.hwnd) }
 pub fn size(w: &Win, x: f64, y: f64) {
     let k = w.shell.scale();
     unsafe { let _ = SetWindowPos(w.shell.hwnd, None, 0, 0, (x * k) as i32, (y * k) as i32, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE); }
 }
-pub fn write(w: &Win, t: &str) { w.shell.write_for_test(t); w.typed() }
+pub fn write(w: &Win, t: &str) { w.shell.write_for_test(t, false); w.typed() }
+pub fn write_find(w: &Win, t: &str) { w.shell.write_for_test(t, true) }
 pub fn hardened() -> String { "-".into() }
 pub fn rules() -> usize { super::engine(|_| 1).unwrap_or(0) }
 

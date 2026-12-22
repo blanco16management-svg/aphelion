@@ -14,6 +14,7 @@ if [[ ! -f build/Hush.icns ]]; then
 fi
 cp "$bin" "$app/Contents/MacOS/hush"; cp app/Info.plist "$app/Contents/Info.plist"; cp build/Hush.icns "$app/Contents/Resources/"
 plutil -replace CFBundleIdentifier -string $id "$app/Contents/Info.plist"
-stamp=--timestamp; [[ "${1:-}" == test ]] && stamp=--timestamp=none
+stamp=--timestamp
+if [[ "${1:-}" == test ]]; then stamp=--timestamp=none; plutil -insert NSAppTransportSecurity.NSAllowsLocalNetworking -bool true "$app/Contents/Info.plist"; fi
 codesign --force $stamp --options runtime --entitlements app/hush.entitlements --sign "Developer ID Application" "$app"
 codesign --verify --strict "$app"; echo "$app"

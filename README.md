@@ -42,10 +42,10 @@ One tab too loud? Click its speaker, or press <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd
 
 Nothing is saved, and it all goes when the window does. Press <kbd>Esc</kbd> three times and it's gone right now. Lock it with Touch ID or Windows Hello.
 
-*Hide where I am* sends that window through the Tor network, which is built in. If Tor can't connect, pages wait. They never quietly fall back to your own connection.
+*Use Tor* sends that window through the Tor network, which is built in. If Tor can't connect, pages wait. They never quietly fall back to your own connection.
 
 </td>
-<td width="50%"><img src=".github/media/private.png" alt="A private window that says: This never happened."></td>
+<td width="50%"><img src=".github/media/private.png" alt="A private window with a search field and a switch for Tor"></td>
 </tr>
 <tr>
 <td width="50%"><img src=".github/media/dev.png" alt="Developer tools under a web page"></td>
@@ -63,19 +63,30 @@ Elements, console, network, sources, storage and a page report, made for Hush. P
 
 - **Ads and trackers are blocked** from the first second, with the EasyList and uBlock lists.
 - **Tabs sort themselves** into groups. The sorting happens on your computer and learns when you correct it.
+- **Many tabs stay readable.** They scroll instead of shrinking, the ones you always use can be pinned, and a list finds any of them by name.
+- **Profiles** (on the Mac for now). Keep your bank or your work apart from everything else, with logins of its own, in the same window. Tell Hush which sites belong there and they open in the right one by themselves. Each profile has its own connection: the normal one, one with encrypted lookups, or Tor.
+- **See what a page is up to** (on the Mac for now). The shield in the address shows which other companies it asked for, and how many requests were stopped.
+- **Fix this page** (on the Mac for now). When a site doesn't work, one click makes Hush step back there and load it again. It asks if that helped, and you can undo it.
+- **Links without the tracking codes** (on the Mac for now). Hush also asks before a site reaches your router or printer, and sends the Global Privacy Control signal, which asks sites not to sell or share your data. Some have to follow it, others may ignore it.
+- **Reader.** One click leaves only the article, in your size, on white, sepia or black.
+- **Videos pop out** into a small window that stays on top while you do something else.
 - **Split view** for two pages side by side.
 - **Old tabs sleep**, so forty of them don't slow you down.
-- **A home screen with a pulse.** The lights on the water move with your music.
+- **A home screen with a pulse.** Water, field, silk, orb or dots: all five move with your music.
 - **Logins** go in your Mac's keychain or Windows' Credential Manager, not in a file.
-- **Notifications, downloads, bookmarks, history**, and an import from Brave.
+- **Downloads you can follow**, stop and continue, right from the bar.
+- **Notifications, bookmarks, history**, all where you expect them.
+- **A short introduction** the first time, which can bring your bookmarks and history along from Chrome, Edge or Brave.
 
 ## What Hush knows about you
 
 Nothing, because there is nobody to tell. No account, no statistics, no server. These are the only things Hush fetches by itself:
 
 - new block lists, once a day, from the people who make them
+- a new version of Hush, once a day, from GitHub. It is checked before it goes in, and you can turn it off
 - icons and covers for sites you visit or save as favorites
 - the Tor network, when you ask for it
+- the addresses of sites from Quad9, Mullvad or Cloudflare, only for profiles with encrypted lookups
 
 On Windows, Microsoft's engine also checks sites against its list of dangerous ones. That is off in private windows.
 
@@ -116,4 +127,4 @@ There is no framework and no second browser inside.
 
 ## License
 
-[GPL-3.0](LICENSE). The block lists belong to [their makers](lists/README.md). Hush also stands on [Arti](https://gitlab.torproject.org/tpo/core/arti), [adblock-rust](https://github.com/brave/adblock-rust) and [SQLite](https://sqlite.org).
+[GPL-3.0](LICENSE). The block lists belong to [their makers](lists/README.md). The font is [Inter](https://rsms.me/inter/), under the [SIL Open Font License](fonts/OFL.txt). Hush also stands on [Arti](https://gitlab.torproject.org/tpo/core/arti), [adblock-rust](https://github.com/brave/adblock-rust) and [SQLite](https://sqlite.org).

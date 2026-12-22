@@ -1,9 +1,9 @@
 //! The Mac window around the pages: its bar, floating panels, menus and dialogs.
-use super::draw::{Brush, color, ns, rect};
+use super::draw::{Brush, attrs, color, ns, rect};
 use super::web::{Delegate, View, store_for};
 use crate::app::{self, Item};
-use crate::ui::{self, BAR, R, r};
-use crate::win::{Grip, Win};
+use crate::ui::{self, BAR, FIND_TEXT, R, Spot, r};
+use crate::win::{FLOATS, Float, Grip, Win};
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
@@ -27,11 +27,7 @@ pub struct Shell {
     pub delegate: Retained<Delegate>,
     pub data: RefCell<Retained<WKWebsiteDataStore>>,
     pub private: bool,
-    drop: Retained<Panel>,
-    note: Retained<Panel>,
-    player: Retained<Panel>,
-    find_box: Retained<Panel>,
-    outline: Option<Retained<Panel>>,
+    floats: [Floating; FLOATS.len()],
     cover: Retained<Panel>,
     grips: [Retained<GripView>; 2],
     pub escapes: Cell<(u8, f64)>,
@@ -56,50 +52,28 @@ impl Shell {
         root.setWantsLayer(true);
         let size = root.bounds().size;
         let wide = NSAutoresizingMaskOptions::ViewWidthSizable;
-        let glass = NSVisualEffectView::new(mtm);
-        glass.setMaterial(NSVisualEffectMaterial::HUDWindow);
-        glass.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-        glass.setState(NSVisualEffectState::Active);
-        glass.setFrame(rect(0.0, size.height - BAR, size.width, BAR));
-        glass.setAutoresizingMask(wide | NSAutoresizingMaskOptions::ViewMinYMargin);
         let bar = Bar::new(mtm);
-        bar.setFrame(glass.frame());
-        bar.setAutoresizingMask(glass.autoresizingMask());
+        bar.setFrame(rect(0.0, size.height - BAR, size.width, BAR));
+        bar.setAutoresizingMask(wide | NSAutoresizingMaskOptions::ViewMinYMargin);
         let panel = |k: Kind| Panel::new(mtm, k);
         let stage = panel(Kind::Stage);
         stage.setFrame(rect(0.0, 0.0, size.width, size.height - BAR));
         stage.setAutoresizingMask(wide | NSAutoresizingMaskOptions::ViewHeightSizable);
-        let address = field(mtm, "Search or type a site");
+        let address = field(mtm, "");
         bar.addSubview(&address);
-        let (drop, note, player, find_box, cover) = (panel(Kind::Drop), panel(Kind::Note), panel(Kind::Player), panel(Kind::Find), panel(Kind::Cover));
+        let cover = panel(Kind::Cover);
+        let floats = FLOATS.map(|f| Floating::new(mtm, f));
         let find = field(mtm, "Find on this page");
-        find.setFrame(rect(42.0, 13.0, 236.0, 18.0));
-        find_box.addSubview(&find);
-        let corner = NSAutoresizingMaskOptions::ViewMinXMargin | NSAutoresizingMaskOptions::ViewMinYMargin;
-        for (v, w, h, gap) in [(&note, ui::NOTE.0, ui::NOTE.1, 14.0), (&player, ui::PLAYER.0, ui::PLAYER.1, 12.0), (&find_box, 294.0, 44.0, 14.0)] {
-            v.setFrame(rect(size.width - w - gap, size.height - BAR - h - 10.0, w, h));
-            v.setAutoresizingMask(corner);
-        }
+        find.setFrame(ns(R { y: FIND_TEXT.y + 2.0, ..FIND_TEXT }));
+        floats[Float::Find as usize].panel.addSubview(&find);
         root.addSubview(&stage);
-        root.addSubview(&glass);
         root.addSubview(&bar);
-        for v in [&drop, &find_box, &note, &player] {
-            v.setHidden(true);
-            v.setWantsLayer(true);
-            let shade = NSShadow::new();
-            shade.setShadowBlurRadius(30.0);
-            shade.setShadowOffset(NSSize::new(0.0, -12.0));
-            shade.setShadowColor(Some(&color((0.0, 0.0, 0.0, 0.55))));
-            v.setShadow(Some(&shade));
-            root.addSubview(v);
-        }
+        for f in &floats { root.addSubview(&f.base) }
         let full = |v: &Panel| {
             v.setFrame(root.bounds());
             v.setAutoresizingMask(wide | NSAutoresizingMaskOptions::ViewHeightSizable);
         };
         full(&cover);
-        // The accent outline sits on top of everything and lets clicks through.
-        let outline = private.then(|| { let v = panel(Kind::Outline); full(&v); root.addSubview(&v); v });
         let delegate = Delegate::new(mtm);
         unsafe {
             address.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
@@ -107,12 +81,12 @@ impl Shell {
         }
         window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         let grips = [GripView::new(mtm, Grip::Split), GripView::new(mtm, Grip::Dev)];
-        Shell { window, bar, stage, address, find, delegate, data: RefCell::new(store_for(private, mtm)), private, drop, note, player, find_box, outline, cover, grips, escapes: Cell::new((0, 0.0)) }
+        Shell { window, bar, stage, address, find, delegate, data: RefCell::new(store_for(private, mtm)), private, floats, cover, grips, escapes: Cell::new((0, 0.0)) }
     }
     pub fn bind(&self, w: &Rc<Win>) {
         let me = || Rc::downgrade(w);
         let _ = self.bar.ivars().win.set(me());
-        for p in [&self.stage, &self.drop, &self.note, &self.player, &self.find_box, &self.cover].into_iter().chain(self.outline.as_ref()) { let _ = p.ivars().win.set(me()); }
+        for p in [&self.stage, &self.cover].into_iter().chain(self.floats.iter().map(|f| &f.panel)) { let _ = p.ivars().win.set(me()); }
         for g in &self.grips { let _ = g.ivars().1.set(me()); }
         self.delegate.bind(me());
         self.layout();
@@ -127,13 +101,19 @@ impl Shell {
     pub fn minimize(&self) { self.window.performMiniaturize(None); }
     pub fn zoom(&self) { self.window.performZoom(None); }
     pub fn redraw(&self) { self.bar.setNeedsDisplay(true); }
+    pub fn redraw_stage(&self) { self.stage.setNeedsDisplay(true); }
+    pub fn redraw_stage_in(&self, at: R) { self.stage.setNeedsDisplayInRect(ns(at)); }
+    /// You asked the system for less movement.
+    pub fn calm(&self) -> bool { NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() }
+    /// Only the page is on screen, nothing around it. WebKit has a window of its own for that.
+    pub fn bare(&self) -> bool { false }
     pub fn draw_now(&self) { self.bar.displayIfNeeded(); }
     pub fn restyle(&self) {
-        for p in [&self.note, &self.player, &self.drop].into_iter().chain(self.outline.as_ref()) { p.setNeedsDisplay(true); }
+        for p in self.floats.iter().map(|f| &f.panel).chain([&self.stage]) { p.setNeedsDisplay(true); }
     }
-    /// Where tabs start, whether Hush draws the window buttons, whether it is maximized, see-through.
-    pub fn frame(&self) -> (f64, bool, bool, bool) {
-        (if self.window.styleMask().contains(NSWindowStyleMask::FullScreen) { 12.0 } else { 88.0 }, false, false, true)
+    /// Where tabs start, whether Hush draws the window buttons, whether it is maximized.
+    pub fn frame(&self) -> (f64, bool, bool) {
+        (if self.window.styleMask().contains(NSWindowStyleMask::FullScreen) { 12.0 } else { 88.0 }, false, false)
     }
     pub fn stage(&self) -> (f64, f64) { let b = self.stage.bounds().size; (b.width, b.height) }
 
@@ -145,27 +125,32 @@ impl Shell {
             }
         }
         self.place_address();
-        if !self.drop.isHidden() { self.show_picks() }
+        if let Some(w) = self.bar.win() { for f in FLOATS { if self.at(f).on() { w.show(f) } } }
         self.redraw();
     }
     fn place_address(&self) {
         let Some(w) = self.bar.win() else { return };
-        let a = ui::address_box(&w.look(), self.bar.bounds().size.width);
-        let f = if self.typing() { rect(a.x + 34.0, a.y + 7.0, a.w - 46.0, 18.0) } else { rect(a.x + 66.0, a.y + 7.0, a.w - 132.0, 18.0) };
+        let look = w.look();
+        self.address.setHidden(look.alone);
+        let a = ui::address_text(&look, self.bar.bounds().size.width);
+        let f = rect(a.x, a.y + 8.0, a.w, 18.0);
         if self.address.frame() != f { self.address.setFrame(f) }
     }
 
     // ── address and find ──
 
+    /// In the address or in the find field.
+    pub fn writing(&self) -> bool { self.typing() || self.find.currentEditor().is_some() }
     pub fn typing(&self) -> bool { self.address.currentEditor().is_some() }
     pub fn address(&self) -> String { self.address.stringValue().to_string() }
     pub fn set_address(&self, t: &str) {
         self.address.setStringValue(&s(t));
-        self.address.setAlignment(NSTextAlignment::Center);
+        invite(&self.address, "Search or type a site");
         self.place_address();
     }
-    pub fn focus_address(&self, t: &str) {
-        self.address.setAlignment(NSTextAlignment::Left);
+    pub fn focus_address(&self, t: &str, hint: &str) {
+        invite(&self.address, hint);
+        self.address.setHidden(false);
         self.address.setStringValue(&s(t));
         self.window.makeFirstResponder(Some(&self.address));
         unsafe { self.address.selectText(None) };
@@ -173,36 +158,28 @@ impl Shell {
         self.redraw();
     }
     pub fn stop_typing(&self) { if self.typing() { self.window.makeFirstResponder(None); } }
-    pub fn find_bar(&self, on: bool) {
-        self.find_box.setHidden(!on);
-        if on { pop(&self.find_box); self.window.makeFirstResponder(Some(&self.find)); }
-    }
+    pub fn focus_find(&self) { self.window.makeFirstResponder(Some(&self.find)); }
     pub fn finding(&self) -> String { self.find.stringValue().to_string() }
-    pub fn show_picks(&self) {
-        let Some(w) = self.bar.win() else { return };
-        let n = w.picks.borrow().len();
-        self.drop.setHidden(n == 0);
-        if n == 0 { return }
-        let a = ui::address_box(&w.look(), self.bar.bounds().size.width);
-        let (h, wide) = (ui::drop_height(n), a.w.max(420.0));
-        self.drop.setFrame(rect(a.x, self.stage.frame().size.height - h + 1.0, wide, h));
-        self.drop.setNeedsDisplay(true);
-    }
 
     // ── panels ──
 
-    pub fn note(&self, on: bool) {
-        let was = !self.note.isHidden();
-        self.note.setHidden(!on);
-        self.note.setNeedsDisplay(true);
-        if on && !was { pop(&self.note) }
+    fn at(&self, f: Float) -> &Floating { &self.floats[f as usize] }
+    pub fn float(&self, f: Float, on: bool) {
+        let v = self.at(f);
+        let Some(w) = self.bar.win().filter(|_| on) else { return v.show(false) };
+        let a = w.float_at(f);
+        let h = self.bar.frame().origin.y + self.bar.frame().size.height;
+        v.place(rect(a.x, h - a.y - a.h, a.w, a.h));
+        if !v.on() { v.panel.ivars().over.set(None); v.panel.ivars().held.set(None) }
+        v.show(true);
+        v.panel.setNeedsDisplay(true);
     }
-    pub fn player(&self, on: bool) {
-        let was = !self.player.isHidden();
-        self.player.setHidden(!on);
-        self.player.setNeedsDisplay(true);
-        if on && !was { pop(&self.player) }
-    }
+    /// What can be used on a panel right now.
+    pub fn spots(&self, f: Float) -> Vec<Spot> { self.at(f).panel.ivars().hits.borrow().clone() }
+    /// Keys go to Hush first anyway.
+    pub fn take_keys(&self) {}
+    /// The mouse is on it.
+    pub fn over(&self, f: Float) -> bool { self.at(f).on() && self.at(f).panel.ivars().over.get().is_some() }
     pub fn tip(&self, t: Option<String>) { self.bar.setToolTip(t.map(|t| s(&t)).as_deref()); }
     pub fn carrying(&self, on: bool) { if on { NSCursor::dragCopyCursor().set() } else { NSCursor::arrowCursor().set() } }
     pub fn grip(&self, g: Grip, at: Option<R>) {
@@ -228,11 +205,31 @@ impl Shell {
     }
     /// A panel covers this point (from the window's bottom left).
     pub fn covered(&self, p: NSPoint) -> bool {
-        [&self.note, &self.player, &self.find_box, &self.drop].iter().any(|v| !v.isHidden() && inside(v.frame(), p))
+        self.floats.iter().any(|v| v.on() && inside(v.base.frame(), p))
+    }
+    /// Which panels can be seen, and how clearly at this moment.
+    #[cfg(feature = "drive")]
+    pub fn seen_for_test(&self) -> Vec<(Float, f32)> {
+        FLOATS.into_iter().filter(|f| !self.at(*f).base.isHidden()).map(|f| (f, self.at(f).base.layer().and_then(|l| unsafe { l.presentationLayer() }).map_or(-1.0, |l| l.opacity()))).collect()
+    }
+    /// The mouse on a button of a panel, or with `held` pressing it.
+    #[cfg(feature = "drive")]
+    pub fn point_for_test(&self, f: Float, what: &str, held: bool) {
+        let Some((r, ..)) = self.spots(f).into_iter().find(|h| h.2 == what || h.1.to_string() == what) else { return };
+        let (Some(w), p, at) = (self.bar.win(), self.at(f).panel.ivars(), (r.x + r.w / 2.0, r.y + r.h / 2.0)) else { return };
+        p.over.set(Some(at));
+        p.held.set(held.then(|| w.float_under(f, &p.hits.borrow(), at.0, at.1)));
+        self.at(f).panel.setNeedsDisplay(true);
+    }
+    #[cfg(feature = "drive")]
+    pub fn press_for_test(&self, f: Float, what: &str) {
+        let hits = self.spots(f);
+        let Some((r, ..)) = hits.iter().find(|h| h.2 == what || h.1.to_string() == what) else { return println!("no {what} in {f:?}: {:?}", hits.iter().map(|h| h.2).collect::<Vec<_>>()) };
+        if let Some(w) = self.bar.win() { w.float_press(f, &hits, r.x + r.w / 2.0, r.y + r.h / 2.0) }
     }
     #[cfg(feature = "drive")]
     pub fn panels(&self) -> Vec<Retained<NSView>> {
-        [&self.drop, &self.note, &self.player, &self.find_box, &self.cover].into_iter().chain(self.outline.as_ref()).map(|p| p.clone().into_super()).chain(self.grips.iter().map(|g| g.clone().into_super())).collect()
+        self.floats.iter().filter(|f| f.on()).map(|f| &f.panel).chain([&self.cover]).map(|p| p.clone().into_super()).chain(self.grips.iter().map(|g| g.clone().into_super())).collect()
     }
 
     // ── menus and dialogs ──
@@ -260,12 +257,12 @@ impl Shell {
 
     // ── pages ──
 
-    pub fn view(&self, tor: bool) -> View { View::make(self, tor, None) }
+    pub fn view(&self, tor: bool, profile: &crate::profile::Profile) -> View { View::make(self, tor, profile, None) }
     /// Starts over with an empty private data store, through Tor or not.
     pub fn fresh_data(&self, tor: bool) -> Result<(), String> {
         if tor && app::with(|a| a.plat.guard.borrow().is_none()) { return Err("Hush is still starting. Try again in a few seconds.".into()) }
         let data = store_for(true, self.mtm());
-        if tor && !super::tor::route(&data) { return Err("Tor couldn't start.".into()) }
+        if tor && !super::tor::route(&data) { return Err("Tor couldn’t start.".into()) }
         *self.data.borrow_mut() = data;
         Ok(())
     }
@@ -310,32 +307,43 @@ fn build(items: &[Item], target: &Bar) -> Retained<NSMenu> {
     m
 }
 
-/// Panels fade and slide in, quickly.
-fn pop(v: &NSView) {
-    let Some(l) = v.layer() else { return };
-    if NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() { return }
-    let ease = CAMediaTimingFunction::functionWithControlPoints(0.2, 0.9, 0.3, 1.0);
-    for (key, from, to) in [("opacity", 0.0, 1.0), ("transform.translation.y", 10.0, 0.0)] {
+/// Panels come down a little as they fade in, and go the same way. One that turns around halfway goes on from there.
+fn slide(v: &NSView, on: bool) -> f64 {
+    let Some(l) = v.layer() else { return 0.0 };
+    let to = on as u8 as f64;
+    let from = unsafe { l.animationForKey(&s("opacity")).and_then(|_| l.presentationLayer()) }.map_or(1.0 - to, |p| p.opacity() as f64);
+    v.setAlphaValue(to);
+    if NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() { l.removeAllAnimations(); return 0.0 }
+    let takes = if on { 0.18 } else { 0.13 };
+    let ease = CAMediaTimingFunction::functionWithControlPoints(0.2, 0.8, 0.3, 1.0);
+    for (key, from, to) in [("opacity", from, to), ("transform.translation.y", 6.0 * (1.0 - from), 6.0 * (1.0 - to))] {
         let a = CABasicAnimation::animationWithKeyPath(Some(&s(key)));
         unsafe {
             a.setFromValue(Some(&NSNumber::new_f64(from)));
             a.setToValue(Some(&NSNumber::new_f64(to)));
         }
-        a.setDuration(0.18);
+        a.setDuration(takes);
         a.setTimingFunction(Some(&ease));
         l.addAnimation_forKey(&a, Some(&s(key)));
     }
+    takes
 }
 
+/// What an empty field says, in Hush's own grey.
+fn invite(f: &NSTextField, hint: &str) {
+    let look = attrs(13.0, ui::Weight::Regular, ui::GREY, ui::Align::Left).1;
+    let text = unsafe { NSAttributedString::new_with_attributes(&s(hint), &look) };
+    f.setPlaceholderAttributedString(Some(&text));
+}
 fn field(mtm: MainThreadMarker, hint: &str) -> Retained<NSTextField> {
     let f = NSTextField::new(mtm);
     f.setBezeled(false);
     f.setBordered(false);
     f.setDrawsBackground(false);
     f.setFocusRingType(NSFocusRingType::None);
-    f.setFont(Some(&NSFont::systemFontOfSize(13.5)));
+    f.setFont(Some(&super::draw::font(13.0, ui::Weight::Regular)));
     f.setTextColor(Some(&color((1.0, 1.0, 1.0, 0.94))));
-    f.setPlaceholderString(Some(&s(hint)));
+    invite(&f, hint);
     f.setAlignment(NSTextAlignment::Left);
     if let Some(c) = f.cell() {
         c.setUsesSingleLineMode(true);
@@ -400,6 +408,8 @@ define_class!(
         fn dragged(&self, e: &NSEvent) { self.each(e, |w, x, y| w.pull(x, y)); }
         #[unsafe(method(mouseUp:))]
         fn up(&self, e: &NSEvent) { self.each(e, |w, x, y| w.release(x, y)); }
+        #[unsafe(method(scrollWheel:))]
+        fn wheel(&self, e: &NSEvent) { self.each(e, |w, _, y| w.wheel(y, scrolled(e, true))); }
         #[unsafe(method(otherMouseUp:))]
         fn middle(&self, e: &NSEvent) { self.each(e, |w, x, y| w.middle(x, y)); }
         #[unsafe(method(rightMouseDown:))]
@@ -425,8 +435,69 @@ impl Bar {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Kind { Stage, Drop, Note, Player, Find, Cover, Outline }
-pub struct PanelState { kind: Kind, win: Link, hits: RefCell<Vec<(R, usize, &'static str)>> }
+pub enum Kind { Stage, Float(Float), Cover }
+pub struct PanelState { kind: Kind, win: Link, hits: RefCell<Vec<Spot>>, over: Cell<Option<(f64, f64)>>, held: Cell<Option<(usize, usize)>> }
+
+/// How far to go for one turn of the wheel or one move on the trackpad. `any`: sideways counts as well.
+fn scrolled(e: &NSEvent, any: bool) -> f64 {
+    let (x, y) = (e.scrollingDeltaX(), e.scrollingDeltaY());
+    let by = if any && x.abs() > y.abs() { x } else { y };
+    -by * if e.hasPreciseScrollingDeltas() { 1.0 } else { 24.0 }
+}
+
+define_class!(
+    /// What a panel lies in, and whether it is open. Clicks go through it once it is on its way out.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "HushBase"]
+    #[ivars = Cell<bool>]
+    struct Base;
+
+    impl Base {
+        #[unsafe(method_id(hitTest:))]
+        fn under(&self, p: NSPoint) -> Option<Retained<NSView>> { if self.ivars().get() { unsafe { msg_send![super(self), hitTest: p] } } else { None } }
+    }
+);
+impl Base {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> { unsafe { msg_send![super(Self::alloc(mtm).set_ivars(Cell::new(false))), init] } }
+}
+/// A panel over the page: a shadow, and what Hush draws on it.
+struct Floating { base: Retained<Base>, panel: Retained<Panel> }
+impl Floating {
+    fn new(mtm: MainThreadMarker, f: Float) -> Floating {
+        let (base, panel) = (Base::new(mtm), Panel::new(mtm, Kind::Float(f)));
+        base.setHidden(true);
+        base.setWantsLayer(true);
+        if let Some(l) = base.layer() {
+            l.setShadowOpacity(0.5);
+            l.setShadowRadius(24.0);
+            l.setShadowOffset(NSSize::new(0.0, -12.0));
+        }
+        let fill = NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable;
+        panel.setAutoresizingMask(fill);
+        base.addSubview(&panel);
+        Floating { base, panel }
+    }
+    fn on(&self) -> bool { self.base.ivars().get() }
+    fn show(&self, on: bool) {
+        if self.base.ivars().replace(on) == on { return }
+        if on { self.base.setHidden(false) }
+        // On its way out it stays as it was drawn last, whatever happens to what it was about.
+        self.panel.setLayerContentsRedrawPolicy(if on { NSViewLayerContentsRedrawPolicy::DuringViewResize } else { NSViewLayerContentsRedrawPolicy::Never });
+        let takes = slide(&self.base, on);
+        if on { return }
+        let base = self.base.clone();
+        super::later(takes, move || if !base.ivars().get() { base.setHidden(true) });
+    }
+    fn place(&self, at: NSRect) {
+        if self.base.frame() == at { return }
+        self.base.setFrame(at);
+        if let Some(l) = self.base.layer() {
+            let edge = unsafe { objc2_core_graphics::CGPath::with_rounded_rect(self.base.bounds(), ui::SHEET, ui::SHEET, std::ptr::null()) };
+            l.setShadowPath(Some(&edge));
+        }
+    }
+}
 
 define_class!(
     /// Everything Hush draws over the page: suggestions, questions, the player, the lock.
@@ -439,11 +510,6 @@ define_class!(
     impl Panel {
         #[unsafe(method(isFlipped))]
         fn flipped(&self) -> bool { true }
-        #[unsafe(method_id(hitTest:))]
-        fn under(&self, p: NSPoint) -> Option<Retained<NSView>> {
-            let v: Option<Retained<NSView>> = unsafe { msg_send![super(self), hitTest: p] };
-            v.filter(|_| self.ivars().kind != Kind::Outline)
-        }
         #[unsafe(method(acceptsFirstMouse:))]
         fn first(&self, _e: Option<&NSEvent>) -> bool { true }
         #[unsafe(method(acceptsFirstResponder))]
@@ -453,49 +519,69 @@ define_class!(
         #[unsafe(method(drawRect:))]
         fn draw(&self, _r: NSRect) { self.paint(); }
         #[unsafe(method(mouseDown:))]
-        fn down(&self, e: &NSEvent) { self.press(self.convertPoint_fromView(e.locationInWindow(), None)); }
+        fn down(&self, e: &NSEvent) {
+            let p = self.convertPoint_fromView(e.locationInWindow(), None);
+            // The list under the address goes away as soon as the address loses the keyboard, so it can't wait.
+            if let (Kind::Float(f), Some(w)) = (self.ivars().kind, self.win()) { if f != Float::Drop {
+                self.ivars().over.set(Some((p.x, p.y)));
+                self.ivars().held.set(Some(w.float_under(f, &self.ivars().hits.borrow(), p.x, p.y)));
+                return self.setNeedsDisplay(true);
+            } }
+            self.press(p);
+        }
+        #[unsafe(method(mouseDragged:))]
+        fn dragged(&self, e: &NSEvent) { let p = self.convertPoint_fromView(e.locationInWindow(), None); self.hover(Some((p.x, p.y))); }
+        #[unsafe(method(mouseUp:))]
+        fn up(&self, e: &NSEvent) {
+            let (Kind::Float(f), Some(w), Some(held)) = (self.ivars().kind, self.win(), self.ivars().held.take()) else { return };
+            let p = self.convertPoint_fromView(e.locationInWindow(), None);
+            let same = w.float_under(f, &self.ivars().hits.borrow(), p.x, p.y) == held;
+            self.setNeedsDisplay(true);
+            if same { self.press(p) }
+        }
+        #[unsafe(method(scrollWheel:))]
+        fn wheel(&self, e: &NSEvent) { if let (Kind::Float(f), Some(w)) = (self.ivars().kind, self.win()) { w.float_wheel(f, scrolled(e, false)) } }
+        #[unsafe(method(updateTrackingAreas))]
+        fn track(&self) {
+            unsafe { let _: () = msg_send![super(self), updateTrackingAreas]; }
+            for a in self.trackingAreas().iter() { self.removeTrackingArea(&a); }
+            if !matches!(self.ivars().kind, Kind::Float(_)) { return }
+            let o = NSTrackingAreaOptions::MouseMoved | NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::ActiveInActiveApp | NSTrackingAreaOptions::InVisibleRect;
+            let a = unsafe { NSTrackingArea::initWithRect_options_owner_userInfo(NSTrackingArea::alloc(), NSRect::ZERO, o, Some(self), None) };
+            self.addTrackingArea(&a);
+        }
+        #[unsafe(method(mouseMoved:))]
+        fn moved(&self, e: &NSEvent) { let p = self.convertPoint_fromView(e.locationInWindow(), None); self.hover(Some((p.x, p.y))); }
+        #[unsafe(method(mouseExited:))]
+        fn left(&self, _e: &NSEvent) { self.hover(None); }
     }
 );
 impl Panel {
     fn new(mtm: MainThreadMarker, kind: Kind) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(PanelState { kind, win: OnceCell::new(), hits: RefCell::default() });
+        let this = Self::alloc(mtm).set_ivars(PanelState { kind, win: OnceCell::new(), hits: RefCell::default(), over: Cell::new(None), held: Cell::new(None) });
         unsafe { msg_send![super(this), init] }
     }
+    fn win(&self) -> Option<Rc<Win>> { self.ivars().win.get()?.upgrade() }
+    fn hover(&self, at: Option<(f64, f64)>) {
+        let (Kind::Float(f), Some(w)) = (self.ivars().kind, self.win()) else { return };
+        let on = |p: Option<(f64, f64)>| p.map(|(x, y)| w.float_under(f, &self.ivars().hits.borrow(), x, y));
+        let was = on(self.ivars().over.replace(at));
+        if was != on(at) { self.setNeedsDisplay(true) }
+    }
     fn paint(&self) {
-        let Some(w) = self.ivars().win.get().and_then(|w| w.upgrade()) else { return };
+        let Some(w) = self.win() else { return };
         let b = self.bounds().size;
-        let (p, accent) = (&Brush as &dyn ui::Paint, app::accent());
-        let mut hits = vec![];
+        let p = &Brush as &dyn ui::Paint;
         match self.ivars().kind {
-            Kind::Stage => p.fill(r(0.0, 0.0, b.width, b.height), 0.0, (0.035, 0.04, 0.052, 1.0)),
-            Kind::Drop => ui::drop(p, &w.pick_rows(), w.picked.get(), accent, b.width),
-            Kind::Note => { w.asking(|a| { let names: Vec<&str> = a.acts.iter().map(|a| a.0).collect(); hits = ui::note(p, &a.title, &a.sub, &names, accent).into_iter().enumerate().map(|(i, r)| (r, i, "")).collect() }); }
-            Kind::Player => if let Some((_, t)) = app::now_playing(w.private) {
-                let m = t.media.borrow().clone().unwrap_or_default();
-                let art = t.art.borrow().as_ref().and_then(|a| super::Icon::new(&a.1));
-                let (title, artist) = (if m.title.is_empty() { t.name() } else { m.title }, if m.artist.is_empty() { t.host() } else { m.artist });
-                hits = ui::player(p, &ui::Song { title: &title, artist: &artist, art: art.as_ref(), playing: t.loud(), muted: t.muted.get(), next: m.next, prev: m.prev }, accent).into_iter().map(|(r, n)| (r, 0, n)).collect();
-            },
-            Kind::Find => {
-                p.fill(r(0.0, 0.0, b.width, b.height), 13.0, (0.098, 0.108, 0.135, 1.0));
-                p.line(r(0.5, 0.5, b.width - 1.0, b.height - 1.0), 12.5, 1.0, ui::white(0.14));
-                p.sign("search", r(14.0, 0.0, 20.0, b.height), 16.0, ui::white(0.55));
-            }
-            Kind::Cover => ui::locked(p, b.width, b.height, accent, "Click to unlock with Touch ID or your password"),
-            Kind::Outline => p.line(r(1.0, 1.0, b.width - 2.0, b.height - 2.0), 15.0, 2.0, ui::tone(accent, 1.0)),
+            Kind::Stage => w.paint_stage(p, b.width, b.height),
+            Kind::Float(f) => { let over = w.float_over(f, &self.ivars().hits.borrow(), self.ivars().over.get(), self.ivars().held.get()); let hits = w.float_paint(f, p, b.width, over); *self.ivars().hits.borrow_mut() = hits; }
+            Kind::Cover => ui::locked(p, b.width, b.height, "Click to unlock with Touch ID or your password."),
         }
-        *self.ivars().hits.borrow_mut() = hits;
     }
     fn press(&self, p: NSPoint) {
-        let Some(w) = self.ivars().win.get().and_then(|w| w.upgrade()) else { return };
-        let hit = self.ivars().hits.borrow().iter().rev().find(|h| h.0.has(p.x, p.y)).copied();
+        let Some(w) = self.win() else { return };
         match self.ivars().kind {
-            Kind::Drop => {
-                let i = ((p.y - 6.0) / ui::PICK) as usize;
-                if i < w.picks.borrow().len() { w.picked.set(Some(i)); w.submit() }
-            }
-            Kind::Note => if let Some((_, i, _)) = hit { w.answer(i) },
-            Kind::Player => if let Some((_, _, n)) = hit { app::media(w.private, n) },
+            Kind::Float(f) => { let hits = self.ivars().hits.borrow().clone(); w.float_press(f, &hits, p.x, p.y) }
             Kind::Cover => super::ask_unlock(&w),
             _ => {}
         }
@@ -507,7 +593,7 @@ define_class!(
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
     #[name = "HushGrip"]
-    #[ivars = (Grip, Link)]
+    #[ivars = (Grip, Link, Cell<bool>)]
     pub struct GripView;
 
     impl GripView {
@@ -529,17 +615,24 @@ define_class!(
             }
         }
         #[unsafe(method(drawRect:))]
-        fn draw(&self, _r: NSRect) {
-            let b = self.bounds().size;
-            let p = &Brush as &dyn ui::Paint;
-            if self.ivars().0 == Grip::Split { p.fill(r(b.width / 2.0 - 1.5, b.height / 2.0 - 18.0, 3.0, 36.0), 1.5, ui::white(0.4)) }
-            else if b.width > b.height { p.fill(r(0.0, 3.0, b.width, 1.0), 0.0, ui::white(0.1)) } else { p.fill(r(3.0, 0.0, 1.0, b.height), 0.0, ui::white(0.1)) }
+        fn draw(&self, _r: NSRect) { let b = self.bounds().size; ui::grip(&Brush, r(0.0, 0.0, b.width, b.height), self.ivars().2.get()) }
+        #[unsafe(method(updateTrackingAreas))]
+        fn track(&self) {
+            unsafe { let _: () = msg_send![super(self), updateTrackingAreas]; }
+            for a in self.trackingAreas().iter() { self.removeTrackingArea(&a); }
+            let o = NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::ActiveInActiveApp | NSTrackingAreaOptions::InVisibleRect;
+            let a = unsafe { NSTrackingArea::initWithRect_options_owner_userInfo(NSTrackingArea::alloc(), NSRect::ZERO, o, Some(self), None) };
+            self.addTrackingArea(&a);
         }
+        #[unsafe(method(mouseEntered:))]
+        fn entered(&self, _e: &NSEvent) { self.ivars().2.set(true); self.setNeedsDisplay(true); }
+        #[unsafe(method(mouseExited:))]
+        fn left(&self, _e: &NSEvent) { self.ivars().2.set(false); self.setNeedsDisplay(true); }
     }
 );
 impl GripView {
     fn new(mtm: MainThreadMarker, g: Grip) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars((g, OnceCell::new()));
+        let this = Self::alloc(mtm).set_ivars((g, OnceCell::new(), Cell::new(false)));
         unsafe { msg_send![super(this), init] }
     }
 }

@@ -1,7 +1,7 @@
 //! The Windows brush for `ui`. Everything is painted into a plain picture first, which then goes to
 //! the bar or, with its transparency, to the panels that float over the page.
 use crate::ui::{self, Align, C, Op, Paint, R, Weight};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use windows::Win32::Foundation::*;
@@ -12,7 +12,7 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::*;
-use windows::core::{HSTRING, Result, w};
+use windows::core::{HSTRING, Interface, Result, w};
 use windows_numerics::{Matrix3x2, Vector2};
 
 struct Kit {
@@ -22,6 +22,8 @@ struct Kit {
     target: ID2D1DCRenderTarget,
     round: ID2D1StrokeStyle,
     font: HSTRING,
+    /// Hush's own font. None before Windows 10 1903, which gets the system's.
+    own: Option<(IDWriteFactory6, IDWriteFontCollection2)>,
     fonts: RefCell<HashMap<(u32, i32, i32), IDWriteTextFormat>>,
 }
 impl Kit {
@@ -38,8 +40,24 @@ impl Kit {
             })?;
             target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let round = d2d.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 10.0, ..Default::default() }, None)?;
-            Ok(Kit { font: HSTRING::from(family(&write)), d2d, write, wic, target, round, fonts: RefCell::default() })
+            Ok(Kit { font: HSTRING::from(family(&write)), own: own_font(&write), d2d, write, wic, target, round, fonts: RefCell::default() })
         }
+    }
+}
+const OWN: &str = "Inter Variable";
+fn own_font(write: &IDWriteFactory) -> Option<(IDWriteFactory6, IDWriteFontCollection2)> {
+    unsafe {
+        let write: IDWriteFactory6 = write.cast().ok()?;
+        let loader = write.CreateInMemoryFontFileLoader().ok()?;
+        write.RegisterFontFileLoader(&loader).ok()?;
+        let file = loader.CreateInMemoryFontFileReference(&write, ui::FONT.as_ptr().cast(), ui::FONT.len() as u32, None).ok()?;
+        let five: &IDWriteFactory5 = &write;
+        let builder = five.CreateFontSetBuilder().ok()?;
+        builder.AddFontFile(&file).ok()?;
+        let all = write.CreateFontCollectionFromFontSet(&builder.CreateFontSet().ok()?, DWRITE_FONT_FAMILY_MODEL_TYPOGRAPHIC).ok()?;
+        let (mut i, mut found) = (0, windows::core::BOOL(0));
+        all.FindFamilyName(&HSTRING::from(OWN), &mut i, &mut found).ok()?;
+        found.as_bool().then_some((write, all))
     }
 }
 /// Windows 11 has a newer, clearer version of the system font.
@@ -53,7 +71,14 @@ fn family(write: &IDWriteFactory) -> &'static str {
     "Segoe UI"
 }
 thread_local!(static KIT: Kit = Kit::new().expect("Direct2D"));
-pub fn font_name() -> HSTRING { KIT.with(|k| k.font.clone()) }
+/// For the address field, which only knows fonts by name.
+pub fn font_name() -> HSTRING {
+    // Once: it stays until Hush quits.
+    static THERE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let mut n = 0;
+    let there = *THERE.get_or_init(|| !unsafe { AddFontMemResourceEx(ui::FONT.as_ptr().cast(), ui::FONT.len() as u32, None, &mut n) }.is_invalid());
+    if there { HSTRING::from(OWN) } else { KIT.with(|k| k.font.clone()) }
+}
 
 pub fn color(c: C) -> D2D1_COLOR_F { D2D1_COLOR_F { r: c.0 as f32, g: c.1 as f32, b: c.2 as f32, a: c.3 as f32 } }
 fn rect(r: R) -> D2D_RECT_F { D2D_RECT_F { left: r.x as f32, top: r.y as f32, right: (r.x + r.w) as f32, bottom: (r.y + r.h) as f32 } }
@@ -137,7 +162,7 @@ impl Canvas {
                 t.BeginDraw();
                 t.SetTransform(&Matrix3x2::identity());
                 t.Clear(Some(&color((0.0, 0.0, 0.0, 0.0))));
-                f(&Brush { scale });
+                f(&Brush { scale, dim: Cell::new(1.0) });
                 t.EndDraw(None, None)
             }).ok()?;
             Some(made)
@@ -162,23 +187,25 @@ impl Drop for Canvas {
 }
 
 /// Only valid inside `Canvas::paint`.
-pub struct Brush { scale: f64 }
+pub struct Brush { scale: f64, dim: Cell<f64> }
 impl Brush {
     /// Moves everything painted from here on.
     pub fn shift(&self, x: f64, y: f64) { KIT.with(|k| unsafe { k.target.SetTransform(&Matrix3x2::translation(x as f32, y as f32)) }) }
     fn with(&self, c: C, f: impl FnOnce(&Kit, &ID2D1SolidColorBrush)) {
-        KIT.with(|k| if let Ok(b) = unsafe { k.target.CreateSolidColorBrush(&color(c), None) } { f(k, &b) })
+        KIT.with(|k| if let Ok(b) = unsafe { k.target.CreateSolidColorBrush(&color((c.0, c.1, c.2, c.3 * self.dim.get())), None) } { f(k, &b) })
     }
     fn layout(&self, s: &str, w: f64, h: f64, size: f64, weight: Weight, a: Align) -> Option<IDWriteTextLayout> {
         KIT.with(|k| unsafe {
-            let weight = match weight { Weight::Regular => DWRITE_FONT_WEIGHT_NORMAL, Weight::Medium => DWRITE_FONT_WEIGHT_MEDIUM, Weight::Semibold => DWRITE_FONT_WEIGHT_SEMI_BOLD };
+            let weight = weight.number() as i32;
             let align = match a { Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING, Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER, Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING };
-            let key = ((size * 10.0) as u32, weight.0, align.0);
+            let key = ((size * 10.0) as u32, weight, align.0);
             let known = k.fonts.borrow().get(&key).cloned();
             let font = match known {
                 Some(f) => f,
                 None => {
-                    let f = k.write.CreateTextFormat(&k.font, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size as f32, w!("")).ok()?;
+                    let axes = [DWRITE_FONT_AXIS_VALUE { axisTag: DWRITE_FONT_AXIS_TAG_WEIGHT, value: weight as f32 }, DWRITE_FONT_AXIS_VALUE { axisTag: DWRITE_FONT_AXIS_TAG_OPTICAL_SIZE, value: ui::optical(size) as f32 }];
+                    let own = k.own.as_ref().and_then(|(w, all)| w.CreateTextFormat(&HSTRING::from(OWN), all, &axes, size as f32, w!("")).ok()?.cast::<IDWriteTextFormat>().ok());
+                    let f = match own { Some(f) => f, None => k.write.CreateTextFormat(&k.font, None, DWRITE_FONT_WEIGHT(weight), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size as f32, w!("")).ok()? };
                     f.SetTextAlignment(align).ok()?;
                     f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER).ok()?;
                     f.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP).ok()?;
@@ -200,6 +227,18 @@ impl Paint for Brush {
     fn line(&self, at: R, radius: f64, width: f64, c: C) {
         self.with(c, |k, b| unsafe { k.target.DrawRoundedRectangle(&round(at, radius), b, width as f32, None) })
     }
+    fn fade(&self, at: R, from: C, to: C, across: bool) {
+        KIT.with(|k| unsafe {
+            let stops = [D2D1_GRADIENT_STOP { position: 0.0, color: color(from) }, D2D1_GRADIENT_STOP { position: 1.0, color: color(to) }];
+            let Ok(s) = k.target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+            let p = |x: f64, y: f64| Vector2 { X: x as f32, Y: y as f32 };
+            let ends = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: p(at.x, at.y), endPoint: if across { p(at.x + at.w, at.y) } else { p(at.x, at.y + at.h) } };
+            if let Ok(b) = k.target.CreateLinearGradientBrush(&ends, None, &s) { k.target.FillRectangle(&rect(at), &b) }
+        })
+    }
+    fn clip(&self, at: R) { KIT.with(|k| unsafe { k.target.PushAxisAlignedClip(&rect(at), D2D1_ANTIALIAS_MODE_ALIASED) }) }
+    fn dim(&self, a: f64) { self.dim.set(a) }
+    fn unclip(&self) { KIT.with(|k| unsafe { k.target.PopAxisAlignedClip() }) }
     fn text(&self, s: &str, at: R, size: f64, w: Weight, c: C, a: Align) {
         let Some(l) = self.layout(s, at.w, at.h, size, w, a) else { return };
         self.with(c, |k, b| unsafe { k.target.DrawTextLayout(Vector2 { X: at.x as f32, Y: at.y as f32 }, &l, b, D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) })
@@ -254,7 +293,7 @@ impl Paint for Brush {
             let Ok(b) = k.target.CreateBitmap(D2D_SIZE_U { width: w, height: h }, Some(data.as_ptr().cast()), w * 4, &props) else { return };
             let (dw, dh) = (w as f64 / self.scale, h as f64 / self.scale);
             let turn = Matrix3x2::translation((at.x + (at.w - dw) / 2.0) as f32, (at.y + (at.h - dh) / 2.0) as f32);
-            if let Ok(b) = k.target.CreateBitmapBrush(&b, None, Some(&D2D1_BRUSH_PROPERTIES { opacity: 1.0, transform: turn })) { k.target.FillRoundedRectangle(&round(at, radius), &b) }
+            if let Ok(b) = k.target.CreateBitmapBrush(&b, None, Some(&D2D1_BRUSH_PROPERTIES { opacity: self.dim.get() as f32, transform: turn })) { k.target.FillRoundedRectangle(&round(at, radius), &b) }
         })
     }
 }

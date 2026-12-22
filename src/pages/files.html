@@ -1,0 +1,18 @@
+<style>.file{display:flex;align-items:center;gap:16px;min-height:52px;padding:0 10px;margin:0 -10px;border-radius:6px}.file:hover{background:var(--card)}.file:has(.go:active){background:var(--card2)}.file i{flex:none;width:36px;font-style:normal;color:var(--dim)}
+.file div{flex:1;min-width:0}.file b,.file span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.file b{font-weight:510}.file span{color:var(--dim)}.file.gone b{font-weight:400;color:var(--dim);text-decoration:line-through}
+.file button{padding:0 0 0 6px}.file:not(:hover,:focus-within) button{opacity:0}@media(max-width:620px){.head{flex-wrap:wrap}.head input{width:100%;order:3}}</style>
+<div class=page><div class=head><h1>Downloads</h1><input id=q placeholder=Search aria-label=Search autocomplete=off spellcheck=false><button id=c>Clear list</button></div><div id=l></div></div>
+<script>
+const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e},host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch{return''}};
+const now=new Date(),same=(a,b)=>a.toDateString()===b.toDateString(),day=d=>same(d,now)?'Today':same(d,new Date(now-864e5))?'Yesterday':d.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long',year:d.getFullYear()===now.getFullYear()?undefined:'numeric'});
+const btn=(t,f,c,l)=>{const b=el('button',c,t);if(l){b.title=l;b.setAttribute('aria-label',l)}b.onclick=e=>{e.stopPropagation();f(b)};return b};let room=200;
+function show(){const f=$('q').value.trim().toLowerCase(),L=$('l');L.replaceChildren();let was='',n=0,box;
+for(const r of D.rows){if(f&&!(r.name+r.url).toLowerCase().includes(f))continue;if(n++>=room){const b=el('button','quiet','Show more');b.style.cssText='margin:16px auto;display:flex';b.onclick=()=>{room+=400;show()};L.append(b);break}
+const d=new Date(r.last*1000),s=day(d);if(s!==was){was=s;const p=el('div','part'),d=el('div');d.append(el('h3','',s));box=el('div');p.append(d,box);L.append(p)}
+const gone=r.size==null,row=el('div','file'+(gone?' gone':'')),k=el('i','',(r.name.includes('.')?r.name.split('.').pop():'file').slice(0,4).toUpperCase()),t=el('div');t.append(el('b','',r.name),el('span','',[gone?'Moved or deleted':r.size,host(r.url),d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',hour12:false})].filter(Boolean).join(' · ')));
+if(!gone){t.className='go';t.title='Open';t.onclick=()=>send('openfile',r.path)}
+row.append(k,t);if(gone){if(/^https?:/.test(r.url))row.append(btn('Download again',()=>send('redownload',r.path),'quiet'))}else row.append(btn('Show in folder',()=>send('reveal',r.path),'quiet'),btn('Open',()=>send('openfile',r.path),'quiet'));
+row.append(btn('Remove',()=>{send('undownload',r.path);D.rows=D.rows.filter(x=>x.path!==r.path);leave(row,show)},'quiet','Remove from this list. The file is kept.'));box.append(row)}
+if(!n){const p=el('div','none');p.append(el('b','',f?'No results':'No downloads yet'),f?'Try another word.':'Files you save show up here.');L.append(p)}$('c').hidden=!D.rows.length}
+$('q').oninput=()=>{room=200;show()};$('c').onclick=()=>{const c=$('c');if(c.dataset.y){send('undownloads');D.rows=[];show()}else{c.dataset.y=1;c.textContent='Clear list? Files are kept.';c.classList.add('sure')}};$('c').onblur=()=>{delete $('c').dataset.y;$('c').textContent='Clear list';$('c').classList.remove('sure')};show();
+</script>

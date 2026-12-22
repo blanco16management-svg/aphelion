@@ -6,7 +6,7 @@ wait 5
 cmd 17
 wait 1.5
 dump
-drag 640 480 860 480
+drag mid 480 860 480
 wait 1
 shot split-s-split.png
 click 1100 500

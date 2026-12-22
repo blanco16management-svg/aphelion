@@ -3,6 +3,16 @@ param([string]$Exe, [string]$Names)
 $ErrorActionPreference = 'Continue'
 $here = $PSScriptRoot; $out = Join-Path (Get-Location) 'shots'; New-Item -ItemType Directory -Force $out | Out-Null
 try { Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null } catch { "screen: $_" }
+# A pretend new version: a small program that only writes down how it was started.
+$up = Join-Path $env:RUNNER_TEMP 'up'; New-Item -ItemType Directory -Force $up | Out-Null; $env:HUSH_UP = $up; $ran = Join-Path $env:TEMP 'hush-was-updated.txt'
+if ($Names -match 'update') {
+  $code = 'public class P { public static void Main(string[] a) { System.IO.File.WriteAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "hush-was-updated.txt"), string.Join(" ", a)); } }'
+  powershell -NoProfile -Command "Add-Type -TypeDefinition '$code' -OutputType ConsoleApplication -OutputAssembly '$up\Hush-Setup.exe'"
+  $sum = (Get-FileHash "$up\Hush-Setup.exe" -Algorithm SHA256).Hash.ToLower()
+  foreach ($v in @(@('update', $sum), @('update-bad', ('0' * 64)))) {
+    @{ tag_name = 'v9.1.0'; assets = @(@{ name = 'Hush-Setup.exe'; browser_download_url = 'http://127.0.0.1:8931/up/Hush-Setup.exe'; digest = "sha256:$($v[1])" }) } | ConvertTo-Json -Depth 5 | Set-Content -Encoding ascii "$up\$($v[0]).json"
+  }
+}
 Start-Process python -ArgumentList "`"$here\..\server.py`"" -WindowStyle Hidden
 (New-Object -ComObject Shell.Application).MinimizeAll()
 Start-Sleep 2
@@ -12,10 +22,16 @@ foreach ($n in $Names -split ' ') {
   # "again-x" opens what "x" left behind.
   if ($n -match '^stress(\d+)$') { python "$here\..\stress.py" $Matches[1] | Set-Content -Encoding ascii "$here\$n.txt" }
   $env:HUSH_DATA = Join-Path $env:RUNNER_TEMP "data-$($n -replace '^again-')"; $env:HUSH_DRIVE = Join-Path $here "$n.txt"
+  $env:HUSH_UPDATE = if ($n -match '^update') { "http://127.0.0.1:8931/up/$n.json" } else { $null }; Remove-Item $ran -ErrorAction SilentlyContinue
   $p = Start-Process $Exe -WorkingDirectory $out -RedirectStandardOutput "$out\$n.log" -RedirectStandardError "$out\$n.err" -PassThru
   $null = $p.Handle
   if (-not $p.WaitForExit(90000)) { $p.Kill(); "STUCK" | Add-Content "$out\$n.log" }
   "exit $($p.ExitCode)" | Add-Content "$out\$n.log"
+  if ($n -match '^update') {
+    Start-Sleep 2; $got = if (Test-Path $ran) { Get-Content $ran } else { 'nothing' }
+    "installer ran with: $got" | Add-Content "$out\$n.log"
+    if (($n -eq 'update') -ne ($got -match '/UPDATE=1 /RELAUNCH=1')) { "WRONG" | Add-Content "$out\$n.log"; $bad++ }
+  }
   if ($p.ExitCode -ne 0) { $bad++ }
   "=== $n"; Get-Content "$out\$n.log"; Get-Content "$out\$n.err"
 }

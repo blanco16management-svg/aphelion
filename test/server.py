@@ -1,8 +1,11 @@
-import http.server,sys
+import http.server,os,sys,time
 P={'/':"<title>Demo login</title><body style='font:16px system-ui;padding:60px'><h1>Demo login</h1><form method=post action=/in><p><input name=username id=u placeholder=Username><p><input type=password name=p id=p placeholder=Password><p><button id=b style='position:absolute;left:60px;top:300px;width:200px;height:40px'>Log in</button></form>",
 '/in':"<title>Welcome</title><h1>Welcome</h1>",'/bad':"<title>Bad</title><h1>x</h1><iframe src='hush://history'></iframe><script>setTimeout(()=>{try{webkit.messageHandlers.hush.postMessage({a:'clear',v:''});document.title='sent'}catch(e){document.title='threw '+e}},300)</script>"}
 
 P['/dev']="""<!doctype html><html><head><title>Dev test</title><link rel=stylesheet href=/s.css><style>.card{padding:18px;margin:12px;border:2px solid #444;background:#223;color:#eee}@media(min-width:300px){.card h2{color:#6cf}}</style></head><body><h1 id=top>Dev test page</h1><div class=card><h2>Card</h2><p>Some text <b>bold</b> and more text here so the paragraph is long enough to be interesting when it wraps around.</p><button>Go</button><button aria-label=x></button><img src=/i.png width=40></div><ul>"""+''.join(f'<li class=item data-i={i}>Item {i}</li>' for i in range(30))+"""</ul><input><script src=/a.js></script></body></html>"""
+P['/article']="<!doctype html><html lang=en><head><title>The quiet room | Demo Times</title><meta name=author content='Ada Example'><meta property=og:site_name content='Demo Times'></head><body><header><nav><a href=/>Home</a> <a href=/dev>News</a> <a href=/loud>Sport</a></nav></header><div class=wrap><div class=sidebar><h3>Most read</h3><ul>"+''.join(f'<li><a href=/dev>Another story number {i}</a></li>' for i in range(8))+"</ul></div><article><h1>The quiet room</h1><p class=byline>By Ada Example</p><figure><img src=/i.png width=600 height=300><figcaption>A room, quiet.</figcaption></figure>"+''.join(f'<p>Paragraph {i}. There is a room at the end of the hall where nobody speaks, and people travel a long way to sit in it, for an hour or an afternoon, before they go back to <a href=/dev>everything else</a>. It has one window, two chairs and a clock that was stopped on purpose.</p>'+('<h2>What it sounds like</h2><blockquote>Nothing, and then your own ears.</blockquote><pre><code>let noise = 0;</code></pre><ul><li>No phones</li><li>No music</li></ul>' if i==4 else '')+('<div class=\"share social\"><a href=/dev>Share this</a><button>Like</button></div>' if i==6 else '') for i in range(12))+"</article></div><footer>Cookies and terms</footer></body></html>"
+P['/video']="<!doctype html><title>Demo video</title><body style='margin:0;background:#111;color:#eee;font:16px system-ui'><h1 style='padding:20px'>Demo video</h1><video id=v src=/v.mp4 width=640 height=360 loop playsinline></video>"
+P['/links']="<!doctype html><title>Links</title><h1>Links</h1><p><a id=n href=/file.zip target=_blank style='position:absolute;left:60px;top:200px;font-size:30px'>Download in a new tab</a>"
 P['/s.css']="body{font:16px/1.5 system-ui;margin:20px;background:#101418;color:#ddd}h1{color:tomato;margin:0 0 12px}.card{border-radius:12px;padding:10px}.card p{color:#9ab}#top{letter-spacing:-.02em}"
 P['/a.js']="""console.log('hello','world',{a:1,b:[1,2,3],c:{d:'deep'}},[1,2,3]);console.warn('careful',document.body);console.error(new Error('made up'));for(let i=0;i<4;i++)console.log('again');console.table([{name:'Kick',bpm:140},{name:'Snare',bpm:150}]);console.log('%cStyled %s','color:red','text');
 function boom(){null.x}setTimeout(()=>boom(),50);Promise.reject(new Error('nobody caught me'));
@@ -25,6 +28,28 @@ class H(http.server.BaseHTTPRequestHandler):
     def out(s):
         if s.path=='/file.zip':
             s.send_response(200);s.send_header('Content-Disposition','attachment; filename=hush-test-file.zip');s.send_header('Content-Type','application/zip');s.end_headers();s.wfile.write(b'hello');return
+        # Slow, and can go on where it stopped: for trying progress, stop and resume.
+        # What run.ps1 prepared for the update test.
+        up=os.environ.get('HUSH_UP')
+        if up and s.path.startswith('/up/'):
+            d=open(os.path.join(up,os.path.basename(s.path)),'rb').read();s.send_response(200);s.send_header('Content-Type','application/octet-stream');s.send_header('Content-Length',str(len(d)));s.end_headers();s.wfile.write(d);return
+        if s.path.startswith('/slow'):
+            n=6_000_000;at=int((s.headers.get('Range') or 'bytes=0-').split('=')[1].split('-')[0]);s.send_response(206 if at else 200)
+            for k,v in {'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename=Quiet Nights (stems).zip','Accept-Ranges':'bytes','ETag':'"q1"','Last-Modified':'Tue, 01 Dec 2026 10:00:00 GMT','Content-Length':str(n-at),**({'Content-Range':f'bytes {at}-{n-1}/{n}'} if at else {})}.items():s.send_header(k,v)
+            s.end_headers()
+            try:
+                while at<n:s.wfile.write(b'q'*60000);at+=60000;time.sleep(.04)
+            except OSError:pass
+            return
+        # Video, in the pieces a player asks for.
+        if s.path=='/v.mp4':
+            d=open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'v.mp4'),'rb').read();r=s.headers.get('Range');a,b=(r.split('=')[1].split('-') if r else ('0',''));a=int(a or 0);b=min(int(b or len(d)-1),len(d)-1)
+            s.send_response(206 if r else 200);s.send_header('Content-Type','video/mp4');s.send_header('Accept-Ranges','bytes');s.send_header('Content-Length',str(b-a+1))
+            if r:s.send_header('Content-Range',f'bytes {a}-{b}/{len(d)}')
+            s.end_headers()
+            try:s.wfile.write(d[a:b+1])
+            except OSError:pass
+            return
         b=png() if s.path=='/i.png' else P.get(s.path.split('?')[0],'').encode();s.send_response(200 if b else 404);s.send_header('Content-Type',{'js':'text/javascript','css':'text/css','json':'application/json','png':'image/png'}.get(s.path.split('?')[0].split('.')[-1],'text/html; charset=utf-8'));s.send_header('Set-Cookie','secret=s3; HttpOnly');s.send_header('Content-Length',str(len(b)));s.end_headers();s.wfile.write(b)
     do_GET=out
     def do_POST(s): s.rfile.read(int(s.headers['Content-Length']));s.out()

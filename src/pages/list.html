@@ -1,18 +1,18 @@
-<style>.head{position:sticky;top:0;z-index:2;margin:0 -28px 6px;padding:40px 40px 14px;background:linear-gradient(var(--bg) 82%,transparent)}.page{padding-top:0}.none{padding:90px 20px;text-align:center;color:var(--dim)}.none b{display:block;font-size:19px;font-weight:600;letter-spacing:-.015em;color:var(--text);margin-bottom:6px}.row time{color:#7d8594;font-size:12.500px;width:42px;flex:none;font-variant-numeric:tabular-nums}.sure{background:#c8323f!important;border-color:transparent!important;color:#fff!important;opacity:1!important}@media(max-width:620px){.row span{display:none}.head{flex-wrap:wrap}.head input{width:100%;order:3}}</style>
+<style>@media(max-width:620px){.row span{display:none}.head{flex-wrap:wrap}.head input{width:100%;order:3}}</style>
 <div class=page><div class=head><h1 id=h></h1><input id=q placeholder=Search aria-label=Search autocomplete=off spellcheck=false><button id=c hidden></button></div><div id=l></div></div>
 <script>
 const $=i=>document.getElementById(i),K=D.kind,el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
-const W={history:['History','Nothing here yet','Pages you visit show up here. Private ones never do.'],bookmarks:['Bookmarks','No bookmarks yet','Press the star in the address bar to keep a page.'],downloads:['Downloads','No downloads yet','Files you save show up here.']}[K];
+const W={history:['History','No history yet','Pages you visit show up here.'],bookmarks:['Bookmarks','No bookmarks yet','Click the star in the address field to save a page.']}[K];
 $('h').textContent=W[0];document.title=W[0];const host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch{return''}};
 const now=new Date(),same=(a,b)=>a.toDateString()===b.toDateString(),day=d=>same(d,now)?'Today':same(d,new Date(now-864e5))?'Yesterday':d.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long',year:d.getFullYear()===now.getFullYear()?undefined:'numeric'});
-let room=250;
-function show(){const f=$('q').value.trim().toLowerCase(),L=$('l');L.replaceChildren();let was='',n=0;
+let room=250,box;const part=s=>{const p=el('div','part'),d=el('div');d.append(el('h3','',s));box=el('div');p.append(d,box);return p};
+function show(){const f=$('q').value.trim().toLowerCase(),L=$('l');L.replaceChildren();let was='',n=0;box=null;
 for(const r of D.rows){if(f&&!(r.title+r.url).toLowerCase().includes(f))continue;if(n++>=room){const b=el('button','quiet','Show more');b.style.margin='16px auto';b.style.display='flex';b.onclick=()=>{room+=500;show()};L.append(b);break}
-const d=new Date(r.last*1000),s=day(d);if(K!=='bookmarks'&&s!==was){was=s;L.append(el('div','day',s))}
-const a=el('a','row'),h=host(r.url),i=el('i'),x=el('button','quiet',K==='downloads'?'Show':'Remove');if(D.icons[h]){const m=el('img');plate(m,i);m.src=D.icons[h];m.alt='';i.append(m)}else i.textContent=(h[0]||'·').toUpperCase();
+const d=new Date(r.last*1000),s=day(d);if(K!=='bookmarks'&&s!==was){was=s;L.append(part(s))}
+const a=el('a','row'),h=host(r.url),i=el('i'),x=el('button','quiet','Remove');if(D.icons[h]){const m=el('img');plate(m,i);m.src=D.icons[h];m.alt='';i.append(m)}else i.textContent=(h[0]||'·').toUpperCase();
 if(K==='history')a.append(el('time','',d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',hour12:false})));
-a.append(i,el('b','',K==='downloads'?r.title.split(/[\\/]/).pop():r.title||r.url),el('span','',h),x);
-if(K==='downloads'){a.href='#';a.onclick=e=>{e.preventDefault();send('reveal',r.title)}}else{a.href=r.url;x.onclick=e=>{e.preventDefault();e.stopPropagation();send(K==='history'?'forget':'unbookmark',r.url);D.rows.splice(D.rows.indexOf(r),1);show()}}L.append(a)}
-if(!n){const p=el('div','none');p.append(el('b','',f?'Nothing matches':W[1]),f?'Try another word.':W[2]);L.append(p)}if(K==='history')$('c').hidden=!D.rows.length}
-$('q').oninput=()=>{room=250;show()};$('c').textContent='Clear all';$('c').onclick=()=>{const c=$('c');if(c.dataset.y){send('clear');D.rows=[];show()}else{c.dataset.y=1;c.textContent='Clear all history?';c.classList.add('sure')}};$('c').onblur=()=>{delete $('c').dataset.y;$('c').textContent='Clear all';$('c').classList.remove('sure')};show();
+a.append(i,el('b','',r.title||r.url),el('span','',h),x);
+a.href=r.url;x.onclick=e=>{e.preventDefault();e.stopPropagation();send(K==='history'?'forget':'unbookmark',r.url);D.rows.splice(D.rows.indexOf(r),1);leave(a,show)};if(!box){box=el('div');box.style.paddingTop='28px';L.append(box)}box.append(a)}
+if(!n){const p=el('div','none');p.append(el('b','',f?'No results':W[1]),f?'Try another word.':W[2]);L.append(p)}if(K==='history')$('c').hidden=!D.rows.length}
+$('q').oninput=()=>{room=250;show()};$('c').textContent='Delete all';$('c').onclick=()=>{const c=$('c');if(c.dataset.y){send('clear');D.rows=[];show()}else{c.dataset.y=1;c.textContent='Delete all history?';c.classList.add('sure')}};$('c').onblur=()=>{delete $('c').dataset.y;$('c').textContent='Delete all';$('c').classList.remove('sure')};show();
 </script>

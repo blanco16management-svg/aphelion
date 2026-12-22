@@ -1,0 +1,54 @@
+size 1280 820
+wait 3
+go http://127.0.0.1:8931/article
+wait 1.5
+shot look-page.png
+find room
+wait 1
+state
+shot look-find.png
+cmd 12
+wait 0.5
+state
+cmd 12
+wait 0.5
+state
+cmd 13
+wait 0.5
+state
+press_on Find close
+wait 0.4
+cmd 43
+new https://en.wikipedia.org/wiki/Silence
+bg https://example.com
+bg https://example.org
+bg https://developer.mozilla.org/en-US/
+bg https://www.rust-lang.org
+bg https://news.ycombinator.com
+bg https://en.wikipedia.org/wiki/Rain
+bg https://en.wikipedia.org/wiki/Snow
+bg https://en.wikipedia.org/wiki/Wind
+bg https://en.wikipedia.org/wiki/Fog
+bg https://en.wikipedia.org/wiki/Cloud
+wait 5
+shot look-many.png
+wheel 300
+wait 0.8
+shot look-many-end.png
+tabs
+wait 0.8
+shot look-tabs.png
+tabs wiki
+wait 0.6
+shot look-tabs-find.png
+key 36
+wait 0.6
+dump
+cmd 17
+wait 1
+shot look-split.png
+size 760 560
+wait 1
+shot look-small.png
+wait 0.5
+quit

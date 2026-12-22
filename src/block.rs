@@ -1,5 +1,6 @@
 //! Filter lists → Apple's content rules, using Brave's parser. WebKit compiles the rules once and
 //! matches them inside the network process, so blocking costs Hush nothing while browsing.
+use adblock::content_blocking::CbType;
 use adblock::lists::{FilterSet, ParseOptions};
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -39,12 +40,15 @@ pub fn keep(name: &str, data: &[u8]) -> bool {
     sane(new, bundled) && std::fs::create_dir_all(path.parent().unwrap()).is_ok() && std::fs::write(&tmp, new).is_ok() && std::fs::rename(tmp, path).is_ok()
 }
 
+/// JSON for one list, or None when nothing in it can be converted. `hide`: the half that hides what is left of ads
+/// on the page, instead of the half that stops requests. Two halves, because a site can need only one of them.
 #[cfg_attr(windows, allow(dead_code))]
-/// JSON for one list, or None when nothing in it can be converted.
-pub fn convert(text: &str) -> Option<String> {
+pub fn convert(text: &str, hide: bool) -> Option<String> {
     let mut set = FilterSet::new(true);
     set.add_filter_list(text.to_string(), ParseOptions::default());
     let (mut rules, _) = set.into_content_blocking().ok()?;
+    // Exceptions count for both.
+    rules.retain(|r| match r.action.typ { CbType::CssDisplayNone => hide, CbType::IgnorePreviousRules => true, _ => !hide });
     rules.truncate(MAX);
     (!rules.is_empty()).then(|| serde_json::to_string(&rules).ok()).flatten()
 }
@@ -88,10 +92,15 @@ mod tests {
     #[test]
     fn all_lists_convert() {
         for (name, text, _) in LISTS {
-            let json = convert(text).unwrap();
-            let n = serde_json::from_str::<Vec<serde_json::Value>>(&json).unwrap().len();
-            println!("{name}: {n} rules, {} KB", json.len() / 1024);
-            assert!(n > 50 && n <= MAX, "{name} {n}");
+            for hide in [false, true] {
+                let json = convert(text, hide).unwrap();
+                let rules = serde_json::from_str::<Vec<serde_json::Value>>(&json).unwrap();
+                println!("{name}: {} rules, {} KB", rules.len(), json.len() / 1024);
+                assert!(rules.len() > 20 && rules.len() <= MAX, "{name} {}", rules.len());
+                let hides = rules.iter().filter(|r| r["action"]["type"] == "css-display-none").count();
+                assert_eq!(hides > 0, hide, "{name}");
+                assert_eq!(rules.iter().any(|r| r["action"]["type"] == "block"), !hide, "{name}");
+            }
         }
     }
     #[test]

@@ -1,0 +1,166 @@
+//! New versions of Hush. Once a day it asks GitHub for the newest release, downloads it, checks that it is genuine,
+//! and puts it in place when Hush closes. Nothing about you is sent, and it can be turned off in Settings.
+use crate::{app, pages, plat};
+use serde_json::{Value, json};
+use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
+
+const NEWEST: &str = "https://api.github.com/repos/blanco16management-svg/hush/releases/latest";
+const FILES: &str = "https://github.com/blanco16management-svg/hush/releases/download/";
+
+#[derive(Clone, Default, PartialEq, Debug)]
+enum Now {
+    #[default]
+    Idle,
+    Checking,
+    Loading(String),
+    /// Checked and waiting for Hush to close.
+    Ready(String),
+    /// There is one, but Hush can't put it in by itself.
+    Told(String, String),
+    Failed(String),
+    Fresh,
+}
+thread_local! {
+    static NOW: RefCell<Now> = RefCell::default();
+    static STAGED: RefCell<Option<PathBuf>> = RefCell::default();
+    static AGAIN: Cell<bool> = const { Cell::new(false) };
+    static TURN: Cell<u32> = const { Cell::new(0) };
+}
+
+/// The version that goes in at the next restart.
+pub fn ready() -> Option<String> { NOW.with_borrow(|n| if let Now::Ready(v) = n { Some(v.clone()) } else { None }) }
+
+/// Hourly, a look at whether a day has passed.
+pub fn started() {
+    let n = TURN.get() + 1;
+    TURN.set(n);
+    fn turn(n: u32, wait: f64) {
+        plat::later(wait, move || {
+            if TURN.get() != n || !app::pref_on("update") { return }
+            let last = checked();
+            let t = crate::store::now();
+            if ready().is_none() && !(last..last + 86400).contains(&t) { check(false) }
+            turn(n, 3600.0);
+        });
+    }
+    turn(n, if cfg!(feature = "drive") { 1.0 } else { 25.0 });
+}
+fn checked() -> i64 { app::with(|a| a.store.borrow().get("update_at")).and_then(|t| t.parse().ok()).unwrap_or(0) }
+
+pub fn asked(what: &str) {
+    match what {
+        "check" if !NOW.with_borrow(|n| matches!(n, Now::Checking | Now::Loading(_) | Now::Ready(_))) => check(true),
+        "restart" => restart(),
+        _ => {}
+    }
+}
+/// For the Settings page.
+pub fn look() -> Value {
+    let (is, version, why) = match NOW.with_borrow(Clone::clone) {
+        Now::Idle => ("idle", String::new(), String::new()), Now::Checking => ("checking", String::new(), String::new()), Now::Fresh => ("fresh", String::new(), String::new()),
+        Now::Loading(v) => ("loading", v, String::new()), Now::Ready(v) => ("ready", v, String::new()), Now::Told(v, w) => ("told", v, w), Now::Failed(w) => ("failed", String::new(), w),
+    };
+    json!({"is": is, "version": version, "why": why, "at": checked()})
+}
+
+fn set(n: Now) {
+    #[cfg(feature = "drive")]
+    println!("update {n:?}");
+    NOW.set(n);
+    let js = format!("update({})", look());
+    for w in app::windows() {
+        w.shell.redraw();
+        for t in w.tabs.borrow().iter().filter(|t| t.url.borrow().starts_with("hush://settings")) { if let Some(v) = t.view.borrow().clone() { v.run(&js, false) } }
+    }
+}
+
+/// `by_hand`: someone pressed the button, so problems are said out loud on the Settings page.
+fn check(by_hand: bool) {
+    set(Now::Checking);
+    let quiet = move |why: &str| set(if by_hand { Now::Failed(why.into()) } else { Now::Idle });
+    plat::fetch(&newest_url(), move |d| {
+        let Some(new) = d.and_then(|d| serde_json::from_slice::<Value>(&d).ok()).and_then(|v| newest(&v, plat::update::FILE)) else { return quiet("Couldn’t reach GitHub.") };
+        app::with(|a| a.store.borrow().set("update_at", &crate::store::now().to_string()).ok());
+        if !newer(&new.version, pages::VERSION) { return set(Now::Fresh) }
+        if let Err(why) = plat::update::able() { return set(Now::Told(new.version, why)) }
+        let v = new.version.clone();
+        set(Now::Loading(v.clone()));
+        plat::fetch(&new.url, move |d| {
+            let Some(d) = d else { return quiet("The download stopped.") };
+            if !is_same(&d, &new.sha) { return quiet("The download was damaged and has been deleted.") }
+            // Unpacking and checking takes a few seconds, so it happens beside everything else.
+            plat::beside(move || plat::update::stage(d, &v).map(|p| (p, v)), move |got| match got {
+                Ok((path, v)) => { STAGED.set(Some(path)); set(Now::Ready(v.clone())); say(v) }
+                Err(why) => quiet(&why),
+            });
+        });
+    });
+}
+/// Once, and out of the way.
+fn say(v: String) {
+    let Some(w) = plat::key_win().filter(|w| !w.private).or_else(|| app::windows().into_iter().find(|w| !w.private)) else { return };
+    w.ask(crate::win::Ask { title: format!("Hush {v} is ready"), sub: "It installs the next time you open Hush.".into(), acts: vec![("Restart now", Box::new(|_| restart())), ("Later", Box::new(|_| {}))], tab: None, skip: None });
+}
+/// Closes Hush, puts the new version in and opens it again with the same tabs.
+pub fn restart() {
+    if ready().is_none() { return }
+    AGAIN.set(true);
+    app::with(|a| a.store.borrow().set("resume", "1").ok());
+    plat::quit();
+}
+/// Hush is closing: the last thing that happens.
+pub fn leaving() {
+    if let Some(p) = STAGED.take() { plat::update::put_in(&p, AGAIN.get()) }
+}
+
+struct New { version: String, url: String, sha: String }
+fn newest(v: &Value, file: &str) -> Option<New> {
+    let version = v["tag_name"].as_str()?.trim_start_matches('v').to_string();
+    parts(&version)?;
+    let a = v["assets"].as_array()?.iter().find(|a| a["name"] == file)?;
+    let (url, sha) = (a["browser_download_url"].as_str()?, a["digest"].as_str()?.strip_prefix("sha256:")?);
+    (sha.len() == 64 && from_us(url)).then(|| New { version, url: url.into(), sha: sha.to_lowercase() })
+}
+fn parts(v: &str) -> Option<[u32; 3]> {
+    let mut n = v.split('.').map(|p| p.parse::<u32>().ok());
+    let all = [n.next()??, n.next()??, n.next()??];
+    n.next().is_none().then_some(all)
+}
+pub fn newer(a: &str, b: &str) -> bool { matches!((parts(a), parts(b)), (Some(a), Some(b)) if a > b) }
+pub fn is_same(d: &[u8], sha: &str) -> bool { ring::digest::digest(&ring::digest::SHA256, d).as_ref().iter().map(|b| format!("{b:02x}")).collect::<String>() == sha }
+
+/// Test builds can look for updates on this computer instead.
+#[cfg(feature = "drive")]
+fn local() -> Option<String> { std::env::var("HUSH_UPDATE").ok().filter(|u| u.starts_with("http://127.0.0.1:")) }
+#[cfg(not(feature = "drive"))]
+fn local() -> Option<String> { None }
+fn newest_url() -> String { local().unwrap_or(if cfg!(feature = "drive") { String::new() } else { NEWEST.into() }) }
+fn from_us(url: &str) -> bool { url.starts_with(FILES) || local().is_some_and(|_| url.starts_with("http://127.0.0.1:")) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_goes_forward() {
+        assert!(newer("0.3.0", "0.2.9") && newer("0.10.0", "0.9.9") && newer("1.0.0", "0.99.0"));
+        assert!(!newer("0.3.0", "0.3.0") && !newer("0.2.9", "0.3.0") && !newer("0.4", "0.3.0") && !newer("0.4.0-beta", "0.3.0") && !newer("", "0.3.0"));
+    }
+    #[test]
+    fn takes_only_our_own_files() {
+        let sha = "a".repeat(64);
+        let r = |url: &str, digest: &str| json!({"tag_name": "v0.4.0", "assets": [{"name": "Other.dmg", "browser_download_url": "x"}, {"name": "Hush.dmg", "browser_download_url": url, "digest": digest}]});
+        let ok = format!("{FILES}v0.4.0/Hush.dmg");
+        let n = newest(&r(&ok, &format!("sha256:{sha}")), "Hush.dmg").unwrap();
+        assert_eq!((n.version.as_str(), n.url.as_str()), ("0.4.0", ok.as_str()));
+        assert!(newest(&r("https://evil.example/Hush.dmg", &format!("sha256:{sha}")), "Hush.dmg").is_none());
+        assert!(newest(&r(&format!("http{}", &FILES[5..]), &format!("sha256:{sha}")), "Hush.dmg").is_none());
+        assert!(newest(&r(&ok, ""), "Hush.dmg").is_none() && newest(&r(&ok, "md5:1"), "Hush.dmg").is_none() && newest(&json!({}), "Hush.dmg").is_none());
+        assert!(newest(&r(&ok, &format!("sha256:{sha}")), "Hush-Setup.exe").is_none());
+    }
+    #[test]
+    fn notices_a_damaged_download() {
+        let sha = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+        assert!(is_same(b"hello", sha) && !is_same(b"hellp", sha) && !is_same(b"", sha));
+    }
+}

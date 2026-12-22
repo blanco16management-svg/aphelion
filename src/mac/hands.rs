@@ -14,6 +14,7 @@ use std::rc::Rc;
 pub fn quit() { NSApplication::sharedApplication(MainThreadMarker::new().unwrap()).terminate(None) }
 pub fn id(w: &Win) -> String { format!("{} key {}", w.shell.window.windowNumber(), w.shell.window.isKeyWindow()) }
 pub fn size(w: &Win, x: f64, y: f64) { w.shell.window.setContentSize(NSSize::new(x, y)) }
+pub fn write_find(w: &Win, t: &str) { w.shell.find.setStringValue(&NSString::from_str(t)) }
 pub fn write(w: &Win, t: &str) { w.shell.address.setStringValue(&NSString::from_str(t)); w.typed() }
 pub fn hardened() -> String { let p = unsafe { objc2_web_kit::WKPreferences::new(MainThreadMarker::new().unwrap()) }; super::tor::harden(&p).to_string() }
 pub fn rules() -> usize { crate::app::with(|a| a.plat.rules.borrow().len()) }
@@ -34,13 +35,14 @@ pub fn shot(w: &Rc<Win>, path: String) {
         #[allow(deprecated)]
         img.unlockFocus();
     };
-    // Glass can't be photographed; this is what it looks like over a dark desktop.
+    // Hush's own black under everything, so no corner stays see-through.
     #[allow(deprecated)]
     img.lockFocus();
-    super::draw::color((0.075, 0.08, 0.095, 1.0)).setFill();
+    super::draw::color(crate::ui::NIGHT).setFill();
     NSBezierPath::fillRect(root.bounds());
     #[allow(deprecated)]
     img.unlockFocus();
+    paste(&img, &picture(&w.shell.stage), w.shell.stage.frame());
     paste(&img, &picture(&w.shell.bar), w.shell.bar.frame());
     let views: Vec<Retained<WKWebView>> = if w.locked.get() { vec![] } else { w.tabs.borrow().iter().flat_map(|t| [t.view.borrow().clone(), t.dev.borrow().clone()]).flatten().map(|v| v.web).filter(|v| unsafe { v.superview() }.is_some()).collect() };
     let over: Vec<_> = w.shell.panels().into_iter().filter(|v| !v.isHidden() && unsafe { v.superview() }.is_some()).map(|v| {
@@ -53,14 +55,17 @@ pub fn shot(w: &Rc<Win>, path: String) {
             #[allow(deprecated)]
             img.lockFocus();
             NSGraphicsContext::saveGraphicsState_class();
-            let edge = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(*at, 14.0, 14.0);
+            let edge = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(*at, crate::ui::SHEET, crate::ui::SHEET);
             let shade = NSShadow::new();
             shade.setShadowBlurRadius(28.0);
             shade.setShadowOffset(NSSize::new(0.0, -10.0));
             shade.setShadowColor(Some(&super::draw::color((0.0, 0.0, 0.0, 0.45))));
-            shade.set();
-            super::draw::color((0.1, 0.11, 0.135, 1.0)).setFill();
-            edge.fill();
+            // Not under what is as large as the window or as thin as a divider: those have nothing behind them.
+            if at.size.width < img.size().width - 2.0 && at.size.width > 30.0 && at.size.height > 30.0 {
+                shade.set();
+                super::draw::color((0.1, 0.11, 0.135, 1.0)).setFill();
+                edge.fill();
+            }
             NSShadow::new().set();
             edge.addClip();
             let r = NSImage::initWithSize(NSImage::alloc(), at.size);
@@ -83,7 +88,10 @@ pub fn shot(w: &Rc<Win>, path: String) {
             if let Some(s) = unsafe { s.as_ref() } {
                 #[allow(deprecated)]
                 img.lockFocus();
+                NSGraphicsContext::saveGraphicsState_class();
+                NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(f, crate::ui::ROUND, crate::ui::ROUND).addClip();
                 s.drawInRect_fromRect_operation_fraction(f, rect(0.0, 0.0, s.size().width, s.size().height), NSCompositingOperation::SourceOver, 1.0);
+                NSGraphicsContext::restoreGraphicsState_class();
                 #[allow(deprecated)]
                 img.unlockFocus();
             }

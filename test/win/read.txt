@@ -1,0 +1,33 @@
+size 1280 820
+wait 3
+go http://127.0.0.1:8931/article
+wait 1.5
+state
+press f9
+wait 1
+state
+shot read-night.png
+press f9
+wait 0.8
+state
+go https://en.wikipedia.org/wiki/Silence
+wait 4
+state
+cmd 24
+wait 1.2
+shot read-wiki.png
+new http://127.0.0.1:8931/video
+wait 1.5
+js document.getElementById('v').play();1
+wait 1.5
+state
+shot read-video.png
+cmd 25
+wait 1.5
+js [document.pictureInPictureEnabled,!!document.pictureInPictureElement,v.paused]
+shot read-popped.png
+cmd 25
+wait 1
+js [!!document.pictureInPictureElement,v.paused]
+wait 0.5
+quit

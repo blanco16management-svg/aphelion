@@ -1,8 +1,10 @@
 //! One web page on the Mac (WebKit), and what WebKit reports back.
 use super::draw::ns;
 use super::shell::{Shell, alert, nothing};
-use crate::app;
-use crate::pages;
+use super::{CLEAN, HALVES, LOCAL, SIGNAL, ways};
+use crate::app::{self, End};
+use crate::{lookup, net, pages};
+use crate::profile::{Profile, Route};
 use crate::ui::R;
 use crate::win::Win;
 use block2::{DynBlock, RcBlock};
@@ -31,21 +33,31 @@ fn user_agent(phone: bool) -> String {
     else { format!("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/{v} Safari/605.1.15") }
 }
 pub fn store_for(private: bool, mtm: MainThreadMarker) -> Retained<WKWebsiteDataStore> {
-    unsafe { if private { WKWebsiteDataStore::nonPersistentDataStore(mtm) } else { WKWebsiteDataStore::defaultDataStore(mtm) } }
+    if private { ways::fresh_private(mtm) } else { unsafe { WKWebsiteDataStore::defaultDataStore(mtm) } }
 }
 
 /// A sleeping page: its history and scroll position.
 pub struct Saved(Retained<AnyObject>);
 #[derive(Default)]
-struct Info { private: bool, tor: bool, agent: Cell<bool> }
+struct Info {
+    private: bool,
+    route: Route,
+    profile: u32,
+    agent: Cell<bool>,
+    /// Asked for your own network since the page was opened.
+    asked: Cell<bool>,
+}
 #[derive(Clone)]
 pub struct View { pub web: Retained<WKWebView>, info: Rc<Info> }
 
 impl View {
     /// `popup`: the settings WebKit hands over when a page opens a window; they keep the two connected.
-    pub fn make(shell: &Shell, tor: bool, popup: Option<&WKWebViewConfiguration>) -> View {
+    pub fn make(shell: &Shell, tor: bool, profile: &Profile, popup: Option<&WKWebViewConfiguration>) -> View {
         let mtm = shell.window.mtm();
         let d = &shell.delegate;
+        let (data, route) = if !shell.private { ways::data(profile.id) } else { (shell.data.borrow().clone(), if tor { Route::Tor } else { ways::private_route() }) };
+        let tor = route == Route::Tor;
+        let info = Rc::new(Info { private: shell.private, route, profile: profile.id, ..Default::default() });
         unsafe {
             let own = WKWebViewConfiguration::new(mtm);
             let c = popup.unwrap_or(&own);
@@ -54,12 +66,12 @@ impl View {
             control.addScriptMessageHandler_name(ProtocolObject::from_ref(&**d), &s("hush"));
             control.addScriptMessageHandler_contentWorld_name(ProtocolObject::from_ref(&**d), &world, &s("hushwatch"));
             app::with(|a| {
-                for r in a.plat.rules.borrow().iter() { control.addContentRuleList(r) }
+                for (_, r) in a.plat.rules.borrow().iter() { control.addContentRuleList(r) }
                 if let Some(g) = a.plat.guard.borrow().as_ref().filter(|_| tor) { control.addContentRuleList(g) }
             });
             c.setUserContentController(&control);
             if popup.is_none() {
-                c.setWebsiteDataStore(&shell.data.borrow());
+                c.setWebsiteDataStore(&data);
                 c.setURLSchemeHandler_forURLScheme(Some(ProtocolObject::from_ref(&**d)), &s("hush"));
                 let p = c.preferences();
                 // WebKit's pretend camera, so tests never touch the real one.
@@ -72,7 +84,7 @@ impl View {
                 if p.respondsToSelector(sel!(_setAllowsPictureInPictureMediaPlayback:)) {
                     let _: () = msg_send![&p, _setAllowsPictureInPictureMediaPlayback: true];
                 }
-                if tor { super::tor::harden(&p); }
+                match route { Route::Tor => super::tor::harden(&p), Route::Lookups => super::tor::no_lookups(&p), Route::Normal => 0 };
             }
             let web = WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), shell.stage.bounds(), c);
             web.setNavigationDelegate(Some(ProtocolObject::from_ref(&**d)));
@@ -82,8 +94,9 @@ impl View {
             web.setAllowsMagnification(true);
             web.setInspectable(true);
             web.setUnderPageBackgroundColor(Some(&super::draw::color((0.035, 0.04, 0.052, 1.0))));
+            if web.respondsToSelector(sel!(_setFindDelegate:)) { let _: () = msg_send![&web, _setFindDelegate: &**d]; }
             for k in KEYS { web.addObserver_forKeyPath_options_context(d, &s(k), NSKeyValueObservingOptions::New, std::ptr::null_mut()) }
-            let v = View { web, info: Rc::new(Info { private: shell.private, tor, agent: Cell::new(false) }) };
+            let v = View { web, info };
             v.scripts();
             // Tests stay silent, and also run behind a locked screen where pages would act as if hidden.
             #[cfg(feature = "drive")]
@@ -105,7 +118,8 @@ impl View {
             let world = WKContentWorld::worldWithName(&s("hush"), mtm);
             let page = |js: &str| c.addUserScript(&WKUserScript::initWithSource_injectionTime_forMainFrameOnly(WKUserScript::alloc(mtm), &s(js), start, false));
             c.addUserScript(&WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(WKUserScript::alloc(mtm), &s(&pages::own_js(self.info.private)), start, false, &world));
-            page(&pages::page_js(self.info.tor));
+            page(&pages::page_js(self.tor()));
+            if self.info.route == Route::Lookups { page(lookup::GUARD_JS) }
             if self.info.agent.get() { c.addUserScript(&WKUserScript::initWithSource_injectionTime_forMainFrameOnly(WKUserScript::alloc(mtm), &s(&pages::agent_js()), start, true)) }
         }
     }
@@ -120,11 +134,17 @@ impl View {
         if on { self.run(&pages::agent_js(), false) } else { self.run("window.__hushdev&&__hushdev({c:'off'})", false) }
     }
 
+    pub fn tor(&self) -> bool { self.info.route == Route::Tor }
+    /// Whether a block list that is only ready now belongs in this page.
+    pub fn wants(&self, list: &str) -> bool { list != super::GUARD || self.tor() }
     pub fn same(&self, o: &View) -> bool { std::ptr::eq(&*self.web, &*o.web) }
     pub fn load(&self, url: &str) {
-        if let Some(u) = NSURL::URLWithString(&s(url)) { unsafe { self.web.loadRequest(&NSURLRequest::requestWithURL(&u)) }; }
+        let (web, Some(u)) = (self.web.clone(), NSURL::URLWithString(&s(url))) else { return };
+        self.calm(url, move || unsafe { web.loadRequest(&NSURLRequest::requestWithURL(&u)); });
     }
-    pub fn restore(&self, saved: Saved, _url: &str) { unsafe { self.web.setInteractionState(Some(&saved.0)) } }
+    /// Hush's own pages never wait.
+    fn calm(&self, url: &str, f: impl FnOnce() + 'static) { if url.starts_with("hush:") { f() } else { ways::when_calm(self.tor(), f) } }
+    pub fn restore(&self, saved: Saved, url: &str) { let web = self.web.clone(); self.calm(url, move || unsafe { web.setInteractionState(Some(&saved.0)) }) }
     pub fn rest(&self) -> Option<Saved> { unsafe { self.web.interactionState() }.map(Saved) }
     pub fn reload(&self) { unsafe { self.web.reload() }; }
     pub fn stop(&self) { unsafe { self.web.stopLoading() } }
@@ -175,7 +195,15 @@ impl View {
         }
     }
 
-    pub fn find(&self, text: &str, back: bool) {
+    /// WebKit counts matches only for its own apps, so that is asked for first. Without it finding still works.
+    /// `new`: other words than before, which start at the top of the page.
+    pub fn find(&self, text: &str, back: bool, new: bool) {
+        if new { self.run("getSelection().removeAllRanges()", true) }
+        if self.web.respondsToSelector(sel!(_findString:options:maxCount:)) {
+            // Any case, around the end, with every match marked and the current one numbered.
+            let how: usize = 1 | 1 << 4 | 1 << 6 | 1 << 7 | 1 << 8 | if back { 1 << 3 } else { 0 };
+            return unsafe { msg_send![&self.web, _findString: &*s(text), options: how, maxCount: 1000usize] };
+        }
         unsafe {
             let c = WKFindConfiguration::new(self.web.mtm());
             c.setBackwards(back);
@@ -183,6 +211,9 @@ impl View {
             self.web.findString_withConfiguration_completionHandler(&s(text), Some(&c), &done);
         }
     }
+    pub fn end_find(&self) { if self.web.respondsToSelector(sel!(_hideFindUI)) { let _: () = unsafe { msg_send![&self.web, _hideFindUI] }; } }
+    /// The page's own video, in the system's small window.
+    pub fn pop_out(&self, want: Option<bool>) { self.run(&pages::pop_js(want), false) }
     pub fn print(&self, shell: &Shell) {
         unsafe {
             let op = self.web.printOperationWithPrintInfo(&NSPrintInfo::sharedPrintInfo());
@@ -191,19 +222,17 @@ impl View {
         }
     }
 
-    /// Where the page goes under the bar, if it has rounded corners, and if it is the active half.
-    pub fn place(&self, shell: &Shell, at: Option<(R, bool, bool)>) {
+    /// Where the page goes under the bar, and how round its corners are.
+    pub fn place(&self, shell: &Shell, at: Option<(R, f64)>) {
         let v = &self.web;
-        let Some((at, round, on)) = at else { return v.removeFromSuperview() };
+        let Some((at, round)) = at else { return v.removeFromSuperview() };
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         v.setFrame(ns(at));
         v.setWantsLayer(true);
         if let Some(l) = v.layer() {
-            l.setCornerRadius(if round { 9.0 } else { 0.0 });
-            l.setMasksToBounds(round);
-            l.setBorderWidth(if on { 1.5 } else { 0.0 });
-            l.setBorderColor(Some(&super::draw::color(crate::ui::tone(app::accent(), 1.0)).CGColor()));
+            l.setCornerRadius(round);
+            l.setMasksToBounds(round > 0.0);
         }
         if unsafe { v.superview() }.is_none() { shell.stage.addSubview(v) }
         CATransaction::commit();
@@ -214,6 +243,7 @@ impl View {
             for k in KEYS { v.removeObserver_forKeyPath(&shell.delegate, &s(k)) }
             v.setNavigationDelegate(None);
             v.setUIDelegate(None);
+            if v.respondsToSelector(sel!(_setFindDelegate:)) { let _: () = msg_send![v, _setFindDelegate: std::ptr::null::<AnyObject>()]; }
             v.stopLoading();
             v.pauseAllMediaPlaybackWithCompletionHandler(None);
             self.control().removeAllScriptMessageHandlers();
@@ -275,6 +305,12 @@ define_class!(
         fn observe(&self, key: Option<&NSString>, obj: Option<&AnyObject>, _c: Option<&NSDictionary>, _x: *mut c_void) {
             if let (Some(k), Some(v)) = (key, obj.and_then(|o| o.downcast_ref::<WKWebView>())) { self.changed(&k.to_string(), v); }
         }
+        #[unsafe(method(_webView:didFindMatches:forString:withMatchIndex:))]
+        fn found(&self, v: &WKWebView, n: usize, _t: &NSString, _i: isize) { if let Some(w) = self.win() { w.on_found(&self.view(v), None, n) } }
+        #[unsafe(method(_webView:didFailToFindString:))]
+        fn found_none(&self, v: &WKWebView, _t: &NSString) { if let Some(w) = self.win() { w.on_found(&self.view(v), Some(0), 0) } }
+        #[unsafe(method(_webView:contentRuleListWithIdentifier:performedAction:forURL:))]
+        fn acted_(&self, v: &WKWebView, list: &NSString, a: &AnyObject, url: &NSURL) { self.acted(v, &list.to_string(), a, url) }
         /// Camera and microphone: Hush asks once per site and remembers.
         #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
         unsafe fn capture(&self, v: &WKWebView, o: &WKSecurityOrigin, _f: &WKFrameInfo, kind: WKMediaCaptureType, done: &DynBlock<dyn Fn(WKPermissionDecision)>) {
@@ -290,7 +326,7 @@ define_class!(
     unsafe impl WKNavigationDelegate for Delegate {
         #[unsafe(method(webView:decidePolicyForNavigationAction:preferences:decisionHandler:))]
         unsafe fn action(&self, v: &WKWebView, a: &WKNavigationAction, p: &WKWebpagePreferences, done: &DynBlock<dyn Fn(WKNavigationActionPolicy, NonNull<WKWebpagePreferences>)>) {
-            self.shield(a, p);
+            self.pick_rules(v, a, p);
             done.call((self.policy(v, a), NonNull::from(p)));
         }
         #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
@@ -299,11 +335,17 @@ define_class!(
             done.call((if unsafe { r.canShowMIMEType() } && !attached { WKNavigationResponsePolicy::Allow } else { WKNavigationResponsePolicy::Download },));
         }
         #[unsafe(method(webView:navigationAction:didBecomeDownload:))]
-        unsafe fn action_download(&self, _v: &WKWebView, _a: &WKNavigationAction, d: &WKDownload) { self.keep(d); }
+        unsafe fn action_download(&self, v: &WKWebView, _a: &WKNavigationAction, d: &WKDownload) { self.keep(d); self.only_download(v) }
         #[unsafe(method(webView:navigationResponse:didBecomeDownload:))]
-        unsafe fn response_download(&self, _v: &WKWebView, _r: &WKNavigationResponse, d: &WKDownload) { self.keep(d); }
+        unsafe fn response_download(&self, v: &WKWebView, _r: &WKNavigationResponse, d: &WKDownload) { self.keep(d); self.only_download(v) }
         #[unsafe(method(webView:didCommitNavigation:))]
-        unsafe fn commit(&self, v: &WKWebView, _n: Option<&WKNavigation>) { if let Some(w) = self.win() { w.on_commit(&self.view(v)) } }
+        unsafe fn commit(&self, v: &WKWebView, _n: Option<&WKNavigation>) {
+            let me = self.view(v);
+            me.info.asked.set(false);
+            // What the page before asked for doesn't belong to this one.
+            super::forget_seen(v);
+            if let Some(w) = self.win() { w.on_commit(&me) }
+        }
         #[unsafe(method(webView:didFinishNavigation:))]
         unsafe fn finish(&self, v: &WKWebView, _n: Option<&WKNavigation>) { if let Some(w) = self.win() { w.on_finish(&self.view(v)) } }
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
@@ -312,7 +354,23 @@ define_class!(
             if matches!(e.code(), -999 | 102 | 204) { return; }
             let bad = e.userInfo().objectForKey(ns_string!("NSErrorFailingURLStringKey")).and_then(|o| o.downcast::<NSString>().ok()).map(|s| s.to_string());
             let Some(url) = bad.or_else(|| self.win().and_then(|w| w.tab_of(&self.view(v))).map(|t| t.url.borrow().clone())) else { return };
-            let html = pages::error(&url, &e.localizedDescription().to_string());
+            let why = match e.code() {
+                -1009 => "You are offline.",
+                -1003 | -1006 => "There is no site at this address.",
+                -1001 => "The site took too long to answer.",
+                -1004 => "The site isn’t answering.",
+                -1005 => "The connection was cut.",
+                -1206..=-1200 | -1022 => "The connection to this site isn’t secure, so Hush didn’t open it.",
+                _ => "The page couldn’t be loaded.",
+            };
+            let me = self.view(v);
+            let host = crate::store::host_of(&url);
+            let real = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
+            let known = match me.info.route { Route::Lookups => lookup::why(&real), _ => None };
+            if known == Some(lookup::Why::Local) { self.ask_local(v, &host) }
+            let why = match me.info.route { Route::Normal => None, Route::Lookups => known.map(|k| k.text()), Route::Tor => crate::tor::why().map(String::from) }.unwrap_or_else(|| why.into());
+            if let Some(t) = self.win().and_then(|w| w.tab_of(&me)) { t.failed.set(true) }
+            let html = pages::error(&url, &why);
             unsafe { v.loadHTMLString_baseURL(&s(&html), NSURL::URLWithString(&s(&url)).as_deref()); }
         }
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
@@ -378,6 +436,8 @@ define_class!(
     unsafe impl WKDownloadDelegate for Delegate {
         #[unsafe(method(download:decideDestinationUsingResponse:suggestedFilename:completionHandler:))]
         unsafe fn place(&self, d: &WKDownload, _r: &NSURLResponse, name: &NSString, done: &DynBlock<dyn Fn(*mut NSURL)>) {
+            // One that goes on where it stopped already has its place.
+            if let Some(p) = super::resumed(d) { let u = NSURL::fileURLWithPath(&s(&p)); return done.call((Retained::as_ptr(&u).cast_mut(),)) }
             let mut path = app::download_path(&name.to_string());
             if app::pref_on("ask_save") {
                 let p = NSSavePanel::savePanel(self.mtm());
@@ -390,20 +450,24 @@ define_class!(
                 }
             }
             let url = unsafe { d.originalRequest() }.and_then(|r| r.URL()).and_then(|u| u.absoluteString()).map(|u| u.to_string()).unwrap_or_default();
-            let id = app::download_started(self.win().is_none_or(|w| w.private), &path, &url);
+            let private = self.win().is_none_or(|w| w.private);
+            let id = app::download_started(private, &path, &url);
+            // A page that is only a file has no view any more, so the data store says which profile it was.
+            let way = unsafe { d.webView() }.map_or((0, true), |v| { let v = self.view(&v); (v.info.profile, v.tor()) });
+            super::came_by(id, &path, &url, private, way);
             super::watch_download(id, d);
             let u = NSURL::fileURLWithPath(&s(&path));
             done.call((Retained::as_ptr(&u).cast_mut(),));
         }
         #[unsafe(method(downloadDidFinish:))]
         unsafe fn finished_download(&self, d: &WKDownload) {
-            let path = d.progress().fileURL().and_then(|u| u.path()).map(|p| p.to_string());
-            if let Some(id) = super::forget_download(d) { app::download_done(self.win(), id, path.as_deref()) }
+            if let Some(id) = super::forget_download(d) { app::download_ended(self.win(), id, End::Done) }
         }
         #[unsafe(method(download:didFailWithError:resumeData:))]
-        unsafe fn failed_download(&self, d: &WKDownload, e: &NSError, _r: Option<&NSData>) {
-            if let Some(id) = super::forget_download(d) { app::download_done(self.win(), id, None) }
-            if e.code() != -999 { if let Some(w) = self.win() { w.shell.tell("The download stopped", &e.localizedDescription().to_string()) } }
+        unsafe fn failed_download(&self, d: &WKDownload, e: &NSError, r: Option<&NSData>) {
+            let Some(id) = super::forget_download(d).filter(|i| *i > 0) else { return };
+            if let Some(r) = r { super::can_resume(id, r) }
+            app::download_ended(self.win(), id, if e.code() == -999 { End::Stopped } else { End::Failed(e.localizedDescription().to_string().trim_end_matches('.').into()) })
         }
     }
 
@@ -413,7 +477,7 @@ define_class!(
         #[unsafe(method(windowDidExitFullScreen:))]
         fn small(&self, _n: &NSNotification) { if let Some(w) = self.win() { w.shell.layout(); } }
         #[unsafe(method(windowDidResignKey:))]
-        fn away(&self, _n: &NSNotification) { if let Some(w) = self.win() { w.end_picks(); w.close_player(); } }
+        fn away(&self, _n: &NSNotification) { if let Some(w) = self.win() { w.end_picks(); w.close_panels(None); } }
         #[unsafe(method(windowWillClose:))]
         fn closing(&self, _n: &NSNotification) { if let Some(w) = self.win() { app::closed(&w); } }
     }
@@ -422,7 +486,7 @@ define_class!(
         #[unsafe(method(controlTextDidChange:))]
         fn typing(&self, n: &NSNotification) {
             let Some(w) = self.win() else { return };
-            if self.is(n, &w.shell.find) { if let Some(v) = w.web() { v.find(&w.shell.finding(), false) } } else { w.typed() }
+            if self.is(n, &w.shell.find) { w.find(false) } else { w.typed() }
         }
         #[unsafe(method(controlTextDidBeginEditing:))]
         fn began(&self, _n: &NSNotification) { if let Some(w) = self.win() { w.shell.redraw(); } }
@@ -463,20 +527,24 @@ impl Delegate {
         let old = self.view(v);
         // Links in Hush's own pages and tools open as normal tabs.
         if old.url().starts_with("hush:") { w.new_tab(&url, true); return None }
-        let tor = old.info.tor;
-        Some(w.popup(&url, |shell| View::make(shell, tor, Some(c))).web)
+        let from = crate::profile::get(old.info.profile);
+        let v = w.popup(&url, |shell| View::make(shell, w.tor.get(), &from, Some(c)));
+        // It stays with the page that opened it, also when another tab was in front.
+        if let Some(t) = w.tab_of(&v) { t.profile.set(from.id) }
+        Some(v.web)
     }
 
     fn pressed(&self, c: &NSControl, k: Sel) -> bool {
         let Some(w) = self.win() else { return false };
         let finding = std::ptr::eq(c as *const _ as *const u8, &*w.shell.find as *const _ as *const u8);
         if k == sel!(cancelOperation:) {
-            if finding { w.shell.find_bar(false) }
+            if finding { w.find_bar(false) }
             w.end_typing();
         } else if k == sel!(insertNewline:) {
-            if finding { if let Some(v) = w.web() { v.find(&w.shell.finding(), false) } } else { w.submit() }
+            if finding { w.find(NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Shift)) } else { w.submit() }
         } else if k == sel!(moveDown:) && !finding { w.pick_step(1) }
         else if k == sel!(moveUp:) && !finding { w.pick_step(-1) }
+        else if k == sel!(moveDown:) { w.find(false) } else if k == sel!(moveUp:) { w.find(true) }
         else { return false }
         true
     }
@@ -496,11 +564,68 @@ impl Delegate {
         }
     }
 
-    /// Blocking can be off for one site. The setting follows the page, not the window.
-    fn shield(&self, a: &WKNavigationAction, p: &WKWebpagePreferences) {
-        if unsafe { a.targetFrame() }.is_some_and(|f| !unsafe { f.isMainFrame() }) || !p.respondsToSelector(sel!(_setContentBlockersEnabled:)) { return }
-        let host = unsafe { a.request() }.URL().and_then(|u| u.host()).map(|h| h.to_string()).unwrap_or_default();
-        let _: () = unsafe { msg_send![p, _setContentBlockersEnabled: !app::site_open(&host)] };
+    /// Which lists count for this page. That follows the site in the address bar, also for frames inside it.
+    fn pick_rules(&self, v: &WKWebView, a: &WKNavigationAction, p: &WKWebpagePreferences) {
+        let main = unsafe { a.targetFrame() }.is_none_or(|f| unsafe { f.isMainFrame() });
+        let url = if main { unsafe { a.request() }.URL() } else { unsafe { v.URL() } };
+        let text = url.as_ref().and_then(|u| u.absoluteString()).map(|u| u.to_string()).unwrap_or_default();
+        let host = url.and_then(|u| u.host()).map(|h| h.to_string().to_lowercase()).unwrap_or_default();
+        let short = host.trim_start_matches("www.");
+        let me = self.view(v);
+        let web = text.starts_with("http");
+        if main && web { net::opened(&host) }
+        let (open, fix) = (app::site_open(&host), app::with(|a| a.store.borrow().fix(short)));
+        let clean = app::pref_on("clean") && fix == 0;
+        let signal = app::pref_on("signal") && fix == 0;
+        let home = net::is_local(&host) || text.starts_with("file:") || text.starts_with("hush:");
+        let local = app::pref_on("local") && !home && self.win().and_then(|w| w.may(short, net::LOCAL)) != Some(true);
+        let own_signal = p.respondsToSelector(sel!(setGlobalPrivacyControlEnabled:));
+        if own_signal { let _: () = unsafe { msg_send![p, setGlobalPrivacyControlEnabled: signal] }; }
+        let off = |name: &str| match name {
+            CLEAN => !clean,
+            SIGNAL => !signal || own_signal,
+            LOCAL => !local,
+            n if HALVES[1].contains(&n) => open || fix > 0,
+            _ => open || fix > 1,
+        };
+        let rules: Vec<_> = app::with(|a| a.plat.rules.borrow().iter().map(|(n, r)| (*n, unsafe { r.identifier() })).collect());
+        unsafe {
+            if p.respondsToSelector(sel!(_setContentRuleListsEnabled:exceptions:)) {
+                let none = NSSet::from_retained_slice(&rules.iter().filter(|r| off(r.0)).map(|r| r.1.clone()).collect::<Vec<_>>());
+                let _: () = msg_send![p, _setContentRuleListsEnabled: true, exceptions: &*none];
+            } else if p.respondsToSelector(sel!(_setContentBlockersEnabled:)) {
+                let _: () = msg_send![p, _setContentBlockersEnabled: !(open || fix > 1) || me.tor()];
+            }
+            // Lists that change a request instead of stopping it only work where they are asked to.
+            if p.respondsToSelector(sel!(_setActiveContentRuleListActionPatterns:)) {
+                let on: Vec<_> = rules.iter().filter(|r| [CLEAN, SIGNAL].contains(&r.0) && !off(r.0)).map(|r| r.1.clone()).collect();
+                let all = NSSet::from_retained_slice(&[s("*://*/*")]);
+                let keys: Vec<&NSString> = on.iter().map(|k| &**k).collect();
+                let map = NSDictionary::from_retained_objects(&keys, &vec![all; keys.len()]);
+                let _: () = msg_send![p, _setActiveContentRuleListActionPatterns: &*map];
+            }
+        }
+    }
+    /// The page wants something on your own network. Asks once, and opens the page again when it may.
+    fn ask_local(&self, v: &WKWebView, host: &str) {
+        let (Some(w), me) = (self.win(), self.view(v)) else { return };
+        if me.info.asked.replace(true) { return }
+        let Some(t) = w.tab_of(&me) else { return };
+        let (win, id, host) = (Rc::downgrade(&w), t.id, host.to_string());
+        let site = host.clone();
+        w.permission(Some(id), &host, net::LOCAL, Box::new(move |yes| if let Some(t) = win.upgrade().filter(|_| yes).and_then(|w| w.tab(id)) {
+            net::let_home(&site);
+            // Only when you are still there.
+            let url = t.url.borrow().clone();
+            if crate::store::host_of(&url) == site { if let Some(v) = t.view.borrow().clone() { v.load(&url) } }
+        }));
+    }
+    /// A list did something. Written down, and handed over a few times a second.
+    fn acted(&self, v: &WKWebView, list: &str, a: &AnyObject, url: &NSURL) {
+        let stopped: bool = unsafe { msg_send![a, blockedLoad] };
+        if !stopped { return }
+        super::saw(v, url.absoluteString().map(|u| u.to_string()).unwrap_or_default());
+        if list.starts_with(LOCAL) { let host = unsafe { v.URL() }.and_then(|u| u.host()).map(|h| h.to_string()).unwrap_or_default(); self.ask_local(v, host.trim_start_matches("www.")) }
     }
 
     fn policy(&self, v: &WKWebView, a: &WKNavigationAction) -> WKNavigationActionPolicy {
@@ -530,6 +655,10 @@ impl Delegate {
                     w.new_tab(&text, tools || flags.contains(NSEventModifierFlags::Shift));
                     return P::Cancel;
                 }
+                // A click on a link. Forms, redirects and everything a page does by itself stay in this profile.
+                let clicked = kind == WKNavigationType::LinkActivated && unsafe { a.targetFrame() }.is_some_and(|f| unsafe { f.isMainFrame() });
+                let plain = unsafe { a.request() }.HTTPMethod().is_none_or(|m| m.to_string() == "GET") && !(a.respondsToSelector(sel!(_isRedirect)) && unsafe { msg_send![a, _isRedirect] });
+                if clicked && plain && w.tab_of(&self.view(v)).is_some_and(|t| w.reroute(&t, &text)) { return P::Cancel }
                 P::Allow
             }
             "about" | "blob" | "data" | "javascript" => if unsafe { a.shouldPerformDownload() } { P::Download } else { P::Allow },
@@ -551,6 +680,7 @@ impl Delegate {
         let o = unsafe { f.securityOrigin() };
         // The page channel exists on every site, so only Hush's own pages count as `own`.
         let (own, host) = unsafe { (o.protocol().to_string() == "hush", o.host().to_string()) };
+        if get("a") == "seen" && unsafe { m.name() }.to_string() == "hushwatch" { let me = self.view(&web); return get("v").split(' ').take(200).for_each(|u| w.seen(&me, u, false)) }
         w.on_message(&self.view(&web), own, unsafe { f.isMainFrame() }, host.trim_start_matches("www."), &unsafe { m.name() }.to_string(), &get("a"), &get("v"));
     }
 
@@ -560,6 +690,7 @@ impl Delegate {
         let doc = req.mainDocumentURL().and_then(|u| u.scheme()).is_none_or(|s| s.to_string() == "hush");
         let name = url.host().map(|h| h.to_string()).unwrap_or_default();
         let (private, tor) = self.win().map_or((true, false), |w| (w.private && name != "dev", w.tor.get()));
+        if doc && name == "font" { return Self::answer(t, &url, "font/ttf", crate::ui::FONT) }
         let playing = if name == "newtab" { app::playing_json(private) } else { Value::Null };
         let html = if doc { app::with(|a| pages::render(&name, &a.store.borrow(), private, tor, playing)) } else { None };
         unsafe {
@@ -567,15 +698,23 @@ impl Delegate {
                 let e = NSError::errorWithDomain_code_userInfo(NSURLErrorDomain, -1100, None);
                 return t.didFailWithError(&e);
             };
-            let data = NSData::with_bytes(html.as_bytes());
-            let r = NSURLResponse::initWithURL_MIMEType_expectedContentLength_textEncodingName(NSURLResponse::alloc(), &url, Some(ns_string!("text/html")), html.len() as isize, Some(ns_string!("utf-8")));
+            Self::answer(t, &url, "text/html; charset=utf-8", html.as_bytes());
+        }
+    }
+    fn answer(t: &ProtocolObject<dyn WKURLSchemeTask>, url: &NSURL, kind: &str, body: &[u8]) {
+        // Fonts are only used when the answer says who may.
+        let head = NSDictionary::from_slices(&[ns_string!("Content-Type"), ns_string!("Access-Control-Allow-Origin")], &[&*s(kind), ns_string!("*")]);
+        let r = NSHTTPURLResponse::initWithURL_statusCode_HTTPVersion_headerFields(NSHTTPURLResponse::alloc(), url, 200, None, Some(&head));
+        let Some(r) = r else { return };
+        unsafe {
             t.didReceiveResponse(&r);
-            t.didReceiveData(&data);
+            t.didReceiveData(&NSData::with_bytes(body));
             t.didFinish();
         }
     }
 
-    fn keep(&self, d: &WKDownload) { unsafe { d.setDelegate(Some(ProtocolObject::from_ref(self))) } super::keep_download(d) }
+    fn only_download(&self, v: &WKWebView) { if let Some(w) = self.win() { app::only_download(&w, &self.view(v)) } }
+    pub fn keep(&self, d: &WKDownload) { unsafe { d.setDelegate(Some(ProtocolObject::from_ref(self))) } super::keep_download(d) }
 
     fn panel(&self, f: &WKFrameInfo, m: &NSString, cancel: bool) -> Retained<NSAlert> {
         let host = unsafe { f.securityOrigin().host() }.to_string();

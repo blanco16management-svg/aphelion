@@ -4,7 +4,12 @@ use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::AllocAnyThread;
 use objc2_app_kit::*;
+use objc2_core_foundation::CFData;
+use objc2_core_graphics::CGContext;
+use objc2_core_text::CTFontManagerCreateFontDescriptorFromData;
 use objc2_foundation::*;
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 pub fn rect(x: f64, y: f64, w: f64, h: f64) -> NSRect { NSRect::new(NSPoint::new(x, y), NSSize::new(w.max(0.0), h.max(0.0))) }
 pub fn ns(r: R) -> NSRect { rect(r.x, r.y, r.w, r.h) }
@@ -25,10 +30,35 @@ impl Icon {
     pub fn dark(&self) -> bool { self.1 }
 }
 
-fn attrs(size: f64, w: Weight, c: C, a: Align) -> (Retained<NSFont>, Retained<NSDictionary<NSAttributedStringKey, AnyObject>>) {
-    let font = NSFont::systemFontOfSize_weight(size, match w { Weight::Regular => 0.0, Weight::Medium => 0.23, Weight::Semibold => 0.3 });
+/// Hush's own font. The system's if it can't be read.
+pub fn font(size: f64, w: Weight) -> Retained<NSFont> {
+    type Key = (u32, u32);
+    thread_local! {
+        static BASE: Option<Retained<NSFontDescriptor>> = unsafe {
+            CTFontManagerCreateFontDescriptorFromData(&CFData::from_static_bytes(ui::FONT)).map(|d| Retained::cast_unchecked(Retained::from(d)))
+        };
+        static MADE: RefCell<HashMap<Key, Retained<NSFont>>> = RefCell::default();
+    }
+    let key = ((size * 10.0) as u32, w.number() as u32);
+    if let Some(f) = MADE.with(|m| m.borrow().get(&key).cloned()) { return f }
+    let made = BASE.with(|b| {
+        // The axes go by number: the four letters of their name.
+        let axis = |tag: &[u8; 4], v: f64| (NSNumber::new_u32(u32::from_be_bytes(*tag)), NSNumber::new_f64(v));
+        let (weight, optical) = (axis(b"wght", w.number()), axis(b"opsz", ui::optical(size)));
+        let axes = NSDictionary::from_slices(&[&*weight.0, &*optical.0], &[&*weight.1, &*optical.1]);
+        let look: Retained<NSDictionary<NSFontDescriptorAttributeName, AnyObject>> = NSDictionary::from_slices(&[unsafe { NSFontVariationAttribute }], &[axes.as_ref()]);
+        NSFont::fontWithDescriptor_size(&*unsafe { b.as_ref()?.fontDescriptorByAddingAttributes(&look) }, size)
+    });
+    let f = made.unwrap_or_else(|| NSFont::systemFontOfSize_weight(size, match w { Weight::Regular => 0.0, Weight::Medium => 0.23, Weight::Semibold => 0.3 }));
+    MADE.with(|m| m.borrow_mut().insert(key, f.clone()));
+    f
+}
+pub fn attrs(size: f64, w: Weight, c: C, a: Align) -> (Retained<NSFont>, Retained<NSDictionary<NSAttributedStringKey, AnyObject>>) {
+    let font = font(size, w);
     let para = NSMutableParagraphStyle::new();
     para.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+    // Long names are cut, never squeezed.
+    para.setAllowsDefaultTighteningForTruncation(false);
     para.setAlignment(match a { Align::Left => NSTextAlignment::Left, Align::Center => NSTextAlignment::Center, Align::Right => NSTextAlignment::Right });
     let c = color(c);
     let (k, v): ([&NSString; 3], [&AnyObject; 3]) = unsafe { ([NSFontAttributeName, NSForegroundColorAttributeName, NSParagraphStyleAttributeName], [font.as_ref(), c.as_ref(), para.as_ref()]) };
@@ -38,6 +68,16 @@ fn attrs(size: f64, w: Weight, c: C, a: Align) -> (Retained<NSFont>, Retained<NS
 
 pub struct Brush;
 impl Paint for Brush {
+    fn fade(&self, at: R, from: C, to: C, across: bool) {
+        // In a flipped view 90 degrees is downwards.
+        if let Some(g) = NSGradient::initWithStartingColor_endingColor(NSGradient::alloc(), &color(from), &color(to)) { g.drawInRect_angle(ns(at), if across { 0.0 } else { 90.0 }) }
+    }
+    fn clip(&self, at: R) {
+        NSGraphicsContext::saveGraphicsState_class();
+        NSBezierPath::bezierPathWithRect(ns(at)).addClip();
+    }
+    fn unclip(&self) { NSGraphicsContext::restoreGraphicsState_class(); }
+    fn dim(&self, a: f64) { if let Some(c) = NSGraphicsContext::currentContext() { CGContext::set_alpha(Some(&c.CGContext()), a) } }
     fn fill(&self, at: R, radius: f64, c: C) {
         color(c).setFill();
         NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(ns(at), radius, radius).fill();
@@ -50,10 +90,10 @@ impl Paint for Brush {
     }
     fn text(&self, s: &str, at: R, size: f64, w: Weight, c: C, a: Align) {
         let (font, d) = attrs(size, w, c, a);
-        let line = font.ascender() - font.descender();
-        let r = rect(at.x, at.y + (at.h - line) / 2.0 - 0.5, at.w, line + 2.0);
+        // Capitals stand exactly in the middle, on whole pixels. Without options the box starts at the baseline.
+        let base = ((at.y + at.h / 2.0 + font.capHeight() / 2.0) * 2.0 + 0.25).round() / 2.0;
         // SAFETY: these are the value types AppKit documents for the keys.
-        unsafe { NSString::from_str(s).drawInRect_withAttributes(r, Some(&d)) };
+        unsafe { NSString::from_str(s).drawWithRect_options_attributes_context(rect(at.x, base, at.w, 0.0), NSStringDrawingOptions::empty(), Some(&d), None) };
     }
     fn width(&self, s: &str, size: f64, w: Weight) -> f64 {
         unsafe { NSString::from_str(s).sizeWithAttributes(Some(&attrs(size, w, (1.0, 1.0, 1.0, 1.0), Align::Left).1)) }.width.ceil()

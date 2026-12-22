@@ -1,6 +1,7 @@
 //! Test builds only: reads commands from the file in HUSH_DRIVE and prints what happened.
 use crate::app;
 use crate::plat::{hands, key_win, later};
+use crate::win::{FLOATS, Float};
 
 pub fn start() {
     let Ok(text) = std::env::var("HUSH_DRIVE").and_then(|p| std::fs::read_to_string(p).map_err(|_| std::env::VarError::NotPresent)) else { return };
@@ -27,15 +28,15 @@ fn run(line: &str) {
     match cmd {
         "new" => drop(w.new_tab(arg, true)),
         "bg" => drop(w.new_tab(arg, false)),
-        "go" => w.go(&crate::store::resolve(arg, &w.engine())),
-        "type" => { w.focus_address(); hands::write(&w, arg); println!("picks {:?}", w.picks.borrow()) }
+        "go" => { w.end_typing(); w.go(&crate::store::resolve(arg, &w.engine())) }
+        "type" => { w.focus_address(); hands::write(&w, arg); println!("picks {:?}", w.picks.borrow().iter().map(|p| (&p.to, &p.row.title)).collect::<Vec<_>>()) }
         "submit" => w.submit(),
         "sleep" => w.sleep_old(-1),
         "lock" => w.lock(),
         "id" => println!("window {}", hands::id(&w)),
         "size" => { let p = nums(arg); hands::size(&w, p[0], p[1]) }
         "dump" => for t in w.order() {
-            println!("{}{} [{}] {} | {} | {}{}{}", if t.id == w.active.get() { "*" } else { " " }, t.id, t.group.borrow().as_deref().unwrap_or("-"), t.name(), t.url.borrow(), if t.asleep.get() { "asleep" } else { "awake" }, if t.loud() { " loud" } else { "" }, if t.muted.get() { " muted" } else { "" })
+            println!("{}{} [{}] {} | {} | {}{}{}{}", if t.id == w.active.get() { "*" } else { " " }, t.id, t.group.borrow().as_deref().unwrap_or("-"), t.name(), t.url.borrow(), if t.asleep.get() { "asleep" } else { "awake" }, if t.loud() { " loud" } else { "" }, if t.muted.get() { " muted" } else { "" }, if t.pinned.get() { " pinned" } else { "" })
         },
         "hits" => println!("hits {:?}", w.hits.borrow().iter().map(|(r, h)| format!("{h:?}@{:.0},{:.0}", r.x + r.w / 2.0, r.y + r.h / 2.0)).collect::<Vec<_>>()),
         "shot" => hands::shot(&w, arg.to_string()),
@@ -50,16 +51,51 @@ fn run(line: &str) {
         "mute" => w.mute(w.active.get()),
         "media" => app::media(w.private, arg),
         "playing" => println!("playing {}", { let mut j = app::playing_json(w.private); if j["art"].is_string() { j["art"] = "picture".into() } j }),
-        "player" => { w.player.set(arg != "off"); w.shell.player(arg != "off") }
+        "player" => { w.player.set(arg != "off"); w.show(Float::Player) }
+        "shelf" => w.show_shelf(arg != "off"),
+        "tabs" => { w.list_tabs(arg); println!("picks {:?}", w.picks.borrow().iter().map(|p| (&p.to, &p.row.title)).collect::<Vec<_>>()) }
+        "pin" => w.pin(w.active.get(), arg != "off"),
+        "find" => { w.find_bar(true); hands::write_find(&w, arg); w.find(false) }
+        "wheel" => w.wheel(10.0, arg.parse().unwrap()),
+        "read" => w.read(),
+        // profile Bank Green tor swedbank.se: a new one, with a site in it.
+        "profile" => { let p: Vec<&str> = arg.split(' ').collect(); let new = crate::profile::add(p[0], p[1], crate::profile::Route::from_key(p[2])); for h in &p[3..] { crate::profile::put(h, Some(new.id)) } println!("profile {} {}", new.id, new.name) }
+        // route 0 lookups: another way for a profile, as Settings does it.
+        "route" => { let (id, r) = arg.split_once(' ').unwrap(); let mut p = crate::profile::get(id.parse().unwrap()); p.route = crate::profile::Route::from_key(r); crate::profile::save(&p); for w in app::windows() { w.profile_changed(p.id) } }
+        "gone" => { let p = crate::profile::get(arg.parse().unwrap()); for w in app::windows() { let l: Vec<u32> = w.tabs.borrow().iter().filter(|t| t.profile.get() == p.id).map(|t| t.id).collect(); l.into_iter().for_each(|t| w.close_tab(t)) } app::with(|a| a.store.borrow().drop_profile(p.id).ok()); crate::plat::drop_profile(&p) }
+        "wipe" => crate::plat::wipe(&w),
+        "setfix" => { let (h, n) = arg.split_once(' ').unwrap(); app::with(|a| a.store.borrow().set_fix(h, n.parse().unwrap()).unwrap()) }
+        "pref" => { let (k, v) = arg.split_once(' ').unwrap(); app::with(|a| a.store.borrow().set(k, v).unwrap()) }
+        "lookups" => println!("lookups {:?}", std::mem::take(&mut *crate::lookup::LOG.lock().unwrap())),
+        "again" => if let Some(i) = arg.parse::<usize>().ok() { app::shelf_press(&w, i, "retry") },
+        "in" => { let (id, u) = arg.split_once(' ').unwrap(); w.new_tab_in(u, true, Some(id.parse().unwrap())); }
+        "profiles" => println!("profiles {:?} tabs {:?}", crate::profile::all().iter().map(|p| (p.id, p.name.clone(), p.route)).collect::<Vec<_>>(), w.order().iter().map(|t| (t.id, t.profile.get(), t.host())).collect::<Vec<_>>()),
+        "report" => println!("report {:?}", w.current().map(|t| { let r = t.report.borrow(); (r.stopped(), r.parties(&t.host())) })),
+        // stopped https://ads.example/x 12: as if the page had asked for that, so many times.
+        "stopped" | "asked" => if let (Some(v), Some((u, n))) = (&v, arg.split_once(' ')) { for _ in 0..n.parse().unwrap() { w.seen(v, u, cmd == "stopped") } },
+        "site" => w.show_site(arg != "off"),
+        "fix" => w.fix(),
+        "vpn" => w.show_vpn(arg != "off"),
+        "choose" => w.chose(arg),
+        "update" => crate::update::asked(arg),
+        "pop" => w.pop_video(w.active.get()),
+        // over Site fix, or: down Site fix. How a button looks under the mouse, and while it is pressed.
+        "over" | "down" => { let (f, what) = arg.split_once(' ').unwrap(); w.shell.point_for_test(FLOATS.into_iter().find(|x| format!("{x:?}") == f).unwrap(), what, cmd == "down") }
+        "panels" => println!("panels {:?}", w.shell.seen_for_test()),
+        "press_on" => { let (f, what) = arg.split_once(' ').unwrap(); let f = FLOATS.into_iter().find(|x| format!("{x:?}") == f).unwrap(); w.shell.press_for_test(f, what) }
+        "state" => println!("state reader {:?} video {} found {:?} shelf {:?}", w.current().and_then(|t| t.reader.get()), w.current().is_some_and(|t| t.video.get()), w.found(), app::shelf(w.private).iter().map(|d| { let l = d.look(); (l.name, l.line, l.state) }).collect::<Vec<_>>()),
         "dev" => w.dev(arg),
         "devjs" => if let Some(d) = w.current().and_then(|t| t.dev.borrow().clone()) { d.js(arg, false, say("devjs")) },
-        "downloads" => println!("downloads {:?}", app::download_look()),
+        "downloads" => println!("downloads {:?}", app::download_look(w.private)),
         "wins" => println!("windows {:?}", app::windows().iter().map(|w| (w.private, w.tabs.borrow().len())).collect::<Vec<_>>()),
         // Real mouse and key events, from the window's top left.
         "click" => { let p = nums(arg); hands::mouse(&w, &[(p[0], p[1])]) }
         "tap" => { let p = nums(arg); hands::tap(&w, p[0], p[1]) }
+        // Holds the button down until "drop".
+        "hold" => { let p = nums(arg); w.hover(Some((p[0], p[1]))); w.press(p[0], p[1]); }
+        "drop" => w.release(-1.0, -1.0),
         "hover" => { let p = nums(arg); w.hover(Some((p[0], p[1]))) }
-        "drag" => { let p = nums(arg); hands::mouse(&w, &(0..=8).map(|i| { let k = i as f64 / 8.0; (p[0] + (p[2] - p[0]) * k, p[1] + (p[3] - p[1]) * k) }).collect::<Vec<_>>()) }
+        "drag" => { let p = spots(&w, arg); hands::mouse(&w, &(0..=8).map(|i| { let k = i as f64 / 8.0; (p[0] + (p[2] - p[0]) * k, p[1] + (p[3] - p[1]) * k) }).collect::<Vec<_>>()) }
         "key" => { let (code, chars) = arg.split_once(' ').unwrap_or((arg, "")); hands::key(&w, code.parse().unwrap(), chars) }
         "press" => hands::press(arg),
         "blocked" => println!("blocked {} rules {}", app::with(|a| a.store.borrow().blocked(crate::pages::today())), hands::rules()),
@@ -70,4 +106,6 @@ fn run(line: &str) {
     }
 }
 
+/// "mid" is the middle of the window, where the divider of a split starts.
+fn spots(w: &crate::win::Win, s: &str) -> Vec<f64> { nums(&s.replace("mid", &format!("{:.0}", w.shell.stage().0 / 2.0))) }
 fn nums(s: &str) -> Vec<f64> { s.split(' ').map(|n| n.parse().unwrap()).collect() }

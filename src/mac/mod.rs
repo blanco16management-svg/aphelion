@@ -4,15 +4,18 @@ mod draw;
 pub mod hands;
 mod shell;
 mod tor;
+pub mod update;
+mod ways;
 mod web;
 
 pub use draw::Icon;
 pub use shell::Shell;
+pub use ways::{changed as route_changed, drop_profile};
 pub use web::{Saved, View};
 
 use crate::app::{self, MENUS, with};
-use crate::win::Win;
-use crate::{block, tor as net};
+use crate::win::{Key, Win};
+use crate::{block, net, tor as onion};
 use block2::{DynBlock, RcBlock};
 use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
@@ -32,18 +35,28 @@ use std::rc::Rc;
 pub const POST_JS: &str = "((c,a,v)=>webkit.messageHandlers[c].postMessage({a,v}))";
 /// WebKit views have no notifications of their own.
 pub const NOTIFY_SHIM: bool = true;
-pub const VAULT: &str = "your Mac's keychain";
+pub const VAULT: &str = "your Mac’s keychain";
 pub const SHOW_FILE: &str = "Show in Finder";
-/// Room between a page and its developer tools; here the divider lies on top instead.
-pub const SEAM: f64 = 0.0;
+/// Windows doesn't have profiles and what belongs to them yet, so nothing about them shows there.
+#[allow(dead_code)]
+pub const PROFILES: bool = true;
 
 #[derive(Default)]
 pub struct State {
-    pub rules: RefCell<Vec<Retained<WKContentRuleList>>>,
-    /// Extra rules for Tor windows.
+    /// By name, so a site can go without some of them.
+    pub rules: RefCell<Vec<(&'static str, Retained<WKContentRuleList>)>>,
+    /// Extra rules for pages that go through Tor.
     pub guard: RefCell<Option<Retained<WKContentRuleList>>>,
     left: Cell<usize>,
+    ways: ways::Ways,
+    seen: RefCell<Vec<(usize, String)>>,
     downloads: RefCell<Vec<(Retained<WKDownload>, u32)>>,
+    /// The profile each download came through, or that it was Tor in a private window.
+    came: RefCell<HashMap<u32, (u32, bool)>>,
+    /// The newest download of an address in a private window.
+    last: RefCell<HashMap<String, u32>>,
+    /// What WebKit needs to go on with a stopped download.
+    rests: RefCell<HashMap<u32, Retained<NSData>>>,
 }
 
 fn s(v: &str) -> Retained<NSString> { NSString::from_str(v) }
@@ -59,8 +72,10 @@ pub fn later(secs: f64, f: impl FnOnce() + 'static) {
 
 type Fetched = Box<dyn FnOnce(Option<Vec<u8>>)>;
 thread_local!(static FETCHES: RefCell<HashMap<u32, Fetched>> = RefCell::default());
-/// Downloads a small file without cookies. None unless it worked.
-pub fn fetch(url: &str, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+/// Downloads a small file without cookies, the way Everyday goes. None unless it worked.
+pub fn fetch(url: &str, done: impl FnOnce(Option<Vec<u8>>) + 'static) { fetch_in(0, url, done) }
+/// The way that profile goes.
+pub fn fetch_in(profile: u32, url: &str, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
     let Some(u) = NSURL::URLWithString(&s(url)) else { return done(None) };
     let id = app::next_id();
     FETCHES.with(|f| f.borrow_mut().insert(id, Box::new(done)));
@@ -69,16 +84,32 @@ pub fn fetch(url: &str, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
         let data = unsafe { d.as_ref() }.filter(|_| ok).map(|d| d.to_vec());
         DispatchQueue::main().exec_async(move || if let Some(f) = FETCHES.with(|f| f.borrow_mut().remove(&id)) { f(data) });
     });
-    let c = NSURLSession::sessionWithConfiguration(&NSURLSessionConfiguration::ephemeralSessionConfiguration());
+    let how = NSURLSessionConfiguration::ephemeralSessionConfiguration();
+    ways::lead_session(profile, &how);
+    let c = NSURLSession::sessionWithConfiguration(&how);
     unsafe { c.dataTaskWithURL_completionHandler(&u, &got) }.resume();
     c.finishTasksAndInvalidate();
 }
+
+/// Slow work beside the main thread, and its answer back on it.
+pub fn beside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(T) + 'static) {
+    thread_local!(static WAITING: RefCell<HashMap<u32, Box<dyn std::any::Any>>> = RefCell::default());
+    type Done<T> = Box<dyn FnOnce(T)>;
+    let id = app::next_id();
+    WAITING.with(|w| w.borrow_mut().insert(id, Box::new(Box::new(done) as Done<T>)));
+    std::thread::spawn(move || {
+        let got = work();
+        DispatchQueue::main().exec_async(move || if let Some(f) = WAITING.with(|w| w.borrow_mut().remove(&id)).and_then(|f| f.downcast::<Done<T>>().ok()) { f(got) });
+    });
+}
+pub fn quit() { NSApplication::sharedApplication(mtm()).terminate(None) }
 
 pub fn copy(t: &str) {
     let p = NSPasteboard::generalPasteboard();
     p.clearContents();
     p.setString_forType(&s(t), unsafe { NSPasteboardTypeString });
 }
+pub fn open_file(path: &str) { NSWorkspace::sharedWorkspace().openURL(&NSURL::fileURLWithPath(&s(path))); }
 pub fn reveal(path: &str) { NSWorkspace::sharedWorkspace().selectFile_inFileViewerRootedAtPath(Some(&s(path)), ns_string!("")); }
 /// Macs keep running without windows.
 pub fn no_windows() {}
@@ -96,10 +127,8 @@ pub fn make_default() {
     let app = NSBundle::mainBundle().bundleURL();
     for k in ["http", "https"] { NSWorkspace::sharedWorkspace().setDefaultApplicationAtURL_toOpenURLsWithScheme_completionHandler(&app, &s(k), None) }
 }
-pub fn wipe(_w: &Rc<Win>) {
-    let m = mtm();
-    unsafe { WKWebsiteDataStore::defaultDataStore(m).removeDataOfTypes_modifiedSince_completionHandler(&WKWebsiteDataStore::allWebsiteDataTypes(m), &NSDate::distantPast(), &shell::nothing()) };
-}
+/// Cookies and everything else websites kept, in every profile.
+pub fn wipe(_w: &Rc<Win>) { ways::wipe() }
 
 // ── passwords ──
 
@@ -120,17 +149,36 @@ pub fn ask_unlock(w: &Rc<Win>) {
     unsafe { LAContext::new().evaluatePolicy_localizedReason_reply(LAPolicy::DeviceOwnerAuthentication, ns_string!("unlock your private window"), &done) };
 }
 
+// ── what pages ask for ──
+
+/// Stopped requests, by the address of the page's view. Handed over together, so a busy page costs next to nothing.
+fn saw(v: &WKWebView, url: String) {
+    let first = with(|a| { let mut l = a.plat.seen.borrow_mut(); if l.len() < 2000 { l.push((v as *const _ as usize, url)) } l.len() == 1 });
+    if first { later(0.3, || for (at, url) in with(|a| a.plat.seen.take()) {
+        let hit = app::windows().into_iter().find_map(|w| { let v = w.tabs.borrow().iter().filter_map(|t| t.view.borrow().clone()).find(|v| Retained::as_ptr(&v.web) as usize == at); v.map(|v| (w, v)) });
+        if let Some((w, v)) = hit { w.seen(&v, &url, true) }
+    }) }
+}
+fn forget_seen(v: &WKWebView) { with(|a| a.plat.seen.borrow_mut().iter_mut().filter(|x| x.0 == v as *const _ as usize).for_each(|x| x.0 = 0)) }
+
 // ── downloads ──
 
 fn keep_download(d: &WKDownload) { with(|a| a.plat.downloads.borrow_mut().push((d.retain(), 0))) }
+/// Remembers the way a new download goes.
+fn came_by(id: u32, path: &str, url: &str, private: bool, way: (u32, bool)) {
+    with(|a| {
+        a.plat.came.borrow_mut().insert(id, way);
+        if private { a.plat.last.borrow_mut().insert(url.into(), id); } else { a.store.borrow().download_came_by(path, way.0).ok(); }
+    });
+}
 fn watch_download(id: u32, d: &WKDownload) {
     with(|a| if let Some(x) = a.plat.downloads.borrow_mut().iter_mut().find(|x| std::ptr::eq(&*x.0, d)) { x.1 = id });
     follow(id);
 }
 fn follow(id: u32) {
     later(0.3, move || {
-        let part = with(|a| a.plat.downloads.borrow().iter().find(|d| d.1 == id).map(|d| d.0.progress().fractionCompleted()));
-        if let Some(p) = part { app::download_part(id, p.clamp(0.0, 1.0)); follow(id) }
+        let far = with(|a| a.plat.downloads.borrow().iter().find(|d| d.1 == id).map(|d| { let p = d.0.progress(); (p.completedUnitCount(), p.totalUnitCount()) }));
+        if let Some((got, all)) = far { app::download_moved(id, got as f64, all as f64); follow(id) }
     });
 }
 fn forget_download(d: &WKDownload) -> Option<u32> {
@@ -139,6 +187,90 @@ fn forget_download(d: &WKDownload) -> Option<u32> {
         let i = l.iter().position(|x| std::ptr::eq(&*x.0, d))?;
         Some(l.remove(i).1)
     })
+}
+
+pub fn stop_download(id: u32) {
+    let Some(d) = with(|a| a.plat.downloads.borrow().iter().find(|d| d.1 == id).map(|d| d.0.clone())) else { return };
+    let done = RcBlock::new(move |rest: *mut NSData| {
+        if let Some(r) = unsafe { rest.as_ref() } { can_resume(id, r) }
+        with(|a| a.plat.downloads.borrow_mut().retain(|d| d.1 != id));
+        app::download_ended(None, id, app::End::Stopped);
+    });
+    unsafe { d.cancel(Some(&done)) };
+}
+/// Taken off the list, so it can't go on any more.
+pub fn drop_download(id: u32) { with(|a| { a.plat.rests.borrow_mut().remove(&id); a.plat.came.borrow_mut().remove(&id); a.plat.last.borrow_mut().retain(|_, i| *i != id); }) }
+fn can_resume(id: u32, rest: &NSData) { with(|a| a.plat.rests.borrow_mut().insert(id, rest.retain())); }
+/// A download that goes on keeps its number, and with that its file.
+fn resumed(d: &WKDownload) -> Option<String> {
+    with(|a| {
+        let id = a.plat.downloads.borrow().iter().find(|x| std::ptr::eq(&*x.0, d))?.1;
+        a.downloads.borrow().iter().find(|x| x.id == id).map(|x| x.path.clone())
+    })
+}
+/// A page to download from in that profile: one that is open, or one nobody sees. `true`: close it afterwards.
+fn view_in(w: &Rc<Win>, profile: u32) -> (View, bool) {
+    let open = w.tabs.borrow().iter().filter(|t| t.profile.get() == profile || w.private).find_map(|t| t.view.borrow().clone());
+    open.map_or_else(|| (w.shell.view(w.tor.get(), &crate::profile::get(profile)), true), |v| (v, false))
+}
+/// What came through Tor in a private window never goes on without it.
+fn needs_tor(w: &Rc<Win>, id: Option<u32>) -> bool {
+    let bad = w.private && !w.tor.get() && id.and_then(|i| with(|a| a.plat.came.borrow().get(&i).copied())).is_some_and(|c| c.1);
+    if bad { w.shell.tell("This file came through Tor", "Turn on Tor in this window to download it again.") }
+    bad
+}
+pub fn resume_download(w: &Rc<Win>, id: u32) -> bool {
+    if needs_tor(w, Some(id)) { return false }
+    let Some(rest) = with(|a| a.plat.rests.borrow_mut().remove(&id)) else { return false };
+    let (v, extra) = view_in(w, with(|a| a.plat.came.borrow().get(&id).map_or(0, |c| c.0)));
+    let (win, view) = (w.clone(), v.clone());
+    ways::when_calm(v.tor(), move || {
+        let me = win.shell.delegate.clone();
+        let go = RcBlock::new(move |d: NonNull<WKDownload>| {
+            let d = unsafe { d.as_ref() };
+            me.keep(d);
+            watch_download(id, d);
+            if extra { let (w, v) = (win.clone(), v.clone()); later(0.0, move || v.close(&w.shell)) }
+        });
+        unsafe { view.web.resumeDownloadFromResumeData_completionHandler(&rest, &go) };
+    });
+    true
+}
+pub fn download(w: &Rc<Win>, url: &str) {
+    let Some(u) = NSURL::URLWithString(&s(url)) else { return };
+    let last = with(|a| a.plat.last.borrow().get(url).copied());
+    if needs_tor(w, last) { return }
+    let profile = with(|a| a.store.borrow().download_way(url)).or_else(|| w.current().map(|t| t.profile.get())).unwrap_or(0);
+    let (v, extra) = view_in(w, profile);
+    let (win, view) = (w.clone(), v.clone());
+    ways::when_calm(v.tor(), move || {
+        let me = win.shell.delegate.clone();
+        let go = RcBlock::new(move |d: NonNull<WKDownload>| {
+            me.keep(unsafe { d.as_ref() });
+            if extra { let (w, v) = (win.clone(), v.clone()); later(0.0, move || v.close(&w.shell)) }
+        });
+        unsafe { view.web.startDownloadUsingRequest_completionHandler(&NSURLRequest::requestWithURL(&u), &go) };
+    });
+}
+/// WebKit's connections start over because `profile` goes another way now. Its own downloads stop, the rest go on by
+/// themselves in a moment.
+fn pause_downloads(profile: u32) {
+    let all: Vec<_> = with(|a| a.plat.downloads.borrow().iter().filter(|d| d.1 > 0).cloned().collect());
+    for (d, id) in all {
+        let own = with(|a| a.plat.came.borrow().get(&id).is_none_or(|c| c.0 == profile));
+        let done = RcBlock::new(move |rest: *mut NSData| {
+            with(|a| a.plat.downloads.borrow_mut().retain(|d| d.1 != id));
+            let rest = unsafe { rest.as_ref() };
+            if let Some(r) = rest { can_resume(id, r) }
+            if own || rest.is_none() { app::download_ended(None, id, app::End::Stopped) } else { ways::go_on_later(id) }
+        });
+        unsafe { d.cancel(Some(&done)) };
+    }
+}
+fn go_on(id: u32) {
+    let private = with(|a| a.downloads.borrow().iter().find(|d| d.id == id).map(|d| d.private));
+    let w = private.and_then(|p| app::windows().into_iter().find(|w| w.private == p));
+    if !w.is_some_and(|w| resume_download(&w, id)) { app::download_ended(None, id, app::End::Stopped) }
 }
 
 // ── notifications ──
@@ -161,13 +293,22 @@ pub fn notify(title: &str, body: &str, site: &str, tab: u32, id: &str) {
 
 // ── blocking ──
 
-const GUARD: &str = "guard";
+pub const GUARD: &str = "guard";
+pub const CLEAN: &str = "clean";
+pub const SIGNAL: &str = "signal";
+pub const LOCAL: &str = "local";
+/// The two halves of every block list: what stops requests, and what hides the empty places.
+const HALVES: [&[&str]; 2] = [&["ads-net", "trackers-net", "extra-net", "quick-net"], &["ads-hide", "trackers-hide", "extra-hide", "quick-hide"]];
+fn local_rules() -> String { serde_json::Value::from(net::local_filters().into_iter().map(|f| serde_json::json!({"trigger": {"url-filter": f}, "action": {"type": "block"}})).collect::<Vec<_>>()).to_string() }
+/// Only used where WebKit can't send the signal by itself.
+const SIGNAL_RULES: &str = r#"[{"trigger":{"url-filter":"^https?://"},"action":{"type":"modify-headers","priority":1,"modify-headers":{"request-headers":[{"header":"Sec-GPC","operation":"set","value":"1"}]}}}]"#;
 fn load_rules() {
     let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm()) }) else { return app::ready() };
-    with(|a| a.plat.left.set(block::LISTS.len()));
-    let lists = block::LISTS.iter().map(|l| (l.0, block::text(l.0))).chain([(GUARD, net::GUARD_RULES.into())]);
+    let mut lists: Vec<(&'static str, Option<bool>, std::borrow::Cow<'static, str>)> = vec![(GUARD, None, onion::GUARD_RULES.into()), (LOCAL, None, local_rules().into()), (CLEAN, None, net::clean_rules().into()), (SIGNAL, None, SIGNAL_RULES.into())];
+    for (i, l) in block::LISTS.iter().enumerate() { for hide in [false, true] { lists.push((HALVES[hide as usize][i], Some(hide), block::text(l.0))) } }
+    with(|a| a.plat.left.set(lists.len()));
     let mut current = vec![];
-    for (name, text) in lists {
+    for (name, half, text) in lists {
         let id = format!("{name}-{}", block::version(&text));
         current.push(id.clone());
         let (key, text) = (id.clone(), Cell::new(Some(text)));
@@ -176,7 +317,7 @@ fn load_rules() {
             let id = key.clone();
             let Some(text) = text.take() else { return };
             std::thread::spawn(move || {
-                let json = if name == GUARD { text.into_owned() } else { block::convert(&text).unwrap_or_default() };
+                let json = match half { None => text.into_owned(), Some(hide) => block::convert(&text, hide).unwrap_or_default() };
                 DispatchQueue::main().exec_async(move || {
                     let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm()) }) else { return };
                     let made = RcBlock::new(move |r: *mut WKContentRuleList, e: *mut NSError| {
@@ -200,13 +341,13 @@ fn load_rules() {
     });
     unsafe { store.getAvailableContentRuleListIdentifiers(Some(&old)) };
 }
-fn use_rules(name: &str, r: Option<Retained<WKContentRuleList>>) {
-    if name == GUARD { return with(|a| *a.plat.guard.borrow_mut() = r) }
+fn use_rules(name: &'static str, r: Option<Retained<WKContentRuleList>>) {
     if let Some(r) = r {
         for w in app::windows() {
-            for t in w.tabs.borrow().iter() { if let Some(v) = &*t.view.borrow() { unsafe { v.web.configuration().userContentController().addContentRuleList(&r) } } }
+            for v in w.tabs.borrow().iter().filter_map(|t| t.view.borrow().clone()).filter(|v| v.wants(name)) { unsafe { v.web.configuration().userContentController().addContentRuleList(&r) } }
         }
-        with(|a| a.plat.rules.borrow_mut().push(r));
+        with(|a| if name == GUARD { *a.plat.guard.borrow_mut() = Some(r) } else { a.plat.rules.borrow_mut().push((name, r)) });
+        if name == GUARD { ways::release() }
     }
     if with(|a| { a.plat.left.set(a.plat.left.get().saturating_sub(1)); a.plat.left.get() }) == 0 { app::ready() }
 }
@@ -244,6 +385,7 @@ define_class!(
         fn quit(&self, _n: &NSNotification) {
             app::save();
             with(|a| a.quitting.set(true));
+            crate::update::leaving();
         }
         #[unsafe(method(applicationSupportsSecureRestorableState:))]
         fn secure(&self, _a: &NSApplication) -> bool { true }
@@ -283,6 +425,7 @@ fn clicked(name: &str) {
 fn start() {
     load_rules();
     app::started();
+    ways::finish_drops();
     NSApplication::sharedApplication(mtm()).activate();
     let find = |ev: &NSEvent| app::windows().into_iter().find(|w| w.shell.window.windowNumber() == ev.windowNumber());
     let keys = RcBlock::new(move |e: NonNull<NSEvent>| -> *mut NSEvent {
@@ -305,6 +448,10 @@ fn start() {
                 w.shell.escapes.set((0, 0.0));
             }
         }
+        // Tab, the arrows, Return, Space, Esc and F6 work in an open panel, unless you are typing in the bar.
+        let key = match ev.keyCode() { 48 => if flags.contains(NSEventModifierFlags::Shift) { Key::Back } else { Key::Next }, 125 => Key::Down, 126 => Key::Up, 36 | 76 | 49 => Key::Go, 53 => Key::Leave, 97 => Key::Into, _ => return e.as_ptr() };
+        if flags.intersects(NSEventModifierFlags::Command | NSEventModifierFlags::Option | NSEventModifierFlags::Control) { return e.as_ptr() }
+        if find(ev).is_some_and(|w| !w.locked.get() && !w.shell.writing() && w.key(key)) { return std::ptr::null_mut() }
         e.as_ptr()
     });
     let clicks = RcBlock::new(move |e: NonNull<NSEvent>| -> *mut NSEvent {

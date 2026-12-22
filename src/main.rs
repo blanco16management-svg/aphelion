@@ -4,10 +4,19 @@ mod block;
 #[cfg(feature = "drive")]
 mod drive;
 mod group;
+mod icons;
+// Windows has no profiles yet, so most of these two waits there.
+#[cfg_attr(windows, allow(dead_code))]
+mod lookup;
+#[cfg_attr(windows, allow(dead_code))]
+mod net;
 mod pages;
+mod profile;
+mod socks;
 mod store;
 mod tor;
 mod ui;
+mod update;
 mod vault;
 mod win;
 

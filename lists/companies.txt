@@ -1,0 +1,157 @@
+# Who the most common third-party addresses belong to, written by hand for the site report.
+# Name: addresses. The longest matching ending wins, so an address may stand below another company's.
+Google: google.com googleapis.com gstatic.com google-analytics.com googletagmanager.com googletagservices.com googlesyndication.com googleadservices.com doubleclick.net googleusercontent.com googlevideo.com gvt1.com gvt2.com ggpht.com ytimg.com youtube.com youtube-nocookie.com youtu.be recaptcha.net 2mdn.net admob.com app-measurement.com crashlytics.com firebaseio.com firebaseapp.com blogger.com blogspot.com withgoogle.com adsense.com goo.gl invitemedia.com
+Meta: facebook.com facebook.net fbcdn.net fbsbx.com instagram.com cdninstagram.com whatsapp.com whatsapp.net threads.net messenger.com
+Amazon: amazon.com amazonaws.com cloudfront.net amazon-adsystem.com media-amazon.com ssl-images-amazon.com awsstatic.com a2z.com imdb.com amazonpay.com awswaf.com
+Twitch: twitch.tv ttvnw.net jtvnw.net twitchcdn.net
+Microsoft: microsoft.com clarity.ms bing.com bing.net live.com msn.com office.com office.net office365.com azureedge.net azure.com azurefd.net windows.net windows.com azurewebsites.net visualstudio.com msecnd.net s-microsoft.com microsoftonline.com msauth.net sharepoint.com skype.com github.com githubusercontent.com githubassets.com github.io npmjs.com xbox.com
+LinkedIn: linkedin.com licdn.com
+Xandr: adnxs.com adnxs-simple.com
+Apple: apple.com mzstatic.com icloud.com icloud-content.com cdn-apple.com aaplimg.com apple-cloudkit.com
+Cloudflare: cloudflare.com cloudflareinsights.com cdnjs.com cloudflarestream.com cloudflarestorage.com pages.dev workers.dev
+Fastly: fastly.net fastlylb.net fastly-insights.com
+Akamai: akamai.net akamaized.net akamaihd.net akamaiedge.net edgekey.net edgesuite.net akstat.io go-mpulse.net
+jsDelivr: jsdelivr.net
+unpkg: unpkg.com
+jQuery: jquery.com
+Bunny: bunny.net b-cdn.net
+Adobe: adobe.com adobedtm.com demdex.net omtrdc.net 2o7.net everesttech.net typekit.net typekit.com adobedc.net tubemogul.com marketo.net marketo.com
+Oracle: oracle.com bluekai.com addthis.com moatads.com eloqua.com
+Salesforce: salesforce.com force.com krxd.net exacttarget.com pardot.com igodigital.com evergage.com salesforceliveagent.com
+Heroku: heroku.com herokuapp.com
+Slack: slack.com slack-edge.com
+X: x.com twitter.com twimg.com t.co ads-twitter.com
+TikTok: tiktok.com tiktokcdn.com tiktokv.com ttwstatic.com byteoversea.com ibytedtos.com tiktokcdn-us.com
+Snap: snapchat.com sc-static.net snap.com
+Pinterest: pinterest.com pinimg.com
+Reddit: reddit.com redditstatic.com redditmedia.com redd.it
+Discord: discord.com discordapp.com discordapp.net discord.gg
+Spotify: spotify.com scdn.co spotifycdn.com
+SoundCloud: soundcloud.com sndcdn.com
+Vimeo: vimeo.com vimeocdn.com
+Netflix: netflix.com nflxvideo.net nflximg.net nflxext.com nflxso.net
+Wikimedia: wikipedia.org wikimedia.org
+Yahoo: yahoo.com yimg.com yahooapis.com flurry.com aol.com
+Yandex: yandex.ru yandex.net yandex.com yastatic.net
+Criteo: criteo.com criteo.net
+Taboola: taboola.com taboolasyndication.com
+Outbrain: outbrain.com outbrainimg.com zemanta.com
+The Trade Desk: adsrvr.org
+Magnite: rubiconproject.com spotxchange.com spotx.tv telaria.com tremorhub.com
+PubMatic: pubmatic.com
+OpenX: openx.net openx.com
+Index Exchange: casalemedia.com indexww.com
+Equativ: smartadserver.com sascdn.com
+Teads: teads.tv teads.com
+Sharethrough: sharethrough.com
+TripleLift: 3lift.com
+Sovrn: lijit.com sovrn.com
+Media.net: media.net
+33Across: 33across.com
+Quantcast: quantserve.com quantcast.com quantcount.com
+Comscore: scorecardresearch.com comscore.com
+Nielsen: imrworldwide.com nielsen.com exelator.com
+LiveRamp: liveramp.com rlcdn.com pippio.com
+Lotame: crwdcntrl.net lotame.com
+ID5: id5-sync.com
+Adform: adform.net adform.com
+AdRoll: adroll.com
+Amobee: turn.com amobee.com
+MediaMath: mathtag.com
+Integral Ad Science: adsafeprotected.com
+DoubleVerify: doubleverify.com
+Chartbeat: chartbeat.com chartbeat.net
+Parse.ly: parsely.com
+Hotjar: hotjar.com hotjar.io
+Contentsquare: contentsquare.net contentsquare.com clicktale.net
+FullStory: fullstory.com
+LogRocket: logrocket.com logrocket.io lr-ingest.io
+Mouseflow: mouseflow.com
+Crazy Egg: crazyegg.com
+Mixpanel: mixpanel.com mxpnl.com
+Amplitude: amplitude.com
+Twilio: twilio.com segment.com segment.io sendgrid.net
+Heap: heap.io heapanalytics.com
+PostHog: posthog.com
+Matomo: matomo.cloud matomo.org
+Plausible: plausible.io
+Sentry: sentry.io sentry-cdn.com
+New Relic: newrelic.com nr-data.net
+Datadog: datadoghq.com datadoghq-browser-agent.com datadoghq.eu
+Bugsnag: bugsnag.com
+Optimizely: optimizely.com
+VWO: visualwebsiteoptimizer.com
+AB Tasty: abtasty.com
+Dynamic Yield: dynamicyield.com
+LaunchDarkly: launchdarkly.com
+Braze: braze.com braze.eu appboycdn.com
+Klaviyo: klaviyo.com
+Mailchimp: mailchimp.com list-manage.com chimpstatic.com
+HubSpot: hubspot.com hs-scripts.com hs-analytics.net hsforms.net hsforms.com hs-banner.com hsappstatic.net hubspotusercontent-na1.net hscollectedforms.net
+Intercom: intercom.io intercom.com intercomcdn.com
+Zendesk: zendesk.com zdassets.com zopim.com
+Drift: drift.com driftt.com
+LiveChat: livechatinc.com
+Tawk.to: tawk.to
+OneSignal: onesignal.com
+OneTrust: onetrust.com cookielaw.org cookiepro.com
+Cookiebot: cookiebot.com
+TrustArc: trustarc.com
+Didomi: didomi.io privacy-center.org
+Sourcepoint: privacy-mgmt.com sp-prod.net
+Usercentrics: usercentrics.eu usercentrics.com
+Quantum Metric: quantummetric.com
+AppsFlyer: appsflyer.com
+Branch: branch.io app.link
+Adjust: adjust.com
+Stripe: stripe.com stripe.network stripecdn.com
+PayPal: paypal.com paypalobjects.com braintreegateway.com braintree-api.com venmo.com
+Klarna: klarna.com klarnacdn.net klarnaservices.com
+Adyen: adyen.com
+Visa: visa.com cardinalcommerce.com
+Shopify: shopify.com shopifycdn.com myshopify.com shopifysvc.com shopifycloud.com shop.app
+Squarespace: squarespace.com squarespace-cdn.com
+Wix: wix.com wixstatic.com parastorage.com
+Webflow: webflow.com website-files.com
+Automattic: wordpress.com wp.com gravatar.com tumblr.com
+Vercel: vercel.com vercel.app vercel-insights.com vercel-storage.com
+Netlify: netlify.com netlify.app
+Supabase: supabase.co supabase.com
+Imgix: imgix.net
+Cloudinary: cloudinary.com
+Contentful: contentful.com ctfassets.net
+Sanity: sanity.io
+Font Awesome: fontawesome.com
+Monotype: fonts.net myfonts.net
+Algolia: algolia.net algolianet.com algolia.io
+Mapbox: mapbox.com
+OpenStreetMap: openstreetmap.org
+hCaptcha: hcaptcha.com
+DataDome: datadome.co captcha-delivery.com
+HUMAN Security: perimeterx.net px-cdn.net px-cloud.net
+Imperva: imperva.com incapsula.com
+Arkose Labs: arkoselabs.com funcaptcha.com
+Trustpilot: trustpilot.com
+Bazaarvoice: bazaarvoice.com
+Yotpo: yotpo.com
+Disqus: disqus.com disquscdn.com
+Giphy: giphy.com
+Brightcove: brightcove.com brightcove.net
+JW Player: jwpcdn.com jwplayer.com jwpsrv.com
+Kaltura: kaltura.com
+Wistia: wistia.com wistia.net
+Typeform: typeform.com
+Calendly: calendly.com
+Dropbox: dropbox.com dropboxstatic.com dropboxusercontent.com
+Atlassian: atlassian.com atlassian.net atl-paas.net statuspage.io
+Zoom: zoom.us
+OpenAI: openai.com oaistatic.com oaiusercontent.com chatgpt.com
+Anthropic: anthropic.com claude.ai
+Tealium: tiqcdn.com tealiumiq.com
+Ensighten: ensighten.com
+Piano: piano.io tinypass.com cxense.com
+Impact: impactradius-event.com impact.com
+Awin: awin1.com dwin1.com zenaps.com
+CJ: emjcd.com dpbolvw.net
+Rakuten: rakuten.com linksynergy.com
+Schibsted: schibsted.com schibsted.io

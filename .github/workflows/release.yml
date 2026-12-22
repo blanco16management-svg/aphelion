@@ -30,7 +30,14 @@ jobs:
           $p = Start-Process $exe -PassThru; Start-Sleep 8
           $p.Refresh(); if ($p.HasExited) { throw "Hush closed by itself: $($p.ExitCode)" }
           "window: $($p.MainWindowTitle)"; "engine processes: $((Get-Process msedgewebview2 -ErrorAction SilentlyContinue).Count)"
+          # An update: the installer starts while Hush is still closing, waits for it, and opens the new one.
+          $s = Start-Process dist\Hush-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/UPDATE=1', '/RELAUNCH=1' -PassThru
+          Start-Sleep 2; if ($s.HasExited) { throw "The installer didn't wait for Hush" }
           $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(10000)) { throw "Hush didn't close" }
+          if (-not $s.WaitForExit(60000)) { throw "The update didn't finish" }
+          Start-Sleep 5; $p = Get-Process Hush -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $p) { throw "Hush didn't open again after the update" }
+          $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(10000)) { throw "Hush didn't close after the update" }
           Start-Process "$env:LOCALAPPDATA\Programs\Hush\unins000.exe" -ArgumentList '/VERYSILENT' -Wait; Start-Sleep 2
           if (Test-Path $exe) { throw "uninstall left Hush.exe" }
       - uses: actions/upload-artifact@v5

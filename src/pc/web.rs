@@ -36,9 +36,9 @@ fn host(u: &str) -> String { url::Url::parse(u).ok().and_then(|u| u.host_str().m
 type Made = Box<dyn FnOnce(&ICoreWebView2Environment)>;
 /// One data folder with its own engine process. Normal windows share one; every private window has
 /// its own, kept in memory and in a folder that goes away with it.
-pub struct Env { made: RefCell<Option<ICoreWebView2Environment>>, wait: RefCell<Vec<Made>>, dir: PathBuf, private: bool, door: Option<crate::tor::Door> }
+pub struct Env { made: RefCell<Option<ICoreWebView2Environment>>, wait: RefCell<Vec<Made>>, dir: PathBuf, private: bool, door: Option<crate::socks::Door> }
 impl Env {
-    pub fn new(private: bool, door: Option<crate::tor::Door>) -> Rc<Env> {
+    pub fn new(private: bool, door: Option<crate::socks::Door>) -> Rc<Env> {
         let base = crate::store::data_dir();
         let dir = if private { base.join("private").join(crate::tor::token()) } else { base.join("web") };
         let e = Rc::new(Env { made: RefCell::default(), wait: RefCell::default(), dir, private, door });
@@ -88,7 +88,7 @@ fn missing(e: &windows::core::Error) {
     eprintln!("hush: web engine: {e}");
     if SAID.with(|s| s.replace(true)) { return }
     later(0.2, || if let Some(w) = super::key_win() {
-        if w.shell.ask("Hush needs Microsoft Edge WebView2", "It shows the web pages, and it is part of Windows 11. On this computer it's missing or too old. It is free, from Microsoft.", "Get it") { super::open_outside("https://go.microsoft.com/fwlink/p/?LinkId=2124703") }
+        if w.shell.ask("Hush needs Microsoft Edge WebView2", "It shows the web pages, and it is part of Windows 11. On this computer it’s missing or too old. It is free, from Microsoft.", "Get it") { super::open_outside("https://go.microsoft.com/fwlink/p/?LinkId=2124703") }
     });
 }
 
@@ -99,7 +99,7 @@ pub struct Saved;
 #[derive(Clone)]
 struct Live { ctl: ICoreWebView2Controller, web: ICoreWebView2, env: ICoreWebView2Environment }
 type Todo = Box<dyn FnOnce(&Live)>;
-type Spot = (R, bool, bool);
+type Spot = (R, f64);
 pub struct Inner {
     slot: HWND,
     main: HWND,
@@ -126,6 +126,8 @@ pub struct Inner {
     /// The newest page load the engine started.
     nav: Cell<u64>,
     at: Cell<Option<Spot>>,
+    /// Why websites stay closed in this profile. Better no page than one that goes another way than you chose.
+    shut: Option<&'static str>,
     _env: Rc<Env>,
 }
 impl Drop for Inner { fn drop(&mut self) { unsafe { let _ = DestroyWindow(self.slot); } } }
@@ -149,12 +151,12 @@ macro_rules! on {
 }
 
 impl View {
-    pub fn make(shell: &Shell, _tor: bool, popup: Option<Popup>) -> View {
+    pub fn make(shell: &Shell, tor: bool, profile: &crate::profile::Profile, popup: Option<Popup>) -> View {
         let slot = window(w!("HushSlot"), "", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, WINDOW_EX_STYLE(0), Some(shell.stage));
         let env = shell.env.borrow().clone();
         let v = View(Rc::new(Inner {
             slot, main: shell.hwnd, private: shell.private, live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
-            agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), download: Cell::new(false), hidden: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None), _env: env.clone(),
+            agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), download: Cell::new(false), hidden: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None), shut: if tor { None } else { super::shut(if shell.private { 0 } else { profile.id }) }, _env: env.clone(),
         }));
         let me = Rc::downgrade(&v.0);
         env.with(move |env| if let Some(v) = me.upgrade().map(View) { if let Err(e) = v.create(env, popup) { missing(&e) } });
@@ -258,6 +260,10 @@ impl View {
             for k in [COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT] {
                 w22.AddWebResourceRequestedFilterWithRequestSourceKinds(w!("http*"), k, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)?;
             }
+            if let Ok(f) = web.cast::<ICoreWebView2_28>().and_then(|w| w.Find()) {
+                on!(self, f, add_MatchCountChanged, FindMatchCountChangedEventHandler, |v| { v.counted() });
+                on!(self, f, add_ActiveMatchIndexChanged, FindActiveMatchIndexChangedEventHandler, |v| { v.counted() });
+            }
             on!(self, l.ctl, add_GotFocus, FocusChangedEventHandler, |v| { later(0.0, move || if let Some(w) = v.win() { w.page_clicked(&v) }) });
             on!(self, l.ctl, add_ZoomFactorChanged, ZoomFactorChangedEventHandler, |v| { if let Some(l) = &*v.0.live.borrow() { v.0.zoom.set(num(|p| l.ctl.ZoomFactor(p))) } });
             on!(self, l.ctl, add_AcceleratorKeyPressed, AcceleratorKeyPressedEventHandler, |v, a| {
@@ -322,7 +328,8 @@ impl View {
         self.when(move |l| unsafe {
             // Asked for something else before the engine was up.
             if *v.0.asked.borrow() != url { return }
-            if l.web.Navigate(&hstr(&url)).is_err() { v.failed(&url, "That isn't an address Hush can open.") }
+            if let Some(why) = v.0.shut.filter(|_| url.starts_with("http")) { return v.failed(&url, why) }
+            if l.web.Navigate(&hstr(&url)).is_err() { v.failed(&url, "Hush can’t open this address.") }
         })
     }
     pub fn restore(&self, _saved: Saved, url: &str) { self.load(url) }
@@ -360,33 +367,42 @@ impl View {
     pub fn engine_tools(&self) { self.when(|l| unsafe { let _ = l.web.OpenDevToolsWindow(); }) }
     pub fn print(&self, _shell: &Shell) { self.when(|l| unsafe { if let Ok(w) = l.web.cast::<ICoreWebView2_16>() { let _ = w.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER); } }) }
 
-    pub fn find(&self, what: &str, back: bool) {
-        thread_local!(static LAST: RefCell<String> = RefCell::default());
-        if what.is_empty() { return self.end_find() }
-        let again = LAST.with(|l| std::mem::replace(&mut *l.borrow_mut(), what.into())) == what;
-        let what = hstr(what);
+    pub fn find(&self, what: &str, back: bool, new: bool) {
+        let (what, me) = (hstr(what), Rc::downgrade(&self.0));
         self.when(move |l| unsafe {
             let Ok(f) = l.web.cast::<ICoreWebView2_28>().and_then(|w| w.Find()) else { return };
-            if again && num(|p| f.MatchCount(p)) > 0 { let _ = if back { f.FindPrevious() } else { f.FindNext() }; return }
+            if !new { let _ = if back { f.FindPrevious() } else { f.FindNext() }; return }
             let Ok(o) = l.env.cast::<ICoreWebView2Environment15>().and_then(|e| e.CreateFindOptions()) else { return };
             let _ = o.SetFindTerm(&what);
             let _ = o.SetSuppressDefaultFindDialog(true);
             let _ = o.SetShouldHighlightAllMatches(true);
-            let _ = f.Start(&o, &FindStartCompletedHandler::create(Box::new(|_| Ok(()))));
+            let _ = f.Start(&o, &FindStartCompletedHandler::create(Box::new(move |_| { if let Some(v) = me.upgrade().map(View) { v.counted() } Ok(()) })));
         })
+    }
+    /// How many there are and which one this is. The engine counts from one, and says -1 for none.
+    fn counted(&self) {
+        let Some(f) = self.0.live.borrow().as_ref().and_then(|l| l.web.cast::<ICoreWebView2_28>().ok()).and_then(|w| unsafe { w.Find() }.ok()) else { return };
+        let (at, all) = unsafe { (num::<i32>(|p| f.ActiveMatchIndex(p)).max(0) as usize, num::<i32>(|p| f.MatchCount(p)).max(0) as usize) };
+        let v = self.clone();
+        later(0.0, move || if let Some(w) = v.win() { w.on_found(&v, Some(at), all) });
+    }
+    /// The page's own video, in the system's small window. Browsers only allow that after a click, and
+    /// this goes in as one, because it was: on Hush's own button.
+    pub fn pop_out(&self, want: Option<bool>) {
+        let ask = hstr(&json!({"expression": pages::pop_js(want), "userGesture": true}).to_string());
+        self.when(move |l| unsafe { let _ = l.web.CallDevToolsProtocolMethod(w!("Runtime.evaluate"), &ask, &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())))); })
     }
     pub fn end_find(&self) { self.when(|l| unsafe { if let Ok(f) = l.web.cast::<ICoreWebView2_28>().and_then(|w| w.Find()) { let _ = f.Stop(); } }) }
 
-    /// Where the page goes under the bar, if it has rounded corners, and if it is the active half.
-    pub fn place(&self, shell: &Shell, at: Option<Spot>) {
-        if let Some((r, _, true)) = at { shell.ring.set(Some(r)) }
+    /// Where the page goes under the bar, and how round its corners are.
+    pub fn place(&self, _shell: &Shell, at: Option<Spot>) {
         self.0.at.set(at);
         self.settle();
     }
     fn settle(&self) {
         let (slot, l) = (self.0.slot, self.0.live.borrow().clone());
         unsafe {
-            let Some((r, round, _)) = self.0.at.get() else {
+            let Some((r, round)) = self.0.at.get() else {
                 if let Some(l) = &l { let _ = l.ctl.SetIsVisible(false); }
                 let _ = ShowWindow(slot, SW_HIDE);
                 return;
@@ -396,7 +412,7 @@ impl View {
             let (x, y) = (px(r.x), px(r.y));
             let (w, h) = (px(r.x + r.w) - x, px(r.y + r.h) - y);
             let _ = SetWindowPos(slot, Some(HWND_TOP), x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            SetWindowRgn(slot, if round { Some(CreateRoundRectRgn(0, 0, w + 1, h + 1, px(18.0), px(18.0))) } else { None }, true);
+            SetWindowRgn(slot, if round > 0.0 { Some(CreateRoundRectRgn(0, 0, w + 1, h + 1, px(round * 2.0), px(round * 2.0))) } else { None }, true);
             if let Some(l) = &l {
                 let _ = l.ctl.SetBounds(RECT { left: 0, top: 0, right: w, bottom: h });
                 let _ = l.ctl.SetIsVisible(true);
@@ -412,9 +428,20 @@ impl View {
         self.0.queue.take();
         unsafe {
             let _ = ShowWindow(self.0.slot, SW_HIDE);
-            // Never from inside one of its own events.
-            if let Some(l) = self.0.live.take() { let _ = l.ctl.SetIsVisible(false); let v = self.clone(); later(0.0, move || { let _ = l.ctl.Close(); drop(v) }) }
+            if !super::loads(self) { return self.let_go() }
+            // Silent and empty, but the engine goes on with what it is downloading.
+            if let Some(l) = &*self.0.live.borrow() {
+                let _ = l.ctl.SetIsVisible(false);
+                if let Ok(w) = l.web.cast::<ICoreWebView2_8>() { let _ = w.SetIsMuted(true); }
+                let _ = l.web.Navigate(w!("about:blank"));
+            }
         }
+    }
+    pub fn belongs(&self, main: HWND) -> bool { self.0.main == main }
+    /// Ends a closed page for good. Never from inside one of its own events.
+    pub fn let_go(&self) {
+        if !self.0.closed.get() { return }
+        if let Some(l) = self.0.live.take() { unsafe { let _ = l.ctl.SetIsVisible(false); } let v = self.clone(); later(0.0, move || { unsafe { let _ = l.ctl.Close(); } drop(v) }) }
     }
 
     /// Cookies this page would send, including ones its scripts can't see.
@@ -446,6 +473,7 @@ impl View {
         unsafe {
             let raw = text(|p| a.Uri(p));
             let url = tidy(raw.clone());
+            if self.0.shut.is_some() && url.starts_with("http") { let _ = a.SetCancel(true); return }
             let Some(w) = self.win() else { return };
             let now = self.url();
             if url.starts_with("hush:") || url.starts_with("file:") {
@@ -491,13 +519,13 @@ impl View {
         }
         if self.0.download.get() || why == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED { return }
         let why = match why {
-            COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => "There is no site at this address, or you're offline.",
-            COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED => "You're offline.",
+            COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => "There is no site at this address, or you are offline.",
+            COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED => "You are offline.",
             COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT => "The site took too long to answer.",
-            COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT | COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE => "The site isn't answering.",
+            COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT | COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE => "The site isn’t answering.",
             COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED | COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET => "The connection was cut.",
-            COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID => "The site can't prove it is who it says it is, so Hush stopped here.",
-            _ => "Something went wrong on the way.",
+            COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID => "The connection to this site isn’t secure, so Hush didn’t open it.",
+            _ => "The page couldn’t be loaded.",
         };
         // Going somewhere else cuts off the page before it. That isn't an error, and its message would land on the new page.
         let (id, to, v) = (unsafe { num::<u64>(|p| a.NavigationId(p)) }, self.0.heading.borrow().clone(), self.clone());
@@ -544,7 +572,7 @@ impl View {
                 return Ok(());
             }
             let p = Popup { wait: a.GetDeferral()?, args: a };
-            later(0.0, move || { w.popup(&url, |shell| View::make(shell, false, Some(p))); });
+            later(0.0, move || { w.popup(&url, |shell| View::make(shell, false, &crate::profile::Profile::everyday(), Some(p))); });
             Ok(())
         }
     }
@@ -581,11 +609,16 @@ impl View {
             let op = a.DownloadOperation()?;
             let given = text(|p| a.ResultFilePath(p));
             let path = app::download_path(given.rsplit(['\\', '/']).next().unwrap_or(""));
-            if !app::pref_on("ask_save") { return self.download_to(&a, op, &path) }
+            if !app::pref_on("ask_save") {
+                let done = self.download_to(&a, op, &path);
+                if let Some(w) = self.win() { app::only_download(&w, self) }
+                return done;
+            }
             let (v, wait) = (self.clone(), a.GetDeferral()?);
             later(0.0, move || {
                 match v.win().and_then(|w| w.shell.pick_save(&path)) { Some(p) => { let _ = v.download_to(&a, op, &p); } None => { let _ = a.SetCancel(true); } }
                 let _ = wait.Complete();
+                if let Some(w) = v.win() { app::only_download(&w, &v) }
             });
             Ok(())
         }
@@ -595,29 +628,27 @@ impl View {
             a.SetResultFilePath(&hstr(path))?;
             let id = app::download_started(self.0.private, path, &text(|p| op.Uri(p)));
             let o = op.clone();
-            let mut last = 0.0;
+            let mut last = std::time::Instant::now();
             op.add_BytesReceivedChanged(&BytesReceivedChangedEventHandler::create(Box::new(move |_, _| {
                 let (got, all) = (num::<i64>(|p| o.BytesReceived(p)) as f64, num::<i64>(|p| o.TotalBytesToReceive(p)) as f64);
-                let part = if all > 0.0 { got / all } else { 0.1 };
-                if part - last > 0.01 { last = part; app::download_part(id, part.clamp(0.0, 1.0)) }
+                if last.elapsed().as_millis() > 90 || got == all { last = std::time::Instant::now(); app::download_moved(id, got, all) }
                 Ok(())
             })), &mut 0)?;
-            let (o, me, path) = (op.clone(), Rc::downgrade(&self.0), path.to_string());
+            let (o, me) = (op.clone(), Rc::downgrade(&self.0));
             op.add_StateChanged(&StateChangedEventHandler::create(Box::new(move |_, _| {
                 let state = num(|p| o.State(p));
                 if state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS { return Ok(()) }
-                let ok = state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED;
-                let stopped = num(|p| o.InterruptReason(p)) == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED;
-                let (me, path) = (me.clone(), path.clone());
+                let (done, why, again) = (state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED, num(|p| o.InterruptReason(p)), flag(|p| o.CanResume(p)));
+                let me = me.clone();
                 later(0.0, move || {
-                    super::forget_download(id);
                     let w = me.upgrade().map(View).and_then(|v| v.win());
-                    app::download_done(w.clone(), id, ok.then_some(&*path));
-                    if !ok && !stopped { if let Some(w) = w.or_else(super::key_win) { w.shell.tell("The download stopped", "The connection was cut or the disk is full. Try it again.") } }
+                    let end = if done { app::End::Done } else if matches!(why, COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_SHUTDOWN) { app::End::Stopped } else { app::End::Failed(broke(why).into()) };
+                    app::download_ended(w, id, end);
+                    if done || !again { super::forget_download(id) }
                 });
                 Ok(())
             })), &mut 0)?;
-            super::keep_download(id, op);
+            super::keep_download(id, op, self.clone());
             Ok(())
         }
     }
@@ -634,6 +665,11 @@ impl View {
                 let Some(w) = self.win() else { return Ok(()) };
                 let private = w.private && name != "dev";
                 let playing = if name == "newtab" { app::playing_json(private) } else { Value::Null };
+                if name == "font" {
+                    let Some(l) = self.env() else { return Ok(()) };
+                    let r = l.CreateWebResourceResponse(SHCreateMemStream(Some(crate::ui::FONT)).as_ref(), 200, w!("OK"), w!("Content-Type: font/ttf\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: max-age=86400"))?;
+                    return a.SetResponse(&r);
+                }
                 let html = app::with(|x| pages::render(&name, &x.store.borrow(), private, w.tor.get(), playing));
                 let (code, body) = html.map_or((404, String::new()), |h| (200, h));
                 let Some(l) = self.env() else { return Ok(()) };
@@ -677,6 +713,16 @@ fn hex(c: &str) -> Option<crate::ui::Rgb> {
     let h = c.strip_prefix('#').filter(|h| h.len() == 6 && *h != "010203")?;
     let b = |i: usize| u8::from_str_radix(h.get(i..i + 2)?, 16).ok().map(|v| v as f64 / 255.0);
     Some((b(0)?, b(2)?, b(4)?))
+}
+fn broke(why: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON) -> &'static str {
+    match why {
+        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_NO_SPACE => "The disk is full",
+        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_ACCESS_DENIED => "Hush can’t write in this folder",
+        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_MALICIOUS | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_BLOCKED_BY_POLICY | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_SECURITY_CHECK_FAILED => "Windows says it is unsafe",
+        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_FORBIDDEN | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_UNAUTHORIZED => "The site doesn’t allow it",
+        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_NO_RANGE | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_BAD_CONTENT | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_UNEXPECTED_RESPONSE => "The site stopped the download",
+        _ => "The connection was cut",
+    }
 }
 fn dpi(h: HWND) -> f64 { unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(h) as f64 / 96.0 } }
 /// Kept here so `mod` doesn't need to know the blocker's types.

@@ -1,10 +1,10 @@
 //! The Windows window around the pages: its bar, floating panels, menus and dialogs.
-use super::draw::{Brush, Canvas, font_name};
+use super::draw::{Canvas, font_name};
 use super::web::{Env, View};
 use super::{hstr, later};
 use crate::app::{self, Item};
-use crate::ui::{self, BAR, Hit, Paint, R, ROW1, r};
-use crate::win::{Grip, Win};
+use crate::ui::{self, BAR, Hit, Paint, R, ROW1, Spot, r};
+use crate::win::{FLOATS, Float, Grip, Win};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
@@ -21,11 +21,11 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
-const DARK: ui::C = (0.035, 0.04, 0.052, 1.0);
+const DARK: ui::C = (0.031, 0.035, 0.039, 1.0);
 /// Space around a floating panel for its shadow.
 const SHADE: f64 = 30.0;
-/// Private windows show a frame in your accent color.
-const EDGE: i32 = 2;
+/// What the find field lies on; the same as the panel around it.
+const SHEET: ui::C = ui::PANEL;
 
 thread_local!(static WINS: RefCell<HashMap<isize, Weak<Win>>> = RefCell::default());
 pub fn win_of(h: HWND) -> Option<Rc<Win>> { WINS.with(|w| w.borrow().get(&(h.0 as isize)).and_then(|w| w.upgrade())) }
@@ -36,13 +36,12 @@ pub struct Shell {
     bar: HWND,
     pub stage: HWND,
     edit: HWND,
+    /// Only holds the text box. The panel around it is a picture, and those can't have anything inside.
     find: HWND,
     find_edit: HWND,
     cover: HWND,
     tips: HWND,
-    drop: Panel,
-    note: Panel,
-    player: Panel,
+    floats: [Panel; FLOATS.len()],
     pub private: bool,
     pub env: RefCell<Rc<Env>>,
     win: OnceCell<Weak<Win>>,
@@ -55,8 +54,8 @@ pub struct Shell {
     font: Cell<HFONT>,
     grips: [Cell<Option<R>>; 2],
     dragging: Cell<Option<Grip>>,
-    /// Around the active half of a split.
-    pub ring: Cell<Option<R>>,
+    hot: Cell<Option<Grip>>,
+    hint: RefCell<HSTRING>,
     full: Cell<Option<WINDOWPLACEMENT>>,
     zoomed: Cell<bool>,
     leaving: Cell<bool>,
@@ -114,12 +113,11 @@ impl Shell {
         let find_edit = window(w!("EDIT"), "", edit_style | WS_VISIBLE, none, Some(find));
         let tips = window(TOOLTIPS_CLASSW, "", WS_POPUP | WINDOW_STYLE(TTS_ALWAYSTIP | TTS_NOPREFIX), WS_EX_TOPMOST, Some(hwnd));
         dwm(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
-        dwm(find, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND.0 as u32);
-        if private { dwm(hwnd, DWMWA_BORDER_COLOR, rgb(ui::tone(app::accent(), 1.0)).0) }
+        dwm(find, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0 as u32);
         let s = Shell {
-            hwnd, bar, stage, edit, find, find_edit, cover, tips, drop: Panel::new(Kind::Drop, hwnd), note: Panel::new(Kind::Note, hwnd), player: Panel::new(Kind::Player, hwnd), private,
+            hwnd, bar, stage, edit, find, find_edit, cover, tips, floats: FLOATS.map(|f| Panel::new(f, hwnd)), private,
             env: RefCell::new(if private { Env::new(true, None) } else { super::shared_env() }), win: OnceCell::new(), text: RefCell::default(), typing: Cell::new(false), quiet: Cell::new(false),
-            field: Cell::new(COLORREF(0xffffffff)), brush: Cell::default(), font: Cell::default(), grips: Default::default(), dragging: Cell::new(None), ring: Cell::new(None), full: Cell::new(None), zoomed: Cell::new(false), leaving: Cell::new(false),
+            field: Cell::new(COLORREF(0xffffffff)), brush: Cell::default(), font: Cell::default(), grips: Default::default(), dragging: Cell::new(None), hot: Cell::new(None), hint: RefCell::default(), full: Cell::new(None), zoomed: Cell::new(false), leaving: Cell::new(false),
             caption: RefCell::default(), escapes: Cell::new((0, None)), middle: Cell::new(None),
         };
         unsafe {
@@ -143,7 +141,8 @@ impl Shell {
         for h in self.all() { WINS.with(|m| m.borrow_mut().insert(h.0 as isize, Rc::downgrade(w))); }
         self.layout();
     }
-    fn all(&self) -> [HWND; 10] { [self.hwnd, self.bar, self.stage, self.edit, self.find, self.find_edit, self.cover, self.drop.hwnd, self.note.hwnd, self.player.hwnd] }
+    fn all(&self) -> Vec<HWND> { [self.hwnd, self.bar, self.stage, self.edit, self.find, self.find_edit, self.cover].into_iter().chain(self.floats.iter().map(|p| p.hwnd)).collect() }
+    fn at(&self, f: Float) -> &Panel { &self.floats[f as usize] }
     fn win(&self) -> Option<Rc<Win>> { self.win.get()?.upgrade() }
     pub fn scale(&self) -> f64 { unsafe { GetDpiForWindow(self.hwnd) as f64 / 96.0 } }
     fn px(&self, v: f64) -> i32 { (v * self.scale()).round() as i32 }
@@ -194,14 +193,22 @@ impl Shell {
     pub fn minimize(&self) { unsafe { let _ = ShowWindow(self.hwnd, SW_MINIMIZE); } }
     pub fn zoom(&self) { unsafe { let _ = ShowWindow(self.hwnd, if IsZoomed(self.hwnd).as_bool() { SW_RESTORE } else { SW_MAXIMIZE }); } }
     pub fn redraw(&self) { unsafe { let _ = InvalidateRect(Some(self.bar), None, false); } }
+    pub fn redraw_stage(&self) { unsafe { let _ = InvalidateRect(Some(self.stage), None, false); } }
+    pub fn redraw_stage_in(&self, at: R) {
+        let at = RECT { left: self.px(at.x), top: self.px(at.y), right: self.px(at.x + at.w), bottom: self.px(at.y + at.h) };
+        unsafe { let _ = InvalidateRect(Some(self.stage), Some(&at), false); }
+    }
+    /// You asked the system for less movement.
+    pub fn calm(&self) -> bool { !moves() }
+    /// Only the page is on screen, nothing around it.
+    pub fn bare(&self) -> bool { self.is_full() }
     pub fn draw_now(&self) { unsafe { let _ = UpdateWindow(self.bar); } }
     pub fn restyle(&self) {
         let Some(w) = self.win() else { return };
-        for p in [&self.note, &self.player, &self.drop] { if p.on.get() { p.draw(&w) } }
-        if self.private { dwm(self.hwnd, DWMWA_BORDER_COLOR, rgb(ui::tone(app::accent(), 1.0)).0) }
+        for p in self.floats.iter().filter(|p| p.on.get()) { p.draw(&w) }
         unsafe { let _ = InvalidateRect(Some(self.hwnd), None, false); let _ = InvalidateRect(Some(self.stage), None, false); }
     }
-    pub fn frame(&self) -> (f64, bool, bool, bool) { (12.0, true, unsafe { IsZoomed(self.hwnd).as_bool() }, false) }
+    pub fn frame(&self) -> (f64, bool, bool) { (12.0, true, unsafe { IsZoomed(self.hwnd).as_bool() }) }
     pub fn stage(&self) -> (f64, f64) { let (w, h) = client(self.stage); (w as f64 / self.scale(), h as f64 / self.scale()) }
     fn width(&self) -> f64 { client(self.bar).0 as f64 / self.scale() }
 
@@ -209,25 +216,27 @@ impl Shell {
         let (w, h) = client(self.hwnd);
         if w == 0 || h == 0 { return }
         let bar = if self.full.get().is_some() { 0 } else { self.px(BAR) };
-        let e = if self.private && bar > 0 { EDGE } else { 0 };
         unsafe {
             let _ = SetWindowPos(self.bar, None, 0, 0, w, bar, SWP_NOZORDER | SWP_NOACTIVATE);
-            let _ = SetWindowPos(self.stage, None, e, bar, w - 2 * e, h - bar - e, SWP_NOZORDER | SWP_NOACTIVATE);
+            let _ = SetWindowPos(self.stage, None, 0, bar, w, h - bar, SWP_NOZORDER | SWP_NOACTIVATE);
             let _ = SetWindowPos(self.cover, Some(HWND_TOP), 0, 0, w, h, SWP_NOACTIVATE);
         }
         self.place_edit();
-        self.place_panels();
+        if let Some(w) = self.win() { for f in FLOATS { if self.at(f).on.get() { w.show(f) } } }
         self.redraw();
     }
-    fn place_panels(&self) {
-        let w = self.width();
-        self.note.go(r(w - ui::NOTE.0 - 14.0, BAR + 10.0, ui::NOTE.0, ui::NOTE.1));
-        self.player.go(r(w - ui::PLAYER.0 - 12.0, BAR + 10.0, ui::PLAYER.0, ui::PLAYER.1));
-        if self.drop.on.get() { self.show_picks() }
-        let mut p = POINT { x: self.px(w - 294.0 - 14.0), y: self.px(BAR + 10.0) };
+    /// The window moved, and what floats over it goes along.
+    fn carry(&self) {
+        for p in self.floats.iter().filter(|p| p.on.get()) { p.push() }
+        self.place_find();
+    }
+    fn place_find(&self) {
+        let (at, t) = (self.at(Float::Find).at.get(), ui::FIND_TEXT);
+        let mut p = POINT { x: self.px(at.x + t.x), y: self.px(at.y + t.y) };
         unsafe {
             let _ = ClientToScreen(self.hwnd, &mut p);
-            let _ = SetWindowPos(self.find, None, p.x, p.y, self.px(294.0), self.px(44.0), SWP_NOZORDER | SWP_NOACTIVATE);
+            let _ = SetWindowPos(self.find, None, p.x, p.y, self.px(t.w), self.px(t.h), SWP_NOZORDER | SWP_NOACTIVATE);
+            let _ = SetWindowPos(self.find_edit, None, 0, 0, self.px(t.w), self.px(t.h), SWP_NOZORDER | SWP_NOACTIVATE);
         }
     }
     /// For videos and games that fill the screen, and F11.
@@ -258,18 +267,17 @@ impl Shell {
 
     fn fonts(&self) {
         unsafe {
-            let f = CreateFontW(-self.px(13.5), 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, &font_name());
+            let f = CreateFontW(-self.px(13.0), 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, &font_name());
             for e in [self.edit, self.find_edit] { SendMessageW(e, WM_SETFONT, Some(WPARAM(f.0 as usize)), Some(LPARAM(1))); }
             let old = self.font.replace(f);
             if !old.is_invalid() { let _ = DeleteObject(old.into()); }
-            let _ = SetWindowPos(self.find_edit, None, self.px(42.0), self.px(12.0), self.px(236.0), self.px(20.0), SWP_NOZORDER | SWP_NOACTIVATE);
         }
     }
     fn place_edit(&self) {
         let Some(w) = self.win().filter(|_| self.typing.get()) else { return };
-        let a = ui::address_box(&w.look(), self.width());
+        let a = ui::address_text(&w.look(), self.width());
         let h = self.px(19.0);
-        unsafe { let _ = SetWindowPos(self.edit, None, self.px(a.x + 34.0), self.px(a.y) + (self.px(a.h) - h) / 2, self.px(a.w - 46.0), h, SWP_NOZORDER | SWP_NOACTIVATE); }
+        unsafe { let _ = SetWindowPos(self.edit, None, self.px(a.x), self.px(a.y) + (self.px(a.h) - h) / 2, self.px(a.w), h, SWP_NOZORDER | SWP_NOACTIVATE); }
     }
     fn read(&self, e: HWND) -> String {
         let mut b = vec![0u16; unsafe { GetWindowTextLengthW(e) } as usize + 1];
@@ -277,14 +285,18 @@ impl Shell {
         String::from_utf16_lossy(&b[..n])
     }
     pub fn typing(&self) -> bool { self.typing.get() }
+    /// In the address or in the find field.
+    pub fn writing(&self) -> bool { let f = unsafe { GetFocus() }; f == self.edit || f == self.find_edit }
     pub fn address(&self) -> String { if self.typing.get() { self.read(self.edit) } else { self.text.borrow().clone() } }
     pub fn set_address(&self, t: &str) {
         *self.text.borrow_mut() = t.into();
         self.redraw();
     }
-    pub fn focus_address(&self, t: &str) {
+    pub fn focus_address(&self, t: &str, hint: &str) {
         self.typing.set(true);
-        self.write(t);
+        *self.hint.borrow_mut() = hstr(hint);
+        unsafe { SendMessageW(self.edit, EM_SETCUEBANNER, Some(WPARAM(1)), Some(LPARAM(self.hint.borrow().as_ptr() as isize))); }
+        self.write(self.edit, t);
         self.place_edit();
         self.redraw();
         self.draw_now();
@@ -294,13 +306,13 @@ impl Shell {
             SendMessageW(self.edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
         }
     }
-    fn write(&self, t: &str) {
+    fn write(&self, e: HWND, t: &str) {
         self.quiet.set(true);
-        unsafe { let _ = SetWindowTextW(self.edit, &hstr(t)); }
+        unsafe { let _ = SetWindowTextW(e, &hstr(t)); }
         self.quiet.set(false);
     }
     #[cfg(feature = "drive")]
-    pub fn write_for_test(&self, t: &str) { self.write(t) }
+    pub fn write_for_test(&self, t: &str, find: bool) { self.write(if find { self.find_edit } else { self.edit }, t) }
     pub fn stop_typing(&self) {
         if !self.typing.replace(false) { return }
         unsafe {
@@ -309,34 +321,60 @@ impl Shell {
         }
         self.redraw();
     }
-    pub fn find_bar(&self, on: bool) {
+    pub fn focus_find(&self) {
         unsafe {
-            if on {
-                self.place_panels();
-                let _ = ShowWindow(self.find, SW_SHOW);
-                let _ = SetFocus(Some(self.find_edit));
-                SendMessageW(self.find_edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
-            } else if IsWindowVisible(self.find).as_bool() {
-                let _ = ShowWindow(self.find, SW_HIDE);
-                if let Some(v) = self.win().and_then(|w| w.web()) { v.end_find() }
-            }
+            let _ = SetFocus(Some(self.find_edit));
+            SendMessageW(self.find_edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
         }
     }
     pub fn finding(&self) -> String { self.read(self.find_edit) }
-    pub fn show_picks(&self) {
-        let Some(w) = self.win() else { return };
-        let n = w.picks.borrow().len();
-        if n > 0 {
-            let a = ui::address_box(&w.look(), self.width());
-            self.drop.go(r(a.x, BAR - 1.0, a.w.max(420.0), ui::drop_height(n)));
-        }
-        self.drop.show(&w, n > 0);
-    }
 
     // ── panels ──
 
-    pub fn note(&self, on: bool) { if let Some(w) = self.win() { self.note.show(&w, on) } }
-    pub fn player(&self, on: bool) { if let Some(w) = self.win() { self.player.show(&w, on) } }
+    pub fn float(&self, f: Float, on: bool) {
+        let Some(w) = self.win() else { return };
+        let p = self.at(f);
+        let was = p.on.get();
+        if on { p.at.set(w.float_at(f)) }
+        p.show(&w, on);
+        if f != Float::Find { return }
+        unsafe {
+            if on {
+                self.place_find();
+                if !was && !w.locked.get() {
+                    let _ = ShowWindow(self.find, SW_SHOWNOACTIVATE);
+                    let _ = SetWindowPos(self.find, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
+            } else if was {
+                if GetFocus() == self.find_edit { let _ = SetFocus(Some(self.hwnd)); }
+                let _ = ShowWindow(self.find, SW_HIDE);
+            }
+        }
+    }
+    /// What can be used on a panel right now.
+    pub fn spots(&self, f: Float) -> Vec<Spot> { self.at(f).hits.borrow().clone() }
+    /// From the page to Hush, which then hears every key.
+    pub fn take_keys(&self) { unsafe { let _ = SetFocus(Some(self.hwnd)); } }
+    /// The mouse is on it.
+    pub fn over(&self, f: Float) -> bool { self.at(f).on.get() && self.at(f).over.get().is_some() }
+    /// Which panels can be seen, and how clearly at this moment.
+    #[cfg(feature = "drive")]
+    pub fn seen_for_test(&self) -> Vec<(Float, f32)> { FLOATS.into_iter().map(|f| (f, self.at(f).shown.get() as f32)).filter(|f| f.1 > 0.0).collect() }
+    /// The mouse on a button of a panel, or with `held` pressing it.
+    #[cfg(feature = "drive")]
+    pub fn point_for_test(&self, f: Float, what: &str, held: bool) {
+        let Some((r, ..)) = self.spots(f).into_iter().find(|h| h.2 == what || h.1.to_string() == what) else { return };
+        let (Some(w), p, at) = (self.win(), self.at(f), (r.x + r.w / 2.0, r.y + r.h / 2.0)) else { return };
+        p.over.set(Some(at));
+        p.held.set(held.then(|| w.float_under(f, &p.hits.borrow(), at.0, at.1)));
+        p.draw(&w);
+    }
+    #[cfg(feature = "drive")]
+    pub fn press_for_test(&self, f: Float, what: &str) {
+        let hits = self.spots(f);
+        let Some((r, ..)) = hits.iter().find(|h| h.2 == what || h.1.to_string() == what) else { return println!("no {what} in {f:?}: {:?}", hits.iter().map(|h| h.2).collect::<Vec<_>>()) };
+        if let Some(w) = self.win() { w.float_press(f, &hits, r.x + r.w / 2.0, r.y + r.h / 2.0) }
+    }
     pub fn tip(&self, t: Option<String>) {
         unsafe {
             SendMessageW(self.tips, TTM_POP, None, None);
@@ -350,19 +388,19 @@ impl Shell {
     pub fn carrying(&self, on: bool) { unsafe { SetCursor(LoadCursorW(None, if on { IDC_SIZEALL } else { IDC_ARROW }).ok()); } }
     pub fn grip(&self, g: Grip, at: Option<R>) {
         self.grips[g as usize].set(at);
-        if g == Grip::Split && at.is_none() { self.ring.set(None) }
-        unsafe { let _ = InvalidateRect(Some(self.stage), None, false); }
+        self.redraw_stage();
     }
     pub fn cover(&self, on: bool) {
         unsafe {
             let _ = ShowWindow(self.cover, if on { SW_SHOW } else { SW_HIDE });
             let _ = ShowWindow(self.stage, if on { SW_HIDE } else { SW_SHOW });
             if on {
-                for p in [&self.note, &self.player, &self.drop] { let _ = ShowWindow(p.hwnd, SW_HIDE); }
+                for p in &self.floats { let _ = ShowWindow(p.hwnd, SW_HIDE); }
                 let _ = ShowWindow(self.find, SW_HIDE);
                 let _ = SetFocus(Some(self.cover));
             } else {
-                for p in [&self.note, &self.player] { if p.on.get() { let _ = ShowWindow(p.hwnd, SW_SHOWNOACTIVATE); } }
+                for p in self.floats.iter().filter(|p| p.on.get()) { let _ = ShowWindow(p.hwnd, SW_SHOWNOACTIVATE); }
+                if self.at(Float::Find).on.get() { let _ = ShowWindow(self.find, SW_SHOWNOACTIVATE); }
                 let _ = SetFocus(Some(self.hwnd));
             }
         }
@@ -434,10 +472,10 @@ impl Shell {
 
     // ── pages ──
 
-    pub fn view(&self, tor: bool) -> View { View::make(self, tor, None) }
+    pub fn view(&self, tor: bool, profile: &crate::profile::Profile) -> View { View::make(self, tor, profile, None) }
     /// Starts over with an empty private data store, through Tor or not.
     pub fn fresh_data(&self, tor: bool) -> Result<(), String> {
-        let door = if tor { Some(crate::tor::door().ok_or("Tor couldn't start.")?) } else { None };
+        let door = if tor { Some(crate::tor::door().ok_or("Tor couldn’t start.")?) } else { None };
         *self.env.borrow_mut() = Env::new(true, door);
         Ok(())
     }
@@ -445,17 +483,13 @@ impl Shell {
     fn paint_bar(&self, w: &Rc<Win>, dc: HDC) {
         let (pw, ph) = client(self.bar);
         let (scale, width) = (self.scale(), self.width());
-        let a = ui::address_box(&w.look(), width);
+        let look = w.look();
+        let (a, at) = (ui::address_box(&look, width), ui::address_text(&look, width));
         let made = Canvas::paint(pw, ph, scale, |b| {
             w.paint(b, width);
-            if !self.typing.get() {
+            if !self.typing.get() && !look.alone {
                 let t = self.text.borrow();
-                let at = r(a.x + 66.0, a.y, a.w - 132.0, a.h);
-                if t.is_empty() { b.text("Search or type a site", at, 13.5, ui::Weight::Regular, ui::white(0.42), ui::Align::Center) } else { b.text(&t, at, 13.5, ui::Weight::Regular, ui::white(0.94), ui::Align::Center) }
-            }
-            if self.private {
-                let (c, e) = (ui::tone(app::accent(), 1.0), EDGE as f64 / scale);
-                for at in [r(0.0, 0.0, width, e), r(0.0, 0.0, e, BAR), r(width - e, 0.0, e, BAR)] { b.fill(at, 0.0, c) }
+                if t.is_empty() { b.text("Search or type a site", at, 13.0, ui::Weight::Regular, ui::GREY, ui::Align::Left) } else { b.text(&t, at, 13.0, ui::Weight::Regular, ui::INK, ui::Align::Left) }
             }
         });
         let Some(c) = made else { return };
@@ -489,59 +523,66 @@ fn path_of(i: &IShellItem) -> Option<String> {
 
 // ── floating panels ──
 
-#[derive(Clone, Copy, PartialEq)]
-enum Kind { Drop, Note, Player }
 /// Its own small see-through window, so it can lie over the page with soft corners and a shadow.
-struct Panel { hwnd: HWND, owner: HWND, kind: Kind, on: Cell<bool>, at: Cell<R>, born: Cell<Option<Instant>>, picture: RefCell<Option<Canvas>>, hits: RefCell<Vec<(R, usize, &'static str)>> }
+struct Panel { hwnd: HWND, owner: HWND, kind: Float, on: Cell<bool>, at: Cell<R>, over: Cell<Option<(f64, f64)>>, held: Cell<Option<(usize, usize)>>, shown: Cell<f64>, last: Cell<Option<Instant>>, picture: RefCell<Option<Canvas>>, hits: RefCell<Vec<Spot>> }
 impl Panel {
-    fn new(kind: Kind, owner: HWND) -> Panel {
-        Panel { hwnd: window(w!("HushPanel"), "", WS_POPUP, WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, Some(owner)), owner, kind, on: Cell::new(false), at: Cell::default(), born: Cell::new(None), picture: RefCell::default(), hits: RefCell::default() }
+    fn new(kind: Float, owner: HWND) -> Panel {
+        Panel { hwnd: window(w!("HushPanel"), "", WS_POPUP, WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, Some(owner)), owner, kind, on: Cell::new(false), at: Cell::default(), over: Cell::new(None), held: Cell::new(None), shown: Cell::new(0.0), last: Cell::new(None), picture: RefCell::default(), hits: RefCell::default() }
     }
     fn scale(&self) -> f64 { unsafe { GetDpiForWindow(self.owner) as f64 / 96.0 } }
-    fn go(&self, at: R) { self.at.set(at); if self.on.get() { self.push() } }
     fn show(&self, w: &Win, on: bool) {
         let was = self.on.replace(on);
         unsafe {
-            if !on { if was { let _ = ShowWindow(self.hwnd, SW_HIDE); self.picture.take(); } return }
-            if !was && moves() { self.born.set(Some(Instant::now())); SetTimer(Some(self.hwnd), 1, 10, None); }
-            self.draw(w);
-            if !was && !w.locked.get() { let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE); }
+            // Clicks go through it once it is on its way out.
+            if on != was {
+                let style = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
+                SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, if on { style & !(WS_EX_TRANSPARENT.0 as isize) } else { style | WS_EX_TRANSPARENT.0 as isize });
+                self.over.set(None);
+                self.held.set(None);
+                // The find panel is there at once, because its text box can't fade along.
+                if self.kind == Float::Find || !moves() { self.shown.set(on as u8 as f64) } else { self.last.set(Some(Instant::now())); SetTimer(Some(self.hwnd), 1, 10, None); }
+            }
+            if on { self.draw(w) } else if was { self.push() }
+            if on && !was && !w.locked.get() { let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE); }
         }
     }
     fn draw(&self, w: &Win) {
-        let (at, scale, accent) = (self.at.get(), self.scale(), app::accent());
+        // On its way out it stays as it was drawn last, whatever happens to what it was about.
+        if !self.on.get() { return }
+        let (at, scale) = (self.at.get(), self.scale());
         let mut hits = vec![];
+        let over = w.float_over(self.kind, &self.hits.borrow(), self.over.get(), self.held.get());
         let side = |v: f64| ((v + SHADE * 2.0) * scale).ceil() as i32;
         let made = Canvas::paint(side(at.w), side(at.h), scale, |p| {
             p.shift(SHADE, SHADE);
-            for i in 0..13 { let d = i as f64 * 1.6; p.fill(r(-d, 9.0 - d, at.w + 2.0 * d, at.h + 2.0 * d), 14.0 + d, (0.0, 0.0, 0.0, 0.034)) }
-            hits = self.content(w, p, at, accent);
+            for i in 0..13 { let d = i as f64 * 1.6; p.fill(r(-d, 9.0 - d, at.w + 2.0 * d, at.h + 2.0 * d), ui::SHEET + d, (0.0, 0.0, 0.0, 0.04)) }
+            hits = w.float_paint(self.kind, p, at.w, over);
         });
         *self.hits.borrow_mut() = hits;
         *self.picture.borrow_mut() = made;
         self.push();
     }
-    fn content(&self, w: &Win, p: &Brush, at: R, accent: ui::Rgb) -> Vec<(R, usize, &'static str)> {
-        match self.kind {
-            Kind::Drop => { ui::drop(p, &w.pick_rows(), w.picked.get(), accent, at.w); vec![] }
-            Kind::Note => w.asking(|a| { let names: Vec<&str> = a.acts.iter().map(|a| a.0).collect(); ui::note(p, &a.title, &a.sub, &names, accent).into_iter().enumerate().map(|(i, r)| (r, i, "")).collect() }).unwrap_or_default(),
-            Kind::Player => app::now_playing(w.private).map(|(_, t)| {
-                let m = t.media.borrow().clone().unwrap_or_default();
-                let art = t.art.borrow().as_ref().and_then(|a| super::Icon::new(&a.1));
-                let (title, artist) = (if m.title.is_empty() { t.name() } else { m.title }, if m.artist.is_empty() { t.host() } else { m.artist });
-                ui::player(p, &ui::Song { title: &title, artist: &artist, art: art.as_ref(), playing: t.loud(), muted: t.muted.get(), next: m.next, prev: m.prev }, accent).into_iter().map(|(r, n)| (r, 0, n)).collect()
-            }).unwrap_or_default(),
-        }
+    fn hover(&self, w: &Win, at: Option<(f64, f64)>) {
+        let on = |p: Option<(f64, f64)>| p.map(|(x, y)| w.float_under(self.kind, &self.hits.borrow(), x, y));
+        let was = on(self.over.replace(at));
+        if self.on.get() && was != on(at) { self.draw(w) }
     }
-    /// Puts the finished picture on screen, partly faded while it appears.
+    /// Puts the finished picture on screen, partly faded while it comes or goes. It can turn around on the way.
     fn push(&self) {
+        let on = self.on.get();
+        if let Some(b) = self.last.get() {
+            let by = b.elapsed().as_secs_f64();
+            self.shown.set((self.shown.get() + if on { by / 0.17 } else { -by / 0.12 }).clamp(0.0, 1.0));
+            self.last.set(Some(Instant::now()));
+        }
+        let t = self.shown.get();
+        if t == on as u8 as f64 { self.last.set(None); unsafe { let _ = KillTimer(Some(self.hwnd), 1); } }
+        if t == 0.0 && !on { unsafe { let _ = ShowWindow(self.hwnd, SW_HIDE); } self.picture.take(); return }
         let pic = self.picture.borrow();
         let Some(c) = &*pic else { return };
-        let t = self.born.get().map_or(1.0, |b| (b.elapsed().as_secs_f64() / 0.17).min(1.0));
-        if t >= 1.0 { self.born.set(None); unsafe { let _ = KillTimer(Some(self.hwnd), 1); } }
         let k = 1.0 - (1.0 - t).powi(3);
         let (at, scale) = (self.at.get(), self.scale());
-        let mut p = POINT { x: ((at.x - SHADE) * scale).round() as i32, y: ((at.y - SHADE - 9.0 * (1.0 - k)) * scale).round() as i32 };
+        let mut p = POINT { x: ((at.x - SHADE) * scale).round() as i32, y: ((at.y - SHADE - 6.0 * (1.0 - k)) * scale).round() as i32 };
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (k * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
         unsafe {
             let _ = ClientToScreen(self.owner, &mut p);
@@ -549,19 +590,24 @@ impl Panel {
         }
     }
     fn press(&self, w: &Rc<Win>, x: f64, y: f64) {
-        let hit = self.hits.borrow().iter().rev().find(|h| h.0.has(x, y)).copied();
-        match self.kind {
-            Kind::Drop => {
-                let i = ((y - 6.0) / ui::PICK) as usize;
-                if y >= 6.0 && x >= 0.0 && x < self.at.get().w && i < w.picks.borrow().len() { w.picked.set(Some(i)); w.submit() }
-            }
-            Kind::Note => if let Some((_, i, _)) = hit { w.answer(i) },
-            Kind::Player => if let Some((_, _, n)) = hit { app::media(w.private, n) },
-        }
+        let hits = self.hits.borrow().clone();
+        w.float_press(self.kind, &hits, x, y);
     }
 }
 /// Off when Windows is set to show fewer animations.
 fn moves() -> bool { let mut on = BOOL(1); unsafe { let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&mut on as *mut BOOL).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); } on.as_bool() }
+
+/// How far to go for a turn of the wheel: three lines a notch. Wheels that tilt count to the right.
+fn turned(wp: WPARAM, tilt: bool) -> f64 { let n = (wp.0 >> 16) as i16 as f64 / WHEEL_DELTA as f64 * 72.0; if tilt { n } else { -n } }
+fn watch_leave(h: HWND) { unsafe { let _ = TrackMouseEvent(&mut TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 }); } }
+/// One page covers nearly the whole area, so only the strips around it are worth painting.
+fn around(cards: &[(R, bool)], w: f64, h: f64) -> Vec<R> {
+    let all = r(0.0, 0.0, w, h);
+    let [(c, _)] = cards else { return vec![all] };
+    let i = c.inset(ui::ROUND);
+    if i.w <= 0.0 || i.h <= 0.0 { return vec![all] }
+    vec![r(0.0, 0.0, w, i.y), r(0.0, i.y + i.h, w, h - i.y - i.h), r(0.0, i.y, i.x, i.h), r(i.x + i.w, i.y, w - i.x - i.w, i.h)].into_iter().filter(|s| s.w > 0.0 && s.h > 0.0).collect()
+}
 
 // ── what Windows sends ──
 
@@ -605,17 +651,17 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_NCMOUSELEAVE => w.hover(None),
             WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK if max => return DONE,
             WM_NCLBUTTONUP if max => { s.zoom(); return DONE }
-            WM_PAINT => { paint(h, |dc| { let (a, b) = client(h); flat(dc, a, b, if s.private { ui::tone(app::accent(), 1.0) } else { DARK }) }); return DONE }
+            WM_PAINT => { paint(h, |dc| { let (a, b) = client(h); flat(dc, a, b, DARK) }); return DONE }
             WM_SIZE => {
                 if wp.0 as u32 == SIZE_MINIMIZED { for t in w.tabs.borrow().iter() { if let Some(v) = &*t.view.borrow() { v.seen(false) } } } else { s.layout(); w.place() }
                 return DONE;
             }
             WM_MOVE => {
-                s.place_panels();
+                s.carry();
                 for t in w.tabs.borrow().iter() { if let Some(v) = &*t.view.borrow() { v.moved() } }
             }
             WM_ACTIVATE if low(wp) != WA_INACTIVE => super::touched(h),
-            WM_ACTIVATE if low(wp) == WA_INACTIVE && win_of(HWND(lp.0 as _)).is_none() => { w.end_picks(); w.close_player() }
+            WM_ACTIVATE if low(wp) == WA_INACTIVE && win_of(HWND(lp.0 as _)).is_none() => { w.end_picks(); w.close_panels(None); }
             WM_ACTIVATEAPP if wp.0 == 0 && super::can_unlock() => w.lock(),
             WM_SETFOCUS => {
                 if w.locked.get() { let _ = SetFocus(Some(s.cover)); } else if let Some(v) = w.web() { v.focus() }
@@ -625,13 +671,16 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
                 let r = &*(lp.0 as *const RECT);
                 s.fonts();
                 let _ = SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
-                for p in [&s.note, &s.player, &s.drop] { if p.on.get() { p.draw(&w) } }
+                for p in s.floats.iter().filter(|p| p.on.get()) { p.draw(&w) }
+                s.place_find();
                 return DONE;
             }
             WM_ENDSESSION if wp.0 != 0 => app::save(),
             WM_CLOSE => {
-                if app::windows().len() == 1 && super::downloading() && !s.ask("Stop the download?", "Something is still downloading. Closing Hush stops it.", "Close anyway") { return DONE }
+                if app::windows().len() == 1 && super::downloading() && !s.ask("Stop the download?", "A download is still running. It stops if you close Hush.", "Close anyway") { return DONE }
                 s.remember_place();
+                // Its engine goes away with it, and what it was still getting as well.
+                if s.private { super::stop_downloads_of(h) }
                 app::closed(&w);
                 s.forget();
                 let _ = DestroyWindow(h);
@@ -690,7 +739,7 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             WM_CTLCOLOREDIT => return text_colors(&w, HDC(wp.0 as _), s.brush.get(), s.field.get()),
             WM_COMMAND if (wp.0 >> 16) as u32 == EN_CHANGE && !s.quiet.get() && s.typing.get() => w.typed(),
             WM_MOUSEMOVE => {
-                if !s.leaving.replace(true) { let _ = TrackMouseEvent(&mut TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 }); }
+                if !s.leaving.replace(true) { watch_leave(h) }
                 if GetCapture() == h { w.pull(x, y) } else { w.hover(Some((x, y))) }
             }
             WM_MOUSELEAVE => { s.leaving.set(false); w.hover(None) }
@@ -702,6 +751,12 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 }
             }
             WM_LBUTTONUP => { let _ = ReleaseCapture(); w.release(x, y) }
+            WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+                // Wheel messages say where the mouse is on the screen, not in the window.
+                let mut p = POINT { x: point(lp).0, y: point(lp).1 };
+                let _ = ScreenToClient(h, &mut p);
+                w.wheel(p.y as f64 / k, turned(wp, m == WM_MOUSEHWHEEL));
+            }
             WM_MBUTTONUP => w.middle(x, y),
             WM_RBUTTONUP => w.context(x, y),
             _ => return DefWindowProcW(h, m, wp, lp),
@@ -721,15 +776,12 @@ unsafe extern "system" fn stage_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
             WM_ERASEBKGND => return LRESULT(1),
             WM_PAINT => paint(h, |dc| {
                 let (pw, ph) = client(h);
-                if s.grips.iter().all(|g| g.get().is_none()) { return flat(dc, pw, ph, DARK) }
+                if s.is_full() { return flat(dc, pw, ph, DARK) }
+                let (sw, sh) = (pw as f64 / k, ph as f64 / k);
+                let parts = if w.waiting().is_empty() { around(&w.cards.borrow(), sw, sh) } else { vec![r(0.0, 0.0, sw, sh)] };
                 let made = Canvas::paint(pw, ph, k, |p| {
-                    p.fill(r(0.0, 0.0, pw as f64 / k, ph as f64 / k), 0.0, DARK);
-                    if let Some(a) = s.ring.get() { p.line(r(a.x - 1.5, a.y - 1.5, a.w + 3.0, a.h + 3.0), 10.0, 1.5, ui::tone(app::accent(), 1.0)) }
-                    if let Some(g) = s.grips[Grip::Split as usize].get() { p.fill(r(g.x + g.w / 2.0 - 1.5, g.y + g.h / 2.0 - 18.0, 3.0, 36.0), 1.5, ui::white(0.4)) }
-                    if let Some(g) = s.grips[Grip::Dev as usize].get() {
-                        let wide = g.w > g.h;
-                        p.fill(if wide { r(g.x + g.w / 2.0 - 18.0, g.y + 1.5, 36.0, 3.0) } else { r(g.x + 1.5, g.y + g.h / 2.0 - 18.0, 3.0, 36.0) }, 1.5, ui::white(0.3));
-                    }
+                    for at in parts { p.clip(at); w.paint_stage(p, sw, sh); p.unclip() }
+                    for g in [Grip::Split, Grip::Dev] { if let Some(at) = s.grips[g as usize].get() { ui::grip(p, at, s.hot.get() == Some(g)) } }
                 });
                 if let Some(c) = made { c.copy_to(dc) }
             }),
@@ -743,7 +795,13 @@ unsafe extern "system" fn stage_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                 return LRESULT(1);
             }
             WM_LBUTTONDOWN => { s.dragging.set(grip(x, y)); if s.dragging.get().is_some() { SetCapture(h); } }
-            WM_MOUSEMOVE => if let Some(g) = s.dragging.get() { w.dragged_grip(g, x, y) },
+            WM_MOUSEMOVE => {
+                if let Some(g) = s.dragging.get() { w.dragged_grip(g, x, y) }
+                let g = s.dragging.get().or_else(|| grip(x, y));
+                if s.hot.replace(g) != g { s.redraw_stage() }
+                watch_leave(h);
+            }
+            WM_MOUSELEAVE => if s.hot.take().is_some() { s.redraw_stage() },
             WM_LBUTTONUP => { s.dragging.set(None); let _ = ReleaseCapture(); }
             _ => return DefWindowProcW(h, m, wp, lp),
         }
@@ -755,11 +813,37 @@ unsafe extern "system" fn panel_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
     unsafe {
         let Some(w) = win_of(h) else { return DefWindowProcW(h, m, wp, lp) };
         let s = &w.shell;
-        let Some(p) = [&s.drop, &s.note, &s.player].into_iter().find(|p| p.hwnd == h) else { return DONE };
+        let Some(p) = s.floats.iter().find(|p| p.hwnd == h) else { return DONE };
+        let at = || { let k = s.scale(); (point(lp).0 as f64 / k - SHADE, point(lp).1 as f64 / k - SHADE) };
         match m {
             WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
             WM_TIMER => p.push(),
-            WM_LBUTTONDOWN => { let k = s.scale(); p.press(&w, point(lp).0 as f64 / k - SHADE, point(lp).1 as f64 / k - SHADE) }
+            // The list under the address goes away as soon as the address loses the keyboard, so it can't wait.
+            WM_LBUTTONDOWN if p.kind == Float::Drop => { let (x, y) = at(); p.press(&w, x, y) }
+            WM_LBUTTONDOWN => {
+                let (x, y) = at();
+                p.over.set(Some((x, y)));
+                p.held.set(Some(w.float_under(p.kind, &p.hits.borrow(), x, y)));
+                SetCapture(h);
+                p.draw(&w);
+            }
+            WM_LBUTTONUP => {
+                let (x, y) = at();
+                let Some(held) = p.held.take() else { return DONE };
+                let _ = ReleaseCapture();
+                let same = w.float_under(p.kind, &p.hits.borrow(), x, y) == held;
+                p.draw(&w);
+                if same { p.press(&w, x, y) }
+            }
+            WM_CAPTURECHANGED => p.held.set(None),
+            WM_MOUSEMOVE => {
+                let (x, y) = at();
+                watch_leave(h);
+                // The shadow around it isn't the panel.
+                p.hover(&w, Some((x, y)).filter(|_| x >= 0.0 && y >= 0.0 && x < p.at.get().w && y < p.at.get().h));
+            }
+            WM_MOUSELEAVE => p.hover(&w, None),
+            WM_MOUSEWHEEL => w.float_wheel(p.kind, turned(wp, false)),
             _ => return DefWindowProcW(h, m, wp, lp),
         }
         DONE
@@ -768,26 +852,16 @@ unsafe extern "system" fn panel_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
 
 unsafe extern "system" fn find_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
-        const BACK: ui::C = (0.098, 0.108, 0.135, 1.0);
         let Some(w) = win_of(h) else { return DefWindowProcW(h, m, wp, lp) };
         match m {
             WM_ERASEBKGND => return LRESULT(1),
-            WM_PAINT => paint(h, |dc| {
-                let ((pw, ph), k) = (client(h), w.shell.scale());
-                let made = Canvas::paint(pw, ph, k, |p| {
-                    let (a, b) = (pw as f64 / k, ph as f64 / k);
-                    p.fill(r(0.0, 0.0, a, b), 0.0, BACK);
-                    p.line(r(0.5, 0.5, a - 1.0, b - 1.0), 8.0, 1.0, ui::white(0.14));
-                    p.sign("search", r(14.0, 0.0, 20.0, b), 16.0, ui::white(0.55));
-                });
-                if let Some(c) = made { c.copy_to(dc) }
-            }),
+            WM_PAINT => paint(h, |dc| { let (a, b) = client(h); flat(dc, a, b, SHEET) }),
             WM_CTLCOLOREDIT => {
-                thread_local!(static B: HBRUSH = unsafe { CreateSolidBrush(rgb(BACK)) });
-                return text_colors(&w, HDC(wp.0 as _), B.with(|b| *b), rgb(BACK));
+                thread_local!(static B: HBRUSH = unsafe { CreateSolidBrush(rgb(SHEET)) });
+                return text_colors(&w, HDC(wp.0 as _), B.with(|b| *b), rgb(SHEET));
             }
-            WM_COMMAND if (wp.0 >> 16) as u32 == EN_CHANGE => if let Some(v) = w.web() { v.find(&w.shell.finding(), false) },
-            WM_CLOSE => w.shell.find_bar(false),
+            WM_COMMAND if (wp.0 >> 16) as u32 == EN_CHANGE && !w.shell.quiet.get() => w.find(false),
+            WM_CLOSE => w.find_bar(false),
             _ => return DefWindowProcW(h, m, wp, lp),
         }
         DONE
@@ -808,9 +882,8 @@ unsafe extern "system" fn cover_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                 let (pw, ph) = client(h);
                 let made = Canvas::paint(pw, ph, k, |p| {
                     let (a, b) = (pw as f64 / k, ph as f64 / k);
-                    ui::locked(p, a, b, app::accent(), "Click to unlock with Windows Hello");
-                    p.line(r(1.0, 1.0, a - 2.0, b - 2.0), 0.0, 2.0, ui::tone(app::accent(), 1.0));
-                    *s.caption.borrow_mut() = ui::caption(p, a, IsZoomed(s.hwnd).as_bool(), None);
+                    ui::locked(p, a, b, "Click to unlock with Windows Hello.");
+                    *s.caption.borrow_mut() = ui::caption(p, a, IsZoomed(s.hwnd).as_bool(), None, None);
                 });
                 if let Some(c) = made { c.copy_to(dc) }
             }),
@@ -848,9 +921,9 @@ unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id
             WM_KEYDOWN => {
                 let ctrl = GetKeyState(VK_CONTROL.0 as i32) < 0;
                 match VIRTUAL_KEY(wp.0 as u16) {
-                    VK_RETURN if finding => if let Some(v) = w.web() { v.find(&s.finding(), GetKeyState(VK_SHIFT.0 as i32) < 0) },
+                    VK_RETURN if finding => w.find(GetKeyState(VK_SHIFT.0 as i32) < 0),
                     VK_RETURN => w.submit(),
-                    VK_ESCAPE => { if finding { s.find_bar(false) } w.end_typing() }
+                    VK_ESCAPE => { if finding { w.find_bar(false) } w.end_typing() }
                     VK_DOWN if !finding => w.pick_step(1),
                     VK_UP if !finding => w.pick_step(-1),
                     // Removes the word before the cursor. The field itself would type a strange character.
@@ -871,6 +944,8 @@ unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id
                 }
                 return DONE;
             }
+            // Older mice and settings send the wheel here instead of to the list under the mouse.
+            WM_MOUSEWHEEL if !finding => { w.float_wheel(Float::Drop, turned(wp, false)); return DONE }
             // Handled above; the field would beep at them.
             WM_CHAR if matches!(wp.0, 1 | 13 | 27 | 127) => return DONE,
             WM_KILLFOCUS if !finding && s.typing.replace(false) => {

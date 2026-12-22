@@ -1,4 +1,5 @@
 //! Everything Hush remembers, in one local SQLite file. Private windows never touch it.
+use crate::profile::{Profile, Route};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -22,29 +23,69 @@ pub fn data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("HUSH_DATA") {
         return dir.into();
     }
+    // Tests never touch what you really have.
+    if cfg!(test) {
+        return std::env::temp_dir().join("hush-tests");
+    }
     if cfg!(windows) {
         return PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Hush");
     }
     PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support/Hush")
 }
-pub fn brave_dir() -> PathBuf {
-    if cfg!(windows) {
-        return PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("BraveSoftware/Brave-Browser/User Data/Default");
-    }
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support/BraveSoftware/Brave-Browser/Default")
+/// Browsers Hush can copy from: key, name, and where they keep their data on a Mac and on Windows.
+const OTHERS: &[(&str, &str, &str, &str)] = &[
+    ("chrome", "Chrome", "Google/Chrome", "Google/Chrome/User Data"),
+    ("edge", "Edge", "Microsoft Edge", "Microsoft/Edge/User Data"),
+    ("brave", "Brave", "BraveSoftware/Brave-Browser", "BraveSoftware/Brave-Browser/User Data"),
+];
+pub struct Other { pub key: &'static str, pub name: &'static str, pub dir: PathBuf }
+/// The ones with something to copy, the one used last first.
+pub fn others() -> Vec<Other> {
+    let base = match std::env::var_os("HUSH_OTHERS").filter(|_| cfg!(feature = "drive")) {
+        Some(p) => PathBuf::from(p),
+        None if cfg!(windows) => PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()),
+        None => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support"),
+    };
+    let mut all: Vec<(std::time::SystemTime, Other)> = OTHERS.iter().filter_map(|&(key, name, mac, pc)| {
+        let dir = last_used(&base.join(if cfg!(windows) { pc } else { mac }))?;
+        let when = ["History", "Bookmarks"].iter().filter_map(|f| dir.join(f).metadata().ok()?.modified().ok()).max()?;
+        Some((when, Other { key, name, dir }))
+    }).collect();
+    all.sort_by_key(|o| std::cmp::Reverse(o.0));
+    all.into_iter().map(|o| o.1).collect()
+}
+/// These browsers have profiles too: the one that was open last, or the first.
+fn last_used(dir: &Path) -> Option<PathBuf> {
+    let full = |d: &PathBuf| d.join("History").exists() || d.join("Bookmarks").exists();
+    let named = || {
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("Local State")).ok()?).ok()?;
+        let name = v["profile"]["last_used"].as_str()?;
+        (!name.contains(['/', '\\', '.'])).then(|| dir.join(name))
+    };
+    named().filter(full).or_else(|| Some(dir.join("Default")).filter(full))
 }
 
 /// Every setting and what it is until you change it.
 pub const PREFS: &[(&str, &str)] = &[
     ("engine", "Google"), ("start", "tabs"), ("accent", "Blue"), ("tint", "1"), ("clock", "24"),
-    ("home_favs", "1"), ("home_music", "1"), ("home_count", "1"), ("home_motion", "1"),
+    ("scene", "water"), ("home_favs", "1"), ("home_music", "1"), ("home_count", "1"), ("home_motion", "1"),
     ("groups", "1"), ("sleep", "30"), ("shield", "1"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
     ("ask_save", "0"), ("folder", ""), ("quit_clear", "0"), ("dock", "bottom"), ("dock_size", "360"), ("dock_width", "480"),
+    ("update", "1"), ("pop", "0"), ("clean", "1"), ("signal", "1"), ("local", "1"), ("resolver", "Quad9"),
 ];
 pub const ENGINES: &[(&str, &str)] = &[
     ("Google", "https://www.google.com/search?q="), ("DuckDuckGo", "https://duckduckgo.com/?q="), ("Brave Search", "https://search.brave.com/search?q="),
     ("Startpage", "https://www.startpage.com/sp/search?query="), ("Ecosia", "https://www.ecosia.org/search?q="), ("Bing", "https://www.bing.com/search?q="),
 ];
+
+/// Asks about a host, then about each address above it, but never about a bare "se" or "com".
+fn up<T>(host: &str, ask: impl Fn(&str) -> Option<T>) -> Option<T> {
+    let mut h = host;
+    loop {
+        if let Some(v) = ask(h) { return Some(v) }
+        h = h.split_once('.').map(|x| x.1).filter(|x| x.contains('.'))?;
+    }
+}
 
 pub fn host_of(url: &str) -> String {
     url::Url::parse(url)
@@ -70,9 +111,16 @@ impl Store {
              CREATE TABLE IF NOT EXISTS never(origin TEXT PRIMARY KEY);
              CREATE TABLE IF NOT EXISTS icons(host TEXT PRIMARY KEY, data BLOB NOT NULL);
              CREATE TABLE IF NOT EXISTS allowed(host TEXT NOT NULL, kind TEXT NOT NULL, yes INTEGER NOT NULL, PRIMARY KEY(host,kind));
+             CREATE TABLE IF NOT EXISTS profiles(id INTEGER PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL, route TEXT NOT NULL, key TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS profile_sites(host TEXT PRIMARY KEY, profile INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS fixes(host TEXT PRIMARY KEY, level INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
         )?;
-        Ok(Self { db })
+        // Which profile a file came through. Fails when it is already there.
+        db.execute("ALTER TABLE downloads ADD COLUMN profile INTEGER NOT NULL DEFAULT 0", []).ok();
+        let s = Self { db };
+        crate::net::rules_changed(&s);
+        Ok(s)
     }
 
     pub fn visit(&self, url: &str, title: &str) -> rusqlite::Result<()> {
@@ -169,12 +217,27 @@ impl Store {
     }
 
     pub fn add_download(&self, path: &str, url: &str) -> rusqlite::Result<()> {
-        self.db.execute("INSERT OR REPLACE INTO downloads VALUES(?1,?2,?3)", params![path, url, now()])?;
+        self.db.execute("INSERT OR REPLACE INTO downloads(path,url,added) VALUES(?1,?2,?3)", params![path, url, now()])?;
         Ok(())
+    }
+
+    /// So getting it again goes the same way, with the same logins.
+    pub fn download_came_by(&self, path: &str, profile: u32) -> rusqlite::Result<()> {
+        self.db.execute("UPDATE downloads SET profile=?2 WHERE path=?1", params![path, profile]).map(|_| ())
+    }
+    pub fn download_way(&self, url: &str) -> Option<u32> {
+        self.db.query_row("SELECT profile FROM downloads WHERE url=?1 ORDER BY added DESC", [url], |r| r.get(0)).optional().ok().flatten()
     }
 
     pub fn downloads(&self) -> rusqlite::Result<Vec<Page>> {
         self.pages("SELECT url,path,added FROM downloads ORDER BY added DESC LIMIT 200", [])
+    }
+
+    pub fn forget_download(&self, path: &str) -> rusqlite::Result<()> {
+        self.db.execute("DELETE FROM downloads WHERE path=?1", [path]).map(|_| ())
+    }
+    pub fn forget_downloads(&self) -> rusqlite::Result<()> {
+        self.db.execute("DELETE FROM downloads", []).map(|_| ())
     }
 
     /// Sites where the shield is off.
@@ -183,6 +246,7 @@ impl Store {
     }
     pub fn set_open(&self, host: &str, open: bool) -> rusqlite::Result<()> {
         self.db.execute(if open { "INSERT OR IGNORE INTO open_sites VALUES(?1)" } else { "DELETE FROM open_sites WHERE host=?1" }, [host])?;
+        crate::net::rules_changed(self);
         Ok(())
     }
 
@@ -229,7 +293,7 @@ impl Store {
         self.pref(k) == "1"
     }
 
-    /// What a site may do: kind is notifications, camera or microphone. None means it still has to ask.
+    /// What a site may do: kind is notifications, camera, microphone or local (your own network). None means it still has to ask.
     pub fn allowed(&self, host: &str, kind: &str) -> Option<bool> {
         self.db.query_row("SELECT yes FROM allowed WHERE host=?1 AND kind=?2", [host, kind], |r| r.get(0)).optional().ok().flatten()
     }
@@ -238,6 +302,7 @@ impl Store {
             Some(y) => self.db.execute("INSERT OR REPLACE INTO allowed VALUES(?1,?2,?3)", params![host, kind, y])?,
             None => self.db.execute("DELETE FROM allowed WHERE host=?1 AND kind=?2", [host, kind])?,
         };
+        crate::net::rules_changed(self);
         Ok(())
     }
     pub fn all_allowed(&self) -> rusqlite::Result<Vec<(String, String, bool)>> {
@@ -246,6 +311,55 @@ impl Store {
     pub fn open_sites(&self) -> rusqlite::Result<Vec<String>> {
         self.db.prepare("SELECT host FROM open_sites ORDER BY host")?.query_map([], |r| r.get(0))?.collect()
     }
+    // ── profiles ──
+
+    /// Everyday first, always.
+    pub fn profiles(&self) -> Vec<Profile> {
+        let mut all: Vec<Profile> = self.db.prepare("SELECT id,name,color,route,key FROM profiles ORDER BY id")
+            .and_then(|mut q| q.query_map([], |r| Ok(Profile { id: r.get(0)?, name: r.get(1)?, color: r.get(2)?, route: Route::from_key(&r.get::<_, String>(3)?), key: r.get(4)? }))?.collect()).unwrap_or_default();
+        if all.first().is_none_or(|p| p.id != 0) { all.insert(0, Profile::everyday()) }
+        all
+    }
+    pub fn save_profile(&self, p: &Profile) -> rusqlite::Result<()> {
+        self.db.execute("INSERT OR REPLACE INTO profiles VALUES(?1,?2,?3,?4,?5)", params![p.id, p.name, p.color, p.route.key(), p.key]).map(|_| ())
+    }
+    /// Its sites open anywhere again. Everyday can't be removed.
+    pub fn drop_profile(&self, id: u32) -> rusqlite::Result<()> {
+        if id == 0 { return Ok(()) }
+        self.db.execute("DELETE FROM profile_sites WHERE profile=?1", [id])?;
+        self.db.execute("DELETE FROM profiles WHERE id=?1", [id]).map(|_| ())
+    }
+    /// Keys of removed profiles whose website data still has to be erased.
+    pub fn to_drop(&self) -> Vec<String> { self.get("drops").unwrap_or_default().split_whitespace().map(String::from).collect() }
+    pub fn drop_later(&self, key: &str) -> rusqlite::Result<()> { let mut l = self.to_drop(); l.push(key.into()); self.set("drops", &l.join(" ")) }
+    pub fn dropped(&self, key: &str) -> rusqlite::Result<()> { let mut l = self.to_drop(); l.retain(|k| k != key); self.set("drops", &l.join(" ")) }
+    pub fn put_site(&self, host: &str, id: Option<u32>) -> rusqlite::Result<()> {
+        match id {
+            Some(id) => self.db.execute("INSERT OR REPLACE INTO profile_sites VALUES(?1,?2)", params![host, id])?,
+            None => self.db.execute("DELETE FROM profile_sites WHERE host=?1", [host])?,
+        };
+        Ok(())
+    }
+    pub fn profile_sites(&self) -> rusqlite::Result<Vec<(String, u32)>> {
+        self.db.prepare("SELECT host,profile FROM profile_sites ORDER BY host")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+    }
+    pub fn profile_of(&self, host: &str) -> Option<u32> {
+        up(host, |h| self.db.query_row("SELECT profile FROM profile_sites WHERE host=?1", [h], |r| r.get(0)).optional().ok().flatten())
+    }
+
+    /// How far "Fix this page" went on a site: 0 to `net::FIX_MAX`.
+    pub fn fix(&self, host: &str) -> u8 {
+        up(host, |h| self.db.query_row("SELECT level FROM fixes WHERE host=?1", [h], |r| r.get(0)).optional().ok().flatten()).unwrap_or(0)
+    }
+    pub fn set_fix(&self, host: &str, level: u8) -> rusqlite::Result<()> {
+        if level == 0 { self.db.execute("DELETE FROM fixes WHERE host=?1", [host])? } else { self.db.execute("INSERT OR REPLACE INTO fixes VALUES(?1,?2)", params![host, level])? };
+        crate::net::rules_changed(self);
+        Ok(())
+    }
+    pub fn fixes(&self) -> rusqlite::Result<Vec<(String, u8)>> {
+        self.db.prepare("SELECT host,level FROM fixes ORDER BY host")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
+    }
+
     pub fn unlearn(&self) -> rusqlite::Result<()> {
         self.db.execute("DELETE FROM learned", []).map(|_| ())
     }
@@ -266,11 +380,12 @@ impl Store {
 
     pub fn set(&self, k: &str, v: &str) -> rusqlite::Result<()> {
         self.db.execute("INSERT OR REPLACE INTO settings VALUES(?1,?2)", [k, v])?;
+        if matches!(k, "shield" | "local" | "resolver") { crate::net::rules_changed(self) }
         Ok(())
     }
 
     /// Bookmarks and history from Brave. Works on a copy, so Brave can stay open. Never reads passwords or cookies.
-    pub fn import_brave(&mut self, profile: &Path) -> Result<(usize, usize), String> {
+    pub fn import(&mut self, profile: &Path) -> Result<(usize, usize), String> {
         let mut marks = vec![];
         if let Ok(text) = std::fs::read_to_string(profile.join("Bookmarks")) {
             let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
@@ -297,7 +412,7 @@ impl Store {
             visits = got.map_err(|e| e.to_string())?;
         }
         if marks.is_empty() && visits.is_empty() {
-            return Err("I couldn't find any Brave bookmarks or history.".into());
+            return Err("There was nothing to copy.".into());
         }
         let mut save = || -> rusqlite::Result<()> {
             let tx = self.db.transaction()?;
@@ -323,6 +438,19 @@ fn walk_bookmarks(v: &serde_json::Value, out: &mut Vec<(String, String)>) {
     v["children"].as_array().into_iter().flatten().for_each(|c| walk_bookmarks(c, out));
 }
 
+/// A title without the site's name around it, for a tab that already shows the site's icon: "Rain - Wikipedia" is "Rain".
+pub fn short_title(title: &str, host: &str) -> String {
+    let plain = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+    let site = plain(&site_name(host));
+    let own = |s: &str| { let s = plain(s); s.len() > 2 && (s == site || plain(host).contains(&s) || site.len() > 3 && s.starts_with(&site) && s.len() < site.len() + 24) };
+    let mut left = title;
+    for gap in [" - ", " – ", " — ", " | ", " · ", " • "] {
+        while let Some((a, _)) = left.rsplit_once(gap).filter(|(a, b)| own(b) && !a.trim().is_empty()) { left = a.trim() }
+        while let Some((_, b)) = left.split_once(gap).filter(|(a, b)| own(a) && !b.trim().is_empty()) { left = b.trim() }
+    }
+    left.into()
+}
+
 /// "open.spotify.com" → "Spotify"
 pub fn site_name(host: &str) -> String {
     let parts: Vec<&str> = host.split('.').collect();
@@ -333,6 +461,8 @@ pub fn site_name(host: &str) -> String {
         "github" => return "GitHub".into(),
         "duckduckgo" => return "DuckDuckGo".into(),
         "soundcloud" => return "SoundCloud".into(),
+        // Abbreviations: BBC, SVT, DN.
+        n if n.len() <= 3 && n.is_ascii() => return n.to_uppercase(),
         n => n,
     };
     let mut c = name.chars();
@@ -363,6 +493,46 @@ mod tests {
     use super::*;
     fn mem() -> Store {
         Store::open(Path::new(":memory:")).unwrap()
+    }
+    #[test]
+    fn the_profile_used_last_is_the_one_to_copy() {
+        let d = std::env::temp_dir().join(format!("hush-others-{}", std::process::id()));
+        for p in ["Default", "Profile 2"] { std::fs::create_dir_all(d.join(p)).unwrap(); }
+        assert_eq!(last_used(&d), None);
+        std::fs::write(d.join("Default/Bookmarks"), "{}").unwrap();
+        std::fs::write(d.join("Local State"), r#"{"profile":{"last_used":"Profile 2"}}"#).unwrap();
+        assert_eq!(last_used(&d), Some(d.join("Default")));
+        std::fs::write(d.join("Profile 2/History"), "").unwrap();
+        assert_eq!(last_used(&d), Some(d.join("Profile 2")));
+        std::fs::write(d.join("Local State"), r#"{"profile":{"last_used":"../../elsewhere"}}"#).unwrap();
+        assert_eq!(last_used(&d), Some(d.join("Default")));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+    #[test]
+    fn profiles_and_their_sites() {
+        let s = mem();
+        assert_eq!(s.profiles(), [Profile::everyday()]);
+        let bank = Profile { id: 1, name: "Bank".into(), color: "Green".into(), route: Route::Lookups, key: "0123456789abcdef0123456789abcdef".into() };
+        s.save_profile(&bank).unwrap();
+        assert_eq!(s.profiles(), [Profile::everyday(), bank.clone()]);
+        assert_eq!(bank.uuid().unwrap(), "01234567-89ab-cdef-0123-456789abcdef");
+        s.put_site("swedbank.se", Some(1)).unwrap();
+        assert_eq!((s.profile_of("online.swedbank.se"), s.profile_of("notswedbank.se"), s.profile_of("se")), (Some(1), None, None));
+        s.drop_profile(1).unwrap();
+        s.drop_profile(0).unwrap();
+        assert_eq!((s.profiles().len(), s.profile_of("swedbank.se")), (1, None));
+        s.set_fix("news.se", 2).unwrap();
+        assert_eq!((s.fix("m.news.se"), s.fix("other.se")), (2, 0));
+        s.set_fix("news.se", 0).unwrap();
+        assert!(s.fixes().unwrap().is_empty());
+    }
+    #[test]
+    fn tab_titles_leave_out_the_site() {
+        for (title, host, short) in [
+            ("Rain - Wikipedia", "en.wikipedia.org", "Rain"), ("Rain – Wikipedia, the free encyclopedia", "en.wikipedia.org", "Rain"),
+            ("GitHub - rust-lang/rust: Empowering everyone", "github.com", "rust-lang/rust: Empowering everyone"), ("Lo-fi beats - live - YouTube", "youtube.com", "Lo-fi beats - live"),
+            ("GitHub · Change is constant · GitHub · GitHub", "github.com", "Change is constant"), ("GitHub · GitHub", "github.com", "GitHub"), ("YouTube", "youtube.com", "YouTube"), ("Love - it", "reddit.com", "Love - it"), (" - Wikipedia", "wikipedia.org", " - Wikipedia"), ("Anna | Ben", "example.com", "Anna | Ben"),
+        ] { assert_eq!(short_title(title, host), short) }
     }
     #[test]
     fn address_bar() {
@@ -406,7 +576,7 @@ mod tests {
     }
     #[test]
     fn names() {
-        for (h, n) in [("open.spotify.com", "Spotify"), ("bbc.co.uk", "Bbc"), ("svt.se", "Svt"), ("youtube.com", "YouTube"), ("localhost", "Localhost")] {
+        for (h, n) in [("open.spotify.com", "Spotify"), ("bbc.co.uk", "BBC"), ("svt.se", "SVT"), ("youtube.com", "YouTube"), ("localhost", "Localhost")] {
             assert_eq!(site_name(h), n);
         }
     }
@@ -421,7 +591,7 @@ mod tests {
         c.execute_batch("CREATE TABLE urls(url,title,visit_count,last_visit_time,hidden); INSERT INTO urls VALUES('https://h.se/','H',3,13400000000000000,0),('chrome://x','x',1,1,0);").unwrap();
         drop(c);
         let mut s = mem();
-        assert_eq!(s.import_brave(&d).unwrap(), (1, 1));
+        assert_eq!(s.import(&d).unwrap(), (1, 1));
         assert_eq!(s.history("", 9).unwrap()[0].last, 13400000000 - 11644473600);
         assert!(!d.join("import.tmp").exists());
         std::fs::remove_dir_all(d).unwrap();

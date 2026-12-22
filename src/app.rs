@@ -1,16 +1,33 @@
 //! App-wide state shared by both systems: storage, windows, session, commands, downloads, settings.
+use crate::net::FIX_MAX;
 use crate::plat::{self, View};
+use crate::profile::{self, Profile, Route};
 use crate::store::{Store, data_dir, now};
-use crate::ui;
-use crate::win::{HOME, Tab, Win};
+use crate::ui::{self, Hit, State};
+use crate::win::{HOME, Tab, WELCOME, Win};
 use crate::{block, pages, vault};
 use serde_json::{Value, json};
 use std::cell::{Cell, OnceCell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::time::Instant;
 
-pub struct Download { pub id: u32, pub part: f64, pub done: bool }
+#[derive(Clone)]
+pub struct Download {
+    pub id: u32,
+    pub path: String,
+    pub url: String,
+    pub private: bool,
+    pub state: State,
+    /// Bytes so far, and in all when the site says (0 until then).
+    got: f64,
+    all: f64,
+    speed: f64,
+    timed: (Instant, f64),
+    why: String,
+    seen: bool,
+}
 
 pub struct App {
     pub store: RefCell<Store>,
@@ -22,6 +39,8 @@ pub struct App {
     waiting: RefCell<Vec<Box<dyn FnOnce()>>>,
     hosts: OnceCell<HashSet<String>>,
     saving: Cell<bool>,
+    /// Sites a private window let through (or not), which is forgotten with it.
+    loose: RefCell<HashMap<String, bool>>,
     pub quitting: Cell<bool>,
 }
 
@@ -50,15 +69,26 @@ pub fn begin() {
     std::fs::create_dir_all(&dir).expect("data folder");
     let store = Store::open(&dir.join("hush.db")).expect("database");
     if store.on("quit_clear") { store.clear_history().ok(); }
-    APP.with(|a| a.set(App { store: RefCell::new(store), wins: RefCell::default(), plat: plat::State::default(), downloads: RefCell::default(), ready: Cell::new(false), waiting: RefCell::default(), hosts: OnceCell::new(), saving: Cell::new(false), quitting: Cell::new(false) }).ok());
+    APP.with(|a| a.set(App { store: RefCell::new(store), wins: RefCell::default(), plat: plat::State::default(), downloads: RefCell::default(), ready: Cell::new(false), waiting: RefCell::default(), hosts: OnceCell::new(), saving: Cell::new(false), loose: RefCell::default(), quitting: Cell::new(false) }).ok());
 }
 /// The first windows, and the timers that run as long as Hush does.
 pub fn started() {
-    if windows().is_empty() && !(pref("start") == "tabs" && restore()) { fresh() }
+    if windows().is_empty() {
+        // After an update the tabs come back, whatever the setting says.
+        let again = with(|a| { let s = a.store.borrow(); let y = s.get("resume").is_some_and(|r| r == "1"); if y { s.set("resume", "0").ok(); } y });
+        if new_here() { window(false).new_tab(WELCOME, true); } else if !restore(again || pref("start") == "tabs") { fresh() }
+    }
     // Never leave someone staring at an empty page if a list can't be read.
     plat::later(10.0, ready);
     plat::later(15.0, update_lists);
+    crate::update::started();
     minute();
+}
+/// Nobody has used Hush on this computer before. True once.
+fn new_here() -> bool {
+    let new = with(|a| { let s = a.store.borrow(); let new = s.get("welcomed").is_none() && s.get("session").is_none(); s.set("welcomed", "1").ok(); new });
+    // Test builds start empty every time.
+    new && (!cfg!(feature = "drive") || std::env::var_os("HUSH_WELCOME").is_some())
 }
 fn minute() {
     plat::later(60.0, || {
@@ -98,14 +128,31 @@ pub fn update_lists() {
         });
     }
 }
+/// Ads and trackers get through on this site.
 pub fn site_open(host: &str) -> bool {
-    with(|a| { let s = a.store.borrow(); !s.on("shield") || s.is_open(host.trim_start_matches("www.")) })
+    let host = host.trim_start_matches("www.");
+    with(|a| { let s = a.store.borrow(); !s.on("shield") || a.loose.borrow().get(host).copied().unwrap_or_else(|| s.is_open(host) || s.fix(host) >= FIX_MAX) })
 }
+/// The site panel's switch.
 pub fn toggle_shield(w: &Win) {
     let Some(t) = w.current().filter(|t| !t.host().is_empty()) else { return };
-    with(|a| { let s = a.store.borrow(); s.set_open(&t.host(), !s.is_open(&t.host())).ok() });
+    let (host, open) = (t.host(), site_open(&t.host()));
+    with(|a| {
+        if w.private { a.loose.borrow_mut().insert(host, !open); return }
+        let s = a.store.borrow();
+        // "Fix this page" may be what let them in.
+        if open && s.fix(&host) >= FIX_MAX { s.set_fix(&host, 0).ok(); }
+        s.set_open(&host, !open).ok();
+    });
     if let Some(v) = w.web() { v.load(&t.url.borrow().clone()) }
     w.shell.redraw();
+}
+/// How far "Fix this page" went on a site.
+pub fn fix(host: &str) -> u8 { with(|a| if a.loose.borrow().get(host) == Some(&true) { FIX_MAX } else { a.store.borrow().fix(host) }) }
+pub fn set_fix(private: bool, host: &str, level: u8) {
+    with(|a| {
+        if !private { a.store.borrow().set_fix(host, level).ok(); } else if level == 0 { a.loose.borrow_mut().remove(host); } else { a.loose.borrow_mut().insert(host.into(), true); }
+    });
 }
 
 // ── session ──
@@ -117,7 +164,7 @@ pub fn save_soon() {
 pub fn save() {
     with(|a| {
         let wins: Vec<Value> = a.wins.borrow().iter().filter(|w| !w.private).map(|w| {
-            let tabs: Vec<Value> = w.tabs.borrow().iter().map(|t| json!({"u": *t.url.borrow(), "t": *t.title.borrow(), "g": *t.guess.borrow()})).collect();
+            let tabs: Vec<Value> = w.tabs.borrow().iter().map(|t| json!({"u": *t.url.borrow(), "t": *t.title.borrow(), "g": *t.guess.borrow(), "p": t.pinned.get(), "o": t.profile.get()})).collect();
             json!({"tabs": tabs, "at": w.tabs.borrow().iter().position(|t| t.id == w.active.get())})
         }).collect();
         // Closing the last window keeps its tabs for next time.
@@ -126,17 +173,20 @@ pub fn save() {
         }
     });
 }
-fn restore() -> bool {
+/// Everything from last time, or only the pinned tabs and a new one beside them.
+fn restore(all: bool) -> bool {
     let Some(v) = with(|a| a.store.borrow().get("session")).and_then(|s| serde_json::from_str::<Value>(&s).ok()) else { return false };
     let mut any = false;
     for w in v.as_array().into_iter().flatten() {
-        let tabs = w["tabs"].as_array().cloned().unwrap_or_default();
+        let mut tabs = w["tabs"].as_array().cloned().unwrap_or_default();
+        if !all { tabs.retain(|t| t["p"] == true) }
         if tabs.is_empty() { continue }
         let win = window(false);
-        let ids: Vec<u32> = tabs.iter().map(|t| win.restore(t["u"].as_str().unwrap_or(HOME), t["t"].as_str().unwrap_or(""), t["g"].as_str().map(String::from)).id).collect();
+        let ids: Vec<u32> = tabs.iter().map(|t| { let new = win.restore(t["u"].as_str().unwrap_or(HOME), t["t"].as_str().unwrap_or(""), t["g"].as_str().map(String::from)); new.pinned.set(t["p"] == true); new.profile.set(profile::get(t["o"].as_u64().unwrap_or(0) as u32).id); new.id }).collect();
         win.regroup();
-        win.select(ids[(w["at"].as_u64().unwrap_or(0) as usize).min(ids.len() - 1)]);
         any = true;
+        if !all { win.new_tab(HOME, true); continue }
+        win.select(ids[(w["at"].as_u64().unwrap_or(0) as usize).min(ids.len() - 1)]);
     }
     any
 }
@@ -158,13 +208,25 @@ pub fn normal() -> Rc<Win> {
 /// Called by the window once it is closing.
 pub fn closed(w: &Rc<Win>) {
     if with(|a| a.quitting.get()) { return }
-    if !w.private { save() }
+    if !w.private {
+        // Pinned tabs move on to a window that stays open.
+        if let Some(o) = windows().into_iter().find(|o| !o.private && !Rc::ptr_eq(o, w)) {
+            for t in w.tabs.borrow().iter().filter(|t| t.pinned.get() && !o.tabs.borrow().iter().any(|x| x.pinned.get() && x.host() == t.host())) {
+                let new = o.restore(&t.url.borrow(), &t.title.borrow(), None);
+                new.pinned.set(true);
+                new.profile.set(t.profile.get());
+            }
+            o.regroup();
+        }
+        save();
+    }
     w.close_all();
     let w = w.clone();
     // Freed after the system is done closing it. For a private window this also erases its data store.
     plat::later(0.0, move || {
         with(|a| a.wins.borrow_mut().retain(|x| !Rc::ptr_eq(x, &w)));
         drop(w);
+        if !windows().iter().any(|w| w.private) { with(|a| a.loose.borrow_mut().clear()) }
         for w in windows() { w.media_changed() }
         if windows().is_empty() { plat::no_windows() }
     });
@@ -190,7 +252,7 @@ pub fn media(private: bool, what: &str) {
     let Some((w, t)) = now_playing(private) else { return };
     match what {
         "mute" => w.mute(t.id),
-        "show" => { w.close_player(); w.select(t.id); w.shell.front() }
+        "show" => { w.show_player(false); w.select(t.id); w.shell.front() }
         "toggle" | "next" | "prev" => if let Some(v) = t.view.borrow().clone() { v.run(&format!("__hush.media('{what}')"), true) },
         _ => {}
     }
@@ -210,46 +272,143 @@ pub fn download_path(name: &str) -> String {
     let (stem, ext) = name.rsplit_once('.').filter(|(s, _)| !s.is_empty()).map_or((name, String::new()), |(s, e)| (s, format!(".{e}")));
     (1..).map(|i| dir.join(if i == 1 { name.to_string() } else { format!("{stem} {i}{ext}") })).find(|p| !p.exists()).unwrap().display().to_string()
 }
+impl Download {
+    fn name(&self) -> &str { self.path.rsplit(['/', '\\']).next().unwrap_or("") }
+    /// How it looks in the panel.
+    pub fn look(&self) -> ui::File {
+        let gone = self.state == State::Done && !std::path::Path::new(&self.path).exists();
+        let line = match self.state {
+            State::Running if self.got <= 0.0 => "Starting".into(),
+            State::Running => {
+                let mut s = if self.all > 0.0 { format!("{} of {}", ui::bytes(self.got), ui::bytes(self.all)) } else { ui::bytes(self.got) };
+                if self.speed > 0.0 {
+                    s += &format!(" · {}/s", ui::bytes(self.speed));
+                    if self.all > self.got { s += &format!(" · {}", ui::left((self.all - self.got) / self.speed)) }
+                }
+                s
+            }
+            _ if gone => "Moved or deleted".into(),
+            State::Done => { let size = std::fs::metadata(&self.path).map_or(self.got, |m| m.len() as f64); format!("{} · {}", ui::bytes(size), ui::file_kind(self.name())) }
+            State::Stopped => "Stopped".into(),
+            _ => self.why.clone(),
+        };
+        ui::File { name: self.name().into(), line, part: if self.all > 0.0 { self.got / self.all } else { 0.0 }, state: if gone { State::Gone } else { self.state } }
+    }
+}
 pub fn download_started(private: bool, path: &str, url: &str) -> u32 {
     let id = next_id();
     with(|a| {
         if !private { a.store.borrow().add_download(path, url).ok(); }
-        a.downloads.borrow_mut().push(Download { id, part: 0.0, done: false });
+        let mut all = a.downloads.borrow_mut();
+        // Trying again takes the old one's place.
+        all.retain(|d| d.path != path);
+        all.push(Download { id, path: path.into(), url: url.into(), private, state: State::Running, got: 0.0, all: 0.0, speed: 0.0, timed: (Instant::now(), 0.0), why: String::new(), seen: false });
     });
-    redraw_all();
+    downloads_changed(private);
+    if let Some(w) = plat::key_win().filter(|w| w.private == private) { w.peek_shelf() }
     id
 }
-pub fn download_part(id: u32, part: f64) {
-    with(|a| if let Some(d) = a.downloads.borrow_mut().iter_mut().find(|d| d.id == id) { d.part = part });
-    redraw_all();
-}
-/// `path` is None when it failed or was stopped.
-pub fn download_done(w: Option<Rc<Win>>, id: u32, path: Option<&str>) {
-    with(|a| {
-        let mut d = a.downloads.borrow_mut();
-        if path.is_none() { d.retain(|d| d.id != id) } else if let Some(d) = d.iter_mut().find(|d| d.id == id) { d.done = true }
+pub fn download_moved(id: u32, got: f64, all: f64) {
+    let private = with(|a| {
+        let mut l = a.downloads.borrow_mut();
+        let d = l.iter_mut().find(|d| d.id == id && d.state == State::Running)?;
+        let secs = d.timed.0.elapsed().as_secs_f64();
+        if secs > 0.5 {
+            let now = (got - d.timed.1).max(0.0) / secs;
+            d.speed = if d.speed > 0.0 { d.speed * 0.7 + now * 0.3 } else { now };
+            d.timed = (Instant::now(), got);
+        }
+        (d.got, d.all) = (got, all.max(0.0));
+        Some(d.private)
     });
-    redraw_all();
-    if let (Some(w), Some(p)) = (w.filter(|w| !w.tabs.borrow().is_empty()).or_else(plat::key_win), path) {
-        let (path, name) = (p.to_string(), p.rsplit(['/', '\\']).next().unwrap_or("").to_string());
-        w.ask(crate::win::Ask { title: "Download finished".into(), sub: name, acts: vec![(plat::SHOW_FILE, Box::new(move |_| plat::reveal(&path))), ("Done", Box::new(|_| {}))], tab: None, skip: None });
+    if let Some(p) = private { downloads_changed(p) }
+}
+pub enum End { Done, Stopped, Failed(String) }
+pub fn download_ended(w: Option<Rc<Win>>, id: u32, end: End) {
+    let private = with(|a| {
+        let mut l = a.downloads.borrow_mut();
+        let d = l.iter_mut().find(|d| d.id == id)?;
+        (d.state, d.why) = match end { End::Done => (State::Done, String::new()), End::Stopped => (State::Stopped, String::new()), End::Failed(why) => (State::Failed, why) };
+        d.speed = 0.0;
+        Some((d.private, d.state != State::Stopped))
+    });
+    let Some((private, tell)) = private else { return };
+    downloads_changed(private);
+    files_changed();
+    // Where it was started, if that window is still there.
+    let w = w.filter(|w| !w.tabs.borrow().is_empty()).or_else(plat::key_win).filter(|w| w.private == private && !w.locked.get());
+    if let Some(w) = w.filter(|_| tell) { w.peek_shelf() }
+}
+/// The Downloads page, wherever it is open.
+fn files_changed() {
+    for w in windows() { for t in w.tabs.borrow().iter().filter(|t| *t.url.borrow() == "hush://downloads") { if let Some(v) = t.view.borrow().clone() { v.reload() } } }
+}
+fn downloads_changed(private: bool) {
+    for w in windows().into_iter().filter(|w| w.private == private) {
+        w.shell.redraw();
+        if w.shelf.get() { w.show(crate::win::Float::Shelf) }
     }
 }
-pub fn download_look() -> Option<f64> {
+/// What the panel lists: the newest few, and only this kind of window's own.
+pub fn shelf(private: bool) -> Vec<Download> { with(|a| a.downloads.borrow().iter().rev().filter(|d| d.private == private).take(5).cloned().collect()) }
+/// For the button in the bar: how far along it is, 2 when something finished, 3 once you have seen that.
+pub fn download_look(private: bool) -> Option<f64> {
     with(|a| {
         let d = a.downloads.borrow();
-        let busy: Vec<f64> = d.iter().filter(|d| !d.done).map(|d| d.part).collect();
-        if busy.is_empty() { (!d.is_empty()).then_some(2.0) } else { Some(busy.iter().sum::<f64>() / busy.len() as f64) }
+        let mine: Vec<&Download> = d.iter().filter(|d| d.private == private).collect();
+        let busy: Vec<&&Download> = mine.iter().filter(|d| d.state == State::Running).collect();
+        if mine.is_empty() { return None }
+        if busy.is_empty() { return Some(if mine.iter().all(|d| d.seen) { 3.0 } else { 2.0 }) }
+        let all: f64 = busy.iter().map(|d| d.all).sum();
+        Some(if all > 0.0 { (busy.iter().filter(|d| d.all > 0.0).map(|d| d.got).sum::<f64>() / all).min(1.0) } else { 0.0 })
     })
 }
-pub fn downloads_seen() {
-    with(|a| a.downloads.borrow_mut().retain(|d| !d.done));
-    redraw_all();
+pub fn downloads_seen(private: bool) {
+    with(|a| for d in a.downloads.borrow_mut().iter_mut().filter(|d| d.private == private && d.state != State::Running) { d.seen = true });
+}
+/// A button in the panel: which line, and what to do.
+pub fn shelf_press(w: &Rc<Win>, i: usize, what: &str) {
+    if what == "all" { w.show_shelf(false); return w.page("downloads") }
+    if what == "clear" {
+        let gone: Vec<u32> = shelf(w.private).iter().filter(|d| d.state != State::Running).map(|d| d.id).collect();
+        with(|a| a.downloads.borrow_mut().retain(|d| !gone.contains(&d.id)));
+        gone.into_iter().for_each(plat::drop_download);
+        if shelf(w.private).is_empty() { w.show_shelf(false) }
+        return downloads_changed(w.private);
+    }
+    let Some(d) = shelf(w.private).into_iter().nth(i) else { return };
+    match what {
+        "open" if std::path::Path::new(&d.path).exists() => { w.show_shelf(false); plat::open_file(&d.path) }
+        "show" => plat::reveal(&d.path),
+        "stop" => plat::stop_download(d.id),
+        "drop" => { with(|a| a.downloads.borrow_mut().retain(|x| x.id != d.id)); plat::drop_download(d.id); downloads_changed(w.private) }
+        "retry" => {
+            // Goes on from where it stopped when the site allows it, or starts over.
+            let on = plat::resume_download(w, d.id);
+            with(|a| {
+                let mut l = a.downloads.borrow_mut();
+                if !on { l.retain(|x| x.id != d.id) } else if let Some(x) = l.iter_mut().find(|x| x.id == d.id) { (x.state, x.seen, x.timed) = (State::Running, false, (Instant::now(), x.got)) }
+            });
+            downloads_changed(w.private);
+            if !on { plat::download(w, &d.url) }
+        }
+        _ => {}
+    }
+}
+/// The tab was only ever a download: nothing to look at, so it goes away.
+pub fn only_download(w: &Rc<Win>, v: &View) {
+    if let Some(t) = w.tab_of(v).filter(|t| t.empty.get() && w.tabs.borrow().len() > 1) {
+        let (w, id) = (Rc::downgrade(w), t.id);
+        plat::later(0.0, move || if let Some(w) = w.upgrade() { w.close_tab(id) });
+    }
 }
 
 // ── settings and Hush's own pages ──
 
-fn redraw_all() { for w in windows() { w.shell.redraw() } }
+/// Text size and look from the reader itself; the next article opens the same way.
+pub fn reader_look(json: &str) {
+    if json.len() < 200 && serde_json::from_str::<Value>(json).is_ok_and(|v| v.is_object()) { with(|a| a.store.borrow().set("reader", json).ok()); }
+}
 /// Page scripts carry some settings with them; hand every tab the new ones.
 pub fn scripts_changed() {
     for w in windows() {
@@ -272,9 +431,35 @@ fn set_pref(k: &str, v: &str) {
         "groups" => for w in windows() { for t in w.tabs.borrow().clone() { w.guess(&t) } w.regroup() },
         "notify" => scripts_changed(),
         "dock" => for w in windows() { w.place() },
+        "update" => crate::update::started(),
         _ => {}
     }
     for w in windows() { w.shell.restyle(); w.shell.redraw() }
+}
+
+fn change_profile(id: u32, name: &str, color: &str, route: Route) {
+    let Some(old) = profile::all().into_iter().find(|p| p.id == id) else { return };
+    let name: String = name.trim().chars().take(24).collect();
+    let new = Profile {
+        // Everyday keeps its name, and no profile goes without one.
+        name: if id == 0 || name.is_empty() { old.name.clone() } else { name },
+        color: if ui::ACCENTS.iter().any(|a| a.0 == color) { color.into() } else { old.color.clone() }, route, ..old.clone()
+    };
+    if new == old { return }
+    profile::save(&new);
+    for w in windows() {
+        // Private windows take the same way as Everyday, unless they have Tor for themselves.
+        if new.route != old.route && (!w.private || id == 0 && !w.tor.get()) { w.profile_changed(id) }
+        w.shell.redraw()
+    }
+}
+/// Its tabs close, its sites open anywhere again, and its logins and other website data are erased.
+fn drop_profile(id: u32) {
+    let Some(p) = profile::all().into_iter().find(|p| p.id == id && id != 0) else { return };
+    for w in windows().into_iter().filter(|w| !w.private) { w.profile_gone(id) }
+    with(|a| a.store.borrow().drop_profile(id).ok());
+    plat::drop_profile(&p);
+    save_soon();
 }
 
 /// Buttons on Hush's own pages.
@@ -282,7 +467,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
     let st = |f: &dyn Fn(&Store)| with(|a| f(&a.store.borrow()));
     match a {
         "go" => w.go(&crate::store::resolve(v, &w.engine())),
-        "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads") => w.page(v),
+        "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads" | "welcome") => w.page(v),
         "media" => media(w.private, v),
         // A private window changes nothing outside itself.
         "tor" => {
@@ -290,13 +475,14 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
             // After this message is handled: switching closes the page that sent it.
             plat::later(0.0, move || w.set_tor(on));
         }
+        "toragain" => crate::tor::again(),
         "torstate" => view.run(&format!("tor({})", crate::tor::state()), false),
         _ if w.private => {}
         "favs" => if serde_json::from_str::<Vec<(String, String)>>(v).is_ok_and(|f| f.len() <= 12 && f.iter().all(|f| f.0.starts_with("http"))) {
             st(&|s| drop(s.set("favs", v)));
-            favorite_icons(view);
+            favorite_icons(w, view);
         },
-        "faviconless" => favorite_icons(view),
+        "faviconless" => favorite_icons(w, view),
         "forget" => st(&|s| drop(s.forget(v))),
         "unbookmark" => st(&|s| if s.is_bookmarked(v) { s.toggle_bookmark(v, "").ok(); }),
         "clear" => st(&|s| drop(s.clear_history())),
@@ -306,28 +492,60 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
             scripts_changed();
         },
         "reblock" => st(&|s| drop(s.set_open(v, false))),
+        "unfix" => st(&|s| drop(s.set_fix(v, 0))),
+        "profile" => if let Ok((id, name, color, route)) = serde_json::from_str::<(u32, String, String, String)>(v) { change_profile(id, &name, &color, Route::from_key(&route)) },
+        "newprofile" => {
+            let all = profile::all();
+            let name = (1..).map(|i| if i == 1 { "New profile".into() } else { format!("New profile {i}") }).find(|n: &String| all.iter().all(|p| p.name != *n)).unwrap();
+            // The first color no other profile has.
+            let color = ui::ACCENTS.iter().map(|a| a.0).find(|c| all.iter().all(|p| p.color != *c)).unwrap_or("Blue");
+            let p = profile::add(&name, color, Route::Normal);
+            view.run(&format!("made({})", with(|a| pages::profile_json(&a.store.borrow(), &p))), false);
+        }
+        "dropprofile" => if let Ok(id) = v.parse() { drop_profile(id) },
+        "putsite" => if let Ok((h, id)) = serde_json::from_str::<(String, Option<u32>)>(v) { if h.contains('.') && h.len() < 254 { profile::put(&h, id) } },
         "unlearn" => { st(&|s| drop(s.unlearn())); for w in windows() { for t in w.tabs.borrow().clone() { w.guess(&t) } w.regroup() } }
-        // Only files Hush downloaded, and only shown in their folder, never opened.
-        "reveal" => if with(|a| a.store.borrow().downloads()).unwrap_or_default().iter().any(|d| d.title == v) { plat::reveal(v) },
+        // Only files Hush downloaded.
+        "reveal" | "openfile" | "undownload" | "redownload" => if let Some(d) = with(|a| a.store.borrow().downloads()).unwrap_or_default().into_iter().find(|d| d.title == v) {
+            match a {
+                "reveal" => plat::reveal(v),
+                "openfile" => plat::open_file(v),
+                "redownload" => { plat::download(w, &d.url); st(&|s| drop(s.forget_download(v))) }
+                _ => st(&|s| drop(s.forget_download(v))),
+            }
+        },
+        "undownloads" => st(&|s| drop(s.forget_downloads())),
+        "update" => crate::update::asked(v),
         "folder" => if let Some(p) = w.shell.pick_folder() { set_pref("folder", &p); view.run(&format!("folder({})", Value::from(p)), false) },
         "unlogin" => if let Ok([o, u]) = serde_json::from_str::<[String; 2]>(v) { vault::remove(&o, &u) },
         "wipe" => plat::wipe(w),
         "default" => plat::make_default(),
         "import" => {
-            let msg = match with(|a| a.store.borrow_mut().import_brave(&crate::store::brave_dir())) { Ok((b, h)) => format!("{b} bookmarks, {h} pages"), Err(e) => e };
-            view.run(&format!("imported({})", Value::from(msg)), false);
+            let Some(o) = crate::store::others().into_iter().find(|o| o.key == v) else { return };
+            let (say, marks, visits) = match with(|a| a.store.borrow_mut().import(&o.dir)) { Ok((b, h)) => (format!("{b} bookmarks, {h} pages"), b, h), Err(e) => (e, 0, 0) };
+            view.run(&format!("imported({})", json!([say, o.key, marks, visits]).to_string().trim_matches(['[', ']'])), false);
         }
+        // The introduction for new people.
+        "bank" => if !profile::all().iter().any(|p| p.name == "Bank") {
+            let p = profile::add("Bank", "Green", Route::Normal);
+            if v.contains('.') && v.len() < 254 { profile::put(v, Some(p.id)) }
+        },
+        "isdefault" => view.run(&format!("isdefault({})", plat::is_default()), false),
+        "start" => w.go(HOME),
         _ => {}
     }
 }
 
-/// Icons for favorites Hush has never visited come straight from the site itself.
-fn favorite_icons(view: &View) {
+/// Icons for favorites Hush has never visited come straight from the site itself, but never past Tor.
+fn favorite_icons(w: &Win, view: &View) {
+    let tor = w.tab_of(view).is_some_and(|t| w.via_tor(&t));
     for (url, _) in with(|a| a.store.borrow().favorites()) {
         let host = crate::store::host_of(&url);
+        let tor = tor || profile::get(profile::of(&host).unwrap_or(0)).route == Route::Tor;
         let v = view.clone();
         let give = move |url: &str, d: &[u8]| v.run(&format!("icon({},{})", Value::from(url), Value::from(pages::data_url(d))), false);
         if let Some(d) = with(|a| a.store.borrow().icon(&host)) { give(&url, &d); continue }
+        if tor { continue }
         let Ok(base) = url::Url::parse(&url) else { continue };
         let root = base.origin().ascii_serialization();
         let give = Rc::new(give);
@@ -351,17 +569,19 @@ fn favorite_icons(view: &View) {
 
 pub enum Item { Act { title: String, cmd: String, on: bool, check: bool }, Sub(String, Vec<Item>), Line }
 impl Item {
-    pub fn act(title: &str, cmd: &str) -> Item { Item::Act { title: title.into(), cmd: cmd.into(), on: true, check: false } }
+    pub fn act(title: &str, cmd: &str) -> Item { Item::pick(title, cmd, false) }
+    /// One of several, with a check mark on the one it is now.
+    pub fn pick(title: &str, cmd: &str, check: bool) -> Item { Item::Act { title: title.into(), cmd: cmd.into(), on: true, check } }
 }
 
 #[rustfmt::skip]
 pub const MENUS: &[(&str, &[(&str, &str, u8, i32)])] = &[
     // modifiers: 0 = Cmd (Ctrl on Windows), 1 = +Shift, 2 = +Option (+Shift on Windows)
     ("File", &[("New Tab", "t", 0, 1), ("New Window", "n", 0, 2), ("New Private Window", "n", 1, 3), ("Open Location", "l", 0, 4), ("Close Tab", "w", 0, 5), ("Close Window", "w", 1, 6), ("Reopen Closed Tab", "t", 1, 7), ("Print", "p", 0, 8)]),
-    ("View", &[("Reload", "r", 0, 10), ("Find on Page", "f", 0, 11), ("Find Next", "g", 0, 12), ("Find Previous", "g", 1, 13), ("Zoom In", "+", 0, 14), ("Zoom Out", "-", 0, 15), ("Actual Size", "0", 0, 16), ("Split View", "s", 1, 17), ("Fill Saved Login", "l", 1, 18)]),
+    ("View", &[("Reload", "r", 0, 10), #[cfg(target_os = "macos")] ("About This Site", "i", 0, 27), ("Find on Page", "f", 0, 11), ("Find Next", "g", 0, 12), ("Find Previous", "g", 1, 13), ("Zoom In", "+", 0, 14), ("Zoom Out", "-", 0, 15), ("Actual Size", "0", 0, 16), ("Split View", "s", 1, 17), ("Fill Saved Password", "l", 1, 18), ("Reader", "r", 1, 24), ("Pop Out Video", "p", 2, 25)]),
     ("History", &[("Back", "[", 0, 20), ("Forward", "]", 0, 21), ("Show History", "y", 0, 22), ("Downloads", "j", 0, 23)]),
     ("Bookmarks", &[("Bookmark This Page", "d", 0, 30), ("Show Bookmarks", "b", 1, 31)]),
-    ("Tabs", &[("Mute Tab", "m", 1, 19), ("Next Tab", "]", 1, 40), ("Previous Tab", "[", 1, 41), ("Tab 1", "1", 0, 51), ("Tab 2", "2", 0, 52), ("Tab 3", "3", 0, 53), ("Tab 4", "4", 0, 54), ("Tab 5", "5", 0, 55), ("Tab 6", "6", 0, 56), ("Tab 7", "7", 0, 57), ("Tab 8", "8", 0, 58), ("Last Tab", "9", 0, 59)]),
+    ("Tabs", &[("Search Tabs", "a", 1, 42), ("Pin Tab", "", 0, 43), ("Mute Tab", "m", 1, 19), ("Next Tab", "]", 1, 40), ("Previous Tab", "[", 1, 41), ("Tab 1", "1", 0, 51), ("Tab 2", "2", 0, 52), ("Tab 3", "3", 0, 53), ("Tab 4", "4", 0, 54), ("Tab 5", "5", 0, 55), ("Tab 6", "6", 0, 56), ("Tab 7", "7", 0, 57), ("Tab 8", "8", 0, 58), ("Last Tab", "9", 0, 59)]),
     ("Developer", &[("Developer Tools", "i", 2, 70), ("Console", "j", 2, 71), ("Pick an Element", "c", 2, 72), ("Network", "k", 2, 73)]),
 ];
 
@@ -383,16 +603,17 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
         v.set_zoom(z);
         if t.web() && !w.private { with(|a| a.store.borrow().set(&format!("zoom:{}", t.host()), &format!("{z:.2}")).ok()); }
     };
+    if let Some(h) = match tag { 1 => Some(Hit::New), 10 => Some(Hit::Reload), 17 => Some(Hit::Split), 20 => Some(Hit::Back), 21 => Some(Hit::Forward), 30 => Some(Hit::Star), _ => None } { w.tapped(h) }
     match tag {
         1 => drop(w.new_tab(HOME, true)),
         4 => w.focus_address(),
-        5 => w.close_tab(w.active.get()),
+        5 => w.close_current(),
         6 => w.shell.close(),
-        7 => { let u = w.closed.borrow_mut().pop(); if let Some(u) = u { w.new_tab(&u, true); } }
+        7 => { let last = w.closed.borrow_mut().pop(); if let Some((u, p)) = last { w.new_tab_in(&u, true, Some(p)); } }
         8 => if let Some(v) = v { v.print(&w.shell) },
         10 => if let Some(v) = v { v.reload() },
-        11 => w.shell.find_bar(true),
-        12 | 13 => if let Some(v) = v { v.find(&w.shell.finding(), tag == 13) },
+        11 => w.find_bar(true),
+        12 | 13 => w.find(tag == 13),
         14 => zoom(&|z| z * 1.1),
         15 => zoom(&|z| z / 1.1),
         16 => zoom(&|_| 1.0),
@@ -402,16 +623,24 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
         20 => if let Some(v) = v { v.back() },
         21 => if let Some(v) = v { v.forward() },
         22 => w.page("history"),
-        23 => { downloads_seen(); w.page("downloads") }
+        23 => w.page("downloads"),
+        24 => w.read(),
+        25 => w.pop_video(w.active.get()),
+        26 => w.show_vpn(true),
+        27 => w.show_site(!w.site.get()),
         30 => bookmark(&w),
         31 => w.page("bookmarks"),
         40 => w.step(1),
         41 => w.step(-1),
+        42 => w.list_tabs(""),
+        43 => if let Some(t) = w.current() { w.pin(t.id, !t.pinned.get()) },
         51..=59 => {
             let o = w.order();
             if let Some(t) = if tag == 59 { o.last() } else { o.get(tag as usize - 51) } { w.select(t.id) }
         }
         60 => w.page("settings"),
+        62 => w.page("settings#profiles"),
+        61 => crate::update::restart(),
         70 => w.dev(""),
         71 => w.dev("console"),
         72 => w.dev("pick"),
