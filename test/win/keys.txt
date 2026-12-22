@@ -34,14 +34,14 @@ dump
 press ctrl+shift+n
 wait 2.5
 wins
-press ctrl+comma
-wait 1
-dump
 key 53
 key 53
 key 53
 wait 1.2
 wins
+press ctrl+comma
+wait 1
+dump
 press ctrl+w
 wait 0.8
 dump
