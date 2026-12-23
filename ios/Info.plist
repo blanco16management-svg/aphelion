@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleDisplayName</key><string>Aphelion</string>
+<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+<key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+<key>LSRequiresIPhoneOS</key><true/>
+<key>ITSAppUsesNonExemptEncryption</key><false/>
+<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+<key>CADisableMinimumFrameDurationOnPhone</key><true/>
+<key>UIAppFonts</key><array><string>InterVariable.ttf</string></array>
+<key>UILaunchScreen</key><dict><key>UIColorName</key><string>Launch</string><key>UIImageName</key><string>LaunchMark</string><key>UIImageRespectsSafeAreaInsets</key><false/></dict>
+<key>UIApplicationSceneManifest</key><dict>
+<key>UIApplicationSupportsMultipleScenes</key><false/>
+<key>UISceneConfigurations</key><dict><key>UIWindowSceneSessionRoleApplication</key><array><dict>
+<key>UISceneConfigurationName</key><string>Main</string>
+<key>UISceneDelegateClassName</key><string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
+</dict></array></dict></dict>
+<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+<key>UIApplicationShortcutItems</key><array>
+<dict><key>UIApplicationShortcutItemType</key><string>search</string><key>UIApplicationShortcutItemTitle</key><string>Search</string><key>UIApplicationShortcutItemIconFile</key><string>Door-search</string></dict>
+<dict><key>UIApplicationShortcutItemType</key><string>tab</string><key>UIApplicationShortcutItemTitle</key><string>New tab</string><key>UIApplicationShortcutItemIconFile</key><string>Door-tab</string></dict>
+<dict><key>UIApplicationShortcutItemType</key><string>private</string><key>UIApplicationShortcutItemTitle</key><string>New private tab</string><key>UIApplicationShortcutItemIconFile</key><string>Door-private</string></dict>
+</array>
+<key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>Aphelion</string><key>CFBundleURLSchemes</key><array><string>aphelion</string></array></dict></array>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoadsInWebContent</key><true/></dict>
+<key>UIFileSharingEnabled</key><true/>
+<key>LSSupportsOpeningDocumentsInPlace</key><true/>
+<key>UIBackgroundModes</key><array><string>audio</string></array>
+<key>NSFaceIDUsageDescription</key><string>Aphelion uses Face ID to unlock your private tabs.</string>
+<key>NSCameraUsageDescription</key><string>A site you opened wants to use the camera.</string>
+<key>NSMicrophoneUsageDescription</key><string>A site you opened wants to use the microphone.</string>
+<key>NSLocationWhenInUseUsageDescription</key><string>A site you opened wants to know where you are.</string>
+<key>NSPhotoLibraryAddUsageDescription</key><string>Aphelion saves the pictures you choose to Photos.</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>se.aphelion.tab</string>
+			<key>UTTypeDescription</key>
+			<string>Aphelion tab</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict/>
+		</dict>
+	</array>
+</dict></plist>

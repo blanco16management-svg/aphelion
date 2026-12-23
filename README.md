@@ -123,7 +123,7 @@ Aphelion is Hush with a new name. Download it once by hand, because Hush can't u
 - Apple hasn't looked through the Mac download yet, so your Mac stops it the first time. Open **System Settings**, then **Privacy & Security**, and choose **Open Anyway**.
 - The Windows download isn't signed yet, so Windows says it doesn't know the maker. Choose **More info**, then **Run anyway**.
 - There are no extensions. That is on purpose.
-- An iPhone version is coming, and so is the Microsoft Store.
+- An iPhone version is coming, and so is the Microsoft Store. The iPhone code is in [ios](ios).
 - Google turns most Tor visitors away, so those windows search with DuckDuckGo.
 
 ## Build it
