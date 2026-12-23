@@ -64,6 +64,8 @@ pub struct Shell {
     pub escapes: Cell<(u8, Option<Instant>)>,
     /// A link was just middle-clicked, so its tab opens behind.
     pub middle: Cell<Option<Instant>>,
+    /// The window takes the keyboard for itself, so it doesn't pass it on to the page.
+    keeping: Cell<bool>,
 }
 
 fn class(name: PCWSTR, f: WNDPROC, double: bool) {
@@ -119,7 +121,7 @@ impl Shell {
             hwnd, bar, stage, edit, find, find_edit, cover, tips, floats: FLOATS.map(|f| Panel::new(f, hwnd)), private,
             env: RefCell::new(private.then(|| super::ways::private(false))), win: OnceCell::new(), text: RefCell::default(), typing: Cell::new(false), quiet: Cell::new(false),
             field: Cell::new(COLORREF(0xffffffff)), brush: Cell::default(), font: Cell::default(), grips: Default::default(), dragging: Cell::new(None), hot: Cell::new(None), hint: RefCell::default(), full: Cell::new(None), zoomed: Cell::new(false), leaving: Cell::new(false),
-            caption: RefCell::default(), escapes: Cell::new((0, None)), middle: Cell::new(None),
+            caption: RefCell::default(), escapes: Cell::new((0, None)), middle: Cell::new(None), keeping: Cell::new(false),
         };
         unsafe {
             let _ = SetWindowTheme(tips, w!("DarkMode_Explorer"), None);
@@ -366,7 +368,12 @@ impl Shell {
     /// What can be used on a panel right now.
     pub fn spots(&self, f: Float) -> Vec<Spot> { self.at(f).hits.borrow().clone() }
     /// From the page to Aphelion, which then hears every key.
-    pub fn take_keys(&self) { unsafe { let _ = SetFocus(Some(self.hwnd)); } }
+    pub fn take_keys(&self) {
+        self.keeping.set(true);
+        unsafe { let _ = SetFocus(Some(self.hwnd)); }
+        self.keeping.set(false);
+    }
+    pub fn has_keys(&self) -> bool { unsafe { GetFocus() == self.hwnd && GetForegroundWindow() == self.hwnd } }
     /// The mouse is on it.
     pub fn over(&self, f: Float) -> bool { self.at(f).on.get() && self.at(f).over.get().is_some() }
     /// Which panels can be seen, and how clearly at this moment.
@@ -675,6 +682,8 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_ACTIVATE if low(wp) != WA_INACTIVE => { super::touched(h); app::came(&w) }
             WM_ACTIVATE => { app::left(&w); if win_of(HWND(lp.0 as _)).is_none() { w.end_picks(); w.close_panels(None); } }
             WM_ACTIVATEAPP if wp.0 == 0 => w.lock(),
+            // Given to the page, it would count as a click there and close the panel that asked for it.
+            WM_SETFOCUS if s.keeping.get() => return DONE,
             WM_SETFOCUS => {
                 if w.locked.get() { let _ = SetFocus(Some(s.cover)); } else if let Some(v) = w.web() { v.focus() }
                 return DONE;

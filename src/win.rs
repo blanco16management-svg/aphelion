@@ -1242,6 +1242,13 @@ impl Win {
         if !self.is_on(f) && self.focus.get().is_some_and(|q| q.0 == f) { self.focus.set(None) }
         self.shell.float(f, self.is_on(f));
         if f != Float::Note && self.is_on(Float::Note) { self.shell.float(Float::Note, true) }
+        // The last panel closed: the page gets the keyboard back, unless something else took it by then.
+        if !self.is_on(f) && self.shell.has_keys() && let Some(v) = self.web() {
+            plat::later(0.0, move || if let Some(w) = app::windows().into_iter().find(|w| w.tab_of(&v).is_some()) {
+                let open = [Float::Site, Float::Vpn, Float::Kit, Float::Player, Float::Shelf, Float::Note].into_iter().any(|f| w.is_on(f));
+                if !open && w.shell.has_keys() { v.focus() }
+            });
+        }
     }
     /// Where it goes, from the window's top left.
     pub fn float_at(&self, f: Float) -> R {
