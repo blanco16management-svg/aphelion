@@ -22,6 +22,8 @@ mod tor;
 mod ui;
 mod update;
 mod vault;
+#[cfg(any(target_os = "macos", test))]
+mod webkit;
 mod win;
 
 #[cfg(target_os = "macos")]

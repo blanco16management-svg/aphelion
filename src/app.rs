@@ -40,6 +40,8 @@ pub struct App {
     ready: Cell<bool>,
     waiting: RefCell<Vec<Box<dyn FnOnce()>>>,
     hosts: OnceCell<HashSet<String>>,
+    /// The script with the small fixes for single sites.
+    fixes: RefCell<String>,
     saving: Cell<bool>,
     /// Sites a private window let through (or not), which is forgotten with it.
     loose: RefCell<HashMap<String, bool>>,
@@ -78,7 +80,7 @@ pub fn begin() {
     let store = Store::open(&crate::store::database(&dir)).expect("database");
     if store.on("quit_clear") { store.clear_history().ok(); }
     if let Some(d) = keeps(&store) { store.tidy(d).ok(); }
-    APP.with(|a| a.set(App { store: RefCell::new(store), wins: RefCell::default(), plat: plat::State::default(), downloads: RefCell::default(), ready: Cell::new(false), waiting: RefCell::default(), hosts: OnceCell::new(), saving: Cell::new(false), loose: RefCell::default(), plain: RefCell::default(), shut: RefCell::default(), clip: Cell::default(), quitting: Cell::new(false) }).ok());
+    APP.with(|a| a.set(App { store: RefCell::new(store), wins: RefCell::default(), plat: plat::State::default(), downloads: RefCell::default(), ready: Cell::new(false), waiting: RefCell::default(), hosts: OnceCell::new(), fixes: RefCell::default(), saving: Cell::new(false), loose: RefCell::default(), plain: RefCell::default(), shut: RefCell::default(), clip: Cell::default(), quitting: Cell::new(false) }).ok());
 }
 /// The first windows, and the timers that run as long as Aphelion does.
 pub fn started() {
@@ -161,6 +163,21 @@ pub fn update_lists() {
         });
     }
 }
+/// The lists are read: here are their small fixes for sites.
+pub fn got_fixes(js: String) {
+    let new = with(|a| a.fixes.replace(js.clone()) != js);
+    if new { scripts_changed() }
+}
+/// The same, without the sites where blocking is off or "Fix this page" was used.
+pub fn fixes_js() -> String {
+    with(|a| {
+        let s = a.store.borrow();
+        if !s.on("shield") { return String::new() }
+        let mut not: Vec<String> = s.fixes().unwrap_or_default().into_iter().filter(|f| f.1 > 0).map(|f| f.0).chain(s.open_sites().unwrap_or_default()).collect();
+        for (h, open) in a.loose.borrow().iter() { if *open { not.push(h.clone()) } else { not.retain(|n| n != h) } }
+        a.fixes.borrow().replace("%NOT%", &pages::sites(&not))
+    })
+}
 /// Ads and trackers get through on this site.
 pub fn site_open(host: &str) -> bool {
     let host = host.trim_start_matches("www.");
@@ -177,6 +194,7 @@ pub fn toggle_shield(w: &Win) {
         if open && s.fix(&host) >= FIX_MAX { s.set_fix(&host, 0).ok(); }
         s.set_open(&host, !open).ok();
     });
+    scripts_changed();
     if let Some(v) = w.web() { v.load(&t.url.borrow().clone()) }
     w.shell.redraw();
 }
@@ -186,6 +204,7 @@ pub fn set_fix(private: bool, host: &str, level: u8) {
     with(|a| {
         if !private { a.store.borrow().set_fix(host, level).ok(); } else if level == 0 { a.loose.borrow_mut().remove(host); } else { a.loose.borrow_mut().insert(host.into(), true); }
     });
+    scripts_changed();
 }
 
 // ── session ──
@@ -524,7 +543,8 @@ pub fn set_pref(k: &str, v: &str) {
     with(|a| a.store.borrow().set(k, v).ok());
     match k {
         "groups" => for w in windows() { for t in w.tabs.borrow().clone() { w.guess(&t) } w.regroup() },
-        "notify" => scripts_changed(),
+        "notify" | "shield" => scripts_changed(),
+        "blocking" => plat::blocking_changed(),
         "keep" => tidy(),
         "dock" => for w in windows() { w.place() },
         "update" => crate::update::started(),
@@ -592,7 +612,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
             st(&|s| drop(s.allow(&h, &k, y)));
             scripts_changed();
         },
-        "reblock" => st(&|s| drop(s.set_open(v, false))),
+        "reblock" => { st(&|s| drop(s.set_open(v, false))); scripts_changed() }
         "speed" => crate::meter::asked(v),
         "unflip" => if let Ok([k, h]) = serde_json::from_str::<[String; 2]>(v) { kit::unflip(&k, &h) },
         "unfix" => st(&|s| drop(s.set_fix(v, 0))),

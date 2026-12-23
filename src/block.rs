@@ -1,9 +1,16 @@
-//! Filter lists → Apple's content rules, using Brave's parser. WebKit compiles the rules once and
-//! matches them inside the network process, so blocking costs Aphelion nothing while browsing.
-use adblock::content_blocking::CbType;
+//! The filter lists, and what they mean for a page: what may load, what is loaded instead, what is hidden and which small
+//! fixes a site needs. On a Mac WebKit does the stopping itself, from the rules in webkit.rs. The rest is the same everywhere.
+use adblock::Engine;
 use adblock::lists::{FilterSet, ParseOptions};
+#[cfg(any(windows, test))]
+use adblock::request::Request;
+#[cfg(any(windows, test))]
+use adblock::resources::{MimeType, Resource, ResourceType};
+use base64::Engine as _;
+use base64::prelude::BASE64_STANDARD;
+use serde_json::{Value, json};
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// name, bundled copy, where newer copies come from
 pub const LISTS: &[(&str, &str, &str)] = &[
@@ -11,10 +18,10 @@ pub const LISTS: &[(&str, &str, &str)] = &[
     ("trackers", include_str!("../lists/easyprivacy.txt"), "https://easylist.to/easylist/easyprivacy.txt"),
     ("extra", include_str!("../lists/ublock-filters.txt"), "https://ublockorigin.github.io/uAssets/filters/filters.txt"),
     ("quick", include_str!("../lists/ublock-quick.txt"), "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt"),
+    // These two hardly stop anything. They say what has to stay, so that sites keep working.
+    ("unbreak", include_str!("../lists/ublock-unbreak.txt"), "https://ublockorigin.github.io/uAssets/filters/unbreak.txt"),
+    ("unbreak-too", include_str!("../lists/brave-unbreak.txt"), "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt"),
 ];
-/// WebKit refuses a list with more than 150 000 rules.
-#[cfg_attr(windows, allow(dead_code))]
-const MAX: usize = 140_000;
 
 fn file(name: &str) -> std::path::PathBuf {
     crate::store::data_dir().join("lists").join(format!("{name}.txt"))
@@ -40,17 +47,181 @@ pub fn keep(name: &str, data: &[u8]) -> bool {
     sane(new, bundled) && std::fs::create_dir_all(path.parent().unwrap()).is_ok() && std::fs::write(&tmp, new).is_ok() && std::fs::rename(tmp, path).is_ok()
 }
 
-/// JSON for one list, or None when nothing in it can be converted. `hide`: the half that hides what is left of ads
-/// on the page, instead of the half that stops requests. Two halves, because a site can need only one of them.
+/// Standard leaves what belongs to a site itself alone. Strict doesn't.
+pub fn strict() -> bool { crate::app::pref("blocking") == "strict" }
+/// Every list, without the parts that are meant for other browsers.
+pub fn texts() -> Vec<String> { LISTS.iter().map(|l| ours(&text(l.0))).collect() }
+
+/// Lists have parts for one browser only: "!#if env_firefox" … "!#else" … "!#endif".
+fn ours(text: &str) -> String {
+    let yes = |w: &str| {
+        let (no, w) = w.strip_prefix('!').map_or((false, w), |w| (true, w));
+        let is = match w.trim() { "true" | "ext_ublock" | "cap_user_stylesheet" => true, "env_chromium" => cfg!(windows), "env_safari" => !cfg!(windows), _ => false };
+        is != no
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut open: Vec<bool> = vec![];
+    for l in text.lines() {
+        if let Some(c) = l.strip_prefix("!#if ") { open.push(c.split("||").any(|c| c.split("&&").all(|w| yes(w.trim())))) }
+        else if l.starts_with("!#else") { if let Some(o) = open.last_mut() { *o = !*o } }
+        else if l.starts_with("!#endif") { open.pop(); }
+        else if !l.starts_with('!') && open.iter().all(|o| *o) { out.push_str(l); out.push('\n') }
+    }
+    out
+}
+
+// ── what is loaded instead ──
+
+/// Harmless scripts under the names of the ones that are stopped, for sites that stand still without them.
+const SCRIPTS: &str = include_str!("pages/stand/scripts.js");
+const STANDS: &[(&[&str], &str, &[u8])] = &[
+    (&["1x1.gif", "1x1-transparent.gif"], "image/gif", include_bytes!("pages/stand/1.gif")),
+    (&["2x2.png", "2x2-transparent.png", "3x2.png", "3x2-transparent.png"], "image/png", include_bytes!("pages/stand/2.png")),
+    (&["32x32.png", "32x32-transparent.png"], "image/png", include_bytes!("pages/stand/32.png")),
+    (&["noopmp3-0.1s", "noop-0.1s.mp3", "blank-mp3"], "audio/mp3", include_bytes!("pages/stand/noop.mp3")),
+    (&["noopmp4-1s", "noop-1s.mp4", "blank-mp4"], "video/mp4", include_bytes!("pages/stand/noop.mp4")),
+    (&["nooptext", "noop.txt", "blank-text", "empty"], "text/plain", b""),
+    (&["noopjson", "noop.json"], "application/json", b"{}"),
+    (&["noopcss", "noop.css", "blank-css"], "text/css", b""),
+    (&["noopframe", "noop.html", "blank-html"], "text/html", b"<!doctype html>"),
+    (&["noopvmap-1.0", "noop-vmap1.xml", "noop-vmap1.0.xml"], "text/xml", br#"<vmap:VMAP xmlns:vmap="http://www.iab.net/videosuite/vmap" version="1.0"></vmap:VMAP>"#),
+    (&["noopvast-2.0", "noop-vast2.xml", "noopvast-3.0", "noop-vast3.xml", "noopvast-4.0", "noop-vast4.xml"], "text/xml", br#"<VAST version="4.0"></VAST>"#),
+];
+fn scripts() -> impl Iterator<Item = (Vec<&'static str>, &'static str)> {
+    SCRIPTS.split("//= ").skip(1).map(|s| { let (names, js) = s.split_once('\n').unwrap_or((s, "")); (names.split(' ').collect(), js.trim()) })
+}
+/// What stands in for `name`: its kind and what is in it.
+fn stand(name: &str) -> Option<(&'static str, &'static [u8])> {
+    STANDS.iter().find(|s| s.0.contains(&name)).map(|s| (s.1, s.2)).or_else(|| scripts().find(|s| s.0.contains(&name)).map(|s| ("application/javascript", s.1.as_bytes())))
+}
+/// The same as an address, which is how WebKit takes it.
 #[cfg_attr(windows, allow(dead_code))]
-pub fn convert(text: &str, hide: bool) -> Option<String> {
-    let mut set = FilterSet::new(true);
-    set.add_filter_list(text.to_string(), ParseOptions::default());
-    let (mut rules, _) = set.into_content_blocking().ok()?;
-    // Exceptions count for both.
-    rules.retain(|r| match r.action.typ { CbType::CssDisplayNone => hide, CbType::IgnorePreviousRules => true, _ => !hide });
-    rules.truncate(MAX);
-    (!rules.is_empty()).then(|| serde_json::to_string(&rules).ok()).flatten()
+pub fn stand_in(name: &str) -> Option<String> {
+    let (kind, body) = stand(name)?;
+    Some(format!("data:{};base64,{}", kind.replace("application/javascript", "text/javascript"), BASE64_STANDARD.encode(body)))
+}
+
+// ── what a page is told ──
+
+/// Reads the lists, or the finished result of last time. `all`: also what may load, for where WebKit doesn't do that.
+pub fn load(texts: &[String], all: bool) -> Engine {
+    let dir = crate::store::data_dir().join("lists");
+    let name = format!("ready-{}-{}.bin", version(&texts.concat()), crate::pages::VERSION);
+    let mut e = Engine::default();
+    if !std::fs::read(dir.join(&name)).is_ok_and(|d| e.deserialize(&d).is_ok()) {
+        e = read(texts, all);
+        let _ = std::fs::create_dir_all(&dir);
+        for old in std::fs::read_dir(&dir).into_iter().flatten().flatten().filter(|f| f.file_name().to_string_lossy().starts_with("ready-")) { let _ = std::fs::remove_file(old.path()); }
+        let tmp = dir.join("ready.new");
+        if std::fs::write(&tmp, e.serialize()).is_ok() { let _ = std::fs::rename(tmp, dir.join(name)); }
+    }
+    #[cfg(any(windows, test))]
+    if all { e.use_resources(resources()) }
+    e
+}
+fn read(texts: &[String], all: bool) -> Engine {
+    let mut set = FilterSet::new(false);
+    for t in texts {
+        // The fixes go another way, see below.
+        let mine: String = t.lines().filter(|l| !l.contains("#+js") && (all || is_look(l) || ["generichide", "ghide", "elemhide", "ehide"].iter().any(|o| l.contains(o)))).flat_map(|l| [l, "\n"]).collect();
+        set.add_filter_list(mine, ParseOptions::default());
+    }
+    Engine::new_with_filter_set(set)
+}
+/// About what is on a page, not about requests.
+pub fn is_look(l: &str) -> bool {
+    l.match_indices('#').any(|(i, _)| { let r = l[i + 1..].trim_start_matches(['@', '?', '$', '%', '^']); r.starts_with('#') && r.len() + 6 > l[i + 1..].len() })
+}
+
+/// Sites whose own ads are hidden in Standard as well.
+const ALWAYS: &[&str] = &["youtube.com"];
+/// What a page is told when it asks what to hide, and the names it has to leave alone.
+pub fn look(e: &Engine, url: &str, strict: bool) -> (Value, HashSet<String>) {
+    let host = crate::store::host_of(url);
+    let r = e.url_cosmetic_resources(url);
+    let site = crate::net::site(&host);
+    let acts: Vec<Value> = r.procedural_actions.iter().filter_map(|a| serde_json::from_str(a).ok()).collect();
+    (json!({"css": r.hide_selectors, "acts": acts, "more": !r.generichide, "strict": strict || ALWAYS.contains(&site), "site": site}), r.exceptions)
+}
+/// The page uses these names. Which of them belong to ads?
+pub fn more(e: &Engine, names: &str, not: &HashSet<String>) -> Option<Value> {
+    let (classes, ids) = serde_json::from_str::<(Vec<String>, Vec<String>)>(names).ok()?;
+    let l = e.hidden_class_id_selectors(classes, ids, not);
+    (!l.is_empty()).then(|| json!({"css": l}))
+}
+
+/// What happens to a request.
+#[cfg(any(windows, test))]
+#[derive(Debug, PartialEq)]
+pub enum Does { Load, Stop, Swap(&'static str, &'static [u8]) }
+#[cfg(any(windows, test))]
+fn resources() -> Vec<Resource> {
+    // Only the name is in it, so that nothing is packed and unpacked for every request.
+    let one = |names: &[&str]| Resource { name: names[0].into(), aliases: names[1..].iter().map(|n| n.to_string()).collect(), kind: ResourceType::Mime(MimeType::TextPlain), content: BASE64_STANDARD.encode(names[0]), dependencies: vec![], permission: Default::default() };
+    STANDS.iter().map(|s| one(s.0)).chain(scripts().map(|s| one(&s.0))).collect()
+}
+#[cfg(any(windows, test))]
+pub fn check(e: &Engine, url: &str, page: &str, kind: &str, strict: bool) -> Does {
+    let Ok(r) = Request::new(url, page, kind, "get") else { return Does::Load };
+    if !strict && crate::net::site(&crate::store::host_of(url)) == crate::net::site(&crate::store::host_of(page)) { return Does::Load }
+    let b = e.check_network_request(&r);
+    if !b.should_block() { return Does::Load }
+    let name = b.redirect.as_deref().and_then(|u| u.split_once(";base64,")).and_then(|u| BASE64_STANDARD.decode(u.1).ok()).and_then(|n| String::from_utf8(n).ok());
+    name.and_then(|n| stand(&n)).map_or(Does::Stop, |(kind, body)| Does::Swap(kind, body))
+}
+
+// ── small fixes for single sites ──
+
+/// The names a fix goes by in the lists. The first is what it is called in fixes.js.
+const FIXES: &[&[&str]] = &[
+    &["aopr", "abort-on-property-read"], &["aopw", "abort-on-property-write"], &["acs", "acis", "abort-current-script", "abort-current-inline-script"], &["aost", "abort-on-stack-trace"],
+    &["set", "set-constant", "trusted-set", "trusted-set-constant"], &["nostif", "no-setTimeout-if", "prevent-setTimeout"], &["nosiif", "no-setInterval-if", "prevent-setInterval"],
+    &["nano-stb", "nano-setTimeout-booster", "adjust-setTimeout"], &["nano-sib", "nano-setInterval-booster", "adjust-setInterval"], &["aeld", "addEventListener-defuser", "prevent-addEventListener"],
+    &["nowoif", "no-window-open-if", "window.open-defuser", "prevent-window-open"], &["no-xhr-if", "prevent-xhr", "trusted-prevent-xhr"], &["no-fetch-if", "prevent-fetch", "trusted-prevent-fetch"],
+    &["json-prune"], &["json-prune-fetch-response"], &["json-prune-xhr-response"], &["noeval", "silent-noeval"], &["noeval-if", "prevent-eval-if"], &["nowebrtc"],
+    &["ra", "remove-attr"], &["rc", "remove-class"], &["rmnt", "remove-node-text"], &["rpnt", "replace-node-text", "trusted-rpnt", "trusted-replace-node-text"],
+    &["set-cookie"], &["set-local-storage-item"], &["remove-cookie", "cookie-remover"], &["refresh-defuser", "prevent-refresh"],
+    &["suppress-native", "trusted-suppress-native-method"], &["same-window", "trusted-prevent-dom-bypass"], &["nofab", "nobab", "fuckadblock.js-3.2.0"], &["popads", "popads-dummy", "popads.net", "popads.net.js"],
+];
+/// One fix as the page's half reads it: its name and what it is given.
+fn fix(call: &str) -> Option<String> {
+    let mut l: Vec<String> = call.replace("\\,", "\u{1}").split(',').map(|a| {
+        let a = a.trim().replace('\u{1}', ",");
+        let q = a.chars().next().filter(|c| "\"'`".contains(*c));
+        match q { Some(q) if a.len() > 1 && a.ends_with(q) && a[1..a.len() - 1].find(q).is_none() => a[1..a.len() - 1].to_string(), _ => a }
+    }).collect();
+    let name = l[0].strip_suffix(".js").filter(|n| *n != "popads.net").unwrap_or(&l[0]);
+    l[0] = FIXES.iter().find(|f| f.contains(&name) || f.contains(&&*l[0]))?[0].into();
+    serde_json::to_string(&l).ok()
+}
+/// All of them with the sites that need them, as the two texts fixes.js looks things up in.
+fn fixes(texts: &[impl AsRef<str>]) -> (String, String) {
+    let (mut calls, mut at, mut sites): (Vec<String>, HashMap<String, usize>, HashMap<String, Vec<String>>) = Default::default();
+    for l in texts.iter().flat_map(|t| t.as_ref().lines()) {
+        let Some((places, call, not)) = l.split_once("#@#+js(").map(|p| (p.0, p.1, true)).or_else(|| l.split_once("##+js(").map(|p| (p.0, p.1, false))) else { continue };
+        let Some(call) = call.trim_end().strip_suffix(')') else { continue };
+        let id = if not && call.is_empty() { "*".into() } else {
+            let Some(c) = fix(call) else { continue };
+            at.entry(c.clone()).or_insert_with(|| { calls.push(c); calls.len() - 1 }).to_string()
+        };
+        // A place can be a pattern, and those have commas of their own.
+        if places.contains('/') || places.is_empty() { continue }
+        for p in places.split(',') {
+            let (off, p) = p.trim().strip_prefix('~').map_or((not, p.trim()), |p| (!not, p));
+            let p = if p.is_ascii() { p.to_lowercase() } else { url::Host::parse(p).map(|h| h.to_string()).unwrap_or_default() };
+            if !p.is_empty() { sites.entry(p).or_default().push(format!("{}{id}", if off { "-" } else { "" })) }
+        }
+    }
+    let mut l: Vec<_> = sites.into_iter().map(|(s, c)| format!("{s} {}", c.join(" "))).collect();
+    l.sort();
+    (format!("\n{}\n", l.join("\n")), calls.join("\n"))
+}
+/// The script that brings them into a page. `%NOT%` is where the sites go that have blocking turned off.
+pub fn fixes_js(texts: &[impl AsRef<str>]) -> String {
+    let (sites, calls) = fixes(texts);
+    let own = |n: &str| stand(n).map(|s| String::from_utf8_lossy(s.1).into_owned()).unwrap_or_default();
+    let quote = |s: &str| Value::from(s).to_string().replace('<', "\\u003c").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
+    include_str!("pages/fixes.js").replace("%NOFAB%", &own("nofab.js")).replace("%POPADS%", &own("popads.js")).replace("%SITES%", &quote(&sites)).replace("%RULES%", &quote(&calls))
 }
 
 /// Changes whenever the lists do, so WebKit's compiled copy is reused until then.
@@ -87,27 +258,21 @@ pub fn is_blocked(hosts: &HashSet<String>, host: &str) -> bool {
 }
 
 #[cfg(test)]
+pub fn texts_bundled() -> Vec<String> { LISTS.iter().map(|l| ours(l.1)).collect() }
+#[cfg(test)]
+pub fn engine_for(texts: &[String]) -> Engine { let mut e = read(texts, true); e.use_resources(resources()); e }
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn all_lists_convert() {
-        for (name, text, _) in LISTS {
-            for hide in [false, true] {
-                let json = convert(text, hide).unwrap();
-                let rules = serde_json::from_str::<Vec<serde_json::Value>>(&json).unwrap();
-                println!("{name}: {} rules, {} KB", rules.len(), json.len() / 1024);
-                assert!(rules.len() > 20 && rules.len() <= MAX, "{name} {}", rules.len());
-                let hides = rules.iter().filter(|r| r["action"]["type"] == "css-display-none").count();
-                assert_eq!(hides > 0, hide, "{name}");
-                assert_eq!(rules.iter().any(|r| r["action"]["type"] == "block"), !hide, "{name}");
-            }
-        }
-    }
+    use super::{engine_for as engine, texts_bundled as all};
+
     #[test]
     fn refuses_broken_updates() {
-        let b = LISTS[0].1;
-        assert!(sane(b, b));
-        assert!(!sane(&b[..b.len() / 4], b));
+        for (name, b, _) in LISTS {
+            assert!(sane(b, b), "{name}");
+            assert!(!sane(&b[..b.floor_char_boundary(b.len() / 4)], b), "{name}");
+        }
         assert!(!sane("<!doctype html><html>", "!"));
     }
     #[test]
@@ -115,5 +280,81 @@ mod tests {
         let h = hosts();
         assert!(is_blocked(&h, "securepubads.g.doubleclick.net"));
         assert!(!is_blocked(&h, "github.com"));
+    }
+    #[test]
+    fn leaves_out_other_browsers() {
+        let t = "a\n!#if env_firefox\nb\n!#else\nc\n!#endif\n!#if !ext_ubol\nd\n!#if env_mobile\ne\n!#endif\n!#endif\n!#if env_firefox || ext_ublock\nf\n!#endif\n! g\n!#if cap_html_filtering && ext_ublock\nh\n!#endif";
+        assert_eq!(ours(t), "a\nc\nd\nf\n");
+        for (name, t, _) in LISTS { assert_eq!(t.matches("!#if").count(), t.matches("!#endif").count(), "{name}") }
+    }
+    /// What used to go wrong on Google: 14 000 rules for any site ran there although the lists say not to.
+    #[test]
+    fn google_keeps_its_results() {
+        let e = engine(&all());
+        for u in ["https://www.google.com/search?q=pizza", "https://www.google.se/search?q=pizza&udm=2", "https://www.google.co.uk/search?q=shoes&tbm=shop", "https://www.google.de/search?q=x"] {
+            let (l, _) = look(&e, u, false);
+            assert_eq!(l["more"], false, "{u}");
+            let css: Vec<_> = l["css"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
+            println!("{u}: {} boxes, {} steps", css.len(), l["acts"].as_array().unwrap().len());
+            assert!(css.len() < 200, "{u}: {}", css.len());
+            for s in ["#search", "#rso", "#center_col", ".g", "[data-hveid]"] { assert!(!css.contains(&s), "{u} {s}") }
+        }
+        // Any other site does get them.
+        assert_eq!(look(&e, "https://example.com/", false).0["more"], true);
+    }
+    /// "site#@#.x" means: leave .x alone there. It was read as: hide .x everywhere else.
+    #[test]
+    fn an_exception_hides_nothing() {
+        let e = engine(&["example.com#@#.eyecatcher\n##.ad-box\nshop.com#@#.ad-box\nnews.com##.promo".into()]);
+        let ask = |u: &str| { let (l, not) = look(&e, u, true); let m = more(&e, r#"[["eyecatcher","ad-box"],[]]"#, &not); (l["css"].clone(), m) };
+        assert_eq!(ask("https://other.org/"), (json!([]), Some(json!({"css": [".ad-box"]}))));
+        assert_eq!(ask("https://shop.com/"), (json!([]), None));
+        assert_eq!(ask("https://www.news.com/a").0, json!([".promo"]));
+    }
+    #[test]
+    fn stops_swaps_and_leaves() {
+        let e = engine(&all());
+        let go = |u: &str, p: &str, k: &str, strict: bool| check(&e, u, p, k, strict);
+        assert_eq!(go("https://securepubads.g.doubleclick.net/tag/js/other.js", "https://www.example.com/", "script", false), Does::Stop);
+        assert_eq!(go("https://www.google.com/logos/doodles/2026/x.png", "https://www.google.com/", "image", true), Does::Load);
+        assert_eq!(go("https://www.google.com/log?x=1", "https://www.google.com/", "ping", true), Does::Stop);
+        // The site's own: Standard lets it be.
+        assert_eq!(go("https://www.google.com/log?x=1", "https://www.google.com/", "ping", false), Does::Load);
+        let own = engine(&["||ads.net^$script,redirect=noopjs\n||t.net^\n*$script,redirect-rule=googletagservices_gpt.js,domain=a.com\n@@||t.net/ok$script".into()]);
+        assert!(matches!(check(&own, "https://ads.net/a.js", "https://b.com/", "script", false), Does::Swap("application/javascript", b) if b == b"(()=>{})()"));
+        assert_eq!(check(&own, "https://t.net/a.js", "https://b.com/", "script", false), Does::Stop);
+        assert!(matches!(check(&own, "https://t.net/a.js", "https://a.com/", "script", false), Does::Swap(..)));
+        assert_eq!(check(&own, "https://t.net/ok.js", "https://b.com/", "script", false), Does::Load);
+        assert_eq!(check(&own, "https://fine.net/a.js", "https://a.com/", "script", false), Does::Load);
+    }
+    #[test]
+    fn every_stand_in_is_there() {
+        let mut missing: HashMap<String, usize> = HashMap::new();
+        for t in all() {
+            for o in t.lines().filter(|l| !l.contains('#')).filter_map(|l| l.rsplit_once('$')).flat_map(|p| p.1.split(',')) {
+                let Some((k, n)) = o.split_once('=') else { continue };
+                if !["redirect", "redirect-rule", "rewrite"].contains(&k) { continue }
+                let n = n.strip_prefix("abp-resource:").unwrap_or(n);
+                let n = n.rsplit_once(':').filter(|p| p.1.parse::<i32>().is_ok()).map_or(n, |p| p.0);
+                if stand(n).is_none() && n != "none" { *missing.entry(n.into()).or_default() += 1 }
+            }
+        }
+        println!("no stand-in for {missing:?}");
+        assert!(missing.values().sum::<usize>() < 8, "{missing:?}");
+        for s in STANDS { for n in s.0 { assert!(stand_in(n).unwrap().starts_with("data:")) } }
+    }
+    #[test]
+    fn reads_the_fixes() {
+        assert_eq!(fix("set, a.b, 'x'").unwrap(), r#"["set","a.b","x"]"#);
+        assert_eq!(fix("abort-on-property-read.js, a").unwrap(), r#"["aopr","a"]"#);
+        assert_eq!(fix(r"nostif, /a{1\,2}/, 500").unwrap(), r#"["nostif","/a{1,2}/","500"]"#);
+        assert_eq!(fix("something-new, a"), None);
+        let (sites, calls) = fixes(&["a.com,b.*##+js(set, x, true)\na.com##+js(nowoif)\nb.com#@#+js(set, x, true)\nc.com#@#+js()"]);
+        assert_eq!((sites.as_str(), calls.as_str()), ("\na.com 0 1\nb.* 0\nb.com -0\nc.com -*\n", "[\"set\",\"x\",\"true\"]\n[\"nowoif\"]"));
+        let all = all();
+        let lines: usize = all.iter().flat_map(|t| t.lines()).filter(|l| l.contains("##+js(")).count();
+        let known = all.iter().flat_map(|t| t.lines()).filter_map(|l| l.split_once("##+js(")).filter(|l| fix(l.1.trim_end_matches(')')).is_some()).count();
+        println!("fixes: {known} of {lines}, {} KB", fixes_js(&all).len() / 1024);
+        assert!(known * 100 >= lines * 90, "{known} of {lines}");
     }
 }

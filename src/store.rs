@@ -144,7 +144,7 @@ pub const PREFS: &[(&str, &str)] = &[
     ("scene", "galaxy"), ("home_favs", "1"), ("home_music", "1"), ("home_count", "1"), ("home_motion", "1"),
     // A Mac asks for permission first, so there it waits until you turn it on.
     ("home_beat", if cfg!(windows) { "1" } else { "" }),
-    ("groups", "1"), ("sleep", "30"), ("shield", "1"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
+    ("groups", "1"), ("sleep", "30"), ("shield", "1"), ("blocking", "standard"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
     ("ask_save", "0"), ("folder", ""), ("quit_clear", "0"), ("dock", "bottom"), ("dock_size", "360"), ("dock_width", "480"),
     ("update", "1"), ("pop", "0"), ("clean", "1"), ("signal", "1"), ("local", "1"), ("resolver", "Quad9"),
     ("private_engine", ""), ("private_tor", "0"), ("lock_idle", "5"), ("private_hide", "1"), ("private_clip", "0"), ("private_prints", "1"), ("https", "1"),

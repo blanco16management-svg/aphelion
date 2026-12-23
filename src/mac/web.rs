@@ -1,9 +1,9 @@
 //! One web page on the Mac (WebKit), and what WebKit reports back.
 use super::draw::ns;
 use super::shell::{Shell, alert, nothing};
-use super::{CLEAN, HALVES, LOCAL, SIGNAL, ways};
+use super::{BLOCK, CLEAN, LOCAL, SIGNAL, ways};
 use crate::app::{self, End};
-use crate::{lookup, net, pages};
+use crate::{block, lookup, net, pages};
 use crate::profile::{Profile, Route};
 use crate::ui::R;
 use crate::win::Win;
@@ -52,6 +52,8 @@ struct Info {
     says: Cell<(u32, bool)>,
     /// The address without a secure connection that WebKit tries to open with one.
     plain: std::cell::RefCell<Option<String>>,
+    /// The names that stay on screen, for each page and frame that asked what to hide.
+    spared: std::cell::RefCell<std::collections::HashMap<String, std::collections::HashSet<String>>>,
 }
 /// WebKit's own protection against being recognized. Its source tells what the numbers do, whatever they are called there:
 /// 64 blurs drawings, sound and screen sizes, 256 takes tracking codes out of links.
@@ -210,6 +212,25 @@ impl View {
             });
             data.fetchDataRecordsOfTypes_completionHandler(&kinds, &found);
         }
+    }
+    /// A page, or a frame in it, asks what is left of ads there.
+    fn hide(&self, f: &WKFrameInfo, what: &str, v: &str) {
+        let host = crate::store::host_of(&self.url());
+        if app::site_open(&host) || app::fix(host.trim_start_matches("www.")) > 0 { return }
+        let Some((url, names)) = (if what == "look" { serde_json::from_str::<String>(v).ok().map(|u| (u, String::new())) } else { serde_json::from_str::<(String, Value)>(v).ok().map(|(u, n)| (u, n.to_string())) }) else { return };
+        if what == "look" && unsafe { f.isMainFrame() } { self.info.spared.borrow_mut().clear() }
+        let answer = super::engine(|e| {
+            let mut spared = self.info.spared.borrow_mut();
+            if names.is_empty() || !spared.contains_key(&url) {
+                let (l, not) = block::look(e, &url, block::strict());
+                if spared.len() > 200 { spared.clear() }
+                spared.insert(url.clone(), not);
+                if names.is_empty() { return Some(l) }
+            }
+            block::more(e, &names, &spared[&url])
+        }).flatten();
+        let Some(a) = answer else { return };
+        unsafe { self.web.evaluateJavaScript_inFrame_inContentWorld_completionHandler(&s(&format!("__aphelionlook({a})")), Some(f), &WKContentWorld::worldWithName(&s("aphelion"), self.web.mtm()), None) }
     }
     pub fn run(&self, js: &str, own: bool) { self.js(js, own, |_| {}) }
     /// As if you had clicked in the page, which sound and voices wait for. WebKit always takes Aphelion's scripts that way.
@@ -724,7 +745,6 @@ impl Delegate {
             CLEAN => !clean,
             SIGNAL => !signal || own_signal,
             LOCAL => !local,
-            n if HALVES[1].contains(&n) => open || fix > 0,
             _ => open || fix > 1,
         };
         let rules: Vec<_> = app::with(|a| a.plat.rules.borrow().iter().map(|(n, r)| (*n, unsafe { r.identifier() })).collect());
@@ -737,7 +757,7 @@ impl Delegate {
             }
             // Lists that change a request instead of stopping it only work where they are asked to.
             if p.respondsToSelector(sel!(_setActiveContentRuleListActionPatterns:)) {
-                let on: Vec<_> = rules.iter().filter(|r| [CLEAN, SIGNAL].contains(&r.0) && !off(r.0)).map(|r| r.1.clone()).collect();
+                let on: Vec<_> = rules.iter().filter(|r| ([CLEAN, SIGNAL].contains(&r.0) || BLOCK.contains(&r.0)) && !off(r.0)).map(|r| r.1.clone()).collect();
                 let all = NSSet::from_retained_slice(&[s("*://*/*")]);
                 let keys: Vec<&NSString> = on.iter().map(|k| &**k).collect();
                 let map = NSDictionary::from_retained_objects(&keys, &vec![all; keys.len()]);
@@ -761,8 +781,10 @@ impl Delegate {
     }
     /// A list did something. Written down, and handed over a few times a second.
     fn acted(&self, v: &WKWebView, list: &str, a: &AnyObject, url: &NSURL) {
+        // Something harmless loaded instead counts as well.
         let stopped: bool = unsafe { msg_send![a, blockedLoad] };
-        if !stopped { return }
+        let swapped: bool = BLOCK.iter().any(|b| list.starts_with(b)) && unsafe { msg_send![a, redirected] };
+        if !stopped && !swapped { return }
         super::saw(v, url.absoluteString().map(|u| u.to_string()).unwrap_or_default());
         if list.starts_with(LOCAL) { let host = unsafe { v.URL() }.and_then(|u| u.host()).map(|h| h.to_string()).unwrap_or_default(); self.ask_local(v, host.trim_start_matches("www.")) }
     }
@@ -835,6 +857,7 @@ impl Delegate {
         // The page channel exists on every site, so only Aphelion's own pages count as `own`.
         let (own, host) = unsafe { (o.protocol().to_string() == "aphelion", o.host().to_string()) };
         if get("a") == "seen" && unsafe { m.name() }.to_string() == "aphelionwatch" { let me = self.view(&web); return get("v").split(' ').take(200).for_each(|u| w.seen(&me, u, false)) }
+        if ["look", "names"].contains(&&*get("a")) && unsafe { m.name() }.to_string() == "aphelionwatch" { return self.view(&web).hide(&f, &get("a"), &get("v")) }
         w.on_message(&self.view(&web), own, unsafe { f.isMainFrame() }, host.trim_start_matches("www."), &unsafe { m.name() }.to_string(), &get("a"), &get("v"));
     }
 

@@ -16,7 +16,7 @@ pub use web::{Saved, View};
 
 use crate::app::{self, MENUS, with};
 use crate::win::{Key, Win};
-use crate::{block, net, tor as onion};
+use crate::{block, net, tor as onion, webkit};
 use block2::{DynBlock, RcBlock};
 use dispatch2::DispatchQueue;
 use objc2::rc::Retained;
@@ -31,6 +31,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ptr::NonNull;
 use std::rc::Rc;
+use std::sync::{Arc, OnceLock};
 
 /// How a page script reaches Aphelion: channel, action, value.
 pub const POST_JS: &str = "((c,a,v)=>webkit.messageHandlers[c].postMessage({a,v}))";
@@ -49,6 +50,8 @@ pub struct State {
     /// Extra rules for pages that go through Tor.
     pub guard: RefCell<Option<Retained<WKContentRuleList>>>,
     left: Cell<usize>,
+    /// Knows what to hide on a page.
+    engine: RefCell<Option<adblock::Engine>>,
     ways: ways::Ways,
     seen: RefCell<Vec<(usize, String)>>,
     downloads: RefCell<Vec<(Retained<WKDownload>, u32)>>,
@@ -313,41 +316,75 @@ pub const GUARD: &str = "guard";
 pub const CLEAN: &str = "clean";
 pub const SIGNAL: &str = "signal";
 pub const LOCAL: &str = "local";
-/// The two halves of every block list: what stops requests, and what hides the empty places.
-const HALVES: [&[&str]; 2] = [&["ads-net", "trackers-net", "extra-net", "quick-net"], &["ads-hide", "trackers-hide", "extra-hide", "quick-hide"]];
+/// What stops ads and trackers, in the parts WebKit prepares side by side.
+pub const BLOCK: [&str; webkit::PARTS] = ["block-0", "block-1"];
 fn local_rules() -> String { serde_json::Value::from(net::local_filters().into_iter().map(|f| serde_json::json!({"trigger": {"url-filter": f}, "action": {"type": "block"}})).collect::<Vec<_>>()).to_string() }
 /// Only used where WebKit can't send the signal by itself.
 const SIGNAL_RULES: &str = r#"[{"trigger":{"url-filter":"^https?://"},"action":{"type":"modify-headers","priority":1,"modify-headers":{"request-headers":[{"header":"Sec-GPC","operation":"set","value":"1"}]}}}]"#;
 fn load_rules() {
-    let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm()) }) else { return app::ready() };
-    let mut lists: Vec<(&'static str, Option<bool>, std::borrow::Cow<'static, str>)> = vec![(GUARD, None, onion::GUARD_RULES.into()), (LOCAL, None, local_rules().into()), (CLEAN, None, net::clean_rules().into()), (SIGNAL, None, SIGNAL_RULES.into())];
-    for (i, l) in block::LISTS.iter().enumerate() { for hide in [false, true] { lists.push((HALVES[hide as usize][i], Some(hide), block::text(l.0))) } }
-    with(|a| a.plat.left.set(lists.len()));
+    let small: [(&'static str, String); 4] = [(GUARD, onion::GUARD_RULES.into()), (LOCAL, local_rules()), (CLEAN, net::clean_rules()), (SIGNAL, SIGNAL_RULES.into())];
+    // And one for what a page is told to hide.
+    with(|a| a.plat.left.set(small.len() + BLOCK.len() + 1));
     let mut current = vec![];
-    for (name, half, text) in lists {
+    for (name, text) in small {
         let id = format!("{name}-{}", block::version(&text));
         current.push(id.clone());
-        let (key, text) = (id.clone(), Cell::new(Some(text)));
-        let found = RcBlock::new(move |r: *mut WKContentRuleList, _: *mut NSError| {
-            if let Some(r) = unsafe { Retained::retain(r) } { return use_rules(name, Some(r)) }
-            let id = key.clone();
-            let Some(text) = text.take() else { return };
-            std::thread::spawn(move || {
-                let json = match half { None => text.into_owned(), Some(hide) => block::convert(&text, hide).unwrap_or_default() };
-                DispatchQueue::main().exec_async(move || {
-                    let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm()) }) else { return };
-                    let made = RcBlock::new(move |r: *mut WKContentRuleList, e: *mut NSError| {
-                        let r = unsafe { Retained::retain(r) };
-                        if r.is_none() { eprintln!("aphelion: list {name} failed: {:?}", unsafe { e.as_ref() }) }
-                        use_rules(name, r);
-                    });
-                    unsafe { store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(Some(&s(&id)), Some(&s(&json)), Some(&made)) };
+        find_rules(name, id, move || text);
+    }
+    load_blocker(current);
+}
+/// The big ones, in the way that is chosen in Settings. Also when that changes: pages keep the old ones until the new ones are there.
+fn load_blocker(mut current: Vec<String>) {
+    let strict = block::strict();
+    std::thread::spawn(move || {
+        let texts = Arc::new(block::texts());
+        let mark = format!("{}-{}-{}", block::version(&texts.concat()), webkit::VERSION, if strict { "strict" } else { "standard" });
+        let all = texts.clone();
+        DispatchQueue::main().exec_async(move || {
+            // The parts come out of the lists together.
+            let made: Arc<OnceLock<[String; webkit::PARTS]>> = Default::default();
+            for (i, name) in BLOCK.into_iter().enumerate() {
+                let (id, made, texts) = (format!("{name}-{mark}"), made.clone(), all.clone());
+                current.push(id.clone());
+                find_rules(name, id, move || made.get_or_init(|| webkit::lists(&texts, strict, block::stand_in))[i].clone());
+            }
+            if current.len() > BLOCK.len() { drop_rules(current) }
+        });
+        let (e, js) = (block::load(&texts, false), block::fixes_js(&texts));
+        DispatchQueue::main().exec_async(move || {
+            with(|a| *a.plat.engine.borrow_mut() = Some(e));
+            app::got_fixes(js);
+            loaded();
+        });
+    });
+}
+pub fn blocking_changed() { load_blocker(vec![]) }
+/// The compiled copy WebKit has kept, or a new one from what `text` gives.
+fn find_rules(name: &'static str, id: String, text: impl FnOnce() -> String + Send + 'static) {
+    let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm()) }) else { return loaded() };
+    let (key, text) = (id.clone(), Cell::new(Some(text)));
+    let found = RcBlock::new(move |r: *mut WKContentRuleList, _: *mut NSError| {
+        if let Some(r) = unsafe { Retained::retain(r) } { return use_rules(name, Some(r)) }
+        let id = key.clone();
+        let Some(text) = text.take() else { return };
+        std::thread::spawn(move || {
+            let json = text();
+            DispatchQueue::main().exec_async(move || {
+                let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm()) }) else { return };
+                let made = RcBlock::new(move |r: *mut WKContentRuleList, e: *mut NSError| {
+                    let r = unsafe { Retained::retain(r) };
+                    if r.is_none() { eprintln!("aphelion: list {name} failed: {:?}", unsafe { e.as_ref() }) }
+                    use_rules(name, r);
                 });
+                unsafe { store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(Some(&s(&id)), Some(&s(&json)), Some(&made)) };
             });
         });
-        unsafe { store.lookUpContentRuleListForIdentifier_completionHandler(Some(&s(&id)), Some(&found)) };
-    }
-    // Compiled copies of older lists.
+    });
+    unsafe { store.lookUpContentRuleListForIdentifier_completionHandler(Some(&s(&id)), Some(&found)) };
+}
+/// Compiled copies of older lists.
+fn drop_rules(current: Vec<String>) {
+    let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm()) }) else { return };
     let old = RcBlock::new(move |ids: *mut NSArray<NSString>| {
         let Some(store) = MainThreadMarker::new().and_then(|m| unsafe { WKContentRuleListStore::defaultStore(m) }) else { return };
         for id in unsafe { ids.as_ref() }.into_iter().flat_map(|a| a.iter()).filter(|i| !current.contains(&i.to_string())) {
@@ -359,14 +396,26 @@ fn load_rules() {
 }
 fn use_rules(name: &'static str, r: Option<Retained<WKContentRuleList>>) {
     if let Some(r) = r {
+        let before = with(|a| { let mut l = a.plat.rules.borrow_mut(); l.iter().position(|x| x.0 == name).map(|i| l.remove(i).1) });
         for w in app::windows() {
-            for v in w.tabs.borrow().iter().filter_map(|t| t.view.borrow().clone()).filter(|v| v.wants(name)) { unsafe { v.web.configuration().userContentController().addContentRuleList(&r) } }
+            for v in w.tabs.borrow().iter().filter_map(|t| t.view.borrow().clone()).filter(|v| v.wants(name)) {
+                let c = unsafe { v.web.configuration().userContentController() };
+                unsafe { if let Some(b) = &before { c.removeContentRuleList(b) } c.addContentRuleList(&r) }
+            }
         }
         with(|a| if name == GUARD { *a.plat.guard.borrow_mut() = Some(r) } else { a.plat.rules.borrow_mut().push((name, r)) });
         if name == GUARD { ways::release() }
     }
-    if with(|a| { a.plat.left.set(a.plat.left.get().saturating_sub(1)); a.plat.left.get() }) == 0 { app::ready() }
+    loaded()
 }
+/// Pages may open once the last one is in.
+fn loaded() {
+    let left = with(|a| a.plat.left.get());
+    if left == 0 { return }
+    with(|a| a.plat.left.set(left - 1));
+    if left == 1 { app::ready() }
+}
+pub fn engine<T>(f: impl FnOnce(&adblock::Engine) -> T) -> Option<T> { with(|a| a.plat.engine.borrow().as_ref().map(f)) }
 
 // ── app and menus ──
 

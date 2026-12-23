@@ -130,11 +130,11 @@ pub fn own_js(private: bool) -> String {
         app::with(|a| a.store.borrow().all_allowed()).unwrap_or_default().into_iter().filter(|p| p.1 == "notifications").map(|p| (p.0, p.2.into())).collect()
     };
     let login = if private { String::new() } else { format!("{}\n;{}", crate::vault::CATCH_JS, crate::vault::NEW_JS) };
-    fill_in(&format!("(()=>{{'use strict';%MEET%{}\n;{login}\n;{}\n}})()", include_str!("pages/own.js"), crate::kit::start(private))).replace("%PERMS%", &Value::from(perms).to_string().replace('<', "\\u003c")).replace("%WATCH%", if private { "false" } else { "true" })
+    fill_in(&format!("(()=>{{'use strict';%MEET%{}\n{}\n;{login}\n;{}\n}})()", include_str!("pages/own.js"), include_str!("pages/hide.js"), crate::kit::start(private))).replace("%HIDE%", "'__aphelionlook'").replace("%PERMS%", &Value::from(perms).to_string().replace('<', "\\u003c")).replace("%WATCH%", if private { "false" } else { "true" })
 }
 pub fn page_js(tor: bool, private: bool) -> String {
     // copy.js before page.js: the other half stops listening when it has met page.js.
-    format!("{}\n{}\n{}\n;{}", if tor { tor::GUARD_JS } else { "" }, include_str!("pages/youtube.js"), crate::kit::copy(private).unwrap_or_default(), fill_in(include_str!("pages/page.js")).replace("%NOTIFY%", if plat::NOTIFY_SHIM { "true" } else { "false" }))
+    format!("{}\n{}\n{}\n{}\n;{}", if tor { tor::GUARD_JS } else { "" }, app::fixes_js(), include_str!("pages/youtube.js"), crate::kit::copy(private).unwrap_or_default(), fill_in(include_str!("pages/page.js")).replace("%NOTIFY%", if plat::NOTIFY_SHIM { "true" } else { "false" }))
 }
 /// Makes this computer harder to recognize, where the engine doesn't do that itself.
 #[cfg_attr(not(windows), allow(dead_code))]
