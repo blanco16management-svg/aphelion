@@ -1,0 +1,11 @@
+[package]
+name = "lists"
+version = "0.1.0"
+edition = "2024"
+
+# Turns block lists into the rules WebKit reads. Runs on a Mac, never inside the app.
+[dependencies]
+adblock = { version = "0.13", default-features = false, features = ["content-blocking", "embedded-domain-resolver", "full-regex-handling"] }
+serde_json = "1"
+
+[workspace]
