@@ -52,10 +52,13 @@ jobs:
           # A page on this computer, given to the one that is already open.
           Set-Content "$env:RUNNER_TEMP\page.html" '<title>From a file</title>hello'
           Start-Process "$env:LOCALAPPDATA\Microsoft\WindowsApps\aphelion.exe" -ArgumentList "`"$env:RUNNER_TEMP\page.html`""; Start-Sleep 6
-          $p = Running; "window: $($p.MainWindowTitle)"; if ($p.MainWindowTitle -notmatch 'From a file') { throw 'the file did not open' }
+          $all = @(Get-Process Aphelion); if ($all.Count -ne 1) { throw "$($all.Count) Aphelions run" }; $p = Running
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = [Drawing.Bitmap]::new($b.Width, $b.Height); [Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); New-Item -ItemType Directory -Force try | Out-Null; $i.Save("$pwd\try\screen.png")
           $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(10000)) { throw 'Aphelion did not close' }
+          # The tabs it remembers. The name of the page is only there when the page was really shown.
+          $kept = (Get-ChildItem "$own\aphelion.db*" | ForEach-Object { [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes($_.FullName)) }) -join ''
+          if ($kept -notmatch 'page\.html' -or $kept -notmatch 'From a file') { throw 'the file did not open' }
           Remove-AppxPackage $app.PackageFullName; Start-Sleep 5
           if (Test-Path $own) { throw 'removing it left its data' }
           if (-not (Test-Path "$before\mark.txt")) { throw 'removing it took the old folder' }
