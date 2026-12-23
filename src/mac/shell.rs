@@ -188,6 +188,7 @@ impl Shell {
     pub fn spots(&self, f: Float) -> Vec<Spot> { self.at(f).panel.ivars().hits.borrow().clone() }
     /// Keys go to Aphelion first anyway.
     pub fn take_keys(&self) {}
+    pub fn has_keys(&self) -> bool { false }
     /// The mouse is on it.
     pub fn over(&self, f: Float) -> bool { self.at(f).on() && self.at(f).panel.ivars().over.get().is_some() }
     pub fn tip(&self, t: Option<String>) { self.bar.setToolTip(t.map(|t| s(&t)).as_deref()); }

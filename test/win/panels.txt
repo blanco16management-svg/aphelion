@@ -38,4 +38,11 @@ press esc
 wait .8
 panels
 js document.hasFocus()
+hit Shield
+wait .8
+panels
+hit Shield
+wait .8
+panels
+js document.hasFocus()
 quit
