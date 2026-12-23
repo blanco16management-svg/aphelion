@@ -5,6 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// An extension as it is saved. The rest of it is in its folder.
+pub struct Kept { pub id: String, pub version: String, pub on: bool, pub private: bool, pub web: bool }
+
 pub struct Store {
     db: Connection,
 }
@@ -144,13 +147,15 @@ pub const PREFS: &[(&str, &str)] = &[
     ("scene", "galaxy"), ("home_favs", "1"), ("home_music", "1"), ("home_count", "1"), ("home_motion", "1"),
     // A Mac asks for permission first, so there it waits until you turn it on.
     ("home_beat", if cfg!(windows) { "1" } else { "" }),
-    ("groups", "1"), ("sleep", "30"), ("shield", "1"), ("blocking", "standard"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
+    ("groups", "1"), ("sleep", if cfg!(windows) { "10" } else { "30" }), ("shield", "1"), ("blocking", "standard"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
     ("ask_save", "0"), ("folder", ""), ("quit_clear", "0"), ("dock", "bottom"), ("dock_size", "360"), ("dock_width", "480"),
     ("update", "1"), ("pop", "0"), ("clean", "1"), ("signal", "1"), ("local", "1"), ("resolver", "Quad9"),
     ("private_engine", ""), ("private_tor", "0"), ("lock_idle", "5"), ("private_hide", "1"), ("private_clip", "0"), ("private_prints", "1"), ("https", "1"),
     // The extensions.
     ("x_dark", "0"), ("x_copy", "0"), ("x_calm", "0"), ("x_calm_shorts", "1"), ("x_calm_next", "1"), ("x_calm_talk", "1"), ("x_focus_time", "50"),
     ("x_focus_sites", "youtube.com instagram.com tiktok.com facebook.com x.com reddit.com twitch.tv netflix.com"),
+    // New versions of extensions from the Chrome Web Store.
+    ("ext_update", "1"),
     // Offers a strong password when you make an account.
     ("strong", "1"),
     // Older history goes by itself after so many days. 0: never.
@@ -190,6 +195,7 @@ impl Store {
              CREATE INDEX IF NOT EXISTS visits_host ON visits(host);
              CREATE TABLE IF NOT EXISTS bookmarks(url TEXT PRIMARY KEY, title TEXT NOT NULL, added INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS learned(host TEXT PRIMARY KEY, name TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS taught(host TEXT NOT NULL, words TEXT NOT NULL, name TEXT NOT NULL, at INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS blocked(day INTEGER PRIMARY KEY, n INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS downloads(path TEXT PRIMARY KEY, url TEXT NOT NULL, added INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS open_sites(host TEXT PRIMARY KEY);
@@ -200,6 +206,7 @@ impl Store {
              CREATE TABLE IF NOT EXISTS profiles(id INTEGER PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL, route TEXT NOT NULL, key TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS profile_sites(host TEXT PRIMARY KEY, profile INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS fixes(host TEXT PRIMARY KEY, level INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS extensions(id TEXT PRIMARY KEY, version TEXT NOT NULL, live INTEGER NOT NULL, private INTEGER NOT NULL, web INTEGER NOT NULL, added INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
         )?;
         // Which profile a file came through. Fails when it is already there.
@@ -310,13 +317,17 @@ impl Store {
         self.pages("SELECT url,title,added FROM bookmarks ORDER BY added DESC, rowid DESC", [])
     }
 
-    pub fn learn(&self, host: &str, group: &str) -> rusqlite::Result<()> {
-        self.db.execute("INSERT OR REPLACE INTO learned VALUES(?1,?2)", [host, group])?;
-        Ok(())
+    /// A page you moved to a group by hand: its site, and the words it is about. The newest say the most, and very old ones go.
+    pub fn teach(&self, t: &crate::group::Taught) -> rusqlite::Result<()> {
+        let words = t.words.join(" ");
+        self.db.execute("DELETE FROM taught WHERE host=?1 AND words=?2", [&t.host, &words])?;
+        self.db.execute("INSERT INTO taught VALUES(?1,?2,?3,?4)", params![t.host, words, t.name, now()])?;
+        self.db.execute("DELETE FROM taught WHERE rowid NOT IN (SELECT rowid FROM taught ORDER BY at DESC, rowid DESC LIMIT 300)", []).map(|_| ())
     }
-
-    pub fn learned(&self, host: &str) -> Option<String> {
-        self.db.query_row("SELECT name FROM learned WHERE host=?1", [host], |r| r.get(0)).optional().ok().flatten()
+    /// Before 1.3 it was a whole site at a time. Those still count where nothing else says more.
+    pub fn taught(&self) -> rusqlite::Result<Vec<crate::group::Taught>> {
+        self.db.prepare("SELECT host, words, name FROM (SELECT host, words, name, 0 AS old, at, rowid AS n FROM taught UNION ALL SELECT host, '', name, 1, 0, rowid FROM learned) ORDER BY old DESC, at, n")?
+            .query_map([], |r| Ok(crate::group::Taught { host: r.get(0)?, words: r.get::<_, String>(1)?.split_whitespace().map(String::from).collect(), name: r.get(2)? }))?.collect()
     }
 
     pub fn count_blocked(&self, day: i64, n: i64) -> rusqlite::Result<()> {
@@ -472,8 +483,18 @@ impl Store {
         self.db.prepare("SELECT host,level FROM fixes ORDER BY host")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
     }
 
+    /// Extensions from the Chrome Web Store or a folder, the oldest first.
+    pub fn extensions(&self) -> Vec<Kept> {
+        let all = |s: &str| -> rusqlite::Result<Vec<Kept>> { self.db.prepare(s)?.query_map([], |r| Ok(Kept { id: r.get(0)?, version: r.get(1)?, on: r.get(2)?, private: r.get(3)?, web: r.get(4)? }))?.collect() };
+        all("SELECT id,version,live,private,web FROM extensions ORDER BY added, id").unwrap_or_default()
+    }
+    pub fn save_extension(&self, e: &crate::ext::Ext) -> rusqlite::Result<()> {
+        self.db.execute("INSERT INTO extensions VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(id) DO UPDATE SET version=?2, live=?3, private=?4, web=?5", params![e.id, e.dir.file_name().and_then(|n| n.to_str()).unwrap_or("0"), e.on, e.private, e.web, now()]).map(|_| ())
+    }
+    pub fn drop_extension(&self, id: &str) -> rusqlite::Result<()> { self.db.execute("DELETE FROM extensions WHERE id=?1", [id]).map(|_| ()) }
+
     pub fn unlearn(&self) -> rusqlite::Result<()> {
-        self.db.execute("DELETE FROM learned", []).map(|_| ())
+        self.db.execute_batch("DELETE FROM learned; DELETE FROM taught;")
     }
 
     /// Favorites on the home screen: yours once you change them, your most visited sites until then.

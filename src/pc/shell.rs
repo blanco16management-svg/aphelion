@@ -60,6 +60,9 @@ pub struct Shell {
     full: Cell<Option<WINDOWPLACEMENT>>,
     zoomed: Cell<bool>,
     leaving: Cell<bool>,
+    /// An edge of the window is being pulled, and the pages are to follow with the next picture.
+    pulled: Cell<bool>,
+    placing: Cell<bool>,
     caption: RefCell<Vec<(R, Hit)>>,
     pub escapes: Cell<(u8, Option<Instant>)>,
     /// A link was just middle-clicked, so its tab opens behind.
@@ -120,7 +123,7 @@ impl Shell {
         let s = Shell {
             hwnd, bar, stage, edit, find, find_edit, cover, tips, floats: FLOATS.map(|f| Panel::new(f, hwnd)), private,
             env: RefCell::new(private.then(|| super::ways::private(false))), win: OnceCell::new(), text: RefCell::default(), typing: Cell::new(false), quiet: Cell::new(false),
-            field: Cell::new(COLORREF(0xffffffff)), brush: Cell::default(), font: Cell::default(), grips: Default::default(), dragging: Cell::new(None), hot: Cell::new(None), hint: RefCell::default(), full: Cell::new(None), zoomed: Cell::new(false), leaving: Cell::new(false),
+            pulled: Cell::new(false), placing: Cell::new(false), field: Cell::new(COLORREF(0xffffffff)), brush: Cell::default(), font: Cell::default(), grips: Default::default(), dragging: Cell::new(None), hot: Cell::new(None), hint: RefCell::default(), full: Cell::new(None), zoomed: Cell::new(false), leaving: Cell::new(false),
             caption: RefCell::default(), escapes: Cell::new((0, None)), middle: Cell::new(None), keeping: Cell::new(false),
         };
         unsafe {
@@ -492,6 +495,8 @@ impl Shell {
     // ── pages ──
 
     pub fn view(&self, tor: bool, profile: &crate::profile::Profile) -> View { View::make(self, tor, profile, None) }
+    /// The same for a tab that goes to `url`. Pages of an extension need nothing else here.
+    pub fn view_for(&self, _url: &str, tor: bool, profile: &crate::profile::Profile) -> View { self.view(tor, profile) }
     /// Starts over with an empty private data store, through Tor or not.
     pub fn fresh_data(&self, tor: bool) -> Result<(), String> {
         if tor && crate::tor::proxy().is_none() { return Err("Tor couldn’t start.".into()) }
@@ -543,10 +548,10 @@ fn path_of(i: &IShellItem) -> Option<String> {
 // ── floating panels ──
 
 /// Its own small see-through window, so it can lie over the page with soft corners and a shadow.
-struct Panel { hwnd: HWND, owner: HWND, kind: Float, on: Cell<bool>, at: Cell<R>, over: Cell<Option<(f64, f64)>>, held: Cell<Option<(usize, usize)>>, shown: Cell<f64>, last: Cell<Option<Instant>>, picture: RefCell<Option<Canvas>>, hits: RefCell<Vec<Spot>> }
+struct Panel { hwnd: HWND, owner: HWND, kind: Float, on: Cell<bool>, at: Cell<R>, over: Cell<Option<(f64, f64)>>, held: Cell<Option<(usize, usize)>>, shown: Cell<f64>, last: Cell<Option<Instant>>, picture: RefCell<Option<Canvas>>, hits: RefCell<Vec<Spot>>, ticking: Cell<bool> }
 impl Panel {
     fn new(kind: Float, owner: HWND) -> Panel {
-        Panel { hwnd: window(w!("AphelionPanel"), "", WS_POPUP, WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, Some(owner)), owner, kind, on: Cell::new(false), at: Cell::default(), over: Cell::new(None), held: Cell::new(None), shown: Cell::new(0.0), last: Cell::new(None), picture: RefCell::default(), hits: RefCell::default() }
+        Panel { ticking: Cell::new(false), hwnd: window(w!("AphelionPanel"), "", WS_POPUP, WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, Some(owner)), owner, kind, on: Cell::new(false), at: Cell::default(), over: Cell::new(None), held: Cell::new(None), shown: Cell::new(0.0), last: Cell::new(None), picture: RefCell::default(), hits: RefCell::default() }
     }
     fn scale(&self) -> f64 { unsafe { GetDpiForWindow(self.owner) as f64 / 96.0 } }
     fn show(&self, w: &Win, on: bool) {
@@ -559,7 +564,7 @@ impl Panel {
                 self.over.set(None);
                 self.held.set(None);
                 // The find panel is there at once, because its text box can't fade along.
-                if self.kind == Float::Find || !moves() { self.shown.set(on as u8 as f64) } else { self.last.set(Some(Instant::now())); SetTimer(Some(self.hwnd), 1, 10, None); }
+                if self.kind == Float::Find || !moves() { self.shown.set(on as u8 as f64) } else { self.last.set(Some(Instant::now())); }
             }
             if on { self.draw(w) } else if was { self.push() }
             if on && !was && !w.locked.get() { let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE); }
@@ -595,7 +600,8 @@ impl Panel {
             self.last.set(Some(Instant::now()));
         }
         let t = self.shown.get();
-        if t == on as u8 as f64 { self.last.set(None); unsafe { let _ = KillTimer(Some(self.hwnd), 1); } }
+        if t == on as u8 as f64 { self.last.set(None); }
+        else if self.last.get().is_some() && !self.ticking.replace(true) { let h = self.hwnd.0 as isize; super::frame(0.0, move || unsafe { SendMessageW(HWND(h as _), WM_TIMER, Some(WPARAM(1)), Some(LPARAM(0))); }) }
         if t == 0.0 && !on { unsafe { let _ = ShowWindow(self.hwnd, SW_HIDE); } self.picture.take(); return }
         let pic = self.picture.borrow();
         let Some(c) = &*pic else { return };
@@ -671,8 +677,14 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK if max => return DONE,
             WM_NCLBUTTONUP if max => { s.zoom(); return DONE }
             WM_PAINT => { paint(h, |dc| { let (a, b) = client(h); flat(dc, a, b, DARK) }); return DONE }
+            WM_ENTERSIZEMOVE => s.pulled.set(true),
+            WM_EXITSIZEMOVE => { s.pulled.set(false); w.place() }
             WM_SIZE => {
-                if wp.0 as u32 == SIZE_MINIMIZED { for t in w.tabs.borrow().iter() { if let Some(v) = &*t.view.borrow() { v.seen(false) } } } else { s.layout(); w.place() }
+                if wp.0 as u32 == SIZE_MINIMIZED { for t in w.tabs.borrow().iter() { if let Some(v) = &*t.view.borrow() { v.seen(false) } } } else {
+                    s.layout();
+                    // While the edge is being pulled, the pages follow once for every picture on screen.
+                    if !s.pulled.get() { w.place() } else if !s.placing.replace(true) { let me = Rc::downgrade(&w); super::frame(0.0, move || if let Some(w) = me.upgrade() { w.shell.placing.set(false); w.place() }) }
+                }
                 return DONE;
             }
             WM_MOVE => {
@@ -838,7 +850,7 @@ unsafe extern "system" fn panel_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
         let at = || { let k = s.scale(); (point(lp).0 as f64 / k - SHADE, point(lp).1 as f64 / k - SHADE) };
         match m {
             WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
-            WM_TIMER => p.push(),
+            WM_TIMER => { p.ticking.set(false); p.push() }
             // The list under the address goes away as soon as the address loses the keyboard, so it can't wait.
             WM_LBUTTONDOWN if p.kind == Float::Drop => { let (x, y) = at(); p.press(&w, x, y) }
             WM_LBUTTONDOWN => {

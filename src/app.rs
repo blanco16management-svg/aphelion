@@ -5,7 +5,7 @@ use crate::profile::{self, Profile, Route};
 use crate::store::{Store, data_dir, now};
 use crate::ui::{self, Hit, State};
 use crate::win::{HOME, Shut, Tab, WELCOME, Win};
-use crate::{block, kit, pages, vault};
+use crate::{block, ext, kit, pages, vault};
 use serde_json::{Value, json};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -84,10 +84,14 @@ pub fn begin() {
 }
 /// The first windows, and the timers that run as long as Aphelion does.
 pub fn started() {
+    ext::start();
     if windows().is_empty() {
         // After an update the tabs come back, whatever the setting says.
         let again = with(|a| { let s = a.store.borrow(); let y = s.get("resume").is_some_and(|r| r == "1"); if y { s.set("resume", "0").ok(); } y });
-        if new_here() { window(false).new_tab(WELCOME, true); } else if !restore(again || pref("start") == "tabs") { fresh() }
+        if new_here() { crate::update::news(); window(false).new_tab(WELCOME, true); } else {
+            if !restore(again || pref("start") == "tabs") { fresh() }
+            if crate::update::news() { if let Some(w) = windows().into_iter().find(|w| !w.private) { w.page("new") } }
+        }
     }
     // Never leave someone staring at an empty page if a list can't be read.
     plat::later(10.0, ready);
@@ -113,6 +117,8 @@ fn minute() {
         // Focus shows how much is left.
         if kit::left().is_some() { for w in windows() { if w.kit.get() { w.show(crate::win::Float::Kit) } } }
         let m = pref("sleep").parse().unwrap_or(30);
+        // When the computer runs short of memory, tabs sleep sooner.
+        let m = if m > 0 && plat::cramped() { m.min(2) } else { m };
         if m > 0 { for w in windows() { w.sleep_old(m) } }
         minute();
     });
@@ -144,6 +150,7 @@ pub fn count(failed: &str) {
 }
 /// Web pages wait for the block lists, so nothing slips through in the first moment after launch.
 pub fn when_ready(url: &str, f: impl FnOnce() + 'static) {
+    if crate::ext::is_page(url) { return plat::ext::when_there(f) }
     if !url.starts_with("http") || with(|a| a.ready.get()) { return f() }
     with(|a| a.waiting.borrow_mut().push(Box::new(f)));
 }
@@ -216,7 +223,7 @@ pub fn save_soon() {
 pub fn save() {
     with(|a| {
         let wins: Vec<Value> = a.wins.borrow().iter().filter(|w| !w.private).map(|w| {
-            let tabs: Vec<Value> = w.tabs.borrow().iter().map(|t| json!({"u": *t.url.borrow(), "t": *t.title.borrow(), "g": *t.guess.borrow(), "p": t.pinned.get(), "o": t.profile.get()})).collect();
+            let tabs: Vec<Value> = w.tabs.borrow().iter().map(|t| json!({"u": *t.url.borrow(), "t": *t.title.borrow(), "g": *t.group.borrow(), "f": *t.fixed.borrow(), "p": t.pinned.get(), "o": t.profile.get()})).collect();
             json!({"tabs": tabs, "at": w.tabs.borrow().iter().position(|t| t.id == w.active.get())})
         }).collect();
         // Closing the last window keeps its tabs for next time.
@@ -240,7 +247,7 @@ fn restore(all: bool) -> bool {
         if !all { tabs.retain(|t| t["p"] == true) }
         if tabs.is_empty() { continue }
         let win = window(false);
-        let ids: Vec<u32> = tabs.iter().map(|t| { let new = win.restore(t["u"].as_str().unwrap_or(HOME), t["t"].as_str().unwrap_or(""), t["g"].as_str().map(String::from)); new.pinned.set(t["p"] == true); new.profile.set(profile::get(t["o"].as_u64().unwrap_or(0) as u32).id); new.id }).collect();
+        let ids: Vec<u32> = tabs.iter().map(|t| { let new = win.restore(t["u"].as_str().unwrap_or(HOME), t["t"].as_str().unwrap_or(""), t["g"].as_str().map(String::from)); *new.fixed.borrow_mut() = t["f"].as_str().map(String::from); new.pinned.set(t["p"] == true); new.profile.set(profile::get(t["o"].as_u64().unwrap_or(0) as u32).id); new.id }).collect();
         win.regroup();
         any = true;
         if !all { win.new_tab(HOME, true); continue }
@@ -542,7 +549,7 @@ pub fn set_pref(k: &str, v: &str) {
     if !crate::store::PREFS.iter().any(|p| p.0 == k) || v.len() > 1000 { return }
     with(|a| a.store.borrow().set(k, v).ok());
     match k {
-        "groups" => for w in windows() { for t in w.tabs.borrow().clone() { w.guess(&t) } w.regroup() },
+        "groups" => for w in windows() { w.regroup() },
         "notify" | "shield" => scripts_changed(),
         "blocking" => plat::blocking_changed(),
         "keep" => tidy(),
@@ -556,6 +563,8 @@ pub fn set_pref(k: &str, v: &str) {
     for w in windows() { w.shell.restyle(); w.shell.redraw() }
 }
 
+/// The way Everyday goes from now on.
+pub fn everyday_goes(route: Route) { let p = profile::get(0); change_profile(0, &p.name, &p.color, route) }
 fn change_profile(id: u32, name: &str, color: &str, route: Route) {
     let Some(old) = profile::all().into_iter().find(|p| p.id == id) else { return };
     let name: String = name.trim().chars().take(24).collect();
@@ -586,7 +595,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
     let st = |f: &dyn Fn(&Store)| with(|a| f(&a.store.borrow()));
     match a {
         "go" => w.go(&crate::store::resolve(v, &w.engine())),
-        "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads" | "welcome" | "speed") => w.page(v),
+        "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads" | "welcome" | "speed" | "new") => w.page(v),
         "media" => media(w.private, v),
         // A private window changes nothing outside itself.
         "tor" => {
@@ -613,6 +622,13 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
             scripts_changed();
         },
         "reblock" => { st(&|s| drop(s.set_open(v, false))); scripts_changed() }
+        "ext" => if let Ok([what, id]) = serde_json::from_str::<[String; 2]>(v) { match &*what {
+            "on" => ext::turn(&id, true), "off" => ext::turn(&id, false), "private" => ext::let_private(&id, true), "notprivate" => ext::let_private(&id, false),
+            "options" => ext::options(w, &id), "remove" => ext::remove(&id), "store" => drop(w.new_tab(ext::STORE, true)), "look" => ext::look(),
+            "add" => match ext::id_in(&id) { Some(i) => ext::add(w, &i), None => view.run("exts(null,1)", false) },
+            "folder" => if let Some(p) = w.shell.pick_folder() { ext::add_folder(w, &p) },
+            _ => {}
+        } },
         "speed" => crate::meter::asked(v),
         "unflip" => if let Ok([k, h]) = serde_json::from_str::<[String; 2]>(v) { kit::unflip(&k, &h) },
         "unfix" => st(&|s| drop(s.set_fix(v, 0))),
@@ -627,7 +643,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         }
         "dropprofile" => if let Ok(id) = v.parse() { drop_profile(id) },
         "putsite" => if let Ok((h, id)) = serde_json::from_str::<(String, Option<u32>)>(v) { if h.contains('.') && h.len() < 254 { profile::put(&h, id) } },
-        "unlearn" => { st(&|s| drop(s.unlearn())); for w in windows() { for t in w.tabs.borrow().clone() { w.guess(&t) } w.regroup() } }
+        "unlearn" => { st(&|s| drop(s.unlearn())); for w in windows() { for t in w.tabs.borrow().iter() { t.fixed.take(); } w.regroup() } }
         // Only files Aphelion downloaded.
         "reveal" | "openfile" | "undownload" | "redownload" => if let Some(d) = with(|a| a.store.borrow().downloads()).unwrap_or_default().into_iter().find(|d| d.title == v) {
             match a {
@@ -705,7 +721,7 @@ pub const MENUS: &[(&str, &[(&str, &str, u8, i32)])] = &[
     ("History", &[("Back", "[", 0, 20), ("Forward", "]", 0, 21), ("Show History", "y", 0, 22), ("Downloads", "j", 0, 23), ("Delete Data", "\u{8}", 1, 80)]),
     ("Bookmarks", &[("Bookmark This Page", "d", 0, 30), ("Show Bookmarks", "b", 1, 31)]),
     ("Tabs", &[("Search Tabs", "a", 1, 42), ("Pin Tab", "", 0, 43), ("Mute Tab", "m", 1, 19), ("Next Tab", "]", 1, 40), ("Previous Tab", "[", 1, 41), ("Tab 1", "1", 0, 51), ("Tab 2", "2", 0, 52), ("Tab 3", "3", 0, 53), ("Tab 4", "4", 0, 54), ("Tab 5", "5", 0, 55), ("Tab 6", "6", 0, 56), ("Tab 7", "7", 0, 57), ("Tab 8", "8", 0, 58), ("Last Tab", "9", 0, 59)]),
-    ("Extensions", &[("Show Extensions", "e", 1, 28), ("Dark", "d", 1, 90), ("Faster Video", ".", 1, 91), ("Slower Video", ",", 1, 92), ("Normal Video Speed", "", 0, 93), ("Read Aloud", "u", 1, 94), ("Write Like a Human", "", 0, 95)]),
+    ("Extensions", &[("Show Extensions", "e", 1, 28), ("Dark", "d", 1, 90), ("Faster Video", ".", 1, 91), ("Slower Video", ",", 1, 92), ("Normal Video Speed", "", 0, 93), ("Read Aloud", "u", 1, 94), ("Write Like a Human", "", 0, 95), ("Get Extensions…", "", 0, 96)]),
     ("Developer", &[("Developer Tools", "i", 2, 70), ("Console", "j", 2, 71), ("Pick an Element", "c", 2, 72), ("Network", "k", 2, 73)]),
 ];
 
@@ -789,6 +805,7 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
         93 => w.speed(None, true),
         94 => w.read_aloud(),
         95 => w.write(),
+        96 => { w.new_tab(ext::STORE, true); }
         _ => {}
     }
 }

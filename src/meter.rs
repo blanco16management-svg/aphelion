@@ -13,7 +13,13 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 pub const PAGE: &str = "aphelion://speed";
-const SERVER: &str = "speed.cloudflare.com";
+/// Who sends and takes the test files. Apple's servers are the ones a Mac measures with itself (`networkQuality`); they are
+/// close by almost everywhere and send without an end. Cloudflare's stop answering after a few tests in a row.
+struct Server { host: &'static str, down: &'static str, up: &'static str, send: usize }
+const SERVERS: [Server; 2] = [
+    Server { host: "mensura.cdn-apple.com", down: "/api/v1/gm/large", up: "/api/v1/gm/slurp", send: 200_000_000 },
+    Server { host: "speed.cloudflare.com", down: "/__down?bytes=25000000", up: "/__up", send: 10_000_000 },
+];
 /// How many tests are remembered.
 const KEPT: usize = 60;
 const SILENT: &str = "The test server isn’t answering. Check that you are connected.";
@@ -23,7 +29,7 @@ const REFUSED: &str = "The test server needs a short break. Try again in a few m
 
 /// Speeds in megabits per second, the delay in milliseconds.
 #[derive(Default)]
-struct State { round: u32, phase: &'static str, now: f64, delay: f64, down: f64, up: f64, why: &'static str }
+struct State { round: u32, phase: &'static str, now: f64, delay: f64, down: f64, up: f64, why: &'static str, first: usize }
 thread_local!(static STATE: RefCell<State> = RefCell::new(State { phase: "ready", ..Default::default() }));
 fn change<T>(f: impl FnOnce(&mut State) -> T) -> T { STATE.with(|s| f(&mut s.borrow_mut())) }
 
@@ -33,10 +39,11 @@ fn keep(l: &[[f64; 4]]) { with(|a| a.store.borrow().set("speeds", &json!(l).to_s
 pub fn look() -> Value {
     let mut v = change(|s| json!({"phase": s.phase, "now": s.now, "delay": s.delay, "down": s.down, "up": s.up, "why": s.why, "words": if s.phase == "done" { words(s.down, s.up, s.delay) } else { "" }}));
     if !matches!(v["phase"].as_str(), Some("delay" | "down" | "up")) { v["past"] = json!(past()) }
+    v["tune"] = crate::faster::look();
     v
 }
 /// Tells every open speed test. False when there is none any more.
-fn tell() -> bool {
+pub fn tell() -> bool {
     let js = format!("window.meter?.({})", look());
     let pages: Vec<View> = app::windows().iter().filter(|w| !w.private).flat_map(|w| w.tabs.borrow().iter().filter(|t| t.url.borrow().starts_with(PAGE)).filter_map(|t| t.view.borrow().clone()).collect::<Vec<_>>()).collect();
     for v in &pages { v.run(&js, false) }
@@ -45,38 +52,63 @@ fn tell() -> bool {
 /// From the page.
 pub fn asked(what: &str) {
     match what {
-        "start" => return start(),
-        "stop" => change(|s| { s.round += 1; s.phase = "ready"; s.now = 0.0 }),
+        "start" => { crate::faster::clear(); return start() }
+        "optimize" => return optimize(),
+        w if w.starts_with("press ") => return crate::faster::pressed(&w[6..]),
+        "stop" => { crate::faster::clear(); change(|s| { s.round += 1; s.phase = "ready"; s.now = 0.0 }) }
         "clear" => keep(&[]),
         when => if let Ok(t) = when.parse::<f64>() { let mut l = past(); l.retain(|p| p[0] != t); keep(&l) },
     }
     tell();
 }
+/// Repairs what can be repaired, and measures again.
+fn optimize() {
+    let Some(was) = change(|s| (s.phase == "done").then(|| { s.phase = "tune"; [s.down, s.up, s.delay] })) else { return };
+    crate::faster::start(was, |go| if go && tell() { start() });
+    tell();
+}
 fn start() {
     let round = change(|s| { *s = State { round: s.round + 1, phase: "delay", ..Default::default() }; s.round });
     tell();
-    beside(delays, move |d| if change(|s| s.round) == round { match middle(d) { Some(d) => { change(|s| s.delay = d); measure(round, false) } None => fail(SILENT) } });
+    beside(delays, move |d| if change(|s| s.round) == round { match d { Some((first, d)) => { change(|s| { s.delay = d; s.first = first }); measure(round, false) } None => fail(SILENT) } });
 }
 fn fail(why: &'static str) { change(|s| { s.phase = "failed"; s.now = 0.0; s.why = why }); tell(); }
 
 fn measure(round: u32, up: bool) {
     let tally = Arc::new(Tally::default());
-    for _ in 0..LANES { let t = tally.clone(); std::thread::spawn(move || lane(&t, up)); }
-    change(|s| { s.phase = if up { "up" } else { "down" }; s.now = 0.0 });
+    let first = change(|s| { s.phase = if up { "up" } else { "down" }; s.now = 0.0; s.first });
+    let crew = Crew { tally, first, up, size: 0, best: 0.0 };
     tell();
-    tick(round, up, tally, Instant::now(), vec![(0.0, 0)]);
+    tick(round, crew, Instant::now(), vec![(0.0, 0)]);
+}
+/// The connections at work. There are more of them for as long as more make it faster: few are enough for a slow line, and a fast one isn't filled by few.
+struct Crew { tally: Arc<Tally>, first: usize, up: bool, size: usize, best: f64 }
+impl Crew {
+    fn grow(&mut self, t: f64, now: f64) {
+        let more = if self.size == 0 { 4 } else if t > 0.4 * (self.size / 4) as f64 && t < 3.0 && self.size < MOST && now > self.best * 1.12 { 4 } else { 0 };
+        if more > 0 { self.best = now }
+        for _ in 0..more {
+            // Every fourth goes to the other server, in case the first one is the slow part.
+            let to = (self.first + (self.size % 4 == 3) as usize) % SERVERS.len();
+            let (t, up) = (self.tally.clone(), self.up);
+            std::thread::spawn(move || lane(&t, up, to));
+            self.size += 1;
+        }
+    }
 }
 /// Ten times a second: how fast it goes, and whether that is enough to know.
-fn tick(round: u32, up: bool, tally: Arc<Tally>, began: Instant, mut marks: Vec<Mark>) {
+fn tick(round: u32, mut crew: Crew, began: Instant, mut marks: Vec<Mark>) {
+    crew.grow(began.elapsed().as_secs_f64(), rate(&marks, Some((began.elapsed().as_secs_f64() - 0.5).max(0.0))));
     later(0.1, move || {
+        let (tally, up) = (crew.tally.clone(), crew.up);
         let (t, n) = (began.elapsed().as_secs_f64(), tally.bytes.load(Relaxed));
         marks.push((t, n));
         change(|s| if s.round == round { s.now = rate(&marks, Some((t - 1.0).max(0.0))) });
         // Stopped, started again, or the page was closed: nothing more is used.
         if change(|s| s.round) != round || !tell() { tally.closed.store(true, Relaxed); return change(|s| if s.round == round { s.round += 1; s.phase = "ready"; s.now = 0.0 }) }
         let (refused, broken) = (tally.refused.load(Relaxed) >= PATIENCE, tally.broken.load(Relaxed) >= PATIENCE);
-        let enough = t >= 8.0 || n >= if up { 120_000_000 } else { 250_000_000 } && t >= 1.0 || steady(&marks) || refused && n > 2_000_000 && t > 1.0;
-        if !enough && !refused && !(n == 0 && broken) { return tick(round, up, tally, began, marks) }
+        let enough = t >= 8.0 || n >= if up { 300_000_000 } else { 600_000_000 } && t >= 2.5 || steady(&marks) || refused && n > 2_000_000 && t > 1.0;
+        if !enough && !refused && !(n == 0 && broken) { return tick(round, crew, began, marks) }
         tally.closed.store(true, Relaxed);
         if n == 0 || !enough { return fail(if refused { REFUSED } else { SILENT }) }
         let v = rate(&marks, None);
@@ -119,7 +151,7 @@ fn steady(m: &[Mark]) -> bool {
 }
 fn middle(mut v: Vec<f64>) -> Option<f64> { v.sort_by(f64::total_cmp); v.get(v.len() / 2).copied() }
 
-const LANES: usize = 5;
+const MOST: usize = 16;
 /// So many refusals or broken connections, all lanes together, and it gives up.
 const PATIENCE: u32 = 8;
 /// What has come through on all lanes together.
@@ -137,17 +169,17 @@ impl Read for Load {
         Ok(n)
     }
 }
-/// One of several connections at the same time. When a file is through, it takes the next one.
-fn lane(t: &Arc<Tally>, up: bool) {
+/// One of several connections at the same time. When a file is through, it takes the next one, and when a server doesn't want to, it asks the other.
+fn lane(t: &Arc<Tally>, up: bool, mut to: usize) {
     let wait = |s| Some(Duration::from_secs(s));
     // Otherwise the name and version of the library would go along.
-    let web: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).user_agent("Mozilla/5.0").timeout_connect(wait(5)).timeout_recv_response(wait(8)).timeout_per_read(wait(8)).timeout_per_write(wait(8)).build().into();
-    let mut size = 10_000_000;
-    let mut room = vec![0; 1 << 16];
+    let web: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).user_agent("Mozilla/5.0").timeout_connect(wait(5)).timeout_recv_response(wait(12)).timeout_per_read(wait(8)).timeout_per_write(wait(8)).build().into();
+    let mut room = vec![0; 1 << 17];
     while !t.closed.load(Relaxed) {
+        let s = &SERVERS[to];
         let answer = if up {
-            web.post(format!("https://{SERVER}/__up")).header("Accept-Language", "en").header("Content-Type", "application/octet-stream").header("Content-Length", "10000000").send(ureq::SendBody::from_owned_reader(Load { left: 10_000_000, tally: t.clone() }))
-        } else { web.get(format!("https://{SERVER}/__down?bytes={size}")).header("Accept-Language", "en").call() };
+            web.post(format!("https://{}{}", s.host, s.up)).header("Accept-Language", "en").header("Content-Type", "application/octet-stream").header("Content-Length", s.send.to_string()).send(ureq::SendBody::from_owned_reader(Load { left: s.send, tally: t.clone() }))
+        } else { web.get(format!("https://{}{}", s.host, s.down)).header("Accept-Language", "en").header("Accept-Encoding", "identity").call() };
         let fault = match answer {
             Ok(r) if r.status() == 200 => {
                 let mut body = r.into_body().into_reader();
@@ -159,11 +191,10 @@ fn lane(t: &Arc<Tally>, up: bool) {
             Ok(_) => Some(&t.refused),
             Err(_) => Some(&t.broken),
         };
-        // The server says no to very large files.
-        size = 25_000_000;
         if let Some(n) = fault {
             if t.closed.load(Relaxed) || n.fetch_add(1, Relaxed) + 1 >= PATIENCE { return }
-            std::thread::sleep(Duration::from_millis(400));
+            to = (to + 1) % SERVERS.len();
+            std::thread::sleep(Duration::from_millis(150));
         }
     }
 }
@@ -173,12 +204,20 @@ fn hello(at: &std::net::SocketAddr, within: u64) -> Option<f64> {
     let t = Instant::now();
     TcpStream::connect_timeout(at, Duration::from_secs(within)).ok().map(|_| t.elapsed().as_secs_f64() * 1000.0)
 }
-/// One after another, so they don't slow each other down.
-fn delays() -> Vec<f64> {
-    let Some(at) = find(SERVER, 443, 6) else { return vec![] };
-    // The way that works: some computers have a new kind of address that leads nowhere.
-    let Some(at) = at.into_iter().find(|a| hello(a, 2).is_some()) else { return vec![] };
-    (0..7).filter_map(|_| hello(&at, 2)).collect()
+/// Which server answers fastest, and how fast. The two are asked at once, and each several times after another.
+fn delays() -> Option<(usize, f64)> {
+    let ask = |host| {
+        let at = find(host, 443, 6)?;
+        // The way that works: some computers have a new kind of address that leads nowhere.
+        let at = at.into_iter().find(|a| hello(a, 2).is_some())?;
+        middle((0..7).filter_map(|_| hello(&at, 2)).collect())
+    };
+    let all: Vec<_> = SERVERS.iter().map(|s| std::thread::spawn(move || ask(s.host))).collect();
+    let all: Vec<Option<f64>> = all.into_iter().map(|t| t.join().ok().flatten()).collect();
+    let fast = all.iter().flatten().copied().min_by(f64::total_cmp)?;
+    // The first one sends without an end, so it is used unless it is much further away.
+    let to = if all[0].is_some_and(|d| d < fast * 2.0 + 25.0) { 0 } else { 1 };
+    Some((to, fast))
 }
 /// The addresses of a name. Looking them up can hang for a very long time, so this one doesn't wait for that.
 fn find(host: &'static str, port: u16, within: u64) -> Option<Vec<std::net::SocketAddr>> {

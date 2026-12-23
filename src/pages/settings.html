@@ -8,11 +8,13 @@ nav label{display:flex;align-items:center}nav input{flex:1;min-width:0;height:28
 main{width:min(620px,100% - 72px);margin-left:max(36px,50vw - 530px);padding:52px 0 120px}section{display:none}section.on{display:block}body:not(.finding) section.on{animation:show .18s cubic-bezier(.2,.7,.2,1)}@keyframes show{from{opacity:0;transform:translateY(4px)}}section>p{font-size:15px;line-height:1.5;color:var(--dim);margin-top:4px}.finding section>p{display:none}.finding nav button.on{background:none;color:var(--dim)}.finding section.on~section.on{margin-top:56px}
 .set{display:flex;align-items:center;gap:32px;min-height:40px;padding:8px 0}.set select{height:24px}.two{display:flex;align-items:center;gap:14px}.set>div:first-child{flex:1;min-width:0}.set b{display:block;font-weight:400;overflow-wrap:anywhere}.set span{display:block;color:var(--dim);max-width:440px;overflow-wrap:anywhere;text-wrap:pretty}.none1{padding:9px 0;color:var(--dim)}.set button:disabled{padding:0}
 /* A button without a shape ends where its words end, in line with the ones above it. */.set .quiet,.site .quiet{margin-right:-13px}
+.come{margin:12px 0 5px;max-width:440px}
 .keys .set{padding:4px 0;min-height:28px}.keys b{font-weight:400;color:var(--mid)}kbd{font:inherit;color:var(--dim);letter-spacing:.04em}
 .scenes{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:9px 0 14px}
 .colors{display:flex;gap:10px}.colors button{width:16px;height:16px;padding:0;border-radius:50%;background:var(--c)}.colors .on{box-shadow:0 0 0 2px var(--bg),0 0 0 3.500px var(--c)}
 .who{display:flex;align-items:center;gap:32px;min-height:44px;margin-top:4px}.who>div{flex:1;min-width:0}.who b:after{content:"";display:inline-block;width:8px;height:8px;margin-left:8px;border-radius:50%;background:var(--c)}.who b{font-weight:510;display:block;overflow-wrap:anywhere}.who span{color:var(--dim)}
 .edit{padding:0 0 28px;animation:show .18s cubic-bezier(.2,.7,.2,1)}.edit .set span{max-width:380px}.edit input{width:200px}.edit h4{font-size:13px;font-weight:400;padding-top:9px}.edit h4+p{color:var(--dim)}.site{display:flex;align-items:center;height:32px;color:var(--mid)}.site b{flex:1;min-width:0;font-weight:400;overflow:hidden;text-overflow:ellipsis}.edit form{margin:8px 0}
+.ext .who{gap:14px;min-height:52px}.ext .who .two{flex:none}.ext img,.ext i{width:24px;height:24px;border-radius:6px;flex:none;object-fit:contain}.ext i{display:grid;place-items:center;background:var(--card2);font-style:normal;font-size:13px}.ext .who b:after{display:none}.ext .who b{font-weight:400}.ext .who span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ext .edit{padding-left:38px}.get{padding:14px 0 10px}form.two{gap:8px;padding:4px 0}form.two input{flex:1}.bad{color:var(--dim)}.bad:empty{display:none}
 .mark svg{display:block;width:44px;height:44px;margin:0 0 24px -3px}
 @media(max-width:820px){body{grid-template-columns:52px minmax(0,1fr)}nav{padding:20px 8px}nav h4{font-size:0;padding:7px 0}nav label,nav button span{display:none}nav button{justify-content:center;padding:0}main{width:min(620px,100% - 44px);margin-left:max(20px,50vw - 362px);padding:40px 0 80px}}
 @media(max-width:560px){.scenes{grid-template-columns:repeat(2,1fr)}.set{gap:16px}}
@@ -82,9 +84,22 @@ const say=row(D.update.is==='store'?'New versions':'Check for updates',' ',btn('
 const ago=t=>{if(!t)return'Not checked yet.';const m=Math.round((Date.now()/1000-t)/60);return'Last checked '+(m<2?'just now':m<60?m+' minutes ago':m<1440?Math.round(m/60)+' hours ago':Math.round(m/1440)+' days ago')+'.'};
 window.update=u=>{const s=say.querySelector('span');act.disabled=u.is==='checking'||u.is==='loading';act.className=u.is==='ready'||u.is==='told'?'primary':'';
 if(u.is==='store'){s.textContent='The Microsoft Store installs new versions.';act.textContent='Open the Store';act.onclick=()=>send('update','store');return}
-s.textContent={checking:'Checking…',loading:'Downloading version '+u.version+'…',ready:'Version '+u.version+' is ready. Restart Aphelion to install it.',told:'Version '+u.version+' is available. '+(u.why||''),failed:(u.why||"The update didn’t work.")+' '+ago(u.at),fresh:'Aphelion is up to date. '+ago(u.at)}[u.is]||ago(u.at);
+let bar=say.querySelector('.come');if(u.is==='loading'){if(!bar){bar=el('div','come');bar.append(el('i'));say.firstChild.append(bar)}bar.style.setProperty('--at',u.part*100+'%')}else bar?.remove();
+s.textContent={checking:'Checking…',loading:u.part<1?'Downloading version '+u.version+', '+Math.round(u.part*100)+' %':'Checking the download…',ready:'Version '+u.version+' is ready. Restart Aphelion to install it.',told:'Version '+u.version+' is available. '+(u.why||''),failed:(u.why||"The update didn’t work.")+' '+ago(u.at),fresh:'Aphelion is up to date. '+ago(u.at)}[u.is]||ago(u.at);
 act.textContent=u.is==='ready'?'Restart now':u.is==='told'?'Download':'Check now';act.onclick=()=>u.is==='told'?location.href=D.home+'/releases/latest':send('update',u.is==='ready'?'restart':'check')};
 update(D.update);
+// ── extensions from elsewhere ──
+const yours=part('Added by you',D.extable||'Anyone can put an extension in the store, so only add the ones you trust. They stay out of pages that go through Tor.',el('div'),el('div'));
+{const [all,add]=yours.lastChild.children;let list=D.exts,open='';const say=(...a)=>send('ext',JSON.stringify([a[0],a[1]||'']));
+const flip=(on,t,f)=>{const b=el('button','sw');b.setAttribute('role','switch');b.setAttribute('aria-label',t);b.setAttribute('aria-checked',on);b.onclick=()=>{on=!on;b.setAttribute('aria-checked',on);f(on)};return b};
+const one=e=>{const box=el('div','ext'),r=el('div','who'),t=el('div'),two=el('div','two'),pic=el(e.icon?'img':'i','',e.icon?null:e.name[0].toUpperCase());if(e.icon){pic.src=e.icon;pic.alt=''}t.append(el('b','',e.name),el('span','',e.about||e.can[0]||'Version '+e.version));
+const more=btn(open===e.id?'Done':'Edit',()=>{open=open===e.id?'':e.id;draw()});more.setAttribute('aria-label','Edit '+e.name);two.append(more,flip(e.on,e.name,on=>say(on?'on':'off',e.id)));r.append(pic,t,two);box.append(r);box.find=(e.name+' '+e.about+' extension').toLowerCase();if(open!==e.id)return box;
+const d=el('div','edit');d.append(row('What it can do',e.can.length?e.can.join('. ')+'.':'It can’t see your pages.'));if(e.options&&e.on)d.append(row('Its own settings','',btn('Open',()=>say('options',e.id))));if(D.extprivate)d.append(row('Use in private windows','It could remember what you do there.',flip(e.private,'Use in private windows',on=>say(on?'private':'notprivate',e.id))));
+d.append(row('Remove','Version '+e.version+(e.web?', from the Chrome Web Store.':', from a folder.')+' What it saved goes as well.',sure('Remove','Remove it?',()=>say('remove',e.id),'Removed')));box.append(d);return box};
+const draw=()=>all.replaceChildren(...list.length?list.map(one):[el('div','none1','None yet.')]);draw();
+if(!D.extable){const f=el('form'),i=el('input'),go=btn('Add',()=>{}),bad=el('p','bad');i.placeholder='Paste a link from the store';i.setAttribute('aria-label','Link to an extension');i.autocapitalize='off';i.spellcheck=false;f.className='two';f.append(i,go);f.onsubmit=x=>{x.preventDefault();bad.textContent='';if(i.value.trim())say('add',i.value)};
+const from=el('div','two get');from.append(btn('Open the Chrome Web Store',()=>say('store'),'primary'),btn('Add from a folder',()=>say('folder')));add.append(from,f,bad,sw('ext_update','Update them by themselves','Once a day Aphelion asks the store for new versions of the ones you have. If a new version wants more, you are asked first.'));
+window.exts=(l,wrong)=>{if(wrong){bad.textContent='That is not a link to an extension in the store.';return}if(l.length>list.length)i.value='';bad.textContent='';list=l;draw()}}else window.exts=()=>{}}
 const link=(t,u)=>{const a=el('a','btn',t);a.href=u;return a};
 const S=[
 ['general','General','{{icon:gear 16}}','',[
@@ -100,10 +115,11 @@ const S=[
 ['look','Appearance','{{icon:look 16}}','',[
  part('Color','',row('Accent color','Used for switches and selected items.',colors),sw('tint','Tint the top bar','The bar takes a little color from the page you are on.'))]],
 ['tabs','Tabs','{{icon:tabs 16}}','',[
- part('Tab groups','',sw('groups','Group tabs automatically','Puts similar tabs together, such as music or school. This happens on your computer.'),row('Remembered sites','When you move a tab to a group, Aphelion remembers the site.',sure('Reset','Reset groups?',()=>send('unlearn'),'Reset done'))),
- part('Memory','',pick('sleep','Put unused tabs to sleep','Saves memory. A tab loads again when you click it.',[['15','After 15 minutes'],['30','After 30 minutes'],['120','After 2 hours'],['0','Never']]))]],
+ part('Tab groups','',sw('groups','Group tabs automatically','Puts tabs about the same thing together, whatever site they are on. This happens on your computer.'),row('What you showed it','When you move a tab to a group, similar pages go there next time.',sure('Reset','Reset groups?',()=>send('unlearn'),'Reset done'))),
+ part('Memory','',pick('sleep','Put unused tabs to sleep','Saves memory. A tab loads again when you click it.',[['10','After 10 minutes'],['15','After 15 minutes'],['30','After 30 minutes'],['120','After 2 hours'],['0','Never']]))]],
 ...D.more?[['profiles','Profiles','{{icon:people 16}}','Each profile has its own logins and its own connection. Use one to keep your bank or your work apart from everything else, in the same window.',[people,more]]]:[],
-['kit','Extensions','{{icon:kit 16}}','Aphelion makes these itself. They work on your computer and send nothing to anyone. The button for them is in the top bar.',[
+['kit','Extensions','{{icon:kit 16}}','The ones below are from the Chrome Web Store or a folder. Aphelion’s own come after them. You open both with the extensions button in the top bar.',[
+ yours,
  part('Dark','',sw('x_dark','Dark on all sites','Turns white sites dark. Sites that are dark already stay as they are.')),
  list('Sites where Dark is off','',excepted(0),'No sites.'),
  part('Calm YouTube','',sw('x_calm','Calm YouTube','Hides what you choose below.'),sw('x_calm_shorts','Shorts'),sw('x_calm_next','Suggested videos','On the start page, next to a video and at the end of it.'),sw('x_calm_talk','Comments')),
@@ -132,7 +148,7 @@ const S=[
 ['dev','Developer','{{icon:code 16}}','',[
  part('Developer tools','Look at the code, network, storage and speed of a page.',row('Open developer tools','',el('kbd','',[...sym[2],'I'].join(D.mac?'':' + '))),pick('dock','Position','',[['bottom','Below the page'],['right','Next to the page']]))]],
 ['about','About','{{icon:info 16}}','Version '+D.version+(D.mac?' for Mac':' for Windows'),[
- part('Updates','',say,...D.update.is==='store'?[]:[sw('update','Update automatically','Checks GitHub once a day and installs new versions when you restart.')]),
+ part('Updates','',say,...D.update.is==='store'?[]:[sw('update','Update automatically','Checks GitHub once a day and installs new versions when you restart.')],row('What’s new','What the last large update brought.',btn('Show',()=>send('open','new')))),
  part('Introduction','',row('Show the introduction again','The steps from the first time you opened Aphelion.',btn('Show',()=>send('open','welcome')))),
  part('Open source','',row('Source code','Aphelion is free and open source (GPL-3.0).',link('GitHub',D.home)),row('Block lists','From EasyList and uBlock Origin.',link('EasyList','https://easylist.to')),row('Tor','Private windows can use the Tor network, through Arti.',link('Tor Project','https://www.torproject.org')))]]
 ];
@@ -143,5 +159,6 @@ function go(id){const at=id==='delete'&&$(id);if(at)id='privacy';if(!S.some(s=>s
 // Searching shows matching rows from every section at once.
 $('q').oninput=()=>{const f=$('q').value.trim().toLowerCase();document.body.classList.toggle('finding',!!f);if(!f){for(const e of document.querySelectorAll('main [hidden]'))e.hidden=false;return go(location.hash.slice(1))}
 for(const s of document.querySelectorAll('section')){let any=false;for(const c of s.querySelectorAll('.part')){let hit=false;for(const r of c.querySelectorAll('.set,.one')){const y=(r.find||'').includes(f);r.hidden=!y;hit||=y}for(const e of c.querySelectorAll('.scenes,.none1'))e.hidden=true;c.hidden=!hit;any||=hit}s.classList.toggle('on',any)}};
+addEventListener('hashchange',()=>go(location.hash.slice(1)));
 go(location.hash.slice(1));
 </script>

@@ -1,0 +1,12 @@
+{
+  // Chrome allows comments here.
+  "manifest_version": 3, "name": "__MSG_name__", "version": "1.0", "default_locale": "en", "description": "__MSG_about__",
+  "icons": {"16": "icon.png", "48": "icon.png"},
+  "action": {"default_popup": "popup.html", "default_title": "Hello"},
+  "options_ui": {"page": "options.html", "open_in_tab": true},
+  "background": {"service_worker": "back.js"},
+  "permissions": ["storage", "tabs", "scripting", "contextMenus"], "host_permissions": ["<all_urls>"],
+  "content_scripts": [{"matches": ["<all_urls>"], "js": ["page.js"], "run_at": "document_start"}],
+  "commands": {"hello": {"suggested_key": {"default": "Alt+Shift+H"}, "description": "Say hello"}},
+  "update_url": "https://clients2.google.com/service/update2/crx"
+}

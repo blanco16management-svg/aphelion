@@ -1,0 +1,31 @@
+size 1200 860
+wait 2
+new http://127.0.0.1:8931/white
+ext add %ID%
+wait 1.5
+answer 0
+wait 1
+answer 0
+new aphelion://settings#kit
+wait 1
+shot ext-settings.png
+js document.querySelector('.ext button').click()
+wait 1
+shot ext-edit.png
+ext look
+wait 3
+ext list
+ext off %ID%
+wait 1
+new http://127.0.0.1:8931/white
+wait 2
+js String(document.documentElement.dataset.hello)
+ext on %ID%
+wait 1
+go http://127.0.0.1:8931/dark
+wait 2
+js document.documentElement.dataset.count
+ext remove %ID%
+wait 2
+ext list
+quit

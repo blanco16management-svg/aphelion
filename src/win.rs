@@ -6,7 +6,8 @@ use crate::store::{host_of, now, resolve, site_name};
 use crate::ui::{self, BAR, Hit, PICK, R, ROW1, Spot, r};
 use crate::net::{self, vpn::Link};
 use crate::profile::Route;
-use crate::{group, kit, pages, profile, vault};
+use crate::ext::What;
+use crate::{ext, group, kit, pages, profile, vault};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -32,10 +33,13 @@ pub struct Tab {
     pub view: RefCell<Option<View>>,
     pub url: RefCell<String>,
     pub title: RefCell<String>,
-    /// What the grouping suggests, before the "needs two tabs" rule.
-    pub guess: RefCell<Option<String>>,
+    /// What the page says it is about, for sorting. Never saved.
+    pub about: RefCell<String>,
+    /// The group you put it in yourself. Empty: in none.
+    pub fixed: RefCell<Option<String>>,
     pub group: RefCell<Option<String>>,
-    pub opener: Option<String>,
+    /// The tab it was opened from.
+    pub from: u32,
     pub used: Cell<i64>,
     pub saved: RefCell<Option<plat::Saved>>,
     pub asleep: Cell<bool>,
@@ -101,7 +105,7 @@ impl Tab {
 
 const TYPE: &str = "Search or type a site";
 /// Aphelion's own pages that a private window doesn't have.
-const PAGES: [&str; 5] = ["downloads", "history", "bookmarks", "settings", "speed"];
+const PAGES: [&str; 6] = ["downloads", "history", "bookmarks", "settings", "speed", "new"];
 const FIND_TAB: &str = "Search tabs";
 /// How it is going with Tor, in words. `on`: also when all is well.
 fn tor_says(on: bool) -> Option<&'static str> {
@@ -115,6 +119,8 @@ pub struct Ask {
     pub acts: Vec<(&'static str, Act)>,
     pub tab: Option<u32>,
     pub skip: Option<Box<dyn FnOnce()>>,
+    /// How far something is, 0 to 1, drawn between the words and the buttons.
+    pub bar: Option<Rc<Cell<f64>>>,
 }
 pub type Act = Box<dyn FnOnce(&Rc<Win>)>;
 impl Drop for Ask {
@@ -177,6 +183,8 @@ pub struct Win {
     pub motion: ui::Motion,
     ticking: Cell<bool>,
     drag: Cell<Option<Drag>>,
+    /// What the tabs were like when they were last sorted.
+    sorted: Cell<u64>,
     /// Where the pages lie, and which one has the ring. `back` is what was last painted behind them.
     pub cards: RefCell<Vec<(R, bool)>>,
     back: Cell<Option<ui::Backdrop>>,
@@ -223,7 +231,7 @@ impl Win {
     pub fn new(shell: Shell, private: bool) -> Rc<Win> {
         Rc::new_cyclic(|me| Win {
             me: me.clone(), shell, private, tor: Cell::new(false), tabs: RefCell::default(), active: Cell::new(0), split: Cell::new(None), right: Cell::new(false), ratio: Cell::new(0.5),
-            closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
+            sorted: Cell::new(0), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
             asks: RefCell::default(), player: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), open: RefCell::default(), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
         })
     }
@@ -241,7 +249,7 @@ impl Win {
         let cur = self.current();
         let tab = Rc::new(Tab {
             id: app::next_id(), view: RefCell::default(), url: RefCell::new(url.into()), title: RefCell::new(title.into()),
-            guess: RefCell::default(), group: RefCell::default(), opener: cur.as_ref().filter(|_| near).and_then(|t| t.group.borrow().clone()),
+            about: RefCell::default(), fixed: RefCell::default(), group: RefCell::default(), from: cur.as_ref().filter(|t| near && t.web()).map_or(0, |t| t.id),
             used: Cell::new(now()), saved: RefCell::default(), asleep: Cell::new(false), tint: Cell::new(None), icon: RefCell::default(), loading: Cell::new(false), progress: Cell::new(0.0), login: RefCell::default(),
             noise: Cell::new(false), muted: Cell::new(false), media: RefCell::default(), art: RefCell::default(), heard: Cell::new(0), pinned: Cell::new(false), reader: Cell::new(None), video: Cell::new(false), empty: Cell::new(true), failed: Cell::new(false), plain: RefCell::default(), bare: Cell::new(false), dots: RefCell::default(), at: Cell::default(), fixing: Cell::new(false), made: RefCell::default(), tuned: Default::default(), profile: Cell::new(0), report: RefCell::default(), dev: RefCell::default(), device: Cell::new(None),
         });
@@ -267,7 +275,7 @@ impl Win {
     pub fn restore(&self, url: &str, title: &str, group: Option<String>) -> Rc<Tab> {
         let tab = self.insert(url, title, false);
         tab.asleep.set(true);
-        *tab.guess.borrow_mut() = group;
+        *tab.group.borrow_mut() = group;
         self.known_icon(&tab);
         tab
     }
@@ -304,7 +312,8 @@ impl Win {
         if tab.view.borrow().is_some() {
             return;
         }
-        let v = self.shell.view(self.tor.get(), &profile::get(tab.profile.get()));
+        let at = tab.url.borrow().clone();
+        let v = self.shell.view_for(&at, self.tor.get(), &profile::get(tab.profile.get()));
         *tab.view.borrow_mut() = Some(v.clone());
         if tab.muted.get() { v.set_muted(true) }
         if tab.web() {
@@ -320,7 +329,7 @@ impl Win {
         }
         // The engine reports the new address while these run, so nothing may stay borrowed.
         let (saved, url) = (tab.saved.take(), tab.url.borrow().clone());
-        app::when_ready(&url.clone(), move || match saved {
+        app::when_ready(&url.clone(), move || match saved.filter(|_| !ext::is_page(&url)) {
             Some(s) => v.restore(s, &url),
             None => v.load(&url),
         });
@@ -428,7 +437,7 @@ impl Win {
             if !typed { w.close_tab(id); return then(&w) }
             w.end_picks();
             w.select(id);
-            w.asks.borrow_mut().insert(0, Ask { title: ASK.into(), sub: "What you typed there may not be saved.".into(), acts: vec![("Close", Box::new(move |w| w.close_tab(id))), ("Keep", Box::new(|_| {}))], tab: Some(id), skip: None });
+            w.asks.borrow_mut().insert(0, Ask { bar: None, title: ASK.into(), sub: "What you typed there may not be saved.".into(), acts: vec![("Close", Box::new(move |w| w.close_tab(id))), ("Keep", Box::new(|_| {}))], tab: Some(id), skip: None });
             w.show_ask();
         };
         let late = answer.clone();
@@ -520,6 +529,7 @@ impl Win {
         // After the other pinned ones, or first of the rest: right where it was.
         let next = self.order().iter().find(|x| !x.pinned.get() && x.id != id).map(|x| x.id);
         t.pinned.set(on);
+        plat::ext::changed(&t, What::Pinned);
         self.move_tab(id, next);
         self.regroup();
     }
@@ -532,40 +542,44 @@ impl Win {
 
     // ── groups ──
 
+    /// Asks the page what it is about, and sorts again when it says something new.
     pub fn guess(&self, tab: &Tab) {
-        let (url, title) = (tab.url.borrow().clone(), tab.title.borrow().clone());
-        if !url.starts_with("http") {
-            *tab.guess.borrow_mut() = None;
-            return;
-        }
-        let host = host_of(&url);
-        let learned = if self.private { None } else { app::with(|a| a.store.borrow().learned(&host)) };
-        *tab.guess.borrow_mut() = group::classify(&group::Hint { host: &host, title: &title, url: &url, opener: tab.opener.as_deref(), learned });
+        let (me, id, Some(v)) = (self.me.clone(), tab.id, tab.view.borrow().clone().filter(|_| tab.web())) else { return };
+        v.js(pages::ABOUT_JS, true, move |r| if let (Some((w, t)), Ok(Value::String(s))) = (me.upgrade().and_then(|w| w.tab(id).map(|t| (w, t))), r) {
+            if t.about.replace(s.clone()) != s { w.regroup() }
+        });
+    }
+    fn page_of(&self, t: &Tab) -> group::Page {
+        group::Page { id: t.id, host: t.host(), url: t.url.borrow().clone(), title: t.title.borrow().clone(), about: t.about.borrow().clone(), from: t.from, was: t.group.borrow().clone(), fixed: t.fixed.borrow().clone() }
     }
 
     pub fn regroup(&self) {
-        let tabs = self.tabs.borrow().clone();
+        let tabs: Vec<Rc<Tab>> = self.tabs.borrow().clone();
         let on = app::pref_on("groups");
-        let free = |t: &Tab| on && !t.pinned.get();
-        let input: Vec<_> = tabs.iter().map(|t| (t.guess.borrow().clone().filter(|_| free(t)), if t.web() && free(t) { t.host() } else { String::new() })).collect();
-        for (t, g) in tabs.iter().zip(group::arrange(&input)) {
-            if t.id == self.active.get() && *t.group.borrow() != g { self.motion.reveal.set(true) }
+        // What isn't a website, or is pinned, stands on its own.
+        let (sorted, loose): (Vec<_>, Vec<_>) = tabs.iter().partition(|t| !t.pinned.get() && t.web());
+        let pages: Vec<group::Page> = sorted.iter().map(|t| { let mut p = self.page_of(t); if !on { (p.host, p.url, p.title, p.about, p.from, p.was) = Default::default() } p }).collect();
+        let taught = if self.private || !on { vec![] } else { app::with(|a| a.store.borrow().taught()).unwrap_or_default() };
+        // Only when something changed: this is asked often.
+        let sign = { use std::hash::{Hash, Hasher}; let mut h = std::hash::DefaultHasher::new(); (&pages, &taught).hash(&mut h); h.finish() };
+        let groups = if self.sorted.get() == sign { sorted.iter().map(|t| t.group.borrow().clone()).collect() } else { group::sort(&pages, &taught) };
+        for (t, g) in sorted.iter().copied().zip(groups).chain(loose.into_iter().map(|t| (t, None))) {
+            if t.id == self.active.get() && *t.group.borrow() != g { self.motion.reveal.set(true); *self.open.borrow_mut() = g.clone() }
             *t.group.borrow_mut() = g;
         }
+        let after: Vec<group::Page> = sorted.iter().zip(pages).map(|(t, mut p)| { if on { p.was = t.group.borrow().clone() } p }).collect();
+        self.sorted.set({ use std::hash::{Hash, Hasher}; let mut h = std::hash::DefaultHasher::new(); (&after, &taught).hash(&mut h); h.finish() });
         self.shell.redraw();
         app::save_soon();
+        plat::ext::sync();
     }
 
-    /// Moving a tab by hand also teaches Aphelion where that site belongs.
+    /// Moving a tab by hand: it stays there, and pages like it go there from now on. An empty name takes it out of its group.
     pub fn teach(&self, id: u32, name: &str) {
         let Some(tab) = self.tab(id) else { return };
-        let host = tab.host();
-        if !self.private && !host.is_empty() {
-            app::with(|a| a.store.borrow().learn(&host, name).ok());
-        }
-        for t in self.tabs.borrow().iter().filter(|t| t.host() == host) {
-            *t.guess.borrow_mut() = Some(name.into());
-        }
+        *tab.fixed.borrow_mut() = Some(name.into());
+        let p = self.page_of(&tab);
+        if !self.private && !p.host.is_empty() { app::with(|a| a.store.borrow().teach(&group::Taught { words: group::words(&p), host: p.host, name: name.into() }).ok()); }
         self.regroup();
     }
 
@@ -662,7 +676,7 @@ impl Win {
         if (slow.is_empty() && !self.vpn.get() && !slides && !kit) || self.shell.calm() { return }
         self.turning.set(true);
         let me = self.me.clone();
-        plat::later(1.0 / 60.0, move || if let Some(w) = me.upgrade() { w.turning.set(false); w.turn() });
+        plat::frame(1.0 / 60.0, move || if let Some(w) = me.upgrade() { w.turning.set(false); w.turn() });
     }
 
     /// A divider was dragged to this point under the bar.
@@ -767,7 +781,7 @@ impl Win {
         if self.back.replace(Some(look.back_drop)) != Some(look.back_drop) { self.shell.redraw_stage() }
         if self.motion.moving.get() && !self.ticking.replace(true) {
             let me = self.me.clone();
-            plat::later(0.008, move || if let Some(w) = me.upgrade() { w.ticking.set(false); w.shell.redraw() });
+            plat::frame(0.008, move || if let Some(w) = me.upgrade() { w.ticking.set(false); w.shell.redraw() });
         }
     }
     pub fn hit(&self, x: f64, y: f64) -> Option<Hit> {
@@ -827,6 +841,8 @@ impl Win {
         let pinned = |id: u32| self.tab(id).is_some_and(|t| t.pinned.get());
         let mut slots: Vec<(R, u32)> = self.hits.borrow().iter().filter_map(|(r, h)| if let Hit::Tab(t) = h { Some((*r, *t)) } else { None }).filter(|s| s.0.w > 0.0 && pinned(s.1) == pinned(d.id)).collect();
         slots.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
+        // The name of a closed group lights up when what you carry can go in there.
+        *self.over.borrow_mut() = self.onto(d.id, x, y).map(Hit::Group);
         // At the ends the tabs scroll along.
         if let (Some(a), Some(b)) = (slots.first(), slots.last()) {
             if x < a.0.x + 20.0 { self.motion.slide(-14.0) } else if x > b.0.x + b.0.w - 20.0 { self.motion.slide(14.0) }
@@ -834,6 +850,23 @@ impl Win {
         let mid = |r: &R| r.x + r.w / 2.0;
         let Some(i) = slots.iter().position(|s| s.1 == d.id) else { return };
         let at = x - d.grab + slots[i].0.w / 2.0;
+        // Carried well out of the open group it leaves it, and carried in among its tabs it joins.
+        let open = self.open.borrow().clone();
+        if let (Some(t), Some(g), true) = (self.tab(d.id).filter(|t| t.web() && !t.pinned.get()), open, app::pref_on("groups")) {
+            let of = |id: u32| self.tab(id).is_some_and(|t| t.group.borrow().as_ref() == Some(&g));
+            let (a, b) = slots.iter().filter(|s| s.1 != d.id && of(s.1)).fold((f64::MAX, f64::MIN), |(a, b), s| (a.min(s.0.x), b.max(s.0.x + s.0.w)));
+            let (mine, w) = (of(d.id), slots[i].0.w);
+            let to = if a > b { None } else if mine && (at < a - w * 0.9 || at > b + w * 0.5) { Some("") } else if !mine && at > a && at < b { Some(&*g) } else { None };
+            if let Some(name) = to {
+                *t.fixed.borrow_mut() = Some(name.into());
+                let open = self.open.borrow().clone();
+                self.regroup();
+                *self.open.borrow_mut() = open;
+                self.motion.reveal.set(false);
+                self.shell.draw_now();
+                return;
+            }
+        }
         let Some(j) = slots.iter().position(|(r, _)| at >= r.x && at < r.x + r.w) else { return };
         if (j > i && at > mid(&slots[j].0)) || (j < i && at < mid(&slots[j].0)) {
             self.move_tab(d.id, if j > i { slots.get(j + 1).map(|s| s.1) } else { Some(slots[j].1) });
@@ -841,19 +874,27 @@ impl Win {
             self.shell.draw_now();
         }
     }
+    /// The group whose name is there, if this tab may go in.
+    fn onto(&self, id: u32, x: f64, y: f64) -> Option<String> {
+        let t = self.tab(id).filter(|t| t.web() && !t.pinned.get() && app::pref_on("groups"))?;
+        match self.hit(x, y) { Some(Hit::Group(g)) if t.group.borrow().as_ref() != Some(&g) => Some(g), _ => None }
+    }
     /// Scrolling over the tabs. Positive is towards the last one.
     pub fn wheel(&self, y: f64, by: f64) {
         if y < ROW1 && self.motion.most.get() > 0.0 { self.motion.slide(by); self.shell.redraw() }
     }
 
     pub fn release(&self, x: f64, y: f64) {
-        self.motion.drag.set(None);
+        self.motion.landing.set(self.motion.drag.take().map(|d| d.0));
         let held = self.motion.down.take();
         self.shell.redraw();
         if let Some(Drag { id, moved: true, .. }) = self.drag.take() {
             self.shell.carrying(false);
             self.shell.redraw();
             if y > BAR + 20.0 { self.split_with(id, x < self.shell.stage().0 / 2.0) }
+            else if let Some(g) = self.onto(id, x, y) { self.teach(id, &g) }
+            // Where you let go of it is where pages like it belong.
+            else if let Some(g) = self.tab(id).and_then(|t| t.fixed.borrow().clone()).filter(|g| !g.is_empty()) { self.teach(id, &g) }
             return app::save_soon();
         }
         let v = self.web();
@@ -958,11 +999,11 @@ impl Win {
         names.extend(["Music", "Code", "School", "AI", "Social", "Watch", "Games", "Shopping", "Money"].map(String::from));
         let mut seen: Vec<String> = vec![];
         names.retain(|n| { let new = !seen.contains(n); seen.push(n.clone()); new });
-        let sub = names.iter().map(|n| Item::act(n, &format!("group:{id}:{n}"))).collect();
+        let mut sub: Vec<Item> = names.iter().map(|n| Item::act(n, &format!("group:{id}:{n}"))).collect();
         let mut items = vec![act(if t.pinned.get() { "Unpin Tab" } else { "Pin Tab" }, "pin")];
         if t.video.get() { items.push(act("Pop Out Video", "pop")) }
         items.extend([act(if t.muted.get() { "Unmute Tab" } else { "Mute Tab" }, "mute"), act("Mute All Other Tabs", "muteothers"), Item::Line, act("Open Side by Side", "split"), act("Duplicate", "copy")]);
-        if t.web() && !t.pinned.get() { items.push(Item::Sub("Move This Site to Group".into(), sub)) }
+        if t.web() && !t.pinned.get() { if t.group.borrow().is_some() { sub.push(Item::Line); sub.push(Item::act("No Group", &format!("group:{id}:"))) } items.push(Item::Sub("Move to Group".into(), sub)) }
         let all = if self.private { vec![] } else { profile::all() };
         if all.len() > 1 {
             let home = profile::of(&t.host());
@@ -986,6 +1027,7 @@ impl Win {
         let (Some(what), Some(id)) = (p.next(), p.next().and_then(|i| i.parse::<u32>().ok())) else { return };
         let more = p.next().unwrap_or("");
         match what {
+            "extset" | "extprivate" | "extshow" | "extoff" | "extgone" => self.ext_chose(what, more),
             "run" => app::command(id as i32, Some(self.rc())),
             "split" => self.split_with(id, false),
             "fill" => self.fill(more),
@@ -1058,7 +1100,7 @@ impl Win {
     pub fn show_address(&self) {
         if self.shell.typing() { return }
         let url = self.current().map(|t| t.url.borrow().clone()).unwrap_or_default();
-        self.shell.set_address(&if url == HOME { String::new() } else if url.starts_with(crate::meter::PAGE) { "Speed test".into() } else if url.starts_with("http") { host_of(&url) } else { url.strip_prefix("aphelion://").map(|n| { let mut c = n.split(['#', '?']).next().unwrap_or("").chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }).unwrap_or(url) });
+        self.shell.set_address(&if url == HOME { String::new() } else if url.starts_with(crate::meter::PAGE) { "Speed test".into() } else if url.starts_with(crate::update::PAGE) { "What’s new".into() } else if url.starts_with("http") { host_of(&url) } else { url.strip_prefix("aphelion://").map(|n| { let mut c = n.split(['#', '?']).next().unwrap_or("").chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }).unwrap_or(url) });
         self.shell.redraw();
     }
     pub fn focus_address(&self) {
@@ -1269,12 +1311,12 @@ impl Win {
             // Under the shield, at the left end of the address.
             Float::Site => { let a = ui::address_box(&self.look(), w); r(a.x.min(w - ui::SITE - 8.0).max(8.0), top, ui::SITE, self.about(|s| ui::site_height(s)).unwrap_or(0.0)) }
             Float::Vpn => r(under(Hit::Menu, ui::VPN), top, ui::VPN, ui::vpn_height(net::vpn::places().len())),
-            Float::Kit => r(under(Hit::Kit, ui::KIT), top, ui::KIT, ui::KIT_HIGH),
+            Float::Kit => { let n = ext::here(self.private).len(); let fits = self.kit_fits(n); r(under(Hit::Kit, ui::KIT), top, ui::KIT, ui::kit_height(fits, n - fits)) }
             // In the middle, below whatever is open there.
             Float::Note => {
                 let x = ((w - ui::NOTE) / 2.0).max(8.0);
                 let y = FLOATS.into_iter().filter(|q| *q != Float::Note && self.is_on(*q)).map(|q| self.float_at(q)).filter(|q| q.x < x + ui::NOTE + 10.0 && q.x + q.w > x - 10.0).map(|q| q.y + q.h + 10.0).fold(top, f64::max);
-                r(x, y, ui::NOTE, self.asking(|a| ui::note_height(&a.sub)).unwrap_or(0.0))
+                r(x, y, ui::NOTE, self.asking(|a| ui::note_height(&a.sub, a.bar.is_some())).unwrap_or(0.0))
             }
         }
     }
@@ -1310,7 +1352,7 @@ impl Win {
                 ui::vpn(p, self.globe.borrow_mut().get_or_insert_with(ui::vpn_ball), how, says, places, self.place.get(), over, self.shell.calm())
             }
             Float::Kit => self.kit_look(|k| ui::kit(p, k, app::accent(), over)),
-            Float::Note => self.asking(|a| { let names: Vec<&str> = a.acts.iter().map(|a| a.0).collect(); ui::note(p, &a.title, &a.sub, &names, over) }).unwrap_or_default(),
+            Float::Note => self.asking(|a| { let names: Vec<&str> = a.acts.iter().map(|a| a.0).collect(); ui::note(p, &a.title, &a.sub, a.bar.as_ref().map(|b| b.get()), &names, over) }).unwrap_or_default(),
         }
     }
     /// What the mouse is on, so a panel only repaints when that changes.
@@ -1499,6 +1541,28 @@ impl Win {
         self.show_player(false);
     }
 
+    /// The same tab with another kind of page: from a website to one of an extension, or back.
+    pub fn trade(&self, t: &Tab, url: &str) {
+        self.detach(t);
+        t.saved.take();
+        t.title.borrow_mut().clear();
+        *t.url.borrow_mut() = url.into();
+        t.asleep.set(true);
+        if self.active.get() == t.id { self.select(t.id) } else if self.split.get() == Some(t.id) { self.place() } else { self.shell.redraw() }
+    }
+    /// An extension sends a tab somewhere.
+    pub fn load_in(&self, t: &Rc<Tab>, url: &str) {
+        self.wake(t);
+        *t.url.borrow_mut() = url.into();
+        if let Some(v) = t.view.borrow().clone() { let u = url.to_string(); app::when_ready(url, move || v.load(&u)) }
+        self.show_address();
+    }
+    /// A page of an extension: the tab that has it already, or a new one.
+    pub fn open_own(&self, url: &str) {
+        let old = self.tabs.borrow().iter().find(|t| t.url.borrow().split('#').next() == url.split('#').next()).map(|t| t.id);
+        match old { Some(id) => self.select(id), None => drop(self.new_tab(url, true)) }
+    }
+
     pub fn go(&self, url: &str) {
         let Some(t) = self.current() else { return };
         if self.shell.typing() { self.end_typing() }
@@ -1577,6 +1641,9 @@ impl Win {
     pub fn on_title(&self, v: &View, title: String) {
         let Some(t) = self.tab_of(v) else { return };
         *t.title.borrow_mut() = title.clone();
+        plat::ext::changed(&t, What::Title);
+        // Sites that swap pages without loading only say it with a new title.
+        if t.web() && !t.loading.get() { let (me, id) = (self.me.clone(), t.id); plat::later(0.8, move || if let Some((w, t)) = me.upgrade().and_then(|w| w.tab(id).map(|t| (w, t))) { w.guess(&t); w.regroup() }) }
         let u = t.url.borrow().clone();
         if !self.private && !title.is_empty() && u.starts_with("http") {
             app::with(|a| a.store.borrow().retitle(&u, &title).ok());
@@ -1596,12 +1663,13 @@ impl Win {
             if (v.zoom() - z).abs() > 0.01 { v.set_zoom(z) }
         }
         *t.url.borrow_mut() = url;
+        plat::ext::changed(&t, What::Url);
         if t.id == self.active.get() { self.show_address() }
         self.shell.redraw();
     }
     pub fn on_loading(&self, v: &View, on: bool, progress: f64) {
         if let Some(t) = self.tab_of(v) {
-            t.loading.set(on);
+            if t.loading.replace(on) != on { plat::ext::changed(&t, What::Loading) }
             t.progress.set(progress);
             if !on { self.arrived(&t) }
             self.shell.redraw();
@@ -1657,6 +1725,7 @@ impl Win {
     pub fn on_noise(&self, v: &View, on: bool) {
         if let Some(t) = self.tab_of(v).filter(|t| t.noise.replace(on) != on) {
             if on { t.heard.set(app::tick()) }
+            plat::ext::changed(&t, What::Sound);
             self.media_changed();
         }
     }
@@ -1689,10 +1758,13 @@ impl Win {
             // Comes from the website, so it has to be plain data before it may enter the tools' own page.
             "apheliondev" => if let (Some(d), Ok(j)) = (self.tab_of(v).and_then(|t| t.dev.borrow().clone()), serde_json::from_str::<Value>(x)) { d.run(&format!("recv({})", j.to_string().replace('<', "\\u003c")), false) },
             "aphelionwatch" => match a {
+                // The button on the store's own page.
+                "store" if main && host == ext::STORE_HOST => if x.is_empty() { ext::told(v) } else { ext::add(&self.rc(), x) },
                 "failed" if !self.private => app::count(x),
                 "login" if main => self.login(v, x),
                 "media" => self.media_message(v, x),
                 "newpass" => self.new_pass(v),
+                "type" if main => self.press_key(v, x),
                 "kit" => if let Some(t) = self.tab_of(v) { self.kit_message(&t, x) },
                 "video" if main => if let Some(t) = self.tab_of(v) { if t.video.replace(x == "1") != (x == "1") { self.shell.redraw(); if self.player.get() { self.show(Float::Player) } } },
                 "reader" if main => if let Some(t) = self.tab_of(v).filter(|t| t.reader.get() == Some(true)) {
@@ -1729,6 +1801,11 @@ impl Win {
         let i = self.now_asking()?;
         self.asks.borrow().get(i).map(f)
     }
+    /// Takes away a question that has answered itself.
+    pub fn unask(&self, which: impl Fn(&Ask) -> bool) {
+        let gone: Vec<Ask> = { let mut all = self.asks.borrow_mut(); let (gone, stay) = std::mem::take(&mut *all).into_iter().partition(|a| which(a)); *all = stay; gone };
+        if !gone.is_empty() { drop(gone); self.show_ask() }
+    }
     pub fn answer(&self, button: usize) {
         let Some(i) = self.now_asking() else { return };
         let mut a = self.asks.borrow_mut().remove(i);
@@ -1761,7 +1838,7 @@ impl Win {
         };
         let (allow, block, skip) = (act(true), act(false), done.clone());
         self.ask(Ask {
-            title: match kind { "notifications" => format!("Allow notifications from {host}?"), "local" => format!("Allow {host} to reach devices on your network?"), _ => format!("Allow {host} to use your {kind}?") },
+            bar: None, title: match kind { "notifications" => format!("Allow notifications from {host}?"), "local" => format!("Allow {host} to reach devices on your network?"), _ => format!("Allow {host} to use your {kind}?") },
             sub: if self.private { "Aphelion forgets your answer when you close this window." } else { "You can change this later in Settings." }.into(), acts: vec![("Allow", allow), ("Don’t allow", block)], tab, skip: Some(Box::new(move || if let Some(d) = skip.take() { d(false) })),
         });
     }
@@ -1794,7 +1871,7 @@ impl Win {
         if !most { acts.push(("Try more", Box::new(|w| w.fix()))) }
         acts.push(("Undo", Box::new(|w| w.unfix())));
         self.ask(Ask {
-            title: "Does the page work now?".into(),
+            bar: None, title: "Does the page work now?".into(),
             sub: if most { "Aphelion’s protection is off on this site now.\nIf it still doesn’t work, the site itself may be broken." } else { "Aphelion no longer changes this page, but still blocks ads." }.into(),
             acts, tab: Some(id), skip: None,
         });
@@ -1816,7 +1893,7 @@ impl Win {
             None => (kind.ask.to_string(), "It gets its own logins, apart from everything else.".into(), kind.make),
             Some(p) => (format!("Open {host} in {}?", p.name), "It then always opens there, with that profile’s logins.".into(), kind.open),
         };
-        self.ask(Ask {
+        self.ask(Ask { bar: None,
             title, sub,
             acts: vec![(yes, Box::new(move |w: &Rc<Win>| {
                 let to = old.unwrap_or_else(|| profile::add(kind.name, kind.color, Route::Normal));
@@ -1852,7 +1929,7 @@ impl Win {
         let (Some(t), Some(origin)) = (self.tab_of(v), vault::origin(&v.url())) else { return };
         if self.private || app::with(|a| { let s = a.store.borrow(); !s.on("save_logins") || !s.on("strong") || s.is_never(&origin) }) { return }
         self.ask(Ask {
-            title: "Use a strong password?".into(), sub: format!("Aphelion makes one for {} and saves it.", host_of(&origin)),
+            bar: None, title: "Use a strong password?".into(), sub: format!("Aphelion makes one for {} and saves it.", host_of(&origin)),
             acts: vec![("Use it", Box::new(move |w| w.make_pass(&t, origin))), ("Not now", Box::new(|_| {}))], tab: self.tab_of(v).map(|t| t.id), skip: None,
         });
     }
@@ -1879,7 +1956,7 @@ impl Win {
             if old.as_deref() == Some(&pass) { app::with(|a| a.store.borrow().add_account(&origin, &user).ok()); w.shell.redraw(); return }
             let o = origin.clone();
             w.ask(Ask {
-                title: format!("{} for {}?", if old.is_some() { "Update password" } else { "Save password" }, host_of(&origin)),
+                bar: None, title: format!("{} for {}?", if old.is_some() { "Update password" } else { "Save password" }, host_of(&origin)),
                 sub: if user.is_empty() { format!("It is saved in {}.", plat::VAULT) } else { user.clone() },
                 acts: vec![("Save", Box::new(move |w| {
                     if let Err(e) = vault::save(&origin, &user, &pass) { w.shell.tell("Couldn’t save the password", &e) }
@@ -1895,6 +1972,7 @@ impl Win {
     pub fn mute(&self, id: u32) {
         let Some(t) = self.tab(id) else { return };
         t.muted.set(!t.muted.get());
+        plat::ext::changed(&t, What::Muted);
         if let Some(v) = t.view.borrow().clone() { v.set_muted(t.muted.get()) }
         self.media_changed();
     }

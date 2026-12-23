@@ -30,13 +30,17 @@ When you search, your words go to the search engine you chose.
 | The Tor network | Tor's own servers | When you choose Tor |
 | The addresses of sites | Quad9, Mullvad or Cloudflare | Only in profiles with encrypted lookups |
 | Does the internet work? | A page at Apple (captive.apple.com) on Mac or at Microsoft (www.msftconnecttest.com) on Windows, and an address at Cloudflare (1.1.1.1) | When a page doesn't load, but never through Tor or in profiles with encrypted lookups. They aren't told which site you wanted |
-| The speed test | Cloudflare (speed.cloudflare.com) | Only when you start it. It gets and sends test files, and never goes through Tor. The results are kept on your computer |
+| The speed test | Apple (mensura.cdn-apple.com) and Cloudflare (speed.cloudflare.com) | Only when you start it. It gets and sends test files, and never goes through Tor. The results are kept on your computer |
+| Optimize in the speed test | Quad9, Mullvad and Cloudflare | Only when you press it. It asks them for the addresses of a few well-known sites to see who is fastest. They aren't told which sites you visit |
+| Extensions you added | Google (clients2.google.com) | When you add one, and once a day for new versions. Google sees which ones you have. You can turn the daily check off |
 
 They see your IP address, like any site does. Aphelion doesn't tell them who you are.
 
 ## Extensions
 
-The extensions on Mac and Windows are part of Aphelion. They work on your computer and send nothing to anyone. Read aloud only uses voices that are on your computer. What you type into Write like a human goes nowhere but into the page you choose.
+The extensions that come with Aphelion on Mac and Windows work on your computer and send nothing to anyone. Read aloud only uses voices that are on your computer. What you type into Write like a human goes nowhere but into the page you choose.
+
+You can also add extensions from the Chrome Web Store. Others make those, and Aphelion can't promise what they do with what they see. Before one is added, you see what it may do. In private windows they are off until you allow them, and they stay out of pages that go through Tor.
 
 ## Dangerous sites
 

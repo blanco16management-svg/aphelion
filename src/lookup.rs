@@ -154,6 +154,34 @@ async fn find(host: &str) -> std::result::Result<Found, Why> {
     Ok(found)
 }
 
+/// How long the network you are on and each service take to find a few well-known sites, in milliseconds.
+pub fn compare() -> (Option<f64>, Vec<(&'static str, f64)>) {
+    const KNOWN: [&str; 5] = ["www.wikipedia.org", "www.apple.com", "www.debian.org", "www.nasa.gov", "www.bbc.com"];
+    // Not the fastest, which this computer may still remember, and not one unlucky answer.
+    let most = |mut v: Vec<f64>| { v.sort_by(f64::total_cmp); if v.len() < 3 { None } else { v.get(v.len() - 2).copied() } };
+    let own = std::thread::spawn(move || {
+        let (tx, rx) = std::sync::mpsc::channel();
+        for h in KNOWN { let tx = tx.clone(); std::thread::spawn(move || { let t = Instant::now(); if std::net::ToSocketAddrs::to_socket_addrs(&(h, 443)).is_ok_and(|mut a| a.next().is_some()) { tx.send(t.elapsed().as_secs_f64() * 1000.0).ok(); } }); }
+        drop(tx);
+        let end = Instant::now() + Duration::from_millis(2500);
+        let mut v = vec![];
+        while let Ok(t) = rx.recv_timeout(end.saturating_duration_since(Instant::now())) { v.push(t) }
+        most(v)
+    });
+    let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return (own.join().ok().flatten(), vec![]) };
+    let all = rt.block_on(async {
+        let mut found = vec![];
+        for s in SERVICES {
+            let Ok(Ok(l)) = timeout(Duration::from_millis(2500), Line::open(s)).await else { continue };
+            let mut v = vec![];
+            for h in KNOWN { let Some(q) = dns::question(h, A) else { continue }; let t = Instant::now(); if l.ask(q, Duration::from_millis(1200)).await.is_some() { v.push(t.elapsed().as_secs_f64() * 1000.0) } }
+            if let Some(m) = most(v) { found.push((s.name, m)) }
+        }
+        found
+    });
+    (own.join().ok().flatten(), all)
+}
+
 async fn look_up(s: &'static Service, host: &str) -> std::result::Result<(Found, u32), Why> {
     let ask = async |kind: u16| {
         let q = dns::question(host, kind).ok_or(Why::NoSite)?;

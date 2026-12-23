@@ -1,0 +1,32 @@
+size 1366 760
+wait 5
+shot smooth-home.png
+js navigator.userAgent.includes('Windows')+' '+(G?'galaxy':'none')+' '+innerWidth+'x'+innerHeight+' x'+devicePixelRatio
+js roll('09:59');1
+wait 2
+js roll('10:00');1
+wait 0.15
+shot smooth-clock.png
+new http://127.0.0.1:8931/white
+wait 1
+new http://127.0.0.1:8931/dark
+wait 1
+new http://127.0.0.1:8931/links
+wait 2
+dump
+pace 180
+wait 6
+shot smooth-tabs.png
+new aphelion://speed
+wait 3
+shot smooth-speed.png
+js send('speed','start')
+wait 4
+shot smooth-speed-run.png
+wait 18
+shot smooth-speed-done.png
+new aphelion://new
+wait 4
+shot smooth-new.png
+wait 1
+quit

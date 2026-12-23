@@ -1,5 +1,6 @@
 //! The Mac version: the app itself, its menus, block rules, notifications, keychain and small helpers.
 mod draw;
+pub mod ext;
 #[cfg(feature = "drive")]
 pub mod hands;
 pub mod hear;
@@ -61,10 +62,16 @@ pub struct State {
     last: RefCell<HashMap<String, u32>>,
     /// What WebKit needs to go on with a stopped download.
     rests: RefCell<HashMap<u32, Retained<NSData>>>,
+    /// The small window of an extension that was opened last.
+    popup: RefCell<Option<Retained<NSPopover>>>,
 }
 
 fn s(v: &str) -> Retained<NSString> { NSString::from_str(v) }
 fn mtm() -> MainThreadMarker { MainThreadMarker::new().expect("main thread") }
+
+/// The next step of something that moves. AppKit draws in time with the screen by itself.
+pub fn frame(secs: f64, f: impl FnOnce() + 'static) { later(secs, f) }
+pub fn cramped() -> bool { false }
 
 pub fn later(secs: f64, f: impl FnOnce() + 'static) {
     let f = Cell::new(Some(f));
@@ -79,7 +86,10 @@ thread_local!(static FETCHES: RefCell<HashMap<u32, Fetched>> = RefCell::default(
 /// Downloads a small file without cookies, the way Everyday goes. None unless it worked.
 pub fn fetch(url: &str, done: impl FnOnce(Option<Vec<u8>>) + 'static) { fetch_in(0, url, done) }
 /// The way that profile goes.
-pub fn fetch_in(profile: u32, url: &str, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+pub fn fetch_in(profile: u32, url: &str, done: impl FnOnce(Option<Vec<u8>>) + 'static) { fetch_how(profile, url, None, done) }
+/// Tells how much is here, 0 to 1, while it comes in.
+pub fn fetch_seen(url: &str, seen: impl Fn(f64) + 'static, done: impl FnOnce(Option<Vec<u8>>) + 'static) { fetch_how(0, url, Some(Box::new(seen)), done) }
+fn fetch_how(profile: u32, url: &str, seen: Option<Box<dyn Fn(f64)>>, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
     let Some(u) = NSURL::URLWithString(&s(url)) else { return done(None) };
     let id = app::next_id();
     FETCHES.with(|f| f.borrow_mut().insert(id, Box::new(done)));
@@ -91,8 +101,34 @@ pub fn fetch_in(profile: u32, url: &str, done: impl FnOnce(Option<Vec<u8>>) + 's
     let how = NSURLSessionConfiguration::ephemeralSessionConfiguration();
     ways::lead_session(profile, &how);
     let c = NSURLSession::sessionWithConfiguration(&how);
-    unsafe { c.dataTaskWithURL_completionHandler(&u, &got) }.resume();
+    let t = unsafe { c.dataTaskWithURL_completionHandler(&u, &got) };
+    t.resume();
     c.finishTasksAndInvalidate();
+    if let Some(f) = seen { watch(id, t, f) }
+    fn watch(id: u32, t: Retained<objc2_foundation::NSURLSessionDataTask>, f: Box<dyn Fn(f64)>) {
+        later(0.1, move || {
+            if !FETCHES.with(|w| w.borrow().contains_key(&id)) { return }
+            let (n, all) = (t.countOfBytesReceived(), t.countOfBytesExpectedToReceive());
+            if all > 0 { f(n as f64 / all as f64) }
+            watch(id, t, f);
+        });
+    }
+}
+
+#[link(name = "CoreWLAN", kind = "framework")]
+unsafe extern "C" {}
+/// How strong the Wi-Fi is, 0 to 1, and its band in GHz. The network's name isn't asked for. None on a cable.
+pub fn wifi() -> Option<(f64, Option<u8>)> {
+    objc2::rc::autoreleasepool(|_| unsafe {
+        let c: Option<Retained<objc2::runtime::AnyObject>> = objc2::msg_send![objc2::runtime::AnyClass::get(c"CWWiFiClient")?, sharedWiFiClient];
+        let i: Option<Retained<objc2::runtime::AnyObject>> = objc2::msg_send![&*c?, interface];
+        let i = i?;
+        let on: isize = objc2::msg_send![&*i, rssiValue];
+        if on == 0 { return None }
+        let ch: Option<Retained<objc2::runtime::AnyObject>> = objc2::msg_send![&*i, wlanChannel];
+        let band: Option<isize> = ch.map(|c| objc2::msg_send![&*c, channelBand]);
+        Some((((on as f64 + 85.0) / 30.0).clamp(0.0, 1.0), band.and_then(|b| match b { 1 => Some(2), 2 => Some(5), 3 => Some(6), _ => None })))
+    })
 }
 
 /// Slow work beside the main thread, and its answer back on it.
@@ -522,6 +558,7 @@ fn start() {
             app::command(if flags.contains(NSEventModifierFlags::Shift) { 41 } else { 40 }, find(ev));
             return std::ptr::null_mut();
         }
+        if ext::key(ev) { return std::ptr::null_mut() }
         // F12 opens the tools, as in other browsers.
         if ev.keyCode() == 111 { app::command(70, find(ev)); return std::ptr::null_mut() }
         // Esc three times within a second, in a private window only.

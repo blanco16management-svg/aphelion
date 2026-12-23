@@ -1,0 +1,45 @@
+size 1200 860
+wait 2
+new http://127.0.0.1:8931/white
+wait 2
+ext add aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+wait 2
+ask
+answer 0
+ext add %ID%
+wait 2
+ask
+shot ext-add.png
+answer 0
+wait 2
+ask
+shot ext-added.png
+answer 0
+ext list
+js JSON.stringify([document.documentElement.dataset.hello,document.documentElement.dataset.count])
+go http://127.0.0.1:8931/dark
+wait 2
+js JSON.stringify([document.documentElement.dataset.hello,document.documentElement.dataset.count])
+bg http://127.0.0.1:8931/links
+wait 2
+js postMessage({hello:'tabs'},'*')
+wait 1
+js document.documentElement.dataset.answer
+ext list
+cmd 28
+wait 1
+shot ext-panel.png
+hit Kit use
+wait 2
+shot ext-popup.png
+ext list
+ext options %ID%
+wait 2
+dump
+js document.body.innerText
+shot ext-options.png
+go http://127.0.0.1:8931/white
+wait 2
+dump
+js document.documentElement.dataset.hello
+quit

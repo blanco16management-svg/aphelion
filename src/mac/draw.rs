@@ -67,6 +67,8 @@ pub fn attrs(size: f64, w: Weight, c: C, a: Align) -> (Retained<NSFont>, Retaine
 }
 
 pub struct Brush;
+// Pictures don't follow the strength of the canvas, so they are told.
+thread_local!(static DIM: std::cell::Cell<f64> = const { std::cell::Cell::new(1.0) });
 impl Paint for Brush {
     fn fade(&self, at: R, from: C, to: C, across: bool) {
         // In a flipped view 90 degrees is downwards.
@@ -77,7 +79,7 @@ impl Paint for Brush {
         NSBezierPath::bezierPathWithRect(ns(at)).addClip();
     }
     fn unclip(&self) { NSGraphicsContext::restoreGraphicsState_class(); }
-    fn dim(&self, a: f64) { if let Some(c) = NSGraphicsContext::currentContext() { CGContext::set_alpha(Some(&c.CGContext()), a) } }
+    fn dim(&self, a: f64) { DIM.set(a); if let Some(c) = NSGraphicsContext::currentContext() { CGContext::set_alpha(Some(&c.CGContext()), a) } }
     fn fill(&self, at: R, radius: f64, c: C) {
         color(c).setFill();
         NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(ns(at), radius, radius).fill();
@@ -127,7 +129,7 @@ impl Paint for Brush {
         // Fills the box and crops the rest, for wide video pictures.
         let k = (at.w / s.width).max(at.h / s.height);
         let (w, h) = (s.width * k, s.height * k);
-        unsafe { img.0.drawInRect_fromRect_operation_fraction_respectFlipped_hints(rect(at.x + (at.w - w) / 2.0, at.y + (at.h - h) / 2.0, w, h), NSRect::ZERO, NSCompositingOperation::SourceOver, 1.0, true, None) };
+        unsafe { img.0.drawInRect_fromRect_operation_fraction_respectFlipped_hints(rect(at.x + (at.w - w) / 2.0, at.y + (at.h - h) / 2.0, w, h), NSRect::ZERO, NSCompositingOperation::SourceOver, DIM.get(), true, None) };
         NSGraphicsContext::restoreGraphicsState_class();
     }
 }

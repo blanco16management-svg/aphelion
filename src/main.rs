@@ -4,9 +4,11 @@ mod beat;
 mod block;
 #[cfg(feature = "drive")]
 mod drive;
+mod ext;
 mod group;
 mod icons;
 mod kit;
+mod faster;
 mod meter;
 // Windows has no profiles yet, so most of these two waits there.
 #[cfg_attr(windows, allow(dead_code))]

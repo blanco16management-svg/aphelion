@@ -1,6 +1,7 @@
 //! The Windows brush for `ui`. Everything is painted into a plain picture first, which then goes to
 //! the bar or, with its transparency, to the panels that float over the page.
 use crate::ui::{self, Align, C, Op, Paint, R, Weight};
+use std::mem::ManuallyDrop;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -25,6 +26,9 @@ struct Kit {
     /// Aphelion's own font. None before Windows 10 1903, which gets the system's.
     own: Option<(IDWriteFactory6, IDWriteFontCollection2)>,
     fonts: RefCell<HashMap<(u32, i32, i32), IDWriteTextFormat>>,
+    /// The same words are drawn again and again while something moves.
+    laid: RefCell<HashMap<(String, i32, i32, u32, i32, i32), IDWriteTextLayout>>,
+    brush: RefCell<Option<ID2D1SolidColorBrush>>,
 }
 impl Kit {
     fn new() -> Result<Kit> {
@@ -40,7 +44,7 @@ impl Kit {
             })?;
             target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let round = d2d.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 10.0, ..Default::default() }, None)?;
-            Ok(Kit { font: HSTRING::from(family(&write)), own: own_font(&write), d2d, write, wic, target, round, fonts: RefCell::default() })
+            Ok(Kit { font: HSTRING::from(family(&write)), own: own_font(&write), d2d, write, wic, target, round, fonts: RefCell::default(), laid: RefCell::default(), brush: RefCell::default() })
         }
     }
 }
@@ -149,12 +153,17 @@ impl Canvas {
     pub fn paint(w: i32, h: i32, scale: f64, f: impl FnOnce(&Brush)) -> Option<Canvas> {
         if w <= 0 || h <= 0 { return None }
         unsafe {
+            // One of the same size that is no longer needed. Asking Windows for new memory takes longer than drawing.
+            let kept = POOL.with(|p| { let mut p = p.borrow_mut(); p.iter().position(|c| c.w == w && c.h == h).map(|i| ManuallyDrop::into_inner(p.remove(i))) });
+            let made = if let Some(k) = kept { k } else {
             let dc = CreateCompatibleDC(None);
             let info = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
             let mut bits = std::ptr::null_mut();
             let Ok(bmp) = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) else { let _ = DeleteDC(dc); return None };
             let old = SelectObject(dc, bmp.into());
-            let made = Canvas { w, h, dc, bmp, old, bits: bits as *const u32 };
+            Canvas { w, h, dc, bmp, old, bits: bits as *const u32 }
+            };
+            let dc = made.dc;
             KIT.with(|k| {
                 let t = &k.target;
                 t.BindDC(dc, &RECT { left: 0, top: 0, right: w, bottom: h })?;
@@ -176,8 +185,17 @@ impl Canvas {
     }
     pub fn copy_to(&self, dc: HDC) { unsafe { let _ = BitBlt(dc, 0, 0, self.w, self.h, Some(self.dc), 0, 0, SRCCOPY); } }
 }
+thread_local!(static POOL: RefCell<Vec<ManuallyDrop<Canvas>>> = RefCell::default());
 impl Drop for Canvas {
     fn drop(&mut self) {
+        // The last few are kept for the next picture.
+        let mine = || ManuallyDrop::new(Canvas { w: self.w, h: self.h, dc: self.dc, bmp: self.bmp, old: self.old, bits: self.bits });
+        let gone = POOL.try_with(|p| { let mut p = p.borrow_mut(); p.push(mine()); if p.len() > 4 { Some(p.remove(0)) } else { None } });
+        match gone { Ok(None) => {} Ok(Some(c)) => c.free(), Err(_) => self.free() }
+    }
+}
+impl Canvas {
+    fn free(&self) {
         unsafe {
             SelectObject(self.dc, self.old);
             let _ = DeleteObject(self.bmp.into());
@@ -192,11 +210,17 @@ impl Brush {
     /// Moves everything painted from here on.
     pub fn shift(&self, x: f64, y: f64) { KIT.with(|k| unsafe { k.target.SetTransform(&Matrix3x2::translation(x as f32, y as f32)) }) }
     fn with(&self, c: C, f: impl FnOnce(&Kit, &ID2D1SolidColorBrush)) {
-        KIT.with(|k| if let Ok(b) = unsafe { k.target.CreateSolidColorBrush(&color((c.0, c.1, c.2, c.3 * self.dim.get())), None) } { f(k, &b) })
+        KIT.with(|k| unsafe {
+            let c = color((c.0, c.1, c.2, c.3 * self.dim.get()));
+            let b = k.brush.take().or_else(|| k.target.CreateSolidColorBrush(&c, None).ok());
+            if let Some(b) = b { b.SetColor(&c); f(k, &b); *k.brush.borrow_mut() = Some(b) }
+        })
     }
     fn layout(&self, s: &str, w: f64, h: f64, size: f64, weight: Weight, a: Align) -> Option<IDWriteTextLayout> {
         KIT.with(|k| unsafe {
             let weight = weight.number() as i32;
+            let words = (s.to_string(), (w * 8.0).round() as i32, (h * 8.0).round() as i32, (size * 8.0) as u32, weight, a as i32);
+            if let Some(l) = k.laid.borrow().get(&words) { return Some(l.clone()) }
             let align = match a { Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING, Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER, Align::Right => DWRITE_TEXT_ALIGNMENT_TRAILING };
             let key = ((size * 10.0) as u32, weight, align.0);
             let known = k.fonts.borrow().get(&key).cloned();
@@ -216,7 +240,11 @@ impl Brush {
                 }
             };
             let text: Vec<u16> = s.encode_utf16().take(600).collect();
-            k.write.CreateTextLayout(&text, &font, w.max(0.0) as f32, h as f32).ok()
+            let made = k.write.CreateTextLayout(&text, &font, w.max(0.0) as f32, h as f32).ok()?;
+            let mut laid = k.laid.borrow_mut();
+            if laid.len() > 400 { laid.clear() }
+            laid.insert(words, made.clone());
+            Some(made)
         })
     }
 }

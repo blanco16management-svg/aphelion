@@ -1,16 +1,12 @@
 <style>
-:root{--bg:#08090a;--y:clamp(90px,50vh - 200px,24vh)}html{overflow:hidden}body{overflow:hidden;height:100vh;transition:opacity .32s ease-in}body.gone{opacity:0}
+:root{--bg:#08090a;--y:clamp(90px,50vh - 200px,24vh)}html{overflow:hidden}body{overflow:hidden;height:100vh}#g{transition:opacity .5s ease-in}body.gone #g{opacity:0}
 /* You build your galaxy: it starts dark, and every choice lights a part of it. */
 #g{position:fixed;inset:0;width:100%;height:100%}.star{position:fixed;left:0;top:0;width:5px;height:5px;margin:-2.5px;border-radius:50%;background:#fff;pointer-events:none}
 section{position:fixed;left:24px;right:24px;display:flex;flex-direction:column;align-items:center;text-align:center;visibility:hidden}
-section.on{visibility:visible}#hello{top:60vh}#done{top:54vh}.step{top:clamp(150px,39vh,400px)}
-h1{font-size:32px;line-height:1.15;letter-spacing:-.024em;text-wrap:balance}#hello h1,#done h1{font-size:44px;letter-spacing:-.03em}
+section.on{visibility:visible}#hello{top:57vh}#done{top:55vh}.step{top:clamp(150px,39vh,400px)}#hello{--late:.1s}
+h1{font-size:clamp(30px,3.3vw,40px);font-weight:590;line-height:1.12;letter-spacing:-.028em;text-wrap:balance}#hello h1,#done h1{font-size:clamp(44px,5.6vw,72px);letter-spacing:-.036em}
 section>p{font-size:15px;line-height:1.55;color:var(--dim);max-width:540px;margin-top:12px;text-wrap:balance;white-space:pre-line}
-/* Each part comes in just after the one above it. */
-section.on>*{animation:in .5s cubic-bezier(.2,.7,.2,1) both}section.on>:nth-child(2){animation-delay:.05s}section.on>:nth-child(3){animation-delay:.1s}section.on>:nth-child(4){animation-delay:.15s}section.on>:nth-child(5){animation-delay:.2s}
-@keyframes in{from{opacity:0;transform:translateY(var(--from,10px))}}section.off{visibility:visible;animation:out .16s ease-in forwards}@keyframes out{to{opacity:0;transform:translateY(var(--to,-6px))}}
-/* Going back, everything moves the other way. */
-.back{--from:-10px;--to:6px}
+/*FILMCSS*/
 .act{display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:32px}.act button{height:38px;border-radius:19px;padding:0 20px;font-size:14px}.act .quiet{height:32px;font-size:13px}.act button{transition:background .1s,color .1s,transform .1s}.act button:active{transform:scale(.97)}.act .primary:disabled{background:#e5e5e6;color:#08090a;opacity:.5;transform:none}
 .what{margin-top:28px}#from{display:flex;flex-direction:column;gap:2px;width:min(300px,100%)}
 #from button,#engines button,#sites button{justify-content:space-between;width:100%;height:42px;padding:0 14px;border-radius:8px;background:none;color:var(--dim);font-size:15px;font-weight:400}#from button:hover,#engines button:hover,#sites button:hover{background:var(--card)}#from button:focus-visible,#engines button:focus-visible,#sites button:focus-visible{outline-offset:-2px}#from button:active,#engines button:active,#sites button:active{background:var(--card2)}#from button[aria-checked=true],#engines button[aria-checked=true],#sites button[aria-checked=true]{color:var(--text);background:var(--card)}#from button[aria-checked=true]:hover,#engines button[aria-checked=true]:hover,#sites button[aria-checked=true]:hover{background:var(--card2)}
@@ -18,11 +14,11 @@ section.on>*{animation:in .5s cubic-bezier(.2,.7,.2,1) both}section.on>:nth-chil
 #engines,#sites{display:grid;gap:2px;width:min(420px,100%);grid-template-columns:1fr 1fr}#sites{width:min(560px,100%);grid-template-columns:repeat(3,1fr)}
 #site{width:min(300px,100%);height:42px;padding:0 14px;font-size:15px;border-radius:8px}
 /* The count stays in the middle, with or without a way back beside it. */
-#at{position:fixed;left:0;right:0;bottom:26px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:24px;column-gap:14px;font-variant-numeric:tabular-nums;color:var(--dim);opacity:0;transition:opacity .3s}#at.on{opacity:1}#at button{height:24px;padding:0;justify-self:end}#at span{grid-column:2}
+#at{position:fixed;left:0;right:0;bottom:26px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:24px;column-gap:22px;font-variant-numeric:tabular-nums;color:var(--dim);opacity:0;transition:opacity .3s}#at.on{opacity:1}#at button{height:24px;padding:0;justify-self:end}#at .come{grid-column:2;width:200px}#at .come i,#at .come:after{transition-duration:1.1s;transition-timing-function:cubic-bezier(.22,.8,.2,1)}#skip{justify-self:start!important}#at button{transition:color .1s,opacity .3s}
 @media(max-height:640px){#hello,#done{top:44vh}.step{top:12vh}#at{bottom:12px}}
 </style>
 <canvas id=g aria-hidden=true></canvas>
-<section id=hello><h1>Welcome to Aphelion</h1><p>Aphelion blocks ads and trackers from the start.
+<section id=hello><h1>Welcome to Aphelion</h1><p>It blocks ads and trackers from the start.
 Setting it up takes a minute.</p><div class=act><button class=primary data-go>Get started</button></div></section>
 <section id=import class=step><h1>Bring your bookmarks</h1><p>Aphelion can copy bookmarks and history from the browser you used before.
 Passwords are not copied.</p><div id=from class=what role=group aria-label="Browsers"></div><div class=act><button class=primary id=take>Import</button><button class=quiet data-go>Not now</button></div></section>
@@ -32,16 +28,17 @@ Passwords are not copied.</p><div id=from class=what role=group aria-label="Brow
 Sites you open outside it can’t see them.</p><input id=site class=what placeholder="Your bank, like bank.com" aria-label="Your bank’s address" autocomplete=off autocapitalize=off spellcheck=false><div class=act><button class=primary id=make>Create Bank profile</button><button class=quiet data-go>Not now</button></div></section>
 <section id=default class=step><h1>Make Aphelion your default browser</h1><p>Links from other apps then open in Aphelion.</p><div class=act><button class=primary id=be>Make default</button><button class=quiet data-go>Not now</button></div></section>
 <section id=done><h1>Aphelion is ready</h1><p id=tip></p><div class=act><button class=primary id=start>Start browsing</button></div></section>
-<div id=at><button class=quiet id=back>Back</button><span role=status></span></div>
+<div id=at><button class=quiet id=back>Back</button><div class=come role=progressbar aria-label="Introduction" aria-valuemin=0><i></i></div></div>
 <script>/*GALAXY*/</script>
+<script>/*FILM*/</script>
 <script>
 const $=i=>document.getElementById(i),STEPS=['hello','engine',...D.browsers.length?['import']:[],'favorites',...D.bank?[]:['bank'],...D.default?[]:['default'],'done'],N=STEPS.length-2;let at=-1;
 const main=()=>$(STEPS[at])?.querySelector('.primary');
 // ── the galaxy ──
-const calm=matchMedia('(prefers-reduced-motion:reduce)').matches,B={core:0,all:0,spots:[]},WHERE={hello:'hello',engine:'engine',import:'import',favorites:'favorites',bank:'lock',default:'lock',done:'done'},view=()=>seats(innerWidth,innerHeight)[WHERE[STEPS[Math.max(0,at)]]];
+const calm=SERENE,B={core:0,all:0,spots:[]},WHERE={hello:'hello',engine:'engine',import:'import',favorites:'favorites',bank:'lock',default:'lock',done:'done'},view=()=>seats(innerWidth,innerHeight)[WHERE[STEPS[Math.max(0,at)]]];
 const G=galaxy($('g'),{ready(){if(G&&!calm)G.pour(view(),true)}});
-if(G){G.build=B;G.spin=-.02}else setTimeout(()=>open(),300);
-function place(glide){if(!G)return;if(!glide)G.size(innerWidth,innerHeight,Math.min(devicePixelRatio||1,2));glide?G.go(view(),1.9):G.sit(view())}
+if(G)G.spin=-.03;else setTimeout(()=>open(),300);
+function place(glide){if(!G)return;if(!glide){G.size(innerWidth,innerHeight,Math.min(devicePixelRatio||1,2));G.sit(view())}else swoop(G,view(),document.body.classList.contains('back'),STEPS[at]==='done'?.22:.5)}
 addEventListener('resize',()=>place(false));addEventListener('pointermove',e=>G?.lean(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),{passive:true});
 $('g').onpointerdown=e=>{$('g').setPointerCapture(e.pointerId);G?.touch(e.clientX,e.clientY);$('g').onpointermove=e=>G?.touch(e.clientX,e.clientY)};$('g').onpointerup=$('g').onpointercancel=()=>{$('g').onpointermove=null;G?.release()};
 // A place on one of the arms for each favorite.
@@ -50,16 +47,18 @@ const arm=i=>{const r=24+i*5.2,a=1.85*Math.log(r/8)+i%2*Math.PI;return[r*Math.co
 function fly(from,i){const p=arm(i),land=()=>{B.spots=B.spots.filter(s=>s.i!==i);if(chosen.has(i))B.spots.push(Object.assign([p[0],p[1],1],{i}));G?.wake()};if(!G||calm||!from)return land();
 const r=from.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,[u,v]=G.spot(p),s=document.createElement('div');s.className='star';document.body.append(s);
 s.animate([{transform:`translate(${x}px,${y}px) scale(1.4)`,opacity:0},{transform:`translate(${x+(u-x)*.35+60*(i%2?1:-1)}px,${y+(v-y)*.55}px) scale(1.2)`,opacity:1,offset:.5},{transform:`translate(${u}px,${v}px) scale(.5)`,opacity:1}],{duration:560,easing:'cubic-bezier(.5,0,.6,1)'}).onfinish=()=>{s.remove();land()}}
-// The galaxy has more light with every step, and all of it when everything is done.
+// First you see all of it. When you begin, its light goes out and you fly in: from there every step lights a part, and at the end everything.
+for(const h of document.querySelectorAll('h1'))spell(h,h.textContent);
 function show(i){const old=$(STEPS[at]),now=$(STEPS[i]);if(!now||i===at)return;const first=at<0;document.body.classList.toggle('back',i<at);at=i;
-if(old){old.classList.remove('on');old.classList.add('off');setTimeout(()=>old.classList.remove('off'),160)}
-setTimeout(()=>{if(STEPS[at]===now.id){now.classList.add('on');(now.id==='bank'&&!$('site').hidden?$('site'):main())?.focus({preventScroll:true,focusVisible:false})}},old?140:0);
-const step=i>0&&i<=N;document.body.classList.toggle('busy',step);$('at').classList.toggle('on',step);$('at').inert=!step;if(step)$('at').lastChild.textContent=i+' of '+N;$('back').hidden=i<2;
-const id=now.id;B.core=i<1?0:id==='engine'?Math.max(B.core,.45):1;B.all=i>N?1:id==='bank'||id==='default'?.45:0;if(!first)place(true);if(i>N)G?.ring();if(id==='favorites'&&!sown){sown=true;setTimeout(()=>{for(const i of chosen)fly(null,i)},700)}
+if(old){old.classList.remove('on');old.classList.add('off');setTimeout(()=>old.classList.remove('off'),360)}
+setTimeout(()=>{if(STEPS[at]===now.id){now.classList.add('on');(now.id==='bank'&&!$('site').hidden?$('site'):main())?.focus({preventScroll:true,focusVisible:false})}},old?190:0);
+const step=i>0&&i<=N;document.body.classList.toggle('busy',step);$('at').classList.toggle('on',step);$('at').inert=!step;if(step){const c=$('at').lastElementChild;c.style.setProperty('--at',i/N*100+'%');c.setAttribute('aria-valuemax',N);c.setAttribute('aria-valuenow',i);c.setAttribute('aria-valuetext',i+' of '+N)}$('back').hidden=i<2;
+const id=now.id;B.core=i<1?0:id==='engine'?Math.max(B.core,.45):1;B.all=i>N?1:id==='bank'||id==='default'?.45:0;if(G){if(i>0&&!G.build){B.core=0;B.all=1;G.build=B;setTimeout(()=>{B.all=at>N?1:0;B.core=at>N?1:Math.max(B.core,.45);G.wake()},120)}else if(i<1)G.build=null;G.spin=i<1||i>N?-.03:-.016}
+if(!first)place(true);if(i>N){B.all=.45;setTimeout(()=>{B.all=1;G?.ring(1.6)},620)}if(id==='favorites'&&!sown){sown=true;setTimeout(()=>{for(const i of chosen)fly(null,i)},700)}
 if(now.id==='default')watch()}
 const next=()=>{if(STEPS[at]==='favorites')keepFavorites();show(at+1)};for(const b of document.querySelectorAll('[data-go]'))b.onclick=next;$('back').onclick=()=>{keepFavorites();show(at-1)};
 // What a step did is said in its own words, and the way on becomes the only button.
-function said(id,title,text){const s=$(id);s.querySelector('h1').textContent=title;s.querySelector('p').textContent=text;for(const e of s.querySelectorAll('h1,p,.act')){e.style.animation='none';e.offsetWidth;e.style.animation=''}for(const e of s.querySelectorAll('.what,.act .quiet'))e.hidden=true;const b=s.querySelector('.primary');b.disabled=false;b.style.minWidth='';b.textContent='Continue';b.onclick=next;b.focus({preventScroll:true,focusVisible:false})}
+function said(id,title,text){const s=$(id);spell(s.querySelector('h1'),title);s.style.setProperty('--late','0s');s.querySelector('p').textContent=text;for(const e of s.querySelectorAll('p,.act')){e.style.animation='none';e.offsetWidth;e.style.animation=''}for(const e of s.querySelectorAll('.what,.act .quiet'))e.hidden=true;const b=s.querySelector('.primary');b.disabled=false;b.style.minWidth='';b.textContent='Continue';b.onclick=next;b.focus({preventScroll:true,focusVisible:false})}
 const list=a=>a.length>1?a.slice(0,-1).join(', ')+' and '+a.at(-1):a[0],many=(n,one,more)=>n.toLocaleString('en').replace(/,/g,' ')+' '+(n===1?one:more);
 // ── search engine and favorites ──
 const tick='{{icon:check 18}}',choice=(name,role,on)=>{const b=document.createElement('button');b.type='button';b.setAttribute('role',role);b.setAttribute('aria-checked',on);b.innerHTML='<span></span>'+tick;b.firstChild.textContent=name;return b};
@@ -84,12 +83,13 @@ $('be').onclick=()=>{send('default');$('default').querySelector('p').textContent
 function isdefault(y){if(y&&STEPS[at]==='default'){clearInterval(looks);said('default','Aphelion is your default browser','Links from other apps open here.')}}
 // ── start and end ──
 const key=D.mac?'⌘':'Ctrl+';$('tip').textContent=`${key}L searches and ${key}T opens a new tab.\nYou can change everything in Settings.`;
-$('start').onclick=()=>{document.body.classList.add('gone');setTimeout(()=>send('start'),330)};
+// The words pass by, you fly to where the home screen looks from, and there it goes on with the same galaxy.
+$('start').onclick=()=>{const d=$('done');d.classList.remove('on');d.classList.add('off');if(!G||calm)return send('start');clearTimeout(bend);G.go(seats(innerWidth,innerHeight).home,2.3);setTimeout(()=>{try{sessionStorage.angle=G.angle}catch{}document.body.classList.add('gone');setTimeout(()=>send('start'),320)},900)};
 // Arrows choose, Space switches a browser on or off, Return is the light button and Esc goes on without.
 function arrows(e){const d={ArrowDown:1,ArrowRight:1,ArrowUp:-1,ArrowLeft:-1}[e.key],id=STEPS[at],all=[...document.querySelectorAll({import:'#from:not([hidden]) button',engine:'#engines button',favorites:'#sites button'}[id]||'#none')];if(!d||!all.length)return;e.preventDefault();
 if(id==='engine'){const n=all[(all.findIndex(b=>b.getAttribute('aria-checked')==='true')+d+all.length)%all.length];n.click();n.focus({preventScroll:true,focusVisible:false})}else{const i=all.indexOf(document.activeElement);all[i<0?d>0?0:all.length-1:Math.min(all.length-1,Math.max(0,i+d))].focus({preventScroll:true})}}
 addEventListener('keydown',e=>{if(at<0)return open();const on=e.target.closest('button');arrows(e);if(e.key==='Enter'&&(!on||on.closest('.what'))&&!e.repeat){e.preventDefault();const b=main();if(b&&!b.disabled)b.click()}else if(e.key==='Escape'&&at>0&&at<=N)next()});
 addEventListener('pointerdown',()=>{if(at<0)open()});
 function open(){if(at<0)show(0)}
-place(false);setTimeout(open,calm?300:2300);
+place(false);setTimeout(open,calm?300:2100);
 </script>

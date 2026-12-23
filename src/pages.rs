@@ -58,7 +58,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
             let size = std::fs::metadata(&d.title).ok().map(|m| m.len());
             json!({"path": d.title, "name": name, "url": d.url, "last": d.last, "size": size.map(|s| ui::bytes(s as f64))})
         }).collect::<Vec<_>>()})),
-        "settings" => ("Settings", include_str!("pages/settings.html"), json!({ "more": plat::PROFILES, "except": crate::kit::excepted(),
+        "settings" => ("Settings", include_str!("pages/settings.html"), json!({ "more": plat::PROFILES, "except": crate::kit::excepted(), "exts": crate::ext::json(), "extable": if plat::ext::works() { "" } else { plat::ext::NEEDS }, "extprivate": plat::ext::PRIVATE,
             "prefs": PREFS.iter().map(|p| (p.0.to_string(), Value::from(store.pref(p.0)))).collect::<serde_json::Map<_, _>>(),
             "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "accents": ui::ACCENTS.iter().map(|a| json!([a.0, hex(a.1)])).collect::<Vec<_>>(),
             "profiles": store.profiles().iter().map(|p| profile_json(store, p)).collect::<Vec<_>>(), "fixes": store.fixes().ok()?,
@@ -71,6 +71,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
             "browsers": crate::store::others().iter().map(|o| json!([o.key, o.name])).collect::<Vec<_>>(), "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "engine": store.pref("engine"), "favs": store.favorites(), "bank": !plat::PROFILES || store.profiles().iter().any(|p| p.name == "Bank"),
             "default": plat::is_default(), "mac": cfg!(target_os = "macos"),
         })),
+        "new" => ("What’s new", include_str!("pages/new.html"), json!({"version": VERSION, "mac": cfg!(target_os = "macos"), "groups": store.pref("groups") == "1"})),
         "dev" => ("Developer Tools", include_str!("pages/dev.html"), json!({"right": app::is_right(store), "mac": cfg!(target_os = "macos")})),
         _ => return None,
     };
@@ -90,7 +91,7 @@ fn hex(c: ui::Rgb) -> String {
 
 /// Data is JSON in a non-script element with `<` escaped, so a page title can't become code here.
 fn shell(title: &str, body: &str, data: &Value, accent: &str) -> String {
-    let body = crate::icons::fill_in(&body.replace("{{mark}}", include_str!("../design/mark.svg").trim()).replace("/*SCENES*/", include_str!("pages/scenes.js")).replace("/*MUSIC*/", include_str!("pages/music.js")).replace("/*GALAXY*/", &galaxy()));
+    let body = crate::icons::fill_in(&body.replace("{{mark}}", include_str!("../design/mark.svg").trim()).replace("/*SCENES*/", include_str!("pages/scenes.js")).replace("/*MUSIC*/", include_str!("pages/music.js")).replace("/*DIAL*/", include_str!("pages/dial.js")).replace("/*CLOCK*/", include_str!("pages/clock.js")).replace("/*FILM*/", include_str!("pages/film.js")).replace("/*FILMCSS*/", include_str!("pages/film.css")).replace("/*GALAXY*/", &galaxy()));
     let data = data.to_string().replace('<', "\\u003c");
     format!("<!doctype html><html lang=en><meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"{CSP}\"><title>{title}</title><style>@font-face{{font-family:Aphelion;src:url({FONT_AT});font-weight:100 900;font-display:block}}{CSS}:root{{--ac:{accent}}}</style><script type=application/json id=data>{data}</script><script>const D=JSON.parse(document.getElementById('data').textContent),send=(a,v='')=>({})('aphelion',a,String(v)),plate=(m,box)=>{{m.addEventListener('load',()=>{{const c=document.createElement('canvas');c.width=c.height=12;const x=c.getContext('2d');x.drawImage(m,0,0,12,12);const d=x.getImageData(0,0,12,12).data;let s=0,l=0;for(let i=0;i<d.length;i+=4){{const a=d[i+3]/255;s+=a;l+=a*(.3*d[i]+.59*d[i+1]+.11*d[i+2])/255}}if(s&&s<130&&l/s<.27)box.style.background='#e8ecf2'}})}},leave=(r,then)=>{{const key=r.contains(document.activeElement)&&document.activeElement.matches(':focus-visible'),near=r.nextElementSibling||r.previousElementSibling,end=()=>{{r.remove();if(key)near?.querySelector('button,select')?.focus();then?.()}};if(matchMedia('(prefers-reduced-motion:reduce)').matches)return end();r.style.overflow='hidden';r.style.pointerEvents='none';r.style.minHeight=0;r.animate([{{height:r.offsetHeight+'px',opacity:1}},{{height:0,paddingTop:0,paddingBottom:0,marginTop:0,opacity:0}}],{{duration:170,easing:'cubic-bezier(.3,.7,.2,1)'}}).onfinish=end}};</script>{body}</html>", plat::POST_JS)
 }
@@ -130,7 +131,7 @@ pub fn own_js(private: bool) -> String {
         app::with(|a| a.store.borrow().all_allowed()).unwrap_or_default().into_iter().filter(|p| p.1 == "notifications").map(|p| (p.0, p.2.into())).collect()
     };
     let login = if private { String::new() } else { format!("{}\n;{}", crate::vault::CATCH_JS, crate::vault::NEW_JS) };
-    fill_in(&format!("(()=>{{'use strict';%MEET%{}\n{}\n;{login}\n;{}\n}})()", include_str!("pages/own.js"), include_str!("pages/hide.js"), crate::kit::start(private))).replace("%HIDE%", "'__aphelionlook'").replace("%PERMS%", &Value::from(perms).to_string().replace('<', "\\u003c")).replace("%WATCH%", if private { "false" } else { "true" })
+    fill_in(&format!("(()=>{{'use strict';%MEET%{}\n{}\n;{login}\n;{}\n;{}\n}})()", include_str!("pages/own.js"), include_str!("pages/hide.js"), crate::kit::start(private), include_str!("pages/store.js"))).replace("%HIDE%", "'__aphelionlook'").replace("%PERMS%", &Value::from(perms).to_string().replace('<', "\\u003c")).replace("%WATCH%", if private { "false" } else { "true" })
 }
 pub fn page_js(tor: bool, private: bool) -> String {
     // copy.js before page.js: the other half stops listening when it has met page.js.
@@ -149,11 +150,13 @@ pub fn agent_js() -> String { fill_in(include_str!("pages/agent.js")) }
 pub fn kit_js(look: &Value, light: &[String]) -> String { include_str!("pages/kit.js").replace("%KIT%", &look.to_string().replace('<', "\\u003c")).replace("%LIGHT%", &sites(light)) }
 pub fn copy_js(not: &[String]) -> String { fill_in(include_str!("pages/copy.js")).replace("%NOT%", &sites(not)) }
 pub fn read_js() -> String { fill_in(include_str!("pages/read.js")).replace("%ARTICLE%", include_str!("pages/article.js")).replace("%VOLUME%", if crate::silent() { "0" } else { "1" }) }
-pub fn write_js() -> String { include_str!("pages/write.js").replace("%ACCENT%", &hex(app::accent())) }
+/// `token`: only the panel itself knows it, so no page can have keys pressed.
+pub fn write_js(token: &str) -> String { fill_in(include_str!("pages/write.js")).replace("%TOKEN%", &Value::from(token).to_string()).replace("%SHUT%", if cfg!(feature = "drive") { "open" } else { "closed" }).replace("%ACCENT%", &hex(app::accent())) }
 
 /// Safe to put a tab to sleep: nothing playing, nothing typed.
 /// Asks the page what it would say if you left now. True: you typed something there that it hasn't saved.
 pub const LEAVE_JS: &str = "(()=>{try{if(navigator.userActivation&&!navigator.userActivation.hasBeenActive)return false;const e=document.createEvent('BeforeUnloadEvent');e.initEvent('beforeunload',false,true);dispatchEvent(e);return e.defaultPrevented||(typeof e.returnValue=='string'&&e.returnValue!='')}catch(_){return false}})()";
+pub const ABOUT_JS: &str = "(()=>{const m=(...n)=>{for(const k of n){const c=document.querySelector(`meta[name=\"${k}\"],meta[property=\"${k}\"]`)?.content;if(c)return c}return''};return[[...document.querySelectorAll('h1')].slice(0,2).map(e=>e.innerText).join(' '),m('description','og:description'),m('keywords')].join(' ').replace(/\\s+/g,' ').slice(0,600)})()";
 pub const IDLE_JS: &str = "(()=>{if([...document.querySelectorAll('video,audio')].some(m=>!m.paused&&!m.ended))return false;if([...document.querySelectorAll('input,textarea')].some(i=>!['hidden','checkbox','radio','submit','button'].includes(i.type)&&i.value!==i.defaultValue))return false;return ![...document.querySelectorAll('[contenteditable=true],[contenteditable=\"\"]')].some(e=>e.innerText.trim())})()";
 pub const ICON_JS: &str = "(()=>{const l=[...document.querySelectorAll('link[rel~=icon],link[rel=apple-touch-icon]')].filter(l=>!/svg/.test(l.type+l.href));const s=l=>parseInt(l.sizes?.value)||16;l.sort((a,b)=>Math.abs(s(a)-64)-Math.abs(s(b)-64));return l[0]?.href||location.origin+'/favicon.ico'})()";
 

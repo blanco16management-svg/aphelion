@@ -22,6 +22,7 @@ pub fn hardened() -> String { "-".into() }
 pub fn rules() -> usize { super::engine(|_| 1).unwrap_or(0) }
 
 /// A photo of the window as it is on screen, with everything floating over it.
+pub fn film(_w: &Rc<Win>, _name: String, _left: u32, _n: u32) {}
 pub fn shot(w: &Rc<Win>, path: String) {
     let r = unsafe {
         let mut r = RECT::default();

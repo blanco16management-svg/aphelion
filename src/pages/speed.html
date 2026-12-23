@@ -1,43 +1,68 @@
 <style>
 #g{position:fixed;inset:0;width:100%;height:100%;opacity:0;transition:opacity .8s ease-out}#g.on{opacity:1}
-main{position:relative;display:flex;flex-direction:column;align-items:center;height:100vh;min-height:560px;padding:54vh 24px 28px;text-align:center}
-.say{display:flex;flex-direction:column;align-items:center;flex:1;min-height:0;animation:come .3s cubic-bezier(.2,.7,.2,1)}@keyframes come{from{opacity:0;transform:translateY(6px)}}
-.say h1{font-size:clamp(28px,3.4vw,40px);font-weight:590;letter-spacing:-.024em;line-height:1.16}.say p{font-size:15px;color:var(--dim);max-width:420px;margin-top:12px;text-wrap:balance}.say p.mid{color:var(--mid)}
-#n{font-size:clamp(64px,9vh,96px);font-weight:590;letter-spacing:-.04em;line-height:1;font-variant-numeric:tabular-nums;transition:opacity .2s}#n.wait{opacity:.25}#unit{margin-top:6px!important}
-.more{display:flex;gap:28px;min-height:22px;margin-top:20px;font-size:15px;color:var(--dim);font-variant-numeric:tabular-nums}.more b{font-weight:560;color:var(--text);margin-left:7px}
-main>button{flex:none}#go{height:36px;border-radius:18px;padding:0 22px;font-size:14px}#old{margin-top:8px}#old.off{visibility:hidden}
-#l{position:relative;background:var(--bg);min-height:100vh}.one{display:grid;grid-template-columns:1fr 110px 130px 90px 64px;align-items:center;height:36px;font-variant-numeric:tabular-nums}.one b{font-weight:400;color:var(--dim)}.one i{font-style:normal;color:var(--dim)}.one i+i{color:var(--dim)}.one strong{font-weight:510}.one button{justify-self:end;padding:0}
+main{position:relative;height:100vh;min-height:600px;overflow:hidden;text-align:center;font-variant-numeric:tabular-nums;--y:.40}main.long{--y:.315}@media(max-height:690px){.long.done .good{display:none!important}}
+main>div{position:absolute;left:0;right:0;display:flex;flex-direction:column;align-items:center;padding:0 24px;transition:opacity .45s ease,top .9s cubic-bezier(.22,.8,.2,1),transform .9s cubic-bezier(.22,.8,.2,1)}
+.off{opacity:0!important;pointer-events:none;visibility:hidden;transition:opacity .3s ease,transform .9s cubic-bezier(.22,.8,.2,1),visibility 0s .3s!important}
+#intro{top:55vh}#intro h1{font-size:clamp(28px,3.4vw,40px);font-weight:590;letter-spacing:-.024em;line-height:1.16}#intro p{font-size:15px;color:var(--dim);max-width:440px;margin-top:12px;text-wrap:balance}#intro p+p{color:var(--mid)}#intro.off{transform:translateY(10px)}
+#big{top:0;height:0;overflow:visible;transform:translateY(calc(max(100vh,600px)*var(--y)))}.run #big{transform:translateY(calc(max(100vh,600px)*.375))}
+#n,#unit{flex:none}#n{font-size:clamp(72px,12vh,124px);font-weight:590;letter-spacing:0;line-height:1;transform-origin:50% 0;transition:transform .9s cubic-bezier(.22,.8,.2,1),opacity .5s}main:not(.run) #n{transform:scale(.78)}.tune #n{opacity:.34}
+#unit{font-size:15px;color:var(--mid);margin-top:8px;height:22px;transition:transform .9s cubic-bezier(.22,.8,.2,1)}main:not(.run) #unit{transform:translateY(-1.9vh)}#unit span{display:inline-block;animation:come .35s cubic-bezier(.2,.7,.2,1)}@keyframes come{from{opacity:0;transform:translateY(7px)}}
+#row{top:calc(max(100vh,600px)*var(--y) + clamp(72px,12vh,124px)*.86 + 58px);flex-direction:row!important;justify-content:center;gap:36px;font-size:15px;color:var(--dim)}.run #row{transform:translateY(5vh);color:var(--mid)}#row>div{display:flex;align-items:center;gap:8px;transition:opacity .5s .1s,transform .7s cubic-bezier(.22,.8,.2,1) .1s}#row>div+div{transition-delay:.22s}#row>div.off{transform:translateY(9px);position:absolute}#row strong{display:inline-flex;align-items:center;gap:4px;font-weight:560;color:var(--text)}
+#after{top:calc(max(100vh,600px)*var(--y) + clamp(72px,12vh,124px)*.86 + 104px)}#words{font-size:15px;color:var(--mid)}#was{font-size:13px;color:var(--dim);margin-top:4px;min-height:0}
+#tune{margin-top:18px;display:flex;flex-direction:column;align-items:center;gap:7px}#tune>p{display:flex;align-items:center;gap:8px;min-height:22px;color:var(--mid);animation:come .45s cubic-bezier(.2,.7,.2,1)}#tune>p.busy{color:var(--dim)}#tune>p.good{color:var(--dim)}#tune>p.note{color:var(--text)}#tune button{height:22px;padding:0 9px;border-radius:11px;font-size:12px}
+#tune svg{width:12px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}#tune .busy svg{animation:turn .9s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}#tune .done svg path{stroke-dasharray:14;animation:drawn .4s ease-out}@keyframes drawn{from{stroke-dashoffset:14}}
+#foot{bottom:28px;gap:8px}#foot>div{display:flex;gap:10px;min-height:36px}#foot>div button{height:36px;border-radius:18px;padding:0 22px;font-size:14px}
+#l{position:relative;background:var(--bg);min-height:100vh}.one{display:grid;grid-template-columns:1fr 110px 130px 90px 64px;align-items:center;height:36px;font-variant-numeric:tabular-nums}.one b{font-weight:400;color:var(--dim)}.one i{font-style:normal;color:var(--dim)}.one strong{font-weight:510}.one button{justify-self:end;padding:0}
 @media(max-width:620px){.one{grid-template-columns:1fr 90px 60px}.one i{display:none}}
 </style>
 <canvas id=g aria-hidden=true></canvas>
-<main id=m><div id=s class=say role=status></div><button id=go type=button class=primary></button><button id=old type=button class=quiet>Earlier tests</button></main>
+<main id=m><div id=intro><h1 id=t></h1><p id=p></p><p id=last></p></div>
+<div id=big class=off><div id=n></div><div id=unit></div></div>
+<div id=row><div id=up class=off>Upload<strong><span></span>Mbps</strong></div><div id=dl class=off>Download<strong><span></span>Mbps</strong></div><div id=ms class=off>Delay<strong><span></span>ms</strong></div></div>
+<div id=after class=off role=status><p id=words></p><p id=was></p><div id=tune></div></div>
+<div id=foot><div><button id=opt type=button hidden>Optimize</button><button id=go type=button class=primary></button></div><button id=old type=button class=quiet>Earlier tests</button></div></main>
 <div id=l hidden><div class=page><div class=head><h1>Earlier tests</h1><button id=all type=button class=quiet>Delete all</button><button id=back type=button>Done</button></div><div id=rows></div></div></div>
 <script>/*GALAXY*/</script>
+<script>/*DIAL*/</script>
 <script>
-const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e},off=(e,y)=>e.classList.toggle('off',y);
 // Three digits at most: 0.42, 9.4, 94, 348.
 const num=v=>v<.995?v.toFixed(2):v<9.95?v.toFixed(1):String(Math.round(v)),RUNS=['delay','down','up'];
-// ── the galaxy turns as fast as the connection is ──
-const G=galaxy($('g'),{ready:()=>$('g').classList.add('on')});let goal=0,hurry=0,turning=0;
-function place(){if(!G)return;G.size(innerWidth,innerHeight,Math.min(devicePixelRatio||1,2));G.sit(seats(innerWidth,innerHeight).home)}
-addEventListener('resize',place);place();
+const N=dial($('n')),U=dial($('up').querySelector('span')),W=dial($('dl').querySelector('span')),M=dial($('ms').querySelector('span'),true);
+document.fonts?.ready.then(()=>{for(const d of[N,U,W,M]){d.fit();dials.add(d)}roll()});
+// ── the galaxy: you fly into it while it measures, and it turns as fast as the connection is ──
+const G=galaxy($('g'),{ready:()=>$('g').classList.add('on')});let goal=0,hurry=0,easing=0,phase='';
+function view(){const w=innerWidth,h=Math.max(innerHeight,600),S=seats(w,h),u=Math.min(w*.62,h*.72),z=h*.44;
+if(phase==='down'||phase==='delay')return{...S.home,above:.36,around:1.25,roll:-.10,far:78,zoom:u*.0128,sy:h*.43,wx:w/2,wy:z,ww:u*.86,wh:h*.24,calm:.94,gas:.8};
+if(phase==='up')return{...S.home,above:.46,around:2.5,roll:.12,far:86,zoom:u*.0122,sy:h*.43,wx:w/2,wy:z,ww:u*.86,wh:h*.24,calm:.94,gas:.8};
+if(phase==='tune')return{...S.home,above:.24,around:3.3,far:130,zoom:u*.0066,sy:h*.17,wy:h*.62,wh:h*.6,calm:.9};
+if(phase==='done')return{...S.home,above:.50,around:3.9,roll:-.14,far:190,zoom:u*.0056,sy:h*($('m').classList.contains('long')?.17:.225),wy:h*.62,wh:h*.56,calm:.9};
+return S.home}
+// In flight it fills the window, so a large one is drawn a little softer: every picture has to be there in time.
+function place(glide){if(!G)return;if(!glide){G.size(innerWidth,innerHeight,Math.max(1,Math.min(devicePixelRatio||1,2,Math.sqrt(2.9e6/(innerWidth*innerHeight)))));G.sit(view())}else G.go(view(),phase==='done'?1.7:2)}
+addEventListener('resize',()=>{place();for(const d of[N,U,W,M]){d.fit();dials.add(d)}roll()});
 addEventListener('pointermove',e=>G?.lean(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),{passive:true});
-const ease=()=>{hurry+=(goal-hurry)*.07;if(Math.abs(goal-hurry)<.004){hurry=goal;clearInterval(turning);turning=0}if(G){G.spin=-(.012+hurry);if(hurry>.02)G.wake()}};
-// Afterwards it calms down, but a fast connection still turns it faster than a slow one.
-const spin=(v,done)=>{goal=v>0?Math.min(3.2,.16*v**.42)*(done?.4:1):0;if(!turning)turning=setInterval(ease,33)};
-// ── words ──
-let was='',past=[];
-const small=(n,v)=>{const s=el('span','',n);s.append(el('b','',v));return s};
-function fresh(...e){const s=$('s').cloneNode(false);s.append(...e);$('s').replaceWith(s)}
-window.meter=d=>{const p=d.phase,run=RUNS.includes(p);if(d.past)past=d.past;
-if(p!==was){if(!RUNS.includes(was)&&run||!run&&p!=='done'||!was){
-if(p==='ready'){const l=el('p','mid',past[0]?'Last time '+num(past[0][1])+' Mbps':'');fresh(el('h1','','Speed test'),el('p','','Gets and sends test files at Cloudflare for a few seconds. They see your IP address, and nothing else about you.'+(D.tor?' The test doesn’t go through Tor.':'')),l)}
-else if(p==='failed')fresh(el('h1','','The test didn’t work'),el('p','',d.why));
-else{const n=el('div','','0'),u=el('p'),m=el('div','more'),w=el('p','mid');n.id='n';u.id='unit';m.id='more';w.id='words';fresh(n,u,m,w)}}
-if(was&&p!=='ready')G?.ring(p==='done'?1:.7);was=p}
-if(run||p==='done'){$('n').textContent=p==='delay'?'0':num(d.now);$('n').className=p==='delay'?'wait':'';$('unit').textContent=p==='up'?'Mbps upload':'Mbps download';
-$('more').replaceChildren(...[p==='done'?small('Upload',num(d.up)):p==='up'?small('Download',num(d.down)):'',d.delay?small('Delay',Math.round(d.delay)+' ms'):''].filter(Boolean));$('words').textContent=d.words}
-$('go').textContent=run?'Stop':p==='ready'?'Start':'Test again';$('go').onclick=()=>send('speed',run?'stop':'start');$('old').classList.toggle('off',run||!past.length);spin(run||p==='done'?d.now:0,p==='done');list()};
+const ease=()=>{hurry+=(goal-hurry)*.07;if(Math.abs(goal-hurry)<.004){hurry=goal;clearInterval(easing);easing=0}if(G){G.spin=-(.012+hurry);if(hurry>.02)G.wake()}};
+// It sets off when you press Start and never stops on the way. Afterwards it calms down, but a fast connection still turns it faster than a slow one.
+const spin=(v,p)=>{goal=p==='done'?Math.min(2.6,.14*v**.42)*.35:p?Math.max(.8,Math.min(2.6,.14*v**.42)):0;if(!easing)easing=setInterval(ease,33)};
+// ── what it says ──
+const TICK='M2.5 6.5 5 9l4.5-5.5',ICON={busy:'M6 1.5A4.5 4.5 0 1 1 1.5 6',good:TICK,done:TICK,note:'M6 2.5v4M6 9.3v.1',offer:'M6 2.5v4M6 9.3v.1'};let past=[],lines=new Map,label='',warm=0;
+function tune(all){const keys=new Set;for(const[k,is,text,act]of all){keys.add(k);const sig=is+text;let p=lines.get(k);if(p?.sig===sig)continue;const q=el('p',is);q.sig=sig;q.innerHTML=`<svg viewBox="0 0 12 12"><path d="${ICON[is]}"/></svg>`;q.append(el('span','',text));if(act){const b=el('button','',act);b.type='button';b.onclick=()=>send('speed','press '+k);q.append(b)}
+if(p)p.replaceWith(q);else $('tune').append(q);lines.set(k,q)}for(const[k,p]of lines)if(!keys.has(k)){p.remove();lines.delete(k)}}
+const compare=(d,b)=>{const c=d.down/b[0]-1,u=d.up/b[1]-1,q=d.delay/b[2]-1,by=v=>Math.round(Math.abs(v)*100)+' %';return c>.1?'Download is '+by(c)+' faster than before.':u>.1?'Upload is '+by(u)+' faster than before.':q<-.15?'It answers '+by(q)+' sooner than before.':c<-.1?'Slower than before. Speeds change from one minute to the next.':'About the same as before.'};
+window.meter=d=>{const p=d.phase,run=RUNS.includes(p),first=!phase,changed=p!==phase,T=d.tune||{lines:[]};if(d.past)past=d.past;
+if(changed){const was=phase;phase=p;$('m').className=run?'run':p==='tune'||p==='done'&&T.before?p+' long':p;if(!first){place(true);if(p!=='ready'&&p!=='tune'&&p!=='delay')G?.ring(p==='done'?1:.7)}else place();
+warm=0;if(p==='delay')for(const x of[N,U,W,M])x.jump(0)}
+// Until something came through there is no number yet, and for the upload the one before stays: it never stands at 0.
+if(run&&d.now>0)warm++;const early=p==='delay'||p==='down'&&!warm,held=p==='up'&&warm<2;
+const say=p==='ready'||p==='failed';off($('intro'),!say);off($('big'),say);off($('after'),!(p==='done'||p==='tune'));
+if(say){$('t').textContent=p==='ready'?'Speed test':'The test didn’t work';$('p').textContent=p==='ready'?'Gets and sends test files at Apple and Cloudflare for a few seconds. They see your IP address, and nothing else about you.'+(D.tor?' The test doesn’t go through Tor.':''):d.why;$('last').textContent=p==='ready'&&past[0]?'Last time '+num(past[0][1])+' Mbps':''}
+off($('n'),early);const l=early?'Connecting':p==='up'&&!held?'Mbps upload':'Mbps download';if(l!==label){label=l;$('unit').replaceChildren(el('span','',l))}
+if(run&&!early&&!held)N.set(d.now,6);if(p==='done'||p==='tune'){N.set(d.down,4.6);U.set(d.up,4.6)}if(p==='up')W.set(d.down,5);if(d.delay)M.set(d.delay,5);
+off($('ms'),!d.delay||say);off($('up'),!(p==='done'||p==='tune'));off($('dl'),p!=='up'||held);
+$('words').textContent=p==='tune'?'':p==='done'&&T.before?compare(d,T.before):d.words;$('was').textContent=p==='done'&&T.before?'Before: '+num(T.before[0])+' down, '+num(T.before[1])+' up, '+Math.round(T.before[2])+' ms':'';tune(p==='done'||p==='tune'?T.lines:[]);
+$('go').textContent=run||p==='tune'?'Stop':p==='ready'?'Start':'Test again';$('go').className=run||p==='tune'?'':'primary';$('go').onclick=()=>send('speed',run||p==='tune'?'stop':'start');$('opt').hidden=p!=='done'||!!T.before;$('old').classList.toggle('off',run||p==='tune'||!past.length);spin(d.now,run||p==='done'?p:'');list()};
+$('opt').onclick=()=>send('speed','optimize');
 // ── earlier tests ──
 function list(){if(!past.length&&!$('l').hidden)show(false);$('rows').replaceChildren(...past.map(([t,down,up,delay])=>{const r=el('div','one'),x=el('button','quiet','Remove');x.onclick=()=>send('speed',String(t));
 r.append(el('b','',new Date(t*1000).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit',hour12:false})),el('strong','',num(down)+' Mbps'),el('i','','Upload '+num(up)),el('i','',Math.round(delay)+' ms'),x);return r}))}

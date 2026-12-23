@@ -22,6 +22,9 @@ foreach ($n in $Names -split ' ') {
   # "again-x" opens what "x" left behind.
   if ($n -match '^stress(\d+)$') { python "$here\..\stress.py" $Matches[1] | Set-Content -Encoding ascii "$here\$n.txt" }
   $env:APHELION_DATA = Join-Path $env:RUNNER_TEMP "data-$($n -replace '^again-')"; $env:APHELION_DRIVE = Join-Path $here "$n.txt"
+  # The pretend extension comes from the test server instead of the Chrome Web Store.
+  $env:APHELION_STORE = if ($n -match '^ext') { 'http://127.0.0.1:8931/' } else { $null }
+  if ($n -match '^ext') { $env:APHELION_DRIVE = Join-Path $env:RUNNER_TEMP "$n.txt"; (Get-Content "$here\$n.txt" -Raw).Replace('%ID%', (Get-Content "$here\..\ext\hello.id" -Raw).Trim()) | Set-Content -Encoding ascii $env:APHELION_DRIVE }
   # Only the song may be heard, by Aphelion itself.
   $env:APHELION_SOUND = if ($n -eq 'beat') { '1' } else { $null }
   $env:APHELION_UPDATE = if ($n -match '^update') { "http://127.0.0.1:8931/up/$n.json" } else { $null }; Remove-Item $ran -ErrorAction SilentlyContinue

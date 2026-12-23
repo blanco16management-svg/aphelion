@@ -268,7 +268,9 @@ impl Shell {
 
     // ── pages ──
 
-    pub fn view(&self, tor: bool, profile: &crate::profile::Profile) -> View { View::make(self, tor, profile, None) }
+    pub fn view(&self, tor: bool, profile: &crate::profile::Profile) -> View { View::make(self, tor, profile, None, false) }
+    /// The same for a tab that goes to `url`, which may be a page of an extension.
+    pub fn view_for(&self, url: &str, tor: bool, profile: &crate::profile::Profile) -> View { match super::ext::setting(url).filter(|_| !tor && profile.route != crate::profile::Route::Tor) { Some(c) => View::make(self, tor, profile, Some(&c), true), None => self.view(tor, profile) } }
     /// Starts over with an empty private data store, through Tor or not.
     pub fn fresh_data(&self, tor: bool) -> Result<(), String> {
         if tor && app::with(|a| a.plat.guard.borrow().is_none()) { return Err("Aphelion is still starting. Try again in a few seconds.".into()) }

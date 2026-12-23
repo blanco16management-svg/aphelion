@@ -18,6 +18,10 @@ P['/white']="<!doctype html><title>White</title><body style='margin:0;font:18px/
 P['/dark']="<!doctype html><title>Dark</title><body style='margin:0;padding:20px;font:16px sans-serif;background:#15171c;color:#eee'>Dark already"
 P['/nocopy']="<!doctype html><title>No copy</title><style>*{user-select:none;-webkit-user-select:none}</style><body style='margin:40px;font:20px sans-serif'><p id=p>You can not copy this</p><script>window.n=0;for(const e of['copy','contextmenu','selectstart','mousedown'])document.addEventListener(e,x=>{x.preventDefault();n++});document.oncopy=()=>false</script>"
 P['/register']="<!doctype html><title>Make an account</title><body style='margin:40px;font:18px sans-serif'><h1>Make an account</h1><form method=post action=/in><p><input id=u name=email type=email autocomplete=username><p><input id=p type=password autocomplete=new-password><p><input id=q type=password autocomplete=new-password><p><button id=b>Join</button></form>"
+# An editor like the one in Google Docs: a hidden box in a frame catches real keys and is emptied at once. What it got is drawn elsewhere.
+P['/catch']="<!doctype html><title>Catch</title><body style='margin:40px;font:18px sans-serif;height:600px'><div id=out style='white-space:pre-wrap;min-height:200px'></div><iframe id=f style='position:absolute;left:300px;top:300px;width:1px;height:2px;opacity:0;border:0'></iframe><script>window.got='';window.keys=0;const w=f.contentWindow,d=f.contentDocument;d.open();d.write('<body contenteditable></body>');d.close();const put=c=>{got+=c;out.textContent=got};d.addEventListener('keypress',e=>{if(!e.isTrusted)return;keys++;e.preventDefault();put(e.key==='Enter'?'\\n':e.key)});d.addEventListener('keydown',e=>{if(e.isTrusted&&e.key==='Backspace'){e.preventDefault();got=[...got].slice(0,-1).join('');out.textContent=got}});d.addEventListener('input',e=>{const t=d.body.textContent;d.body.textContent='';if(e.data&&[...e.data].length&&e.data.length>1)put(e.data)});document.addEventListener('mousedown',()=>setTimeout(()=>{f.focus();d.body.focus()},0));f.focus();d.body.focus()</script>"
+# One that shows its text but throws away everything that isn't a key.
+P['/picky']="<!doctype html><title>Picky</title><body style='margin:40px;font:18px sans-serif'><div id=d contenteditable style='border:1px solid #999;min-height:80px'></div><script>let key=false;d.addEventListener('keydown',e=>{key=e.isTrusted});d.addEventListener('beforeinput',e=>{if(!key)e.preventDefault()});d.addEventListener('keyup',()=>key=false);d.focus()</script>"
 P['/type']="<!doctype html><title>Type</title><body style='margin:40px;font:18px sans-serif'><textarea id=t rows=5 cols=50></textarea><div id=d contenteditable style='border:1px solid #999;min-height:60px;margin-top:20px'></div><script>window.keys=[];t.addEventListener('input',e=>keys.push([e.inputType,performance.now()|0]))</script>"
 # Tries to catch the names Aphelion's own scripts talk to each other with. They must be other ones in every page.
 P['/names']="""<!doctype html><title>names</title><script>
@@ -74,6 +78,12 @@ class H(http.server.BaseHTTPRequestHandler):
     def out(s):
         if s.path=='/file.zip':
             s.send_response(200);s.send_header('Content-Disposition','attachment; filename=aphelion-test-file.zip');s.send_header('Content-Type','application/zip');s.end_headers();s.wfile.write(b'hello');return
+        # A store with one extension in it: version 1.0 to add, 1.1 as its update. Anything else it has never heard of.
+        if s.path.startswith('/service/update2/crx'):
+            e=os.path.join(os.path.dirname(os.path.abspath(__file__)),'ext');n=open(os.path.join(e,'hello.id')).read().strip()
+            if 'updatecheck' in s.path:d=f'<?xml version="1.0"?><gupdate><app appid="{n}" status="ok"><updatecheck codebase="http://{s.headers["Host"]}/service/update2/crx?two=1&amp;x={n}" size="1" status="ok" version="1.1"/></app></gupdate>'.encode()
+            else:d=open(os.path.join(e,'hello2.crx' if 'two=1' in s.path else 'hello.crx'),'rb').read() if n in s.path else b''
+            s.send_response(200 if d else 404);s.send_header('Content-Length',str(len(d)));s.end_headers();s.wfile.write(d);return
         # Slow, and can go on where it stopped: for trying progress, stop and resume.
         # What run.ps1 prepared for the update test.
         up=os.environ.get('APHELION_UP')
@@ -100,4 +110,4 @@ class H(http.server.BaseHTTPRequestHandler):
     do_GET=out
     def do_POST(s): s.rfile.read(int(s.headers['Content-Length']));s.out()
     def log_message(s,*a):pass
-http.server.ThreadingHTTPServer(('127.0.0.1',8931),H).serve_forever()
+http.server.ThreadingHTTPServer(('127.0.0.1',int(sys.argv[1]) if len(sys.argv)>1 else 8931),H).serve_forever()

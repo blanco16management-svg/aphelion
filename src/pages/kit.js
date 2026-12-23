@@ -19,12 +19,12 @@ const at=(x,y)=>{for(const e of D.elementsFromPoint(x,y)){if(e===D.documentEleme
 const b=getComputedStyle(D.body);if(b.backgroundImage.includes('url('))return null;return number(b.backgroundColor)??bare()};
 const light=()=>{if(!D.body)return null;let yes=0,all=0;for(const x of[.03,.5,.97])for(const y of[.1,.5,.9]){const v=at(innerWidth*x,innerHeight*y);if(v!=null){all++;if(v>.5)yes++}}
 if(all)return yes/all>.5;const t=number(getComputedStyle(D.body).color);return t==null||t<.5};
-let turned=null,outer=false,began=0,raf=0,until=0,tick=0,looked=0;
+let owns,turned=null,outer=false,began=0,raf=0,until=0,tick=0,looked=0;
 const dim=()=>TOP&&S.dark;
 const paint=on=>{// In a frame the page around it is turned already, so a dark frame is turned back.
 if(TOP){wear('dark',on?PAGE:'');wear('bare',on&&(worn('bare')||number(getComputedStyle(D.documentElement).backgroundColor)==null)&&(!D.body||number(getComputedStyle(D.body).backgroundColor)==null)?'html{background-color:#fff!important}':'')}
 else wear('dark',on==null?'':on?`@media screen{${PICS}}`:`@media screen{html{filter:${TURN}!important}}`);
-if(on!==turned){turned=on;tellall({dark:TOP?!!on:on===true})}};
+if(TOP&&dim()&&owns!==!on){owns=!on;post('kit',on?'turned':'already')}if(on!==turned){turned=on;tellall({dark:TOP?!!on:on===true})}};
 const judge=()=>{if(TOP?!dim():!outer)return paint(TOP?false:null);const l=light();paint(l==null?TOP||null:l)};
 // Pictures that come from a style sheet have no mark of their own, so the big ones get one.
 const pictures=()=>{looked=performance.now();if(turned!==true||!D.body)return;let n=0;for(const e of D.body.querySelectorAll('div,a,span,section,header,figure,li,i,button')){if(++n>4000)break;if(e.hasAttribute(K)||!getComputedStyle(e).backgroundImage.includes('url('))continue;const b=e.getBoundingClientRect();if(b.width>=60&&b.height>=60&&!e.matches('body>:only-child'))e.setAttribute(K,'')}};
@@ -38,9 +38,18 @@ const dark=()=>{if(TOP?dim():outer){watch();judge();soon()}else if(turned!==null
 
 // ── Calm YouTube ──
 const CALM={shorts:'ytd-reel-shelf-renderer,ytd-rich-shelf-renderer[is-shorts],ytd-rich-section-renderer:has([is-shorts]),grid-shelf-view-model:has(a[href^="/shorts"]),ytd-guide-entry-renderer:has(a[title="Shorts"],a[href^="/shorts"]),ytd-mini-guide-entry-renderer:has(a[title="Shorts"],a[href^="/shorts"]),ytd-video-renderer:has(a[href^="/shorts"]),ytd-rich-item-renderer:has(a[href^="/shorts"]),yt-tab-shape[tab-title="Shorts"],ytm-reel-shelf-renderer,ytm-shorts-lockup-view-model,ytm-pivot-bar-item-renderer:has(.pivot-shorts)',
-next:'ytd-browse[page-subtype="home"] ytd-rich-grid-renderer,#related,ytd-watch-next-secondary-results-renderer,.ytp-endscreen-content,.ytp-ce-element,.ytp-fullscreen-grid,.ytp-pause-overlay,ytm-item-section-renderer[section-identifier="related-items"]',
+next:'ytd-browse[page-subtype="home"] ytd-rich-grid-renderer,#related,ytd-watch-next-secondary-results-renderer,ytd-watch-flexy #secondary:not(:has(ytd-live-chat-frame:not([hidden]),ytd-playlist-panel-renderer:not([hidden]),ytd-engagement-panel-section-list-renderer[visibility$="EXPANDED"])),.ytp-endscreen-content,.ytp-modern-videowall-still,.ytp-modern-videowall,.ytp-ce-element,.ytp-fullscreen-grid,.ytp-pause-overlay,ytm-item-section-renderer[section-identifier="related-items"]',
 talk:'ytd-comments,#comments,ytd-comments-entry-point-header-renderer,ytm-comments-entry-point-header-renderer,ytm-comment-section-renderer'};
-const calm=()=>wear('calm',/(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname)&&S.calm.length?S.calm.map(k=>CALM[k]+'{display:none!important}').join(''):'');
+// What is left when the suggestions are gone: a start page that says why it is empty, and a video in the middle instead of beside a hole.
+const ROOM=`ytd-browse[page-subtype="home"]::before{content:"Suggestions are hidden. Search for what you want to watch.";display:block;width:100%;box-sizing:border-box;padding:32vh 24px 0;text-align:center;font:400 16px/1.5 Roboto,Arial,sans-serif;color:var(--yt-spec-text-secondary,#8a8f98)}
+ytd-watch-flexy:not([theater]):not([fullscreen]) #columns{justify-content:center}`,TUBE=/(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname);
+const calm=()=>{if(!TUBE)return;const on=S.calm.length>0;wear('calm',on?S.calm.map(k=>CALM[k]+'{display:none!important}').join('')+(S.calm.includes('next')?ROOM:''):'');
+// The player measures its place only when the window changes.
+if(on!==calm.on){if(calm.on!==undefined||on)setTimeout(()=>dispatchEvent(new Event('resize')),60);calm.on=on}
+// A Short opens as an ordinary video.
+const s=S.calm.includes('shorts')&&TOP&&/^\/shorts\/([\w-]{11})/.exec(location.pathname);if(s)location.replace('/watch?v='+s[1])};
+// The site builds itself anew as you go, and may take the styles along.
+if(TUBE){for(const e of['yt-navigate-finish','DOMContentLoaded'])D.addEventListener(e,()=>calm());setInterval(()=>{if(S.calm.length&&!D.hidden)calm()},1500)}
 
 // ── Video speed and Louder ──
 const all=()=>[...D.querySelectorAll('video,audio')];let changed=false;

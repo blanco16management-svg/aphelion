@@ -1,0 +1,6 @@
+/* Everything comes in one after the other, the title word by word. When you go on, it passes by you, because the camera flies forward. */
+section.on>*{animation:in .8s calc(var(--late,.32s) + var(--i,0)*.075s) cubic-bezier(.16,1,.3,1) both}section.on>:nth-child(2){--i:3}section.on>:nth-child(3){--i:4.5}section.on>:nth-child(4){--i:6}section.on>h1{animation:none}
+.word{display:inline-block}section.on .word{animation:word 1s calc(var(--late,.32s) + var(--n)*.07s) cubic-bezier(.16,1,.3,1) both}@keyframes word{from{opacity:0;transform:translateY(.42em);filter:blur(9px)}}
+@keyframes in{from{opacity:0;transform:translateY(var(--from,14px))}}section.off{visibility:visible;pointer-events:none;animation:out .36s cubic-bezier(.5,0,.9,.5) forwards}@keyframes out{to{opacity:0;transform:scale(var(--to,1.09));filter:blur(6px)}}
+/* Going back, everything moves the other way. */
+.back{--from:-14px;--to:.93}

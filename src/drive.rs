@@ -1,7 +1,8 @@
 //! Test builds only: reads commands from the file in APHELION_DRIVE and prints what happened.
 use crate::app;
 use crate::plat::{hands, key_win, later};
-use crate::win::{FLOATS, Float};
+use crate::win::{FLOATS, Float, Win};
+use std::rc::Rc;
 
 pub fn start() {
     let Ok(text) = std::env::var("APHELION_DRIVE").and_then(|p| std::fs::read_to_string(p).map_err(|_| std::env::VarError::NotPresent)) else { return };
@@ -48,12 +49,22 @@ fn run(line: &str) {
         },
         "hits" => println!("hits {:?}", w.hits.borrow().iter().map(|(r, h)| format!("{h:?}@{:.0},{:.0}", r.x + r.w / 2.0, r.y + r.h / 2.0)).collect::<Vec<_>>()),
         "shot" => hands::shot(&w, arg.to_string()),
+        // film name 12: that many pictures of the bar, one after the other, to look at how it moves.
+        "film" => { let (n, k) = arg.split_once(' ').unwrap_or((arg, "12")); hands::film(&w, n.into(), k.parse().unwrap(), 0) }
+        // pace 120: how evenly the bar gets drawn, and how long it takes.
+        "pace" => pace(&w, arg.parse().unwrap_or(120), vec![], std::time::Instant::now()),
         "tor" => w.set_tor(arg == "on"),
         "torstate" => println!("tor {} names {} addresses {}", crate::tor::state(), crate::tor::NAMES.load(std::sync::atomic::Ordering::Relaxed), crate::tor::ADDRESSES.load(std::sync::atomic::Ordering::Relaxed)),
         "features" => println!("features off: {}", hands::hardened()),
         "lists" => app::update_lists(),
         "shield" => app::toggle_shield(&w),
         "fill" => w.logins(),
+        // ext add <id>, folder <path>, use/on/off/private/remove/options <id>, look, list, menu <what:0:id>.
+        "ext" => { let (what, x) = arg.split_once(' ').unwrap_or((arg, "")); match what {
+            "add" => crate::ext::add(&w, x), "folder" => crate::ext::add_folder(&w, x), "use" => w.use_ext(x), "on" => crate::ext::turn(x, true), "off" => crate::ext::turn(x, false),
+            "private" => crate::ext::let_private(x, true), "remove" => crate::ext::remove(x), "options" => crate::ext::options(&w, x), "look" => crate::ext::look(),
+            _ => for e in crate::ext::all() { println!("ext {} {} {} on {} private {} badge {:?} popup {:?} can {:?}", e.id, e.name, e.version, e.on, e.private, crate::plat::ext::badge(&w, &e.id), crate::plat::ext::shown(), e.can) },
+        } }
         "ask" => println!("ask {:?}", w.asking(|a| (a.title.clone(), a.sub.clone(), a.acts.iter().map(|a| a.0).collect::<Vec<_>>()))),
         "answer" => w.answer(arg.parse().unwrap()),
         "mute" => w.mute(w.active.get()),
@@ -114,7 +125,9 @@ fn run(line: &str) {
         "rclick" => { let p = nums(arg); hands::right(&w, p[0], p[1]) }
         // Holds the button down until "drop".
         "hold" => { let p = nums(arg); w.hover(Some((p[0], p[1]))); w.press(p[0], p[1]); }
-        "drop" => w.release(-1.0, -1.0),
+        "drop" => { let p = if arg.is_empty() { vec![-1.0, -1.0] } else { nums(arg) }; w.release(p[0], p[1]) }
+        // Moves the mouse with the button down.
+        "carry" => { let p = nums(arg); w.pull(p[0], p[1]) }
         "hover" => { let p = nums(arg); w.hover(Some((p[0], p[1]))) }
         "drag" => { let p = spots(&w, arg); hands::mouse(&w, &(0..=8).map(|i| { let k = i as f64 / 8.0; (p[0] + (p[2] - p[0]) * k, p[1] + (p[3] - p[1]) * k) }).collect::<Vec<_>>()) }
         "key" => { let (code, chars) = arg.split_once(' ').unwrap_or((arg, "")); hands::key(&w, code.parse().unwrap(), chars) }
@@ -132,3 +145,16 @@ fn run(line: &str) {
 /// "mid" is the middle of the window, where the divider of a split starts.
 fn spots(w: &crate::win::Win, s: &str) -> Vec<f64> { nums(&s.replace("mid", &format!("{:.0}", w.shell.stage().0 / 2.0))) }
 fn nums(s: &str) -> Vec<f64> { s.split(' ').map(|n| n.parse().unwrap()).collect() }
+
+fn pace(w: &Rc<Win>, left: usize, mut all: Vec<(f64, f64)>, last: std::time::Instant) {
+    let ms = |l: &mut Vec<f64>| { l.sort_by(f64::total_cmp); format!("middle {:.1} slow {:.1} worst {:.1}", l[l.len() / 2], l[l.len() * 95 / 100], l[l.len() - 1]) };
+    if left == 0 { all.remove(0); return println!("pace: between {} ms, drawing {} ms", ms(&mut all.iter().map(|a| a.0).collect()), ms(&mut all.iter().map(|a| a.1).collect())) }
+    let w = w.clone();
+    crate::plat::frame(1.0 / 60.0, move || {
+        let (now, between) = (std::time::Instant::now(), last.elapsed().as_secs_f64() * 1000.0);
+        w.shell.redraw();
+        w.shell.draw_now();
+        all.push((between, now.elapsed().as_secs_f64() * 1000.0));
+        pace(&w, left - 1, all, now);
+    });
+}

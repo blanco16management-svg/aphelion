@@ -50,6 +50,10 @@ struct Info {
     shut: Cell<bool>,
     /// How many alerts this page has put up, and whether you had enough of them.
     says: Cell<(u32, bool)>,
+    /// It shows an extension's own pages, and nothing else.
+    ext: bool,
+    /// The scripts Aphelion put in, so the ones of extensions stay when they are renewed.
+    mine: std::cell::RefCell<Vec<Retained<WKUserScript>>>,
     /// The address without a secure connection that WebKit tries to open with one.
     plain: std::cell::RefCell<Option<String>>,
     /// The names that stay on screen, for each page and frame that asked what to hide.
@@ -68,13 +72,14 @@ pub struct View { pub web: Retained<WKWebView>, info: Rc<Info> }
 impl View {
     /// There is no secure connection, so without one after all. Only in normal windows: private ones ask first.
     fn go_plain(&self) { if let Some(url) = self.info.plain.take() { app::let_plain(&url, false); self.load(&url) } }
-    /// `popup`: the settings WebKit hands over when a page opens a window; they keep the two connected.
-    pub fn make(shell: &Shell, tor: bool, profile: &Profile, popup: Option<&WKWebViewConfiguration>) -> View {
+    /// `popup`: the settings WebKit hands over when a page opens a window; they keep the two connected. `ext`: they are for the
+    /// pages of an extension, where Aphelion's own scripts and block lists have no business.
+    pub fn make(shell: &Shell, tor: bool, profile: &Profile, popup: Option<&WKWebViewConfiguration>, ext: bool) -> View {
         let mtm = shell.window.mtm();
         let d = &shell.delegate;
         let (data, route) = if !shell.private { ways::data(profile.id) } else { (shell.data.borrow().clone(), if tor { Route::Tor } else { ways::private_route() }) };
         let tor = route == Route::Tor;
-        let info = Rc::new(Info { private: shell.private, route, profile: profile.id, ..Default::default() });
+        let info = Rc::new(Info { private: shell.private, route, profile: profile.id, ext, ..Default::default() });
         unsafe {
             let own = WKWebViewConfiguration::new(mtm);
             let c = popup.unwrap_or(&own);
@@ -86,8 +91,10 @@ impl View {
                 for (_, r) in a.plat.rules.borrow().iter() { control.addContentRuleList(r) }
                 if let Some(g) = a.plat.guard.borrow().as_ref().filter(|_| tor) { control.addContentRuleList(g) }
             });
-            c.setUserContentController(&control);
+            if !ext { c.setUserContentController(&control) }
             if popup.is_none() {
+                // Extensions stay out of everything that goes through Tor.
+                if !tor { super::ext::join(c) }
                 c.setWebsiteDataStore(&data);
                 c.setURLSchemeHandler_forURLScheme(Some(ProtocolObject::from_ref(&**d)), &s("aphelion"));
                 let p = c.preferences();
@@ -127,23 +134,26 @@ impl View {
     fn control(&self) -> Retained<WKUserContentController> { unsafe { self.web.configuration().userContentController() } }
 
     pub fn scripts(&self) {
+        if self.info.ext { return }
         let mtm = self.web.mtm();
         let start = WKUserScriptInjectionTime::AtDocumentStart;
         unsafe {
             let c = self.control();
-            c.removeAllUserScripts();
+            let old = self.info.mine.take();
+            if c.respondsToSelector(sel!(_removeUserScript:)) { for o in &old { let _: () = msg_send![&c, _removeUserScript: &**o]; } } else { c.removeAllUserScripts() }
             let world = WKContentWorld::worldWithName(&s("aphelion"), mtm);
-            let page = |js: &str| c.addUserScript(&WKUserScript::initWithSource_injectionTime_forMainFrameOnly(WKUserScript::alloc(mtm), &s(js), start, false));
-            c.addUserScript(&WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(WKUserScript::alloc(mtm), &s(&pages::own_js(self.info.private)), start, false, &world));
+            let add = |u: Retained<WKUserScript>| { c.addUserScript(&u); self.info.mine.borrow_mut().push(u) };
+            let page = |js: &str| add(WKUserScript::initWithSource_injectionTime_forMainFrameOnly(WKUserScript::alloc(mtm), &s(js), start, false));
+            add(WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(WKUserScript::alloc(mtm), &s(&pages::own_js(self.info.private)), start, false, &world));
             page(&pages::page_js(self.tor(), self.info.private));
             if self.info.route == Route::Lookups { page(lookup::GUARD_JS) }
-            if self.info.agent.get() { c.addUserScript(&WKUserScript::initWithSource_injectionTime_forMainFrameOnly(WKUserScript::alloc(mtm), &s(&pages::agent_js()), start, true)) }
+            if self.info.agent.get() { add(WKUserScript::initWithSource_injectionTime_forMainFrameOnly(WKUserScript::alloc(mtm), &s(&pages::agent_js()), start, true)) }
         }
     }
     /// The developer tools' helper. Only in pages being inspected.
     pub fn agent(&self, on: bool) {
         let Some(d) = (unsafe { self.web.navigationDelegate() }) else { return };
-        if self.info.agent.replace(on) == on { return }
+        if self.info.ext || self.info.agent.replace(on) == on { return }
         unsafe {
             if on { let _: () = msg_send![&self.control(), addScriptMessageHandler: &*d, name: ns_string!("apheliondev")]; } else { self.control().removeScriptMessageHandlerForName(ns_string!("apheliondev")) }
         }
@@ -234,6 +244,20 @@ impl View {
     }
     pub fn run(&self, js: &str, own: bool) { self.js(js, own, |_| {}) }
     /// As if you had clicked in the page, which sound and voices wait for. WebKit always takes Aphelion's scripts that way.
+    /// A real key press in the page: one letter, a new line, or one step back.
+    pub fn type_in(&self, c: &str) {
+        // The letters of a keyboard, by the number of their key.
+        const KEYS: &str = "asdfhgzxcv\0bqweryt123465=97-80]ou[ip\0lj'k;\\,/nm.\0 ";
+        let one = c.encode_utf16().count() == 1;
+        if !one { unsafe { let _: () = msg_send![&self.web, insertText: &*s(c), replacementRange: NSRange::new(NSNotFound as usize, 0)]; } return }
+        let (code, text) = match c { "\n" | "\u{b}" => (36, "\r".to_string()), "\u{8}" => (51, "\u{7f}".into()), _ => (KEYS.chars().position(|k| k != '\0' && c.to_lowercase().starts_with(k)).unwrap_or(0) as u16, c.to_string()) };
+        let flags = if c == "\u{b}" || c.chars().all(char::is_uppercase) { NSEventModifierFlags::Shift } else { NSEventModifierFlags::empty() };
+        let (n, t) = (self.web.window().map_or(0, |w| w.windowNumber()), NSProcessInfo::processInfo().systemUptime());
+        for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
+            let e = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(kind, NSPoint::new(0.0, 0.0), flags, t, n, None, &s(&text), &s(&text.to_lowercase()), false, code);
+            if let Some(e) = e { if kind == NSEventType::KeyDown { self.web.keyDown(&e) } else { self.web.keyUp(&e) } }
+        }
+    }
     pub fn touch(&self, js: &str, done: impl FnOnce(Value) + 'static) { self.js(js, true, |r| done(r.unwrap_or(Value::Null))) }
     /// Runs a script and gives its value, or what went wrong.
     pub fn js(&self, js: &str, own: bool, done: impl FnOnce(Result<Value, String>) + 'static) {
@@ -667,9 +691,9 @@ impl Delegate {
         let w = self.win().filter(|_| !url.starts_with("aphelion:") && !url.starts_with("file:"))?;
         let old = self.view(v);
         // Links in Aphelion's own pages and tools open as normal tabs.
-        if old.url().starts_with("aphelion:") { w.new_tab(&url, true); return None }
+        if old.url().starts_with("aphelion:") || old.info.ext { w.new_tab(&url, true); return None }
         let from = crate::profile::get(old.info.profile);
-        let v = w.popup(&url, |shell| View::make(shell, w.tor.get(), &from, Some(c)));
+        let v = w.popup(&url, |shell| View::make(shell, w.tor.get(), &from, Some(c), false));
         // It stays with the page that opened it, also when another tab was in front.
         if let Some(t) = w.tab_of(&v) { t.profile.set(from.id) }
         Some(v.web)
@@ -806,6 +830,15 @@ impl Delegate {
                 let history = matches!(kind, WKNavigationType::BackForward | WKNavigationType::Reload);
                 if main && (from.as_deref() == Some("aphelion") || from.is_none() || typed || history) { P::Allow } else { P::Cancel }
             }
+            // An extension's page only opens in a tab that was made for it, and that tab shows nothing else.
+            super::ext::SCHEME if !main => P::Allow,
+            super::ext::SCHEME | "http" | "https" if main && w.dev_of(&self.view(v)).is_none() && self.view(v).info.ext != (scheme == super::ext::SCHEME) => {
+                // Over Tor there are none, and one that is turned off has no pages.
+                let can = scheme != super::ext::SCHEME || super::ext::setting(&text).is_some();
+                if let Some(t) = w.tab_of(&self.view(v)).filter(|t| can && !(scheme == super::ext::SCHEME && w.via_tor(t))) { super::later(0.0, move || w.trade(&t, &text)) }
+                P::Cancel
+            }
+            super::ext::SCHEME => P::Allow,
             "http" | "https" => {
                 if unsafe { a.shouldPerformDownload() } { return P::Download }
                 let flags = unsafe { a.modifierFlags() };

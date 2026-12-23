@@ -21,6 +21,16 @@ pub fn rules() -> usize { crate::app::with(|a| a.plat.rules.borrow().len()) }
 pub fn press(_keys: &str) { println!("press: only on Windows") }
 pub fn tap(w: &Win, x: f64, y: f64) { post(w, NSEventType::LeftMouseDown, (x, y)); post(w, NSEventType::LeftMouseUp, (x, y)) }
 
+pub fn film(w: &Rc<Win>, name: String, left: u32, n: u32) {
+    if left == 0 { return println!("film {name} {n}") }
+    let v = &w.shell.bar;
+    let rep = v.bitmapImageRepForCachingDisplayInRect(v.bounds()).unwrap();
+    v.cacheDisplayInRect_toBitmapImageRep(v.bounds(), &rep);
+    let none = NSDictionary::<NSString, AnyObject>::new();
+    unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &none) }.unwrap().writeToFile_atomically(&NSString::from_str(&format!("{name}-{n:02}.png")), true);
+    let w = w.clone();
+    super::later(0.03, move || film(&w, name, left - 1, n + 1));
+}
 /// Aphelion photographs its own window: the parts it draws, then each visible page on top.
 pub fn shot(w: &Rc<Win>, path: String) {
     let root = w.shell.window.contentView().unwrap();

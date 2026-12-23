@@ -1,4 +1,4 @@
-//! Aphelion's own extensions, all behind one button in the bar. None come from elsewhere, and none send anything anywhere.
+//! Aphelion's own extensions, all behind one button in the bar. None of them send anything anywhere. The ones from the Chrome Web Store are in `ext.rs`.
 use crate::app::{self, with};
 use crate::store::now;
 use crate::ui;
@@ -27,8 +27,12 @@ pub struct Tuned {
     pub reading: Cell<bool>,
     /// The page keeps its sound to itself, so it can't be made louder.
     pub deaf: Cell<bool>,
+    /// The page is dark by itself, so Dark leaves it as it is.
+    pub already: Cell<bool>,
+    /// What the panel of Write like a human says when it needs a real key.
+    pub token: RefCell<String>,
 }
-impl Default for Tuned { fn default() -> Self { Tuned { speed: Cell::new(100), loud: Cell::new(100), reading: Cell::new(false), deaf: Cell::new(false) } } }
+impl Default for Tuned { fn default() -> Self { Tuned { speed: Cell::new(100), loud: Cell::new(100), reading: Cell::new(false), deaf: Cell::new(false), already: Cell::new(false), token: RefCell::default() } } }
 impl Tuned { pub fn on(&self) -> bool { self.speed.get() != 100 || self.loud.get() != 100 || self.reading.get() } }
 
 fn step(all: &[u32], now: u32, up: bool) -> u32 {
@@ -141,7 +145,7 @@ pub fn wait() {
         if left().is_some() { return wait() }
         with(|a| a.store.borrow().set("focus_until", "0").ok());
         shown();
-        if let Some(w) = app::windows().into_iter().rev().find(|w| !w.private) { w.ask(Ask { title: "Focus is over".into(), sub: "Your sites are open again.".into(), acts: vec![("OK", Box::new(|_| {}))], tab: None, skip: None }) }
+        if let Some(w) = app::windows().into_iter().rev().find(|w| !w.private) { w.ask(Ask { bar: None, title: "Focus is over".into(), sub: "Your sites are open again.".into(), acts: vec![("OK", Box::new(|_| {}))], tab: None, skip: None }) }
     });
 }
 
@@ -160,14 +164,28 @@ impl Win {
         let here = |k: &'static str, pref: &str| t.as_ref().filter(|_| app::pref_on(pref)).map(|t| !is_off(k, self.private, &t.host()));
         let (speed, loud) = t.as_ref().map_or((100, 100), |t| (t.tuned.speed.get(), t.tuned.loud.get()));
         let left = left();
+        let mut yours = crate::ext::here(self.private);
+        let fits = self.kit_fits(yours.len());
+        let rest = yours.len() - fits;
+        yours.truncate(fits);
+        let yours: Vec<ui::Yours> = yours.into_iter().map(|e| ui::Yours { badge: plat::ext::badge(self, &e.id), icon: e.face.clone(), opens: e.button && plat::ext::opens(&e) || e.options.is_some(), name: e.name }).collect();
         f(&ui::Kit {
-            knobs: self.knobs.get(), here: [here(LIGHT, "x_dark"), here(STRICT, "x_copy")], page: t.is_some(),
+            yours: &yours, rest, knobs: self.knobs.get(), here: [here(LIGHT, "x_dark"), here(STRICT, "x_copy")], page: t.is_some(),
+            why: [
+                if app::pref_on("x_dark") && t.as_ref().is_some_and(|t| t.tuned.already.get() && !is_off(LIGHT, self.private, &t.host())) { "Already dark" } else { "" }, "",
+                if app::pref_on("x_calm") && !t.as_ref().is_some_and(|t| under(&t.host(), "youtube.com")) { "Only on YouTube" } else { "" },
+            ],
             speed: &times(speed), loud: &format!("{loud}%"), deaf: t.as_ref().is_some_and(|t| t.tuned.deaf.get()), reading: t.as_ref().is_some_and(|t| t.tuned.reading.get()),
             focus: left.is_some(), time: &left.map_or_else(|| short(app::pref("x_focus_time").parse().unwrap_or(50)), minutes),
         })
     }
+    /// Of the extensions you added, how many the panel has room for in this window.
+    pub fn kit_fits(&self, all: usize) -> usize { ui::kit_fits(all, self.shell.stage().1 - ui::BAR - 16.0) }
     pub fn kit_press(&self, i: usize, what: &str) {
         match what {
+            "use" => if let Some(e) = crate::ext::here(self.private).get(i) { self.use_ext(&e.id) },
+            "yours" => if let Some(e) = crate::ext::here(self.private).get(i) { self.ext_menu(&e.id) },
+            "get" => { self.show_kit(false); self.new_tab(crate::ext::STORE, true); }
             "dark" | "copy" | "calm" => self.switch(["dark", "copy", "calm"].iter().position(|k| *k == what).unwrap_or(0)),
             "here" => if let (Some(t), Some(k)) = (self.current().filter(|t| t.web()), [LIGHT, STRICT].get(i)) { flip(k, self.private, &t.host()); spread() },
             "slower" | "faster" => self.speed(Some(what == "faster"), false),
@@ -214,17 +232,27 @@ impl Win {
         if voice { self.shell.tell("Can’t read this page aloud", "Aphelion couldn’t find any text on it.") } else { self.shell.tell("No voice to read with", plat::NO_VOICE) }
     }
     pub fn write(&self) {
-        let (Some(_), Some(v)) = (self.current().filter(|t| t.web()), self.web()) else { return };
+        let (Some(t), Some(v)) = (self.current().filter(|t| t.web()), self.web()) else { return };
         self.show_kit(false);
+        let token = crate::tor::token();
+        t.tuned.token.replace(token.clone());
         v.focus();
         let me = self.me.clone();
-        v.js(&pages::write_js(), true, move |r| if r != Ok(Value::Bool(true)) { if let Some(w) = me.upgrade() { w.shell.tell("This doesn’t work here", "Open a page with a text field first.") } });
+        v.js(&pages::write_js(&token), true, move |r| if r != Ok(Value::Bool(true)) { if let Some(w) = me.upgrade() { w.shell.tell("This doesn’t work here", "Open a page with a text field first.") } });
+    }
+    /// One letter from Write like a human, for an editor that only believes real keys.
+    pub fn press_key(&self, v: &plat::View, x: &str) {
+        let (Some(t), Ok((token, c))) = (self.tab_of(v), serde_json::from_str::<(String, String)>(x)) else { return };
+        if token.is_empty() || *t.tuned.token.borrow() != token || c.is_empty() || c.len() > 40 { return }
+        if c.chars().any(char::is_control) && !["\n", "\u{b}", "\u{8}"].contains(&&*c) { return }
+        v.type_in(&c);
     }
     /// A page has something to say about them.
     pub fn kit_message(&self, t: &Tab, x: &str) {
         match x {
             // A page can have sound in several frames. One that works is enough.
             "loud" if t.tuned.loud.get() > 100 => { t.tuned.deaf.set(true); t.tuned.loud.set(100); if self.kit.get() { self.show(Float::Kit) } }
+            "already" | "turned" => { t.tuned.already.set(x == "already"); if self.kit.get() { self.show(Float::Kit) } }
             "quiet" => self.reads(t, false),
             "noread" | "novoice" => { self.reads(t, false); self.unread(x == "noread") }
             _ => {}

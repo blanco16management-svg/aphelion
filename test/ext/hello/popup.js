@@ -1,0 +1,1 @@
+chrome.tabs.query({active: true, currentWindow: true}).then(([t]) => document.getElementById('t').textContent = t ? t.url : 'no tab'); document.getElementById('b').onclick = () => chrome.runtime.openOptionsPage();

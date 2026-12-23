@@ -40,7 +40,9 @@ fn host(u: &str) -> String { url::Url::parse(u).ok().and_then(|u| u.host_str().m
 type Made = Box<dyn FnOnce(&ICoreWebView2Environment)>;
 /// One data folder with its own engine process: one for each profile, and one for every private window, kept in memory and
 /// in a folder that goes away with it.
-pub struct Env { made: RefCell<Option<ICoreWebView2Environment>>, wait: RefCell<Vec<Made>>, dir: PathBuf, private: bool, pub route: Route, door: RefCell<Option<Door>>, port: u16 }
+pub struct Env { made: RefCell<Option<ICoreWebView2Environment>>, wait: RefCell<Vec<Made>>, dir: PathBuf, private: bool, pub route: Route, door: RefCell<Option<Door>>, port: u16,
+    /// Whether its extensions are in: 0 not yet, 1 on their way, 2 done. Until then its pages wait.
+    pub fitted: Cell<u8>, pub behind: RefCell<Vec<Box<dyn FnOnce()>>> }
 /// The same folder is still in use by the engine that went another way. It lets go in a moment.
 fn busy(e: &windows::core::Error) -> bool { e.code() == ERROR_INVALID_STATE.to_hresult() }
 const TRIES: u32 = 60;
@@ -48,7 +50,7 @@ impl Env {
     pub fn new(dir: PathBuf, private: bool, route: Route, door: Option<Door>) -> Rc<Env> {
         // Without a door nothing gets out at all; the network you are on is never used instead. Nobody listens at 1.
         let port = door.as_ref().map_or(1, |d| d.port);
-        let e = Rc::new(Env { made: RefCell::default(), wait: RefCell::default(), dir, private, route, door: RefCell::new(door), port });
+        let e = Rc::new(Env { made: RefCell::default(), wait: RefCell::default(), dir, private, route, door: RefCell::new(door), port, fitted: Cell::new(0), behind: RefCell::default() });
         let mut args = String::new();
         if route != Route::Normal {
             // Everything goes through the door, names included. Nothing may connect or look up a name by itself.
@@ -61,6 +63,8 @@ impl Env {
     }
     /// Where Aphelion's own small downloads go through. None: straight out.
     pub fn port(&self) -> Option<u16> { (self.route != Route::Normal).then_some(self.port) }
+    /// Extensions stay out of private windows and of everything that goes through Tor.
+    pub fn takes_exts(&self) -> bool { !self.private && self.route != Route::Tor }
     /// Closes the way out, also for pages that still run.
     pub fn cut(&self) { self.door.take(); }
     fn start(self: &Rc<Self>, args: String, tries: u32) {
@@ -76,6 +80,7 @@ impl Env {
         unsafe {
             let o = CoreWebView2EnvironmentOptions::default();
             o.set_additional_browser_arguments(args.to_string());
+            o.set_are_browser_extensions_enabled(self.takes_exts());
             let own = CoreWebView2CustomSchemeRegistration::new("aphelion".into());
             own.set_treat_as_secure(true);
             own.set_has_authority_component(true);
@@ -229,22 +234,35 @@ impl View {
                     (_, Some(v), Some(c)) if !v.0.closed.get() => (v, c),
                     (_, _, c) => { if let Some(c) = c { let _ = c.Close(); } return Ok(()) }
                 };
-                let live = Live { web: ctl.CoreWebView2()?, ctl, env };
+                let web = ctl.CoreWebView2()?;
+                let live = Live { web: web.clone(), ctl, env };
                 if let Err(e) = v.wire(&live) { eprintln!("aphelion: page setup: {e}") }
                 // Scripts first: nothing may load without them.
                 let me = Rc::downgrade(&v.0);
-                v.add_scripts(&live.web.clone(), move || {
+                let start = move || {
                     let Some(v) = me.upgrade().map(View).filter(|v| !v.0.closed.get()) else { return };
                     if let Some(p) = popup { let _ = p.args.SetNewWindow(&live.web); let _ = p.wait.Complete(); }
                     *v.0.live.borrow_mut() = Some(live.clone());
                     v.settle();
                     for f in v.0.queue.take() { f(&live) }
-                });
+                };
+                let (own, web, id) = (v.0.env.clone(), web.clone(), v.0.profile);
+                v.add_scripts(&web.clone(), move || super::ext::before(&own, &web, id, start));
                 Ok(())
             })))
         }
     }
     fn win(&self) -> Option<Rc<Win>> { win_of(self.0.main) }
+    pub fn engine(&self) -> &Rc<Env> { &self.0.env }
+    pub fn profile(&self) -> u32 { self.0.profile }
+    pub fn with_web(&self, f: impl FnOnce(&ICoreWebView2) + 'static) { self.when(move |l| f(&l.web)) }
+    pub fn spot(&self) -> Option<R> { self.0.at.get().map(|a| a.0) }
+    /// In front of the pages.
+    pub fn rise(&self) { unsafe { let _ = SetWindowPos(self.0.slot, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
+    /// Runs in every page it shows, before anything of the page itself.
+    pub fn first(&self, js: &str) { let js = hstr(js); self.when(move |l| unsafe { let _ = l.web.AddScriptToExecuteOnDocumentCreated(&js, &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(())))); }) }
+    /// You clicked somewhere else.
+    pub fn on_leave(&self, f: impl Fn() + 'static) { self.when(move |l| unsafe { let _ = l.ctl.add_LostFocus(&FocusChangedEventHandler::create(Box::new(move |_, _| { f(); Ok(()) })), &mut 0); }) }
     fn tor(&self) -> bool { self.0.env.route == Route::Tor }
     pub fn runs_in(&self, e: &Rc<Env>) -> bool { Rc::ptr_eq(&self.0.env, e) }
     fn when(&self, f: impl FnOnce(&Live) + 'static) {
@@ -349,6 +367,8 @@ impl View {
         // Another one for every private window. Its engine leaves with it, so the number does too.
         if self.0.private && app::pref_on("private_prints") { js += &format!("\n;{}", pages::prints_js(&format!("{}{:p}", crate::tor::token(), Rc::as_ptr(&self.0.env)))) }
         if self.0.agent.get() { js += &format!("\n;if(top===window){{{}}}", pages::agent_js()) }
+        // An extension's own pages are left as they are.
+        let js = format!("if(location.protocol!=='chrome-extension:'){{{js}\n}}");
         unsafe {
             for id in self.0.scripts.take() { let _ = web.RemoveScriptToExecuteOnDocumentCreated(&hstr(&id)); }
             let (me, w2, done) = (Rc::downgrade(&self.0), web.clone(), Rc::new(Cell::new(Some(done))));
@@ -391,6 +411,15 @@ impl View {
     /// Windows takes everything that belongs to Aphelion.
     pub fn sound_from(&self) -> i32 { 0 }
     pub fn run(&self, js: &str, own: bool) { self.js(js, own, |_| {}) }
+    /// A real key press in the page: one letter, a new line, or one step back.
+    pub fn type_in(&self, c: &str) {
+        let one = c.encode_utf16().count() == 1;
+        let (key, text, code) = match c { "\n" | "\u{b}" => ("Enter", "\r", 13), "\u{8}" => ("Backspace", "", 8), _ => (c, c, c.chars().next().filter(char::is_ascii_alphanumeric).map_or(0, |c| c.to_ascii_uppercase() as u32)) };
+        let shift = if c == "\u{b}" || c.chars().all(char::is_uppercase) { 8 } else { 0 };
+        let steps = if one { vec![("Input.dispatchKeyEvent", json!({"type": if text.is_empty() { "rawKeyDown" } else { "keyDown" }, "key": key, "text": text, "windowsVirtualKeyCode": code, "modifiers": shift})), ("Input.dispatchKeyEvent", json!({"type": "keyUp", "key": key, "windowsVirtualKeyCode": code, "modifiers": shift}))] }
+            else { vec![("Input.insertText", json!({"text": c}))] };
+        self.when(move |l| for (what, with) in &steps { unsafe { let _ = l.web.CallDevToolsProtocolMethod(&hstr(what), &hstr(&with.to_string()), &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())))); } });
+    }
     /// As if you had clicked in the page, which sound and voices wait for.
     pub fn touch(&self, js: &str, done: impl FnOnce(Value) + 'static) {
         let ask = hstr(&json!({"expression": js, "userGesture": true, "awaitPromise": true, "returnByValue": true}).to_string());
@@ -515,6 +544,9 @@ impl View {
             let Some((r, round)) = self.0.at.get() else {
                 if let Some(l) = &l { let _ = l.ctl.SetIsVisible(false); }
                 let _ = ShowWindow(slot, SW_HIDE);
+                // Out of sight for a while: it gives back the memory it can do without.
+                let me = Rc::downgrade(&self.0);
+                later(20.0, move || if let Some(v) = me.upgrade().filter(|v| v.at.get().is_none() && !v.closed.get()) { if let Some(l) = &*v.live.borrow() { if let Ok(w) = l.web.cast::<ICoreWebView2_19>() { let _ = w.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW); } } });
                 return;
             };
             let k = dpi(slot);
@@ -803,11 +835,11 @@ impl View {
             let url = text(|p| a.Uri(p));
             a.SetHandled(true)?;
             // Windows nobody clicked for stay closed.
-            if !flag(|p| a.IsUserInitiated(p)) || url.starts_with("aphelion:") || url.starts_with("file:") { return Ok(()) }
+            if !flag(|p| a.IsUserInitiated(p)) && !crate::ext::is_page(&self.url()) || url.starts_with("aphelion:") || url.starts_with("file:") { return Ok(()) }
             let Some(w) = self.win() else { return Ok(()) };
             let (ctrl, shift) = (GetKeyState(VK_CONTROL.0 as i32) < 0, GetKeyState(VK_SHIFT.0 as i32) < 0);
             let behind = ctrl || w.shell.middle.take().is_some_and(|t| t.elapsed().as_millis() < 1500);
-            if behind || self.url().starts_with("aphelion:") {
+            if behind || self.url().starts_with("aphelion:") || crate::ext::is_page(&self.url()) {
                 later(0.0, move || drop(w.new_tab(&url, !behind || shift)));
                 return Ok(());
             }

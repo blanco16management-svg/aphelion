@@ -1,5 +1,6 @@
 //! The Windows version: the app itself, its shortcuts, blocker, notifications, saved logins and small helpers.
 mod draw;
+pub mod ext;
 #[cfg(feature = "drive")]
 pub mod hands;
 pub mod hear;
@@ -93,6 +94,43 @@ pub fn later(secs: f64, f: impl FnOnce() + 'static) {
     JOBS.with(|j| j.borrow_mut().insert(id, Box::new(f)));
     unsafe { if secs <= 0.0 { let _ = PostMessageW(Some(hub()), DO, WPARAM(id), LPARAM(0)); } else { SetTimer(Some(hub()), id, (secs * 1000.0) as u32, None); } }
 }
+// The next picture of the screen. A timer runs beside it, and then some pictures show twice and others never.
+const FRAME: u32 = WM_APP + 3;
+thread_local! {
+    static NEXT: RefCell<Vec<Job>> = RefCell::default();
+    static ASKED: Cell<bool> = const { Cell::new(false) };
+}
+/// Runs in time with the screen, about 60 times a second, also on faster screens. While nobody asks, nothing runs.
+pub fn frame(_secs: f64, f: impl FnOnce() + 'static) {
+    NEXT.with(|n| n.borrow_mut().push(Box::new(f)));
+    if !ASKED.replace(true) { clock().send(()).ok(); }
+}
+fn clock() -> &'static std::sync::mpsc::Sender<()> {
+    static C: std::sync::OnceLock<std::sync::mpsc::Sender<()>> = std::sync::OnceLock::new();
+    C.get_or_init(|| {
+        let (to, from) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            let mut last = std::time::Instant::now();
+            for _ in from {
+                loop {
+                    let at = std::time::Instant::now();
+                    // Waits until the screen has shown the last picture. Without a screen, as over remote desktop, it returns at once.
+                    let waited = unsafe { windows::Win32::Graphics::Dwm::DwmFlush() }.is_ok() && at.elapsed().as_micros() > 900;
+                    if last.elapsed().as_millis() >= 12 { break }
+                    if !waited { std::thread::sleep(std::time::Duration::from_millis(16).saturating_sub(last.elapsed())); break }
+                }
+                last = std::time::Instant::now();
+                unsafe { let _ = PostMessageW(Some(hub()), FRAME, WPARAM(0), LPARAM(0)); }
+            }
+        });
+        to
+    })
+}
+/// The computer has little memory left.
+pub fn cramped() -> bool {
+    let mut m = windows::Win32::System::SystemInformation::MEMORYSTATUSEX { dwLength: size_of::<windows::Win32::System::SystemInformation::MEMORYSTATUSEX>() as u32, ..Default::default() };
+    unsafe { windows::Win32::System::SystemInformation::GlobalMemoryStatusEx(&mut m) }.is_ok() && (m.dwMemoryLoad >= 88 || m.ullAvailPhys < 700 << 20)
+}
 fn on_main(f: impl FnOnce() + Send + 'static) {
     FROM_THREADS.lock().unwrap().push(Box::new(f));
     unsafe { let _ = PostMessageW(Some(hub()), DO_FROM_THREAD, WPARAM(0), LPARAM(0)); }
@@ -102,6 +140,7 @@ unsafe extern "system" fn hub_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
     let run = |id: usize| if let Some(f) = JOBS.with(|j| j.borrow_mut().remove(&id)) { f() };
     match m {
         DO => run(wp.0),
+        FRAME => { ASKED.set(false); for f in NEXT.with(|n| n.take()) { f() } }
         WM_TIMER => { unsafe { let _ = KillTimer(Some(h), wp.0); } run(wp.0) }
         DO_FROM_THREAD => { let all = std::mem::take(&mut *FROM_THREADS.lock().unwrap()); for f in all { f() } }
         // Someone locked the computer.
@@ -175,17 +214,44 @@ thread_local!(static FETCHES: RefCell<HashMap<u32, Fetched>> = RefCell::default(
 /// Downloads a small file without cookies, the way Everyday goes. None unless it worked.
 pub fn fetch(url: &str, done: impl FnOnce(Option<Vec<u8>>) + 'static) { fetch_in(0, url, done) }
 /// The way that profile goes.
-pub fn fetch_in(profile: u32, url: &str, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+pub fn fetch_in(profile: u32, url: &str, done: impl FnOnce(Option<Vec<u8>>) + 'static) { fetch_how(profile, url, None, done) }
+/// Tells how much is here, 0 to 1, while it comes in.
+pub fn fetch_seen(url: &str, seen: impl Fn(f64) + 'static, done: impl FnOnce(Option<Vec<u8>>) + 'static) { fetch_how(0, url, Some(Box::new(seen)), done) }
+fn fetch_how(profile: u32, url: &str, seen: Option<Box<dyn Fn(f64)>>, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
     // The name goes through the door as well, so nobody else is asked for it.
     let way = match ways::env(profile).port() { None => None, Some(p) => match ureq::Proxy::new(&format!("socks5h://127.0.0.1:{p}")) { Ok(p) => Some(p), Err(_) => return done(None) } };
     let (id, url) = (app::next_id(), url.to_string());
     FETCHES.with(|f| f.borrow_mut().insert(id, Box::new(done)));
+    let part = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    if let Some(f) = seen { watch(id, part.clone(), f) }
+    fn watch(id: u32, part: std::sync::Arc<std::sync::atomic::AtomicU32>, f: Box<dyn Fn(f64)>) {
+        later(0.1, move || {
+            if !FETCHES.with(|w| w.borrow().contains_key(&id)) { return }
+            f(part.load(Ordering::Relaxed) as f64 / 10000.0);
+            watch(id, part, f);
+        });
+    }
     std::thread::spawn(move || {
         let how = ureq::Agent::config_builder();
         let a: ureq::Agent = if way.is_some() { how.proxy(way) } else { how }.timeout_connect(Some(Duration::from_secs(20))).timeout_recv_response(Some(Duration::from_secs(40))).timeout_recv_body(Some(Duration::from_secs(900))).user_agent("Mozilla/5.0").build().into();
-        let data = a.get(&url).call().ok().filter(|r| r.status() == 200).and_then(|mut r| r.body_mut().with_config().limit(80_000_000).read_to_vec().ok());
+        let data = a.get(&url).call().ok().filter(|r| r.status() == 200).and_then(|r| {
+            use std::io::Read;
+            let all = r.headers().get("content-length").and_then(|n| n.to_str().ok()?.parse::<u64>().ok()).unwrap_or(0);
+            let (mut body, mut got, mut room) = (r.into_body().into_reader(), vec![], vec![0; 1 << 16]);
+            loop {
+                match body.read(&mut room).ok()? { 0 => return Some(got), n => got.extend_from_slice(&room[..n]) }
+                if got.len() > 80_000_000 { return None }
+                if all > 0 { part.store((got.len() as u64 * 10000 / all) as u32, Ordering::Relaxed) }
+            }
+        });
         on_main(move || if let Some(f) = FETCHES.with(|f| f.borrow_mut().remove(&id)) { f(data) });
     });
+}
+/// How strong the Wi-Fi is, 0 to 1. The network's name isn't asked for. None on a cable.
+pub fn wifi() -> Option<(f64, Option<u8>)> {
+    let p = windows::Networking::Connectivity::NetworkInformation::GetInternetConnectionProfile().ok()?;
+    if !p.IsWlanConnectionProfile().ok()? { return None }
+    Some((p.GetSignalBars().ok()?.Value().ok()? as f64 / 5.0, None))
 }
 /// Slow work beside the main thread, and its answer back on it.
 pub fn beside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(T) + 'static) {

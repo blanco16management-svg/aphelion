@@ -87,14 +87,15 @@ Elements, console, network, sources, storage and a page report, made for Aphelio
 ## And also
 
 - **Well-known block lists**, from EasyList and uBlock, are built in and renewed once a day.
-- **Tabs sort themselves** into groups. The sorting happens on your computer and learns when you correct it.
+- **Tabs sort themselves** into groups by what you are doing, whatever site they are on. The sorting happens on your computer and learns when you correct it. Drag a tab out of a group, or drop it on the name of one.
 - **Many tabs stay readable.** They scroll instead of shrinking, the ones you always use can be pinned, and a list finds any of them by name.
 - **Links without the tracking codes**. Aphelion also asks before a site reaches your router or printer, and sends the Global Privacy Control signal, which asks sites not to sell or share your data. Some have to follow it, others may ignore it.
 - **Videos pop out** into a small window that stays on top while you do something else.
 - **Split view** for two pages side by side.
 - **Old tabs sleep**, so forty of them don't slow you down.
+- **Extensions from the Chrome Web Store.** Open an extension there and press Add to Aphelion. First you see what it may do. Needs macOS 15.4 or newer on a Mac.
 - **Extensions of its own**, behind one button: dark pages everywhere, video speed, a calm YouTube, louder sound, reading aloud, focus, copying where a site forbids it, and typing a text for you at the pace of a person.
-- **A speed test.** The faster your connection, the faster the galaxy turns.
+- **A speed test.** You fly through the galaxy while it measures, and Optimize looks for what slows your connection down.
 - **When a page doesn't load**, Aphelion says whether the problem is your Wi-Fi, your provider or the site.
 - **Logins** go in your Mac's keychain or Windows' Credential Manager, not in a file. Aphelion can make a strong password when you create an account.
 - **History can delete itself** after a day, a week or a month.
@@ -112,7 +113,8 @@ Nothing. There is no account, no statistics and no server. These are the only th
 - the Tor network, when you ask for it
 - the addresses of sites from Quad9, Mullvad or Cloudflare, only for profiles with encrypted lookups
 - a small page at Apple or Microsoft and an address at Cloudflare, when a page doesn't load, to find out where the problem is
-- test files at Cloudflare, only when you start the speed test
+- test files at Apple and Cloudflare, only when you start the speed test. Optimize also times how fast Quad9, Mullvad and Cloudflare find a few well-known sites
+- new versions of the extensions you added, once a day, from the Chrome Web Store. You can turn it off
 
 The web engine also checks sites against a list of dangerous ones. It is off when you use Tor, and on Windows in every private window. The full text is in the [privacy policy](PRIVACY.md).
 
@@ -128,7 +130,7 @@ Aphelion is Hush with a new name. Download it once by hand, because Hush can't u
 - Aphelion uses the engine your system already has: WebKit on Mac, WebView2 on Windows. That keeps it small and gets you security updates with the system.
 - Apple has checked the Mac download, so it opens like any other app.
 - The Windows download isn't signed yet, so Windows says it doesn't know the maker. Choose **More info**, then **Run anyway**.
-- You can't add extensions from others. That is on purpose: they could read everything you do.
+- Extensions from others can read a lot, sometimes everything on every page. Only add the ones you trust. They stay out of pages that go through Tor. Some that Chrome runs don't work in Aphelion.
 - An iPhone version is coming, and so is the Microsoft Store. The iPhone code is in [ios](ios).
 - Google turns most Tor visitors away, so those windows search with DuckDuckGo.
 

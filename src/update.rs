@@ -4,6 +4,17 @@
 use crate::{app, pages, plat};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
+
+/// What is new, shown once after an update.
+pub const PAGE: &str = "aphelion://new";
+/// The version that page is about. Smaller ones that only repair something don't open it.
+const NEWS: &str = "1.3.0";
+/// Whether to show what is new: Aphelion was here before, and that was an older one.
+pub fn news() -> bool {
+    let was = app::with(|a| { let s = a.store.borrow(); let was = s.get("version"); s.set("version", pages::VERSION).ok(); was });
+    // Versions before this one didn't write down which they are.
+    newer(NEWS, was.as_deref().unwrap_or("1.2.1")) && (!cfg!(feature = "drive") || std::env::var_os("APHELION_NEWS").is_some())
+}
 use std::path::PathBuf;
 
 const NEWEST: &str = concat!("https://api.github.com/repos/", pages::repo!(), "/releases/latest");
@@ -14,7 +25,8 @@ enum Now {
     #[default]
     Idle,
     Checking,
-    Loading(String),
+    /// How much of it is here, 0 to 1. At 1 it is being checked.
+    Loading(String, f64),
     /// Checked and waiting for Aphelion to close.
     Ready(String),
     /// There is one, but Aphelion can't put it in by itself.
@@ -53,7 +65,7 @@ fn checked() -> i64 { app::with(|a| a.store.borrow().get("update_at")).and_then(
 pub fn asked(what: &str) {
     if plat::update::elsewhere() { return plat::update::open_elsewhere() }
     match what {
-        "check" if !NOW.with_borrow(|n| matches!(n, Now::Checking | Now::Loading(_) | Now::Ready(_))) => check(true),
+        "check" if !NOW.with_borrow(|n| matches!(n, Now::Checking | Now::Loading(..) | Now::Ready(_))) => check(true),
         "restart" => restart(),
         _ => {}
     }
@@ -63,9 +75,10 @@ pub fn look() -> Value {
     if plat::update::elsewhere() { return json!({"is": "store"}) }
     let (is, version, why) = match NOW.with_borrow(Clone::clone) {
         Now::Idle => ("idle", String::new(), String::new()), Now::Checking => ("checking", String::new(), String::new()), Now::Fresh => ("fresh", String::new(), String::new()),
-        Now::Loading(v) => ("loading", v, String::new()), Now::Ready(v) => ("ready", v, String::new()), Now::Told(v, w) => ("told", v, w), Now::Failed(w) => ("failed", String::new(), w),
+        Now::Loading(v, _) => ("loading", v, String::new()), Now::Ready(v) => ("ready", v, String::new()), Now::Told(v, w) => ("told", v, w), Now::Failed(w) => ("failed", String::new(), w),
     };
-    json!({"is": is, "version": version, "why": why, "at": checked()})
+    let part = NOW.with_borrow(|n| if let Now::Loading(_, p) = n { *p } else { 0.0 });
+    json!({"is": is, "version": version, "why": why, "at": checked(), "part": part})
 }
 
 fn set(n: Now) {
@@ -75,6 +88,7 @@ fn set(n: Now) {
     let js = format!("update({})", look());
     for w in app::windows() {
         w.shell.redraw();
+        w.unask(|a| a.bar.is_some());
         for t in w.tabs.borrow().iter().filter(|t| t.url.borrow().starts_with("aphelion://settings")) { if let Some(v) = t.view.borrow().clone() { v.run(&js, false) } }
     }
 }
@@ -89,8 +103,9 @@ fn check(by_hand: bool) {
         if !newer(&new.version, pages::VERSION) { return set(Now::Fresh) }
         if let Err(why) = plat::update::able() { return set(Now::Told(new.version, why)) }
         let v = new.version.clone();
-        set(Now::Loading(v.clone()));
-        plat::fetch(&new.url, move |d| {
+        set(Now::Loading(v.clone(), 0.0));
+        show(&v);
+        plat::fetch_seen(&new.url, move |p| NOW.with_borrow_mut(|n| if let Now::Loading(_, at) = n { *at = p }), move |d| {
             let Some(d) = d else { return quiet("The download stopped.") };
             if !is_same(&d, &new.sha) { return quiet("The download was damaged and has been deleted.") }
             // Unpacking and checking takes a few seconds, so it happens beside everything else.
@@ -101,10 +116,30 @@ fn check(by_hand: bool) {
         });
     });
 }
+/// Settings has a bar of its own.
+fn settings(w: &crate::win::Win) -> bool { w.current().is_some_and(|t| t.url.borrow().starts_with("aphelion://settings")) }
+/// The new version is coming in: a bar in the corner. Whoever looks at Settings sees it there instead.
+fn show(v: &str) {
+    let part = std::rc::Rc::new(Cell::new(0.0));
+    if let Some(w) = plat::key_win().filter(|w| !w.private).or_else(|| app::windows().into_iter().find(|w| !w.private)).filter(|w| !settings(w)) {
+        w.ask(crate::win::Ask { bar: Some(part.clone()), title: format!("Downloading Aphelion {v}"), sub: "You can go on browsing.".into(), acts: vec![("Hide", Box::new(|_| {}))], tab: None, skip: None });
+    }
+    follow(part, 0);
+}
+/// The bar glides to where the download is, however unevenly that comes in.
+fn follow(part: std::rc::Rc<Cell<f64>>, n: u32) {
+    let Some(to) = NOW.with_borrow(|n| if let Now::Loading(_, p) = n { Some(*p) } else { None }) else { return };
+    let at = part.get();
+    let next = if (to - at).abs() < 0.001 { to } else { at + (to - at) * 0.12 };
+    part.set(next);
+    if next != at { for w in app::windows() { if w.asking(|a| a.bar.is_some()) == Some(true) { if settings(&w) { w.unask(|a| a.bar.is_some()) } else { w.show_ask() } } } }
+    if n % 6 == 0 { let js = format!("update({})", look()); for w in app::windows() { for t in w.tabs.borrow().iter().filter(|t| t.url.borrow().starts_with("aphelion://settings")) { if let Some(v) = t.view.borrow().clone() { v.run(&js, false) } } } }
+    if next == at { plat::later(0.1, move || follow(part, n + 6 - n % 6)) } else { plat::frame(1.0 / 60.0, move || follow(part, n + 1)) }
+}
 /// Once, and out of the way.
 fn say(v: String) {
     let Some(w) = plat::key_win().filter(|w| !w.private).or_else(|| app::windows().into_iter().find(|w| !w.private)) else { return };
-    w.ask(crate::win::Ask { title: format!("Aphelion {v} is ready"), sub: "It installs the next time you open Aphelion.".into(), acts: vec![("Restart now", Box::new(|_| restart())), ("Later", Box::new(|_| {}))], tab: None, skip: None });
+    w.ask(crate::win::Ask { bar: None, title: format!("Aphelion {v} is ready"), sub: "It installs the next time you open Aphelion.".into(), acts: vec![("Restart now", Box::new(|_| restart())), ("Later", Box::new(|_| {}))], tab: None, skip: None });
 }
 /// Closes Aphelion, puts the new version in and opens it again with the same tabs.
 pub fn restart() {
