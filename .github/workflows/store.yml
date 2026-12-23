@@ -24,14 +24,15 @@ jobs:
       - uses: actions/upload-artifact@v5
         with: { name: microsoft-store-package, path: dist, retention-days: 30 }
       - name: Install, open, remove
-        shell: pwsh
+        # The one that comes with Windows: installing packages and making certificates belong to it.
+        shell: powershell
         env: { FILE: "${{ steps.pack.outputs.file }}", PUBLISHER: "${{ steps.pack.outputs.publisher }}", NAME: "${{ steps.pack.outputs.name }}", TOOLS: "${{ steps.pack.outputs.tools }}" }
         run: |
           $ErrorActionPreference = 'Stop'
           # The Store signs the real one. For trying, a copy gets a signature that only this machine trusts.
           $copy = "$env:RUNNER_TEMP\try.msix"; Copy-Item $env:FILE $copy
           $cert = New-SelfSignedCertificate -Type Custom -Subject $env:PUBLISHER -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
-          Export-Certificate $cert "$env:RUNNER_TEMP\try.cer" | Out-Null; Import-Certificate "$env:RUNNER_TEMP\try.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          Export-Certificate -Cert $cert -FilePath "$env:RUNNER_TEMP\try.cer" | Out-Null; Import-Certificate -FilePath "$env:RUNNER_TEMP\try.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
           & "$env:TOOLS\signtool.exe" sign /fd SHA256 /sha1 $cert.Thumbprint $copy; if ($LASTEXITCODE) { throw 'signtool' }
           # Someone who had Aphelion from GitHub before.
           $before = "$env:LOCALAPPDATA\Aphelion"; New-Item -ItemType Directory -Force "$before\web\Cache" | Out-Null; Set-Content "$before\mark.txt" 'mine'; Set-Content "$before\web\Cache\big" 'x'
