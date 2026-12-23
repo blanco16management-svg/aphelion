@@ -325,6 +325,7 @@ pub fn drop_secret(origin: &str, user: &str) { for id in [APP_ID, OLD_ID] { forg
 
 /// Whether Windows Hello (face, finger or PIN) is set up. Without it, locking would lock you out.
 static HELLO: AtomicBool = AtomicBool::new(false);
+pub const NO_VOICE: &str = "You can add one in Windows Settings, under Time & language and then Speech.";
 pub const NO_LOCK: &str = "Set up Windows Hello in Windows Settings first. It unlocks the window again.";
 /// Seconds since anyone last touched the keyboard or mouse.
 pub fn idle() -> f64 {
@@ -512,7 +513,8 @@ fn command_for(w: Option<&Rc<Win>>, k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt
         VK_H if !shift => 22,
         // Loads the page again everywhere else on Windows. Reader has F9.
         VK_R if shift => 10,
-        VK_OEM_COMMA => 60,
+        VK_OEM_PERIOD if shift => 91,
+        VK_OEM_COMMA => if shift { 92 } else { 60 },
         VK_OEM_PLUS | VK_ADD => 14,
         VK_OEM_MINUS | VK_SUBTRACT => 15,
         VK_NUMPAD0 => 16,

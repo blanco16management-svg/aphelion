@@ -177,7 +177,7 @@ const want=form>=0&&form<.13?first:goal,glide=(x,v,to)=>{const nx=x.slice(),nv=v
 if(form>=0){const t=Math.max(0,form-.12);quick=-46*t*Math.exp(-3.4*t)*formed;form+=dt*formed;if(form>1.6)form=-1}else dusty=Math.min(1,dusty+dt*.8);
 wave+=dt;if(!grip){turn+=((B?me.spin*(1.6+(B.bpm||100)/120*3.2*B.level)*(1+B.pulse*2.2):me.spin*pace*(1+E*3))+quick+flick)*dt;flick*=Math.exp(-dt*1.3)}
 const k=1-Math.exp(-dt*5);lx+=(mx-lx)*k;ly+=(my-ly)*k;shine(dt);const s=now(),e=eyes(s).eye;if(was){const v=e.map((x,i)=>(x-was[i])/Math.max(dt,.001));drift=v.map(x=>x*.045);rush+=(Math.min(1,Math.hypot(...v)/Math.max(s.far*.9,1))-rush)*(1-Math.exp(-dt*12))}was=e}
-const resting=()=>!me.music?.on&&rush<.01&&wave>2&&form<0&&!grip&&Math.abs(flick)<.05&&!(lit&&lit.moving)&&first.every((v,i)=>Math.abs(v-second[i])<.002&&Math.abs(v-goal[i])<.002);
+const resting=()=>!me.music?.on&&Math.abs(me.spin)<.2&&rush<.01&&wave>2&&form<0&&!grip&&Math.abs(flick)<.05&&!(lit&&lit.moving)&&first.every((v,i)=>Math.abs(v-second[i])<.002&&Math.abs(v-goal[i])<.002);
 // ── building it: which parts have light ──
 function shine(dt){const b=me.build;if(!b&&form<0){lit=null;return}
 if(b){lit??={core:0,all:0,spots:new Map()};const k=1-Math.exp(-dt*5.5),q=1-Math.exp(-dt*2.6),o=[lit.core,lit.all];let move=false;lit.core+=(b.core-lit.core)*k;lit.all+=(b.all-lit.all)*q;const want=new Map((b.spots||[]).map(p=>[p[0]+','+p[1],p]));

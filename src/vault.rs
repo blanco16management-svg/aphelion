@@ -10,6 +10,46 @@ const u=(all.find(e=>/username/.test(e.autocomplete)&&e.value)||before.find(e=>e
 const k=u+'\n'+w.value;if(k===last)return;last=k;post('login',JSON.stringify([u,w.value]))};
 addEventListener('submit',grab,true);addEventListener('keydown',e=>{if(e.isTrusted&&e.key==='Enter')grab()},true);addEventListener('click',e=>{if(e.isTrusted&&e.target.closest?.('button,input[type=submit],[role=button]'))grab()},true)})()"#;
 
+/// What in a page is a box for a password that doesn't exist yet: the page says so, there are two to fill in the same way, or the
+/// page is one for making an account. A box for the password you have now never is.
+macro_rules! fresh { () => { r#"const vis=e=>e.getClientRects().length>0&&!e.disabled&&!e.readOnly,fresh=e=>{const all=[...(e.form||document).querySelectorAll('input[type=password]')].filter(vis),i=all.indexOf(e),name=x=>x.name+' '+x.id+' '+x.autocomplete,now=x=>/current|old[-_ ]?pass|pass(word)?[-_ ]?old/i.test(name(x));
+if(/new-password/.test(e.autocomplete))return true;if(i<0||now(e)||all.length>3)return false;if(all.length===3)return i>0;if(all.length===2)return i===1||!now(all[0]);
+return/sign[-_ ]?up|regist|create[-_ ]?(an[-_ ]?)?account|new[-_ ]?account|join|skapa/i.test(location.pathname+' '+(e.form?(e.form.getAttribute('action')||'')+' '+e.form.id+' '+e.form.className:''))};"# } }
+/// Says once in a page that you are about to choose a password.
+pub const NEW_JS: &str = concat!("(()=>{if(top!==window)return;", fresh!(), r#"let said=false;addEventListener('focusin',e=>{const t=e.composedPath()[0];if(said||!(t instanceof HTMLInputElement)||t.type!=='password'||t.value||!vis(t)||!fresh(t))return;said=true;(%POST%)('aphelionwatch','newpass','')},true)})()"#);
+/// Fills it in wherever it belongs, and gives back the name it is for and which of the two it was. Some sites take only letters and digits.
+pub fn strong_js(origin: &str, pass: &[String; 2]) -> String {
+    format!("(()=>{{if(top!==window||location.origin!=={})return null;{}const all=[...document.querySelectorAll('input[type=password]')].filter(e=>vis(e)&&fresh(e));if(!all.length)return null;\
+        const set=(e,v)=>{{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v);for(const t of['input','change'])e.dispatchEvent(new Event(t,{{bubbles:true}}))}};let pass;\
+        for(pass of {}){{for(const e of all)set(e,e.maxLength>0?pass.slice(0,e.maxLength):pass);if(!all.some(e=>e.validity.patternMismatch))break}}\
+        const f=[...(all[0].form||document).querySelectorAll('input')],text=e=>['text','email','tel'].includes(e.type)&&e.value,u=f.find(e=>/username|email/.test(e.autocomplete)&&e.value)||f.slice(0,f.indexOf(all[0])).filter(text).pop();return[u?u.value:'',all[0].value]}})()",
+        serde_json::Value::from(origin), fresh!(), serde_json::json!(pass))
+}
+/// Three times six letters and digits, without the ones that look alike, and the same kind without anything between them.
+pub fn strong() -> [String; 2] {
+    let pick = |from: &[u8]| loop {
+        let mut b = [0u8; 1];
+        getrandom::fill(&mut b).expect("random numbers");
+        // The rest of 256 would make the first ones a little more likely.
+        if (b[0] as usize) < 256 / from.len() * from.len() { break from[b[0] as usize % from.len()] as char }
+    };
+    const SMALL: &[u8] = b"abcdefghjkmnpqrstuvwxyz";
+    const BIG: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ";
+    const DIGITS: &[u8] = b"23456789";
+    let one = |n: usize| {
+        let mut p: Vec<char> = (0..n).map(|_| pick(SMALL)).collect();
+        // One big letter and two digits, in three different places.
+        let spots: Vec<u8> = (0..n as u8).collect();
+        let (a, mut b, mut c) = (pick(&spots), pick(&spots), pick(&spots));
+        while b == a { b = pick(&spots) }
+        while c == a || c == b { c = pick(&spots) }
+        (p[a as usize], p[b as usize], p[c as usize]) = (pick(BIG), pick(DIGITS), pick(DIGITS));
+        p
+    };
+    let parts = one(18);
+    [parts.chunks(6).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join("-"), one(16).into_iter().collect()]
+}
+
 /// Still showing a password box means the login probably failed.
 pub const STILL_JS: &str = "[...document.querySelectorAll('input[type=password]')].some(e=>e.getClientRects().length>0)";
 
@@ -55,6 +95,16 @@ mod tests {
         assert_eq!(origin("http://a.se/"), None);
         assert_eq!(origin("http://localhost:3000/").as_deref(), Some("http://localhost:3000"));
         assert_eq!(origin("data:text/html,x"), None);
+    }
+    #[test]
+    fn strong_passwords_are_strong_and_never_the_same() {
+        let all: std::collections::HashSet<String> = (0..200).flat_map(|_| strong()).collect();
+        assert_eq!(all.len(), 400);
+        for p in &all {
+            let n = |f: fn(&char) -> bool| p.chars().filter(f).count();
+            assert_eq!((n(char::is_ascii_uppercase), n(char::is_ascii_digit)), (1, 2), "{p}");
+            assert!(matches!((p.len(), n(|c| *c == '-')), (20, 2) | (16, 0)) && !p.contains(['l', 'I', 'O', '0', '1', 'o', 'i']), "{p}");
+        }
     }
     #[test]
     fn values_cannot_break_out_of_the_script() {

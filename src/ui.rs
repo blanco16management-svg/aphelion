@@ -131,7 +131,7 @@ pub fn bed(p: &dyn Paint, w: f64, h: f64, look: &Backdrop, cards: &[(R, bool)]) 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Hit {
     Tab(u32), Close(u32), Sound(u32), Group(String), New, Tabs,
-    Back, Forward, Reload, Star, Split, Shield, Login, Reader, Pop, Address, Music, Downloads, Vpn, Menu,
+    Back, Forward, Reload, Star, Split, Shield, Login, Reader, Pop, Address, Music, Downloads, Vpn, Kit, Menu,
     Minimize, Maximize, Exit,
 }
 
@@ -191,6 +191,8 @@ pub struct BarLook {
     pub music: Option<bool>,
     /// Running downloads, 0 to 1; 2 when something finished, 3 once you have seen it.
     pub download: Option<f64>,
+    /// One of the extensions is doing something in this tab.
+    pub kit: bool,
     /// A new version waits for a restart.
     pub update: bool,
 }
@@ -303,7 +305,7 @@ const TOOL: f64 = 32.0;
 const ROW2: f64 = ROW1 + 1.0;
 /// The address, in the middle of the window when there is room for that. Matches `bar`.
 pub fn address_box(l: &BarLook, full: f64) -> R {
-    let tools = 2.0 + [l.music.is_some(), l.download.is_some(), l.vpn.is_some()].iter().filter(|b| **b).count() as f64;
+    let tools = 3.0 + [l.music.is_some(), l.download.is_some(), l.vpn.is_some()].iter().filter(|b| **b).count() as f64;
     let (left, right) = (10.0 + TOOL * 3.0 + 8.0, full - 10.0 - TOOL * tools - 8.0);
     let half = (full / 2.0 - left).min(right - full / 2.0).min(330.0);
     if half < 210.0 { r(left, ROW2, right - left, 32.0) } else { r(full / 2.0 - half, ROW2, half * 2.0, 32.0) }
@@ -543,6 +545,8 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     if l.update { p.fill(r(x + 21.0, ROW2 + 5.0, 7.0, 7.0), 3.5, blue) }
     x -= TOOL;
     button("split", r(x, ROW2, TOOL, 32.0), Hit::Split, 18.0, if l.half.is_some() { INK } else { GREY });
+    x -= TOOL;
+    button("kit", r(x, ROW2, TOOL, 32.0), Hit::Kit, 17.0, if l.kit { INK } else { GREY });
     if let Some(d) = l.download {
         x -= TOOL;
         let at = r(x, ROW2, TOOL, 32.0);
@@ -628,7 +632,8 @@ fn glow(over: At, at: &R) -> f64 { match over { Some((x, y, held)) if at.has(x, 
 pub fn focus(p: &dyn Paint, s: &Spot, accent: Rgb) {
     let (at, name) = (s.0, s.2);
     let (at, round) = match name {
-        "all" | "open" | "place" | "shield" => (at, 6.0),
+        "all" | "open" | "place" | "shield" | "dark" | "copy" | "calm" => (at, 6.0),
+        "settings" if at.w > 200.0 => (at, 6.0),
         "show" if at.w > 100.0 => (at.inset(6.0), 6.0),
         "clear" => (at.mid(at.w + 8.0, 26.0), 6.0),
         _ if at.w == at.h && at.w < 40.0 => (at.mid(28.0, 28.0), 14.0),
@@ -895,6 +900,76 @@ pub fn site(p: &dyn Paint, s: &Site, accent: Rgb, over: At) -> Vec<Spot> {
     hits
 }
 
+// ── the extensions ──
+
+pub struct Kit<'a> {
+    /// Dark, Always allow copy and Calm YouTube: 0 off, 1 on, and in between while they slide.
+    pub knobs: [f64; 3],
+    /// The first two can be off for one site. None: there is no site, or it is off everywhere.
+    pub here: [Option<bool>; 2],
+    /// A website is open, so the rest has something to work on.
+    pub page: bool,
+    pub speed: &'a str,
+    pub loud: &'a str,
+    /// This page can't be made louder.
+    pub deaf: bool,
+    pub reading: bool,
+    /// Focus is on. `time` is how much is left of it, or how long it would be.
+    pub focus: bool,
+    pub time: &'a str,
+}
+pub const KIT: f64 = 344.0;
+const LINE: f64 = 38.0;
+pub const KIT_HIGH: f64 = 8.0 + 9.0 * LINE + 8.0;
+pub fn kit(p: &dyn Paint, k: &Kit, accent: Rgb, over: At) -> Vec<Spot> {
+    const X: f64 = 18.0;
+    let (w, right) = (KIT, KIT - X);
+    sheet(p, r(0.0, 0.0, w, KIT_HIGH));
+    let mut hits = vec![];
+    let name = |s: &str, y: f64, c: C| p.text(s, r(X, y, w - X * 2.0, LINE), 13.0, Regular, c, Left);
+    let side = |s: &str, y: f64| { let sw = p.width(s, 13.0, Regular); p.text(s, r(right - sw, y, sw + 2.0, LINE), 13.0, Regular, GREY, Left) };
+    // A minus, the value and a plus, ending at `right`.
+    let stepper = |hits: &mut Vec<Spot>, value: &str, right: f64, y: f64, less: &'static str, more: &'static str| {
+        let (b, v) = (r(right - 28.0, y + 5.0, 28.0, 28.0), r(right - 84.0, y, 56.0, LINE));
+        let a = r(v.x - 28.0, y + 5.0, 28.0, 28.0);
+        small_button(p, "minimize", a, over, GREY);
+        p.text(value, v, 13.0, Regular, INK, Center);
+        small_button(p, "plus", b, over, GREY);
+        hits.extend([(a, 0, less), (b, 0, more)]);
+    };
+    let mut y = 8.0;
+    for (i, (title, what)) in [("Dark", "dark"), ("Always allow copy", "copy"), ("Calm YouTube", "calm")].into_iter().enumerate() {
+        let row = r(8.0, y, w - 16.0, LINE);
+        name(title, y, INK);
+        switch(p, row, k.knobs[i], accent, over);
+        hits.push((row, 0, what));
+        if let Some(on) = k.here.get(i).copied().flatten() { hits.push((small_pill(p, if on { "Turn off here" } else { "Turn on here" }, right - 40.0, y, over), i, "here")) }
+        y += LINE;
+    }
+    let ink = if k.page { INK } else { GREY };
+    name("Video speed", y, ink);
+    if k.page { stepper(&mut hits, k.speed, right + 6.0, y, "slower", "faster") }
+    y += LINE;
+    name("Louder", y, if k.deaf { GREY } else { ink });
+    if k.page { if k.deaf { side("Not possible on this site", y) } else { stepper(&mut hits, k.loud, right + 6.0, y, "quieter", "louder") } }
+    y += LINE;
+    name("Read aloud", y, ink);
+    if k.page { hits.push((small_pill(p, if k.reading { "Stop" } else { "Start" }, right, y, over), 0, "read")) }
+    y += LINE;
+    name("Write like a human", y, ink);
+    if k.page { hits.push((small_pill(p, "Open", right, y, over), 0, "write")) }
+    y += LINE;
+    if k.focus { name(&format!("Focus, {} left", k.time), y, INK) } else { name("Focus", y, INK) }
+    let b = small_pill(p, if k.focus { "End" } else { "Start" }, right, y, over);
+    hits.push((b, 0, "focus"));
+    if !k.focus { stepper(&mut hits, k.time, b.x - 6.0, y, "less", "more") }
+    y += LINE;
+    let row = r(8.0, y, w - 16.0, LINE);
+    name("Settings for these", y, if on(over, &row) { INK } else { GREY });
+    hits.push((row, 0, "settings"));
+    hits
+}
+
 // ── the small spiral ──
 
 /// How far the dots have come. It always follows something real: a connection, or a page on its way.
@@ -1154,6 +1229,20 @@ mod tests {
                 assert!(t.w > 60.0 && t.x > a.x && t.x + t.w < a.x + a.w, "{full} {t:?}");
                 assert!(spot(&hits, Hit::New).x + 30.0 <= spot(&hits, Hit::Tabs).x + 0.01, "{full}");
                 for (r, h) in &hits { assert!(r.x >= 0.0 && r.x + r.w <= full + 0.01, "{full} {h:?} {r:?}") }
+            }
+        }
+    }
+    #[test]
+    fn everything_in_the_extensions_panel_can_be_pressed() {
+        let k = |page: bool, focus: bool, deaf: bool| Kit { knobs: [1.0, 0.0, 0.0], here: [page.then_some(true), None], page, speed: "1.25×", loud: "300%", deaf, reading: false, focus, time: "2 h 30 min" };
+        for (page, focus, deaf, n) in [(false, false, false, 7), (true, false, false, 14), (true, true, false, 12), (true, false, true, 12)] {
+            let hits = kit(&Blank, &k(page, focus, deaf), (0.0, 0.0, 1.0), None);
+            assert_eq!(hits.len(), n, "{page} {focus} {deaf}");
+            for (i, (at, _, what)) in hits.iter().enumerate() {
+                assert!(at.x >= 8.0 && at.x + at.w <= KIT - 8.0 && at.y >= 0.0 && at.y + at.h <= KIT_HIGH, "{what} {at:?}");
+                // Nothing lies on top of it in the middle, except the small button for one site.
+                let mid = (at.x + at.w / 2.0, at.y + at.h / 2.0);
+                assert!(hits.iter().skip(i + 1).all(|h| h.2 == "here" || !h.0.has(mid.0, mid.1)), "{what} is covered");
             }
         }
     }

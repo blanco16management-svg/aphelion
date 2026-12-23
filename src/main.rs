@@ -6,6 +6,8 @@ mod block;
 mod drive;
 mod group;
 mod icons;
+mod kit;
+mod meter;
 // Windows has no profiles yet, so most of these two waits there.
 #[cfg_attr(windows, allow(dead_code))]
 mod listen;

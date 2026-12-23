@@ -1,6 +1,6 @@
 [package]
 name = "aphelion"
-version = "1.1.0"
+version = "1.2.0"
 description = "A fast, quiet browser."
 license = "GPL-3.0-only"
 edition = "2024"
@@ -20,6 +20,7 @@ getrandom = "0.4.4"
 ring = "0.17"
 webpki-roots = "1"
 psl = "2"
+ureq = { version = "3", default-features = false, features = ["rustls", "socks-proxy"] }
 
 [dev-dependencies]
 regex = "1"
@@ -44,7 +45,6 @@ windows-core = "0.62"
 windows-numerics = "0.3"
 windows-future = "0.3"
 webview2-com = "0.39.1"
-ureq = { version = "3", default-features = false, features = ["rustls", "socks-proxy"] }
 
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.62"

@@ -1,7 +1,7 @@
 // Private windows on Windows: drawings, sound and the look of this computer come out a little different for every site and every
 // window, so they can't be used to recognize you. The Mac's engine does this itself. Flat colors stay exact, and the same
 // drawing gives the same answer twice, so pages don't notice.
-(()=>{if(%NOT%.includes(location.hostname.replace(/^www\./,'')))return;
+(()=>{'use strict';if(%NOT%[location.hostname.replace(/^www\./,'')])return;
 // `text` is this same function as text, for the scripts a page runs in the background.
 const all=(host,text)=>{
 let seed=2166136261;for(const c of '%SEED%'+host.split('.').slice(-2).join('.'))seed=Math.imul(seed^c.charCodeAt(0),16777619)>>>0;

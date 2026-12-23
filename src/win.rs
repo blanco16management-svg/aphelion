@@ -6,7 +6,7 @@ use crate::store::{host_of, now, resolve, site_name};
 use crate::ui::{self, BAR, Hit, PICK, R, ROW1, Spot, r};
 use crate::net::{self, vpn::Link};
 use crate::profile::Route;
-use crate::{group, pages, profile, vault};
+use crate::{group, kit, pages, profile, vault};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -45,6 +45,8 @@ pub struct Tab {
     pub progress: Cell<f64>,
     /// A login that was just sent: site, name, password. Offered for saving once it seems to have worked.
     pub login: RefCell<Option<(String, String, String)>>,
+    /// The site, name and password of an account you are making, when Aphelion chose the password.
+    pub made: RefCell<Option<(String, String, String)>>,
     /// The engine says sound is coming out.
     pub noise: Cell<bool>,
     pub muted: Cell<bool>,
@@ -70,6 +72,8 @@ pub struct Tab {
     pub at: Cell<R>,
     /// "Fix this page" loads it again; then comes the question whether that helped.
     pub fixing: Cell<bool>,
+    /// How fast and how loud it plays, and whether it is being read to you.
+    pub tuned: kit::Tuned,
     /// Which profile it belongs to.
     pub profile: Cell<u32>,
     /// Who the page has talked to.
@@ -97,7 +101,7 @@ impl Tab {
 
 const TYPE: &str = "Search or type a site";
 /// Aphelion's own pages that a private window doesn't have.
-const PAGES: [&str; 4] = ["downloads", "history", "bookmarks", "settings"];
+const PAGES: [&str; 5] = ["downloads", "history", "bookmarks", "settings", "speed"];
 const FIND_TAB: &str = "Search tabs";
 /// How it is going with Tor, in words. `on`: also when all is well.
 fn tor_says(on: bool) -> Option<&'static str> {
@@ -124,11 +128,11 @@ pub enum Grip { Split, Dev }
 
 /// What floats over the page, from the lowest to the topmost.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Float { Find, Shelf, Player, Site, Vpn, Note, Drop }
+pub enum Float { Find, Shelf, Player, Site, Vpn, Kit, Note, Drop }
 /// Keys for a panel: to the next or the last button, use it, away from it, and to the panel in the first place.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Key { Next, Back, Down, Up, Go, Leave, Into }
-pub const FLOATS: [Float; 7] = [Float::Find, Float::Shelf, Float::Player, Float::Site, Float::Vpn, Float::Note, Float::Drop];
+pub const FLOATS: [Float; 8] = [Float::Find, Float::Shelf, Float::Player, Float::Site, Float::Vpn, Float::Kit, Float::Note, Float::Drop];
 
 /// One line under the address, and where it leads.
 #[derive(Clone)]
@@ -193,6 +197,9 @@ pub struct Win {
     erased: Cell<u8>,
     down: Cell<f64>,
     soon: Cell<bool>,
+    /// The extensions panel is open, and where the knobs of its switches are.
+    pub kit: Cell<bool>,
+    pub knobs: Cell<[f64; 3]>,
     /// The VPN panel, its ball and the country that was picked.
     pub vpn: Cell<bool>,
     globe: RefCell<Option<ui::Swirl>>,
@@ -217,7 +224,7 @@ impl Win {
         Rc::new_cyclic(|me| Win {
             me: me.clone(), shell, private, tor: Cell::new(false), tabs: RefCell::default(), active: Cell::new(0), split: Cell::new(None), right: Cell::new(false), ratio: Cell::new(0.5),
             closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
-            asks: RefCell::default(), player: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), open: RefCell::default(), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
+            asks: RefCell::default(), player: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), open: RefCell::default(), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
         })
     }
     fn rc(&self) -> Rc<Win> { self.me.upgrade().expect("window alive") }
@@ -236,7 +243,7 @@ impl Win {
             id: app::next_id(), view: RefCell::default(), url: RefCell::new(url.into()), title: RefCell::new(title.into()),
             guess: RefCell::default(), group: RefCell::default(), opener: cur.as_ref().filter(|_| near).and_then(|t| t.group.borrow().clone()),
             used: Cell::new(now()), saved: RefCell::default(), asleep: Cell::new(false), tint: Cell::new(None), icon: RefCell::default(), loading: Cell::new(false), progress: Cell::new(0.0), login: RefCell::default(),
-            noise: Cell::new(false), muted: Cell::new(false), media: RefCell::default(), art: RefCell::default(), heard: Cell::new(0), pinned: Cell::new(false), reader: Cell::new(None), video: Cell::new(false), empty: Cell::new(true), failed: Cell::new(false), plain: RefCell::default(), bare: Cell::new(false), dots: RefCell::default(), at: Cell::default(), fixing: Cell::new(false), profile: Cell::new(0), report: RefCell::default(), dev: RefCell::default(), device: Cell::new(None),
+            noise: Cell::new(false), muted: Cell::new(false), media: RefCell::default(), art: RefCell::default(), heard: Cell::new(0), pinned: Cell::new(false), reader: Cell::new(None), video: Cell::new(false), empty: Cell::new(true), failed: Cell::new(false), plain: RefCell::default(), bare: Cell::new(false), dots: RefCell::default(), at: Cell::default(), fixing: Cell::new(false), made: RefCell::default(), tuned: Default::default(), profile: Cell::new(0), report: RefCell::default(), dev: RefCell::default(), device: Cell::new(None),
         });
         // Aphelion's own pages belong to no profile, so they start in Everyday.
         tab.profile.set(cur.as_ref().filter(|_| near && !url.starts_with("aphelion:")).map_or(0, |t| t.profile.get()));
@@ -352,7 +359,7 @@ impl Win {
 
     pub fn select(&self, id: u32) {
         let Some(tab) = self.tab(id) else { return };
-        if id != self.active.get() { self.show_site(false) }
+        if id != self.active.get() { self.show_site(false); self.show_kit(false) }
         crate::plat::later(0.2, crate::listen::look);
         if let Some(old) = self.current() {
             old.used.set(now());
@@ -634,7 +641,7 @@ impl Win {
     /// 1 while ads and trackers are blocked on this site.
     fn shielded(&self) -> f64 { self.current().map_or(1.0, |t| !app::site_open(&t.host()) as u8 as f64) }
     /// Keeps the dots and the switch moving for as long as they have somewhere to go.
-    fn turn(&self) {
+    pub fn turn(&self) {
         if self.turning.get() { return }
         let slow = self.waiting();
         for t in &slow { self.shell.redraw_stage_in(ui::slow_box(t.at.get())) }
@@ -646,7 +653,13 @@ impl Win {
             self.knob.set(if self.shell.calm() || (next - to).abs() < 0.02 { to } else { next });
             self.show(Float::Site);
         }
-        if (slow.is_empty() && !self.vpn.get() && !slides) || self.shell.calm() { return }
+        let (to, at) = (self.aims(), self.knobs.get());
+        let kit = self.kit.get() && to != at;
+        if kit {
+            self.knobs.set(std::array::from_fn(|i| { let next = at[i] + (to[i] - at[i]) * 0.3; if self.shell.calm() || (next - to[i]).abs() < 0.02 { to[i] } else { next } }));
+            self.show(Float::Kit);
+        }
+        if (slow.is_empty() && !self.vpn.get() && !slides && !kit) || self.shell.calm() { return }
         self.turning.set(true);
         let me = self.me.clone();
         plat::later(1.0 / 60.0, move || if let Some(w) = me.upgrade() { w.turning.set(false); w.turn() });
@@ -741,7 +754,7 @@ impl Win {
             login: web && !self.private && vault::origin(&url).is_some_and(|o| !vault::accounts(&o).is_empty()),
             reader: t.as_ref().and_then(|t| t.reader.get()), video: web && t.as_ref().is_some_and(|t| t.video.get()),
             typing: self.shell.typing(), listing: self.listing.get(), tor, vpn,
-            music: app::now_playing(self.private).map(|(_, t)| t.loud() && !t.muted.get()), download: app::download_look(self.private), update: crate::update::ready().is_some(),
+            music: app::now_playing(self.private).map(|(_, t)| t.loud() && !t.muted.get()), download: app::download_look(self.private), kit: t.as_ref().is_some_and(|t| t.tuned.on()), update: crate::update::ready().is_some(),
         }
     }
 
@@ -776,7 +789,7 @@ impl Win {
             Hit::Tab(id) => { let t = self.tab(*id)?; match profile::get(t.profile.get()) { p if p.id == 0 => t.name(), p => format!("{} · {}", t.name(), p.name) } }
             Hit::Sound(id) => if self.tab(*id)?.muted.get() { "Unmute tab" } else { "Mute tab" }.into(),
             Hit::Close(_) => "Close tab".into(), Hit::New => "New tab".into(), Hit::Tabs => "All tabs".into(), Hit::Reader => if t?.reader.get() == Some(true) { "Close reader" } else { "Open in reader" }.into(), Hit::Pop => "Pop out video".into(), Hit::Group(g) => g.clone(), Hit::Back => "Back".into(), Hit::Forward => "Forward".into(),
-            Hit::Reload => if t?.loading.get() { "Stop" } else { "Reload" }.into(), Hit::Star => "Bookmark".into(), Hit::Split => "Split view".into(), Hit::Shield => "About this site".into(), Hit::Vpn => "VPN".into(),
+            Hit::Reload => if t?.loading.get() { "Stop" } else { "Reload" }.into(), Hit::Star => "Bookmark".into(), Hit::Split => "Split view".into(), Hit::Shield => "About this site".into(), Hit::Vpn => "VPN".into(), Hit::Kit => "Extensions".into(),
             Hit::Login => "Fill in saved password".into(), Hit::Music => "Music player".into(), Hit::Downloads => "Downloads".into(), Hit::Menu => if crate::update::ready().is_some() { "Menu (update ready)" } else { "Menu" }.into(),
             _ => return None,
         })
@@ -788,7 +801,7 @@ impl Win {
         let h = self.hit(x, y);
         *self.motion.down.borrow_mut() = h.clone();
         self.shell.redraw();
-        self.close_panels(match h { Some(Hit::Music) => Some(Float::Player), Some(Hit::Downloads) => Some(Float::Shelf), Some(Hit::Shield) => Some(Float::Site), Some(Hit::Vpn) => Some(Float::Vpn), _ => None });
+        self.close_panels(match h { Some(Hit::Music) => Some(Float::Player), Some(Hit::Downloads) => Some(Float::Shelf), Some(Hit::Shield) => Some(Float::Site), Some(Hit::Vpn) => Some(Float::Vpn), Some(Hit::Kit) => Some(Float::Kit), _ => None });
         match h {
             Some(Hit::Tab(id)) => {
                 let grab = self.hits.borrow().iter().find(|q| q.1 == Hit::Tab(id)).map_or(0.0, |q| x - q.0.x);
@@ -865,6 +878,7 @@ impl Win {
             // Without a site report there is nothing to show, so the shield is a plain switch.
             Hit::Shield => if plat::PROFILES { self.show_site(!self.site.get()) } else { app::toggle_shield(self) },
             Hit::Vpn => self.show_vpn(!self.vpn.get()),
+            Hit::Kit => self.show_kit(!self.kit.get()),
             Hit::Login => self.logins(),
             Hit::Music => { self.show_player(!self.player.get()) }
             Hit::Downloads => { self.peek.set(0); self.show_shelf(!self.shelf.get()); if self.shelf.get() { self.shell.take_keys() } }
@@ -902,6 +916,8 @@ impl Win {
         if net::vpn::offered() && !self.private { all.push(c("VPN", 26)) }
         if let Some(on) = t.as_ref().and_then(|t| t.reader.get()) { all.push(c(if on { "Close Reader" } else { "Open in Reader" }, 24)) }
         if t.as_ref().is_some_and(|t| t.video.get()) { all.push(c("Pop Out Video", 25)) }
+        all.push(c("Extensions", 28));
+        if !self.private { all.push(c("Speed Test", 29)) }
         all.extend([c("Zoom In", 14), c("Zoom Out", 15), c("Print", 8), Item::Line, c("Developer Tools", 70), c("Settings", 60)]);
         all
     }
@@ -1042,7 +1058,7 @@ impl Win {
     pub fn show_address(&self) {
         if self.shell.typing() { return }
         let url = self.current().map(|t| t.url.borrow().clone()).unwrap_or_default();
-        self.shell.set_address(&if url == HOME { String::new() } else if url.starts_with("http") { host_of(&url) } else { url.strip_prefix("aphelion://").map(|n| { let mut c = n.split(['#', '?']).next().unwrap_or("").chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }).unwrap_or(url) });
+        self.shell.set_address(&if url == HOME { String::new() } else if url.starts_with(crate::meter::PAGE) { "Speed test".into() } else if url.starts_with("http") { host_of(&url) } else { url.strip_prefix("aphelion://").map(|n| { let mut c = n.split(['#', '?']).next().unwrap_or("").chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }).unwrap_or(url) });
         self.shell.redraw();
     }
     pub fn focus_address(&self) {
@@ -1175,6 +1191,7 @@ impl Win {
             Float::Player => self.player.get(),
             Float::Site => self.site.get(),
             Float::Vpn => self.vpn.get(),
+            Float::Kit => self.kit.get(),
             Float::Note => self.now_asking().is_some(),
         }
     }
@@ -1182,7 +1199,7 @@ impl Win {
     pub fn key(&self, k: Key) -> bool {
         let open = |f: Float| self.is_on(f) && f != Float::Drop && f != Float::Find;
         // Keys belong to a panel you opened yourself, or went to. One that came by itself leaves them to the page.
-        let mine = self.focus.get().map(|q| q.0).filter(|f| open(*f)).or_else(|| [Float::Site, Float::Vpn, Float::Player, Float::Shelf].into_iter().find(|f| open(*f) && (*f != Float::Shelf || self.peek.get() == 0)));
+        let mine = self.focus.get().map(|q| q.0).filter(|f| open(*f)).or_else(|| [Float::Site, Float::Vpn, Float::Kit, Float::Player, Float::Shelf].into_iter().find(|f| open(*f) && (*f != Float::Shelf || self.peek.get() == 0)));
         let f = match (k, mine) {
             (Key::Leave, _) => {
                 let was = self.focus.take();
@@ -1193,7 +1210,7 @@ impl Win {
             }
             // On to the next panel, or into the first.
             (Key::Into, now) => {
-                let all: Vec<Float> = [Float::Note, Float::Site, Float::Vpn, Float::Player, Float::Shelf].into_iter().filter(|f| open(*f)).collect();
+                let all: Vec<Float> = [Float::Note, Float::Site, Float::Vpn, Float::Kit, Float::Player, Float::Shelf].into_iter().filter(|f| open(*f)).collect();
                 let Some(f) = all.iter().position(|f| self.focus.get().is_some() && Some(*f) == now).map_or(all.first(), |i| all.get((i + 1) % all.len())) else { return false };
                 self.focus.set(None);
                 self.shell.take_keys();
@@ -1245,6 +1262,7 @@ impl Win {
             // Under the shield, at the left end of the address.
             Float::Site => { let a = ui::address_box(&self.look(), w); r(a.x.min(w - ui::SITE - 8.0).max(8.0), top, ui::SITE, self.about(|s| ui::site_height(s)).unwrap_or(0.0)) }
             Float::Vpn => r(under(Hit::Menu, ui::VPN), top, ui::VPN, ui::vpn_height(net::vpn::places().len())),
+            Float::Kit => r(under(Hit::Kit, ui::KIT), top, ui::KIT, ui::KIT_HIGH),
             // In the middle, below whatever is open there.
             Float::Note => {
                 let x = ((w - ui::NOTE) / 2.0).max(8.0);
@@ -1284,6 +1302,7 @@ impl Win {
                 };
                 ui::vpn(p, self.globe.borrow_mut().get_or_insert_with(ui::vpn_ball), how, says, places, self.place.get(), over, self.shell.calm())
             }
+            Float::Kit => self.kit_look(|k| ui::kit(p, k, app::accent(), over)),
             Float::Note => self.asking(|a| { let names: Vec<&str> = a.acts.iter().map(|a| a.0).collect(); ui::note(p, &a.title, &a.sub, &names, over) }).unwrap_or_default(),
         }
     }
@@ -1340,6 +1359,7 @@ impl Win {
                 for w in app::windows() { w.shell.redraw() }
                 self.turn();
             }
+            (Float::Kit, Some((_, i, what))) => self.kit_press(i, what),
             (Float::Note, Some((_, i, _))) => self.answer(i),
             _ => {}
         }
@@ -1359,11 +1379,12 @@ impl Win {
     }
     /// Only one panel is open at a time, and a click anywhere else closes it.
     pub fn close_panels(&self, but: Option<Float>) -> bool {
-        let open = [Float::Player, Float::Shelf, Float::Site, Float::Vpn].into_iter().any(|f| Some(f) != but && self.is_on(f));
+        let open = [Float::Player, Float::Shelf, Float::Site, Float::Vpn, Float::Kit].into_iter().any(|f| Some(f) != but && self.is_on(f));
         if but != Some(Float::Player) { self.show_player(false) }
         if but != Some(Float::Shelf) { self.show_shelf(false) }
         if but != Some(Float::Site) { self.show_site(false) }
         if but != Some(Float::Vpn) { self.show_vpn(false) }
+        if but != Some(Float::Kit) { self.show_kit(false) }
         open
     }
     pub fn show_site(&self, on: bool) {
@@ -1593,12 +1614,18 @@ impl Win {
         t.reader.set(None);
         t.video.set(false);
         if t.id == self.active.get() { self.find_bar(false) }
+        // A new page starts at normal speed, and nobody reads it yet.
+        t.tuned.reading.set(false);
+        t.tuned.deaf.set(false);
+        if t.tuned.on() && t.web() { self.tune(&t, false) }
+        if t.id == self.active.get() && self.kit.get() { self.show(Float::Kit) }
         if let Some(d) = t.dev.borrow().clone() { d.run("recv({k:'reset'})", false) }
         self.media_changed();
     }
     pub fn on_finish(&self, v: &View) {
         let Some(t) = self.tab_of(v) else { return };
         if t.failed.take() { return }
+        if t.tuned.on() && t.web() { self.tune(&t, false) }
         if t.web() && !self.private {
             let (url, title) = (t.url.borrow().clone(), t.name());
             app::with(|a| a.store.borrow().visit(&url, &title).ok());
@@ -1658,6 +1685,8 @@ impl Win {
                 "failed" if !self.private => app::count(x),
                 "login" if main => self.login(v, x),
                 "media" => self.media_message(v, x),
+                "newpass" => self.new_pass(v),
+                "kit" => if let Some(t) = self.tab_of(v) { self.kit_message(&t, x) },
                 "video" if main => if let Some(t) = self.tab_of(v) { if t.video.replace(x == "1") != (x == "1") { self.shell.redraw(); if self.player.get() { self.show(Float::Player) } } },
                 "reader" if main => if let Some(t) = self.tab_of(v).filter(|t| t.reader.get() == Some(true)) {
                     if x == "closed" { t.reader.set(Some(false)); self.shell.redraw() } else if !self.private { app::reader_look(x) }
@@ -1796,9 +1825,40 @@ impl Win {
         let (Some(t), Ok([user, pass])) = (self.tab_of(v), serde_json::from_str::<[String; 2]>(x)) else { return };
         let Some(origin) = vault::origin(&v.url()) else { return };
         if self.private || pass.is_empty() || app::with(|a| !a.store.borrow().on("save_logins") || a.store.borrow().is_never(&origin)) { return }
+        // The one Aphelion made, now with the name you really chose. Nothing to ask.
+        let made = t.made.borrow().clone().filter(|m| m.0 == origin && m.2 == pass);
+        if let Some((_, was, _)) = made {
+            let user = if user.is_empty() { was.clone() } else { user };
+            match vault::save(&origin, &user, &pass) {
+                Ok(()) => { if was != user && plat::secret(&origin, &was).as_deref() == Some(&pass) { vault::remove(&origin, &was) } }
+                Err(e) => self.shell.tell("Couldn’t save the password", &e),
+            }
+            *t.made.borrow_mut() = Some((origin, user, pass));
+            return self.shell.redraw();
+        }
         *t.login.borrow_mut() = Some((origin, user, pass));
         let (me, id) = (self.me.clone(), t.id);
         plat::later(2.5, move || if let Some(w) = me.upgrade() { w.check_login(id) });
+    }
+    /// You are about to choose a password for a new account.
+    fn new_pass(&self, v: &View) {
+        let (Some(t), Some(origin)) = (self.tab_of(v), vault::origin(&v.url())) else { return };
+        if self.private || app::with(|a| { let s = a.store.borrow(); !s.on("save_logins") || !s.on("strong") || s.is_never(&origin) }) { return }
+        self.ask(Ask {
+            title: "Use a strong password?".into(), sub: format!("Aphelion makes one for {} and saves it.", host_of(&origin)),
+            acts: vec![("Use it", Box::new(move |w| w.make_pass(&t, origin))), ("Not now", Box::new(|_| {}))], tab: self.tab_of(v).map(|t| t.id), skip: None,
+        });
+    }
+    fn make_pass(&self, t: &Rc<Tab>, origin: String) {
+        let (Some(v), me, id) = (t.view.borrow().clone(), self.me.clone(), t.id) else { return };
+        v.js(&vault::strong_js(&origin, &vault::strong()), true, move |r| {
+            let Some((w, t)) = me.upgrade().and_then(|w| w.tab(id).map(|t| (w, t))) else { return };
+            let Some([user, pass]) = r.ok().and_then(|r| serde_json::from_value::<[String; 2]>(r).ok()).filter(|r| !r[1].is_empty()) else { return w.shell.tell("Couldn’t fill in a password", "Aphelion no longer found the field for it.") };
+            // Saved at once, so it can't get lost. An older password for the same name stays until the new one is sent.
+            if plat::secret(&origin, &user).is_none() { if let Err(e) = vault::save(&origin, &user, &pass) { w.shell.tell("Couldn’t save the password", &e) } }
+            *t.made.borrow_mut() = Some((origin, user, pass));
+            w.shell.redraw();
+        });
     }
     fn check_login(&self, id: u32) {
         let Some(t) = self.tab(id).filter(|t| t.login.borrow().is_some()) else { return };

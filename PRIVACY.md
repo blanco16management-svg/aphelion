@@ -9,6 +9,7 @@ This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: Decemb
 - History, tabs, bookmarks or favorites, downloads and settings are kept on your device. If you back it up, the backup may include them.
 - On Mac, saved logins go in the keychain. On Windows, they go in Credential Manager, and stay there if you remove Aphelion. Delete them in Settings first if you don't want that. On iPhone, Aphelion doesn't save passwords.
 - Private windows and private tabs don't save history or logins. Everything is deleted when you close them. Files you download stay.
+- On Mac and Windows, Aphelion can delete old history by itself, after a day, a week or a month. That is off until you choose it in Settings.
 - In Settings you can delete your history and what sites have saved. On Mac and Windows, the shield can also delete what one site has saved.
 
 ## What goes out
@@ -28,8 +29,14 @@ When you search, your words go to the search engine you chose.
 | Icons and covers | The sites you visit or save as favorites | When they are shown |
 | The Tor network | Tor's own servers | When you choose Tor |
 | The addresses of sites | Quad9, Mullvad or Cloudflare | Only in profiles with encrypted lookups |
+| Does the internet work? | A page at Apple (captive.apple.com) on Mac or at Microsoft (www.msftconnecttest.com) on Windows, and an address at Cloudflare (1.1.1.1) | When a page doesn't load, but never through Tor or in profiles with encrypted lookups. They aren't told which site you wanted |
+| The speed test | Cloudflare (speed.cloudflare.com) | Only when you start it. It gets and sends test files, and never goes through Tor. The results are kept on your computer |
 
 They see your IP address, like any site does. Aphelion doesn't tell them who you are.
+
+## Extensions
+
+The extensions on Mac and Windows are part of Aphelion. They work on your computer and send nothing to anyone. Read aloud only uses voices that are on your computer. What you type into Write like a human goes nowhere but into the page you choose.
 
 ## Dangerous sites
 

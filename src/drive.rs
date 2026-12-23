@@ -115,7 +115,7 @@ fn run(line: &str) {
         "js" => if let Some(v) = v { v.js(arg, false, say("js")) },
         "own" => if let Some(v) = v { v.js(arg, true, say("own")) },
         // page newtab home.html: one of Aphelion's own pages as a file, to look at in another engine.
-        "page" => { let (n, to) = arg.split_once(' ').unwrap(); let p = app::playing_json(w.private); let html = if n == "plain" { Some(crate::pages::plain("http://neverssl.com/")) } else if n == "error" { Some(crate::pages::error("https://nowhere.invalid/", "There is no site at this address, or you are offline.")) } else { app::with(|a| crate::pages::render(n, &a.store.borrow(), w.private, w.tor.get(), w.stopped.get(), p)) }; std::fs::write(to, html.unwrap()).unwrap() }
+        "page" => { let (n, to) = arg.split_once(' ').unwrap(); let p = app::playing_json(w.private); let html = if n == "plain" { Some(crate::pages::plain("http://neverssl.com/")) } else if n == "error" { Some(crate::pages::error("https://nowhere.invalid/", "There is no site at this address, or you are offline.", true)) } else { app::with(|a| crate::pages::render(n, &a.store.borrow(), w.private, w.tor.get(), w.stopped.get(), p)) }; std::fs::write(to, html.unwrap()).unwrap() }
         "say" => println!("{arg}"),
         _ => println!("unknown {cmd}"),
     }

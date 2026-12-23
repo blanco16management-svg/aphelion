@@ -148,6 +148,13 @@ pub const PREFS: &[(&str, &str)] = &[
     ("ask_save", "0"), ("folder", ""), ("quit_clear", "0"), ("dock", "bottom"), ("dock_size", "360"), ("dock_width", "480"),
     ("update", "1"), ("pop", "0"), ("clean", "1"), ("signal", "1"), ("local", "1"), ("resolver", "Quad9"),
     ("private_engine", ""), ("private_tor", "0"), ("lock_idle", "5"), ("private_hide", "1"), ("private_clip", "0"), ("private_prints", "1"), ("https", "1"),
+    // The extensions.
+    ("x_dark", "0"), ("x_copy", "0"), ("x_calm", "0"), ("x_calm_shorts", "1"), ("x_calm_next", "1"), ("x_calm_talk", "1"), ("x_focus_time", "50"),
+    ("x_focus_sites", "youtube.com instagram.com tiktok.com facebook.com x.com reddit.com twitch.tv netflix.com"),
+    // Offers a strong password when you make an account.
+    ("strong", "1"),
+    // Older history goes by itself after so many days. 0: never.
+    ("keep", "0"),
 ];
 pub const ENGINES: &[(&str, &str)] = &[
     ("Google", "https://www.google.com/search?q="), ("DuckDuckGo", "https://duckduckgo.com/?q="), ("Brave Search", "https://search.brave.com/search?q="),
@@ -258,6 +265,20 @@ impl Store {
         self.db.execute_batch("DELETE FROM visits; DELETE FROM downloads; DELETE FROM blocked; DELETE FROM icons; DELETE FROM settings WHERE k LIKE 'zoom:%'; VACUUM;")
     }
 
+    /// Everything older than so many days. True when there was something.
+    pub fn tidy(&self, days: i64) -> rusqlite::Result<bool> {
+        let from = now() - days * 86400;
+        let n = self.db.execute("DELETE FROM visits WHERE last<?1", [from])? + self.db.execute("DELETE FROM downloads WHERE added<?1", [from])? + self.db.execute("DELETE FROM blocked WHERE day<?1", [from / 86400])?;
+        if n == 0 { return Ok(false) }
+        self.db.execute("DELETE FROM settings WHERE k LIKE 'zoom:%' AND substr(k, 6) NOT IN (SELECT host FROM visits)", [])?;
+        // Bookmarks and favorites keep their icons.
+        let mut stay: Vec<String> = self.bookmarks()?.iter().map(|b| host_of(&b.url)).collect();
+        stay.extend(self.favorites().iter().map(|f| host_of(&f.0)));
+        let old: Vec<String> = self.db.prepare("SELECT host FROM icons WHERE host NOT IN (SELECT host FROM visits)")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+        for h in old.iter().filter(|h| !stay.contains(h)) { self.db.execute("DELETE FROM icons WHERE host=?1", [h])?; }
+        self.db.execute_batch("VACUUM;")?;
+        Ok(true)
+    }
     /// Only what was added in the last `secs` seconds.
     pub fn clear_since(&self, secs: i64) -> rusqlite::Result<()> {
         let from = now() - secs;
@@ -588,6 +609,26 @@ mod tests {
     use super::*;
     fn mem() -> Store {
         Store::open(Path::new(":memory:")).unwrap()
+    }
+    #[test]
+    fn old_history_goes_by_itself() {
+        let s = mem();
+        for (u, days) in [("https://new.se/", 0), ("https://week.se/", 6), ("https://old.se/", 8), ("https://kept.se/", 40)] {
+            s.visit(u, "T").unwrap();
+            s.db.execute("UPDATE visits SET last=?1 WHERE url=?2", params![now() - days * 86400 - 5, u]).unwrap();
+            s.set_icon(&host_of(u), b"i").unwrap();
+            s.set(&format!("zoom:{}", host_of(u)), "1.5").unwrap();
+        }
+        s.toggle_bookmark("https://kept.se/", "K").unwrap();
+        s.add_download("/a", "https://old.se/a").unwrap();
+        s.db.execute("UPDATE downloads SET added=?1", [now() - 9 * 86400]).unwrap();
+        assert!(s.tidy(7).unwrap());
+        let mut left: Vec<String> = s.history("", 9).unwrap().into_iter().map(|p| p.url).collect();
+        left.sort();
+        assert_eq!(left, ["https://new.se/", "https://week.se/"]);
+        assert!(s.downloads().unwrap().is_empty() && s.icon("old.se").is_none() && s.icon("kept.se").is_some() && s.icon("week.se").is_some());
+        assert!(s.get("zoom:old.se").is_none() && s.get("zoom:week.se").is_some() && s.is_bookmarked("https://kept.se/"));
+        assert!(!s.tidy(7).unwrap());
     }
     #[test]
     fn the_profile_used_last_is_the_one_to_copy() {

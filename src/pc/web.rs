@@ -160,6 +160,8 @@ pub struct Inner {
     plain: RefCell<Option<(String, std::time::Instant)>>,
     /// The address whose page only says that it has no secure connection. Nothing is sent there.
     warn: RefCell<String>,
+    /// The site that Focus keeps closed, while its page says so.
+    shut: RefCell<String>,
     /// Stopped requests that weren't handed over yet, and every address where something was.
     stops: RefCell<Vec<String>>,
     stopped: RefCell<HashSet<String>>,
@@ -198,7 +200,7 @@ impl View {
         let v = View(Rc::new(Inner {
             slot, main: shell.hwnd, private, live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
             agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), download: Cell::new(false), hidden: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None),
-            profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), cleaned: RefCell::default(), plain: RefCell::default(), warn: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), env: env.clone(),
+            profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), cleaned: RefCell::default(), plain: RefCell::default(), warn: RefCell::default(), shut: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), env: env.clone(),
         }));
         let me = Rc::downgrade(&v.0);
         env.with(move |env| if let Some(v) = me.upgrade().map(View) { if let Err(e) = v.create(env, popup, 0) { missing(&e) } });
@@ -342,7 +344,7 @@ impl View {
         let n = self.0.round.get() + 1;
         self.0.round.set(n);
         let signal = signal_js();
-        let mut js = format!("{}\n;{}\n;{}\n;{}\n;{signal}", pages::own_js(self.0.private), pages::page_js(self.tor()), if self.0.env.route == Route::Lookups { lookup::GUARD_JS } else { "" }, EXTRA_JS.replace("%POST%", super::POST_JS));
+        let mut js = format!("{}\n;{}\n;{}\n;{}\n;{signal}", pages::own_js(self.0.private), pages::page_js(self.tor(), self.0.private), if self.0.env.route == Route::Lookups { lookup::GUARD_JS } else { "" }, EXTRA_JS.replace("%POST%", super::POST_JS));
         *self.0.signal.borrow_mut() = signal;
         // Another one for every private window. Its engine leaves with it, so the number does too.
         if self.0.private && app::pref_on("private_prints") { js += &format!("\n;{}", pages::prints_js(&format!("{}{:p}", crate::tor::token(), Rc::as_ptr(&self.0.env)))) }
@@ -389,6 +391,16 @@ impl View {
     /// Windows takes everything that belongs to Aphelion.
     pub fn sound_from(&self) -> i32 { 0 }
     pub fn run(&self, js: &str, own: bool) { self.js(js, own, |_| {}) }
+    /// As if you had clicked in the page, which sound and voices wait for.
+    pub fn touch(&self, js: &str, done: impl FnOnce(Value) + 'static) {
+        let ask = hstr(&json!({"expression": js, "userGesture": true, "awaitPromise": true, "returnByValue": true}).to_string());
+        self.when(move |l| unsafe {
+            let _ = l.web.CallDevToolsProtocolMethod(w!("Runtime.evaluate"), &ask, &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |_, r| {
+                done(serde_json::from_str::<Value>(&r).map(|r| r["result"]["value"].clone()).unwrap_or(Value::Null));
+                Ok(())
+            })));
+        })
+    }
     /// Runs a script and gives its value, or what went wrong.
     pub fn js(&self, js: &str, _own: bool, done: impl FnOnce(std::result::Result<Value, String>) + 'static) {
         let js = hstr(js);
@@ -415,7 +427,7 @@ impl View {
             if *v.0.asked.borrow() != url { return }
             let go = { let (v, web) = (v.clone(), l.web.clone()); move || {
                 let before = v.0.nav.get();
-                if web.Navigate(&hstr(&url)).is_err() { return v.failed(&url, "Aphelion can’t open this address.") }
+                if web.Navigate(&hstr(&url)).is_err() { return v.failed(&url, "Aphelion can’t open this address.", false) }
                 // The page asks whether to leave, or you chose to stay. The address field shows where you are until it really goes.
                 later(1.5, move || if v.0.nav.get() == before && !v.0.closed.get() && *v.0.asked.borrow() == url { if let Some(w) = v.win() { w.on_url(&v, v.url()) } });
             } };
@@ -434,7 +446,12 @@ impl View {
     }
     /// The engine can't hand over a page's history, so a tab that comes back starts at its last address.
     pub fn keep(&self) -> Option<Saved> { None }
-    pub fn reload(&self) { self.when(|l| unsafe { let _ = l.web.Reload(); }) }
+    pub fn reload(&self) {
+        // The page that says a site is closed for now isn't the site.
+        let shut = self.0.shut.borrow().clone();
+        if !shut.is_empty() { return self.load(&shut) }
+        self.when(|l| unsafe { let _ = l.web.Reload(); })
+    }
     pub fn stop(&self) { self.when(|l| unsafe { let _ = l.web.Stop(); }) }
     pub fn back(&self) { self.when(|l| unsafe { let _ = l.web.GoBack(); }) }
     pub fn forward(&self) { self.when(|l| unsafe { let _ = l.web.GoForward(); }) }
@@ -644,6 +661,20 @@ impl View {
                     return;
                 }
             }
+            // Focus keeps this site closed. Nothing is sent to it, and the address stays, so you see what was closed.
+            if let Some(left) = crate::kit::shut(&host(&url)).filter(|_| url.starts_with("http")) {
+                let _ = a.SetCancel(true);
+                let v = self.clone();
+                later(0.0, move || {
+                    let Some(w) = v.win().filter(|_| !v.0.closed.get()) else { return };
+                    if let Some(t) = w.tab_of(&v) { t.failed.set(true) }
+                    *v.0.shut.borrow_mut() = url.clone();
+                    w.on_url(&v, url.clone());
+                    v.when(move |l| { let _ = l.web.NavigateToString(&hstr(&pages::shut(&url, left))); });
+                });
+                return;
+            }
+            if url.starts_with("http") { self.0.shut.borrow_mut().clear() }
             if url.starts_with("http:") && kind == COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT && !sends(a) && *self.0.warn.borrow() != url {
                 // "Open anyway" on the page that says there is no secure connection.
                 let here = host(&url);
@@ -705,10 +736,12 @@ impl View {
         }
         if self.0.download.get() || why == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED { return }
         let ends = matches!(why, COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED | COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED);
+        let lost = why == COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED;
+        let look = lost || matches!(why, COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED | COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT | COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT | COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE | COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED | COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET);
         let plain = self.0.plain.borrow_mut().take().map(|p| p.0).filter(|p| !ends && host(p) == host(&self.0.heading.borrow()));
         if let Some(url) = plain { return self.no_secure(url) }
         let why = match why {
-            COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => "There is no site at this address, or you are offline.",
+            COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => "There is no site at this address.",
             COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED => "You are offline.",
             COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT => "The site took too long to answer.",
             COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT | COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE => "The site isn’t answering.",
@@ -720,10 +753,11 @@ impl View {
         let real = url::Url::parse(&to).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
         let known = if self.0.env.route == Route::Lookups { lookup::why(&real) } else { None };
         if known == Some(lookup::Why::Local) { self.ask_local() }
+        let look = look && self.0.env.route == Route::Normal && crate::meter::helps(&to);
         let why = match self.0.env.route { Route::Normal => None, Route::Lookups => known.map(|k| k.text()), Route::Tor => crate::tor::why().map(String::from) }.unwrap_or_else(|| why.into());
         // Going somewhere else cuts off the page before it. That isn't an error, and its message would land on the new page.
         let (id, to, v) = (unsafe { num::<u64>(|p| a.NavigationId(p)) }, to, self.clone());
-        later(0.12, move || if v.0.nav.get() == id && !v.0.closed.get() { v.failed(&to, &why) });
+        later(0.12, move || if v.0.nav.get() == id && !v.0.closed.get() { v.failed(&to, &why, look); if look { crate::meter::explain(&v, lost) } });
     }
     /// A site without a secure connection: opened after all in a normal window. A private one says so and leaves it to you.
     fn no_secure(&self, url: String) {
@@ -734,8 +768,8 @@ impl View {
         *self.0.warn.borrow_mut() = url.clone();
         self.load(&url);
     }
-    fn failed(&self, url: &str, why: &str) {
-        self.run(&format!("document.open();document.write({});document.close()", Value::from(pages::error(url, why))), false);
+    fn failed(&self, url: &str, why: &str, look: bool) {
+        self.run(&format!("document.open();document.write({});document.close()", Value::from(pages::error(url, why, look))), false);
     }
 
     fn received(&self, a: &ICoreWebView2WebMessageReceivedEventArgs, main: bool) {
@@ -962,7 +996,7 @@ fn sends(a: &ICoreWebView2NavigationStartingEventArgs) -> bool { unsafe { a.Requ
 fn signal_js() -> String {
     if !app::pref_on("signal") { return String::new() }
     let not: Vec<String> = app::with(|a| a.store.borrow().fixes()).unwrap_or_default().into_iter().filter(|f| f.1 > 0).map(|f| f.0).collect();
-    format!("(()=>{{if(!{}.includes(location.hostname.replace(/^www\\./,'')))try{{Object.defineProperty(Navigator.prototype,'globalPrivacyControl',{{get:()=>true,enumerable:true,configurable:true}})}}catch{{}}}})()", Value::from(not))
+    format!("(()=>{{'use strict';if(!{}[location.hostname.replace(/^www\\./,'')])try{{Object.defineProperty(Navigator.prototype,'globalPrivacyControl',{{get:()=>true,enumerable:true,configurable:true}})}}catch{{}}}})()", pages::sites(&not))
 }
 /// One rule each, so a selector the engine doesn't know can't take the others down with it.
 fn css<'a>(s: impl Iterator<Item = &'a String>) -> String { s.map(|s| format!("{s}{{display:none!important}}\n")).collect() }

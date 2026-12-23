@@ -1,0 +1,65 @@
+size 1280 800
+wait 5
+pref x_focus_sites 127.0.0.1 reddit.com
+new http://127.0.0.1:8931/article
+wait 2.5
+cmd 28
+wait .4
+press_on Kit focus
+wait 2
+js document.title+' | '+document.querySelector('.hero p').textContent
+shot calm-l-closed.png
+cmd 10
+wait 1.5
+js document.title
+go http://localhost:8931/white
+wait 1.5
+js document.title
+go http://127.0.0.1:8931/white
+wait 1.5
+js document.title
+press_on Kit focus
+wait .5
+cmd 10
+wait 1.5
+js document.title
+go https://nowhere.invalid/
+wait 8
+js document.querySelector('.hero').innerText
+shot calm-l-error.png
+go http://127.0.0.1:8931/register
+wait 1.5
+js u.value='ada@example.com';p.focus();1
+wait .6
+ask
+answer 0
+wait .8
+js [p.value===q.value,p.value.length].join('|')
+js u.value='ada2@example.com';b.click();1
+wait 4
+js document.title
+ask
+go http://127.0.0.1:8931/register
+wait 1.5
+fill
+wait 1
+js [u.value,p.value.length].join('|')
+go http://127.0.0.1:8931/type
+wait 1.5
+js t.focus();1
+cmd 95
+wait 1
+press H
+press e
+press l
+press l
+press o
+wait .4
+shot calm-l-write.png
+cmd 29
+wait 3
+js document.getElementById('go').click();1
+wait 22
+js [was,past.length].join('|')
+shot calm-l-speed.png
+quit

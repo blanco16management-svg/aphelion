@@ -5,7 +5,7 @@ use crate::profile::{self, Profile, Route};
 use crate::store::{Store, data_dir, now};
 use crate::ui::{self, Hit, State};
 use crate::win::{HOME, Shut, Tab, WELCOME, Win};
-use crate::{block, pages, vault};
+use crate::{block, kit, pages, vault};
 use serde_json::{Value, json};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -77,6 +77,7 @@ pub fn begin() {
     std::fs::create_dir_all(&dir).expect("data folder");
     let store = Store::open(&crate::store::database(&dir)).expect("database");
     if store.on("quit_clear") { store.clear_history().ok(); }
+    if let Some(d) = keeps(&store) { store.tidy(d).ok(); }
     APP.with(|a| a.set(App { store: RefCell::new(store), wins: RefCell::default(), plat: plat::State::default(), downloads: RefCell::default(), ready: Cell::new(false), waiting: RefCell::default(), hosts: OnceCell::new(), saving: Cell::new(false), loose: RefCell::default(), plain: RefCell::default(), shut: RefCell::default(), clip: Cell::default(), quitting: Cell::new(false) }).ok());
 }
 /// The first windows, and the timers that run as long as Aphelion does.
@@ -91,6 +92,7 @@ pub fn started() {
     plat::later(15.0, update_lists);
     crate::update::started();
     minute();
+    kit::wait();
     watch_idle();
 }
 /// Nobody has used Aphelion on this computer before. True once.
@@ -99,8 +101,15 @@ fn new_here() -> bool {
     // Test builds start empty every time.
     new && (!cfg!(feature = "drive") || std::env::var_os("APHELION_WELCOME").is_some())
 }
+/// How many days the history stays. None: until you delete it.
+fn keeps(s: &Store) -> Option<i64> { s.pref("keep").parse().ok().filter(|d| *d > 0) }
+/// Older history goes by itself, also while Aphelion stays open for days.
+fn tidy() { with(|a| { let s = a.store.borrow(); if let Some(d) = keeps(&s) { s.tidy(d).ok(); } }) }
 fn minute() {
     plat::later(60.0, || {
+        tidy();
+        // Focus shows how much is left.
+        if kit::left().is_some() { for w in windows() { if w.kit.get() { w.show(crate::win::Float::Kit) } } }
         let m = pref("sleep").parse().unwrap_or(30);
         if m > 0 { for w in windows() { w.sleep_old(m) } }
         minute();
@@ -251,6 +260,7 @@ pub fn private_gone(w: &Win) {
     left(w);
     let old: Vec<u32> = with(|a| {
         a.loose.borrow_mut().clear();
+        kit::private_gone();
         a.plain.borrow_mut().retain(|p| !p.0);
         crate::net::rules_changed(&a.store.borrow());
         a.downloads.borrow().iter().filter(|d| d.private && d.state != State::Running).map(|d| d.id).collect()
@@ -509,16 +519,18 @@ pub fn bookmark(w: &Win) {
     }
 }
 
-fn set_pref(k: &str, v: &str) {
+pub fn set_pref(k: &str, v: &str) {
     if !crate::store::PREFS.iter().any(|p| p.0 == k) || v.len() > 1000 { return }
     with(|a| a.store.borrow().set(k, v).ok());
     match k {
         "groups" => for w in windows() { for t in w.tabs.borrow().clone() { w.guess(&t) } w.regroup() },
         "notify" => scripts_changed(),
+        "keep" => tidy(),
         "dock" => for w in windows() { w.place() },
         "update" => crate::update::started(),
         "home_beat" => if v == "1" { crate::listen::again() },
         "private_hide" => for w in windows().iter().filter(|w| w.private) { w.shell.unseen(v == "1") },
+        k if k.starts_with("x_") => kit::changed(k),
         _ => {}
     }
     for w in windows() { w.shell.restyle(); w.shell.redraw() }
@@ -554,7 +566,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
     let st = |f: &dyn Fn(&Store)| with(|a| f(&a.store.borrow()));
     match a {
         "go" => w.go(&crate::store::resolve(v, &w.engine())),
-        "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads" | "welcome") => w.page(v),
+        "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads" | "welcome" | "speed") => w.page(v),
         "media" => media(w.private, v),
         // A private window changes nothing outside itself.
         "tor" => {
@@ -581,6 +593,8 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
             scripts_changed();
         },
         "reblock" => st(&|s| drop(s.set_open(v, false))),
+        "speed" => crate::meter::asked(v),
+        "unflip" => if let Ok([k, h]) = serde_json::from_str::<[String; 2]>(v) { kit::unflip(&k, &h) },
         "unfix" => st(&|s| drop(s.set_fix(v, 0))),
         "profile" => if let Ok((id, name, color, route)) = serde_json::from_str::<(u32, String, String, String)>(v) { change_profile(id, &name, &color, Route::from_key(&route)) },
         "newprofile" => {
@@ -667,10 +681,11 @@ impl Item {
 pub const MENUS: &[(&str, &[(&str, &str, u8, i32)])] = &[
     // modifiers: 0 = Cmd (Ctrl on Windows), 1 = +Shift, 2 = +Option (+Shift on Windows)
     ("File", &[("New Tab", "t", 0, 1), ("New Window", "n", 0, 2), ("New Private Window", "n", 1, 3), ("Open Location", "l", 0, 4), ("Close Tab", "w", 0, 5), ("Close Window", "w", 1, 6), ("Lock Private Windows", "x", 1, 81), ("Reopen Closed Tab", "t", 1, 7), ("Print", "p", 0, 8)]),
-    ("View", &[("Reload", "r", 0, 10), #[cfg(target_os = "macos")] ("About This Site", "i", 0, 27), ("Find on Page", "f", 0, 11), ("Find Next", "g", 0, 12), ("Find Previous", "g", 1, 13), ("Zoom In", "+", 0, 14), ("Zoom Out", "-", 0, 15), ("Actual Size", "0", 0, 16), ("Split View", "s", 1, 17), ("Fill Saved Password", "l", 1, 18), ("Reader", "r", 1, 24), ("Pop Out Video", "p", 2, 25)]),
+    ("View", &[("Reload", "r", 0, 10), #[cfg(target_os = "macos")] ("About This Site", "i", 0, 27), ("Find on Page", "f", 0, 11), ("Find Next", "g", 0, 12), ("Find Previous", "g", 1, 13), ("Zoom In", "+", 0, 14), ("Zoom Out", "-", 0, 15), ("Actual Size", "0", 0, 16), ("Split View", "s", 1, 17), ("Fill Saved Password", "l", 1, 18), ("Reader", "r", 1, 24), ("Pop Out Video", "p", 2, 25), ("Speed Test", "", 0, 29)]),
     ("History", &[("Back", "[", 0, 20), ("Forward", "]", 0, 21), ("Show History", "y", 0, 22), ("Downloads", "j", 0, 23), ("Delete Data", "\u{8}", 1, 80)]),
     ("Bookmarks", &[("Bookmark This Page", "d", 0, 30), ("Show Bookmarks", "b", 1, 31)]),
     ("Tabs", &[("Search Tabs", "a", 1, 42), ("Pin Tab", "", 0, 43), ("Mute Tab", "m", 1, 19), ("Next Tab", "]", 1, 40), ("Previous Tab", "[", 1, 41), ("Tab 1", "1", 0, 51), ("Tab 2", "2", 0, 52), ("Tab 3", "3", 0, 53), ("Tab 4", "4", 0, 54), ("Tab 5", "5", 0, 55), ("Tab 6", "6", 0, 56), ("Tab 7", "7", 0, 57), ("Tab 8", "8", 0, 58), ("Last Tab", "9", 0, 59)]),
+    ("Extensions", &[("Show Extensions", "e", 1, 28), ("Dark", "d", 1, 90), ("Faster Video", ".", 1, 91), ("Slower Video", ",", 1, 92), ("Normal Video Speed", "", 0, 93), ("Read Aloud", "u", 1, 94), ("Write Like a Human", "", 0, 95)]),
     ("Developer", &[("Developer Tools", "i", 2, 70), ("Console", "j", 2, 71), ("Pick an Element", "c", 2, 72), ("Network", "k", 2, 73)]),
 ];
 
@@ -725,6 +740,8 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
         25 => w.pop_video(w.active.get()),
         26 => w.show_vpn(true),
         27 => w.show_site(!w.site.get()),
+        28 => w.show_kit(!w.kit.get()),
+        29 => w.page("speed"),
         30 => bookmark(&w),
         31 => w.page("bookmarks"),
         40 => w.step(1),
@@ -747,6 +764,11 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
         71 => w.dev("console"),
         72 => w.dev("pick"),
         73 => w.dev("network"),
+        90 => w.switch(0),
+        91 | 92 => w.speed(Some(tag == 91), true),
+        93 => w.speed(None, true),
+        94 => w.read_aloud(),
+        95 => w.write(),
         _ => {}
     }
 }

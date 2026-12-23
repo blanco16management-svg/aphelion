@@ -93,7 +93,11 @@ Elements, console, network, sources, storage and a page report, made for Aphelio
 - **Videos pop out** into a small window that stays on top while you do something else.
 - **Split view** for two pages side by side.
 - **Old tabs sleep**, so forty of them don't slow you down.
-- **Logins** go in your Mac's keychain or Windows' Credential Manager, not in a file.
+- **Extensions of its own**, behind one button: dark pages everywhere, video speed, a calm YouTube, louder sound, reading aloud, focus, copying where a site forbids it, and typing a text for you at the pace of a person.
+- **A speed test.** The faster your connection, the faster the galaxy turns.
+- **When a page doesn't load**, Aphelion says whether the problem is your Wi-Fi, your provider or the site.
+- **Logins** go in your Mac's keychain or Windows' Credential Manager, not in a file. Aphelion can make a strong password when you create an account.
+- **History can delete itself** after a day, a week or a month.
 - **Downloads you can follow**, stop and continue, right from the bar.
 - **Notifications, bookmarks, history**, all where you expect them.
 - **A short introduction** the first time, which can bring your bookmarks and history along from Chrome, Edge or Brave.
@@ -107,6 +111,8 @@ Nothing. There is no account, no statistics and no server. These are the only th
 - icons and covers for sites you visit or save as favorites
 - the Tor network, when you ask for it
 - the addresses of sites from Quad9, Mullvad or Cloudflare, only for profiles with encrypted lookups
+- a small page at Apple or Microsoft and an address at Cloudflare, when a page doesn't load, to find out where the problem is
+- test files at Cloudflare, only when you start the speed test
 
 The web engine also checks sites against a list of dangerous ones. It is off when you use Tor, and on Windows in every private window. The full text is in the [privacy policy](PRIVACY.md).
 
@@ -122,7 +128,7 @@ Aphelion is Hush with a new name. Download it once by hand, because Hush can't u
 - Aphelion uses the engine your system already has: WebKit on Mac, WebView2 on Windows. That keeps it small and gets you security updates with the system.
 - Apple has checked the Mac download, so it opens like any other app.
 - The Windows download isn't signed yet, so Windows says it doesn't know the maker. Choose **More info**, then **Run anyway**.
-- There are no extensions. That is on purpose.
+- You can't add extensions from others. That is on purpose: they could read everything you do.
 - An iPhone version is coming, and so is the Microsoft Store. The iPhone code is in [ios](ios).
 - Google turns most Tor visitors away, so those windows search with DuckDuckGo.
 

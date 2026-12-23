@@ -145,6 +145,7 @@ pub fn drop_secret(origin: &str, user: &str) { let _ = security_framework::passw
 
 /// Someone without a password on this Mac couldn't open a locked window again.
 pub fn can_unlock() -> bool { cfg!(feature = "drive") || unsafe { LAContext::new().canEvaluatePolicy_error(LAPolicy::DeviceOwnerAuthentication) }.is_ok() }
+pub const NO_VOICE: &str = "You can add one in System Settings, under Accessibility.";
 pub const NO_LOCK: &str = "This Mac account has no password, so nothing could unlock it again.";
 /// Seconds since anyone last touched the keyboard, mouse or trackpad.
 pub fn idle() -> f64 { objc2_core_graphics::CGEventSource::seconds_since_last_event_type(objc2_core_graphics::CGEventSourceStateID::CombinedSessionState, objc2_core_graphics::CGEventType(u32::MAX)) }

@@ -41,6 +41,14 @@ const from={},others=D.browsers.map(([key,name])=>row('Import from '+name,'Copie
 const colors=el('div','colors');for(const[n,c]of D.accents){const b=el('button',P.accent===n?'on':'');b.style.setProperty('--c',c);b.title=n;b.setAttribute('aria-label',n);b.onclick=()=>{for(const x of colors.children)x.classList.toggle('on',x===b);document.documentElement.style.setProperty('--ac',c);set('accent',n)};colors.append(b)}
 const shieldOff=D.open.map(s=>{const r=row(s,'',btn('Block again',()=>{send('reblock',s);r.gone()},'quiet'));return r});
 const fixed=D.fixes.map(([s,n])=>{const r=row(s,n>1?'Ads and trackers are allowed.':'Links are not cleaned and nothing is hidden.',btn('Undo',()=>{send('unfix',s);r.gone()},'quiet'));return r});
+// Sites where an extension is off. A site is a row here until you turn it on again.
+const excepted=i=>D.except[i].map(s=>{const r=row(s,'',btn('Turn on again',()=>{send('unflip',JSON.stringify([['x_light','x_strict'][i],s]));r.gone()},'quiet'));return r});
+// The sites that Focus closes. Every one is a word in one setting.
+const closed=el('div'),shuts=()=>P.x_focus_sites.split(' ').filter(Boolean);
+{const f=el('form'),i=el('input'),l=el('div'),put=a=>{set('x_focus_sites',a.join(' '));draw()},draw=()=>l.replaceChildren(...shuts().map(s=>{const r=el('div','site');r.append(el('b','',s),btn('Remove',()=>put(shuts().filter(x=>x!==s)),'quiet'));return r}));
+i.placeholder='Add a site';i.setAttribute('aria-label','Add a site to close');i.autocapitalize='off';i.spellcheck=false;f.append(i);f.style.margin='8px 0';
+f.onsubmit=x=>{x.preventDefault();let h=i.value.trim();try{h=new URL(/^https?:/i.test(h)?h:'https://'+h).hostname.replace(/^www\./,'')}catch{return}const all=shuts();if(!h.includes('.')||all.join(' ').length+h.length>900)return;i.value='';if(!all.includes(h))put([...all,h])};
+draw();closed.append(l,f)}
 const KIND={local:'Devices on your network'};
 const perms=D.allowed.map(([s,k,y])=>{const e=el('select');e.setAttribute('aria-label',s);for(const[v,n]of[['1','Allowed'],['0','Blocked'],['','Ask again']]){const x=el('option','',n);x.value=v;e.append(x)}e.value=y?'1':'0';e.onchange=()=>{send('allow',JSON.stringify([s,k,e.value===''?null:e.value==='1']));if(e.value==='')r.gone()};const r=row(s,KIND[k]||cap(k),e);return r});
 const logins=D.logins.map(l=>{const r=row(nice(l[0]),l[1]||'No username',sure('Delete','Delete password?',()=>{send('unlogin',JSON.stringify(l));r.gone()},'Deleted'));return r});
@@ -95,6 +103,14 @@ const S=[
  part('Tab groups','',sw('groups','Group tabs automatically','Puts similar tabs together, such as music or school. This happens on your computer.'),row('Remembered sites','When you move a tab to a group, Aphelion remembers the site.',sure('Reset','Reset groups?',()=>send('unlearn'),'Reset done'))),
  part('Memory','',pick('sleep','Put unused tabs to sleep','Saves memory. A tab loads again when you click it.',[['15','After 15 minutes'],['30','After 30 minutes'],['120','After 2 hours'],['0','Never']]))]],
 ...D.more?[['profiles','Profiles','{{icon:people 16}}','Each profile has its own logins and its own connection. Use one to keep your bank or your work apart from everything else, in the same window.',[people,more]]]:[],
+['kit','Extensions','{{icon:kit 16}}','Aphelion makes these itself. They work on your computer and send nothing to anyone. The button for them is in the top bar.',[
+ part('Dark','',sw('x_dark','Dark on all sites','Turns white sites dark. Sites that are dark already stay as they are.')),
+ list('Sites where Dark is off','',excepted(0),'No sites.'),
+ part('Calm YouTube','',sw('x_calm','Calm YouTube','Hides what you choose below.'),sw('x_calm_shorts','Shorts'),sw('x_calm_next','Suggested videos','On the start page, next to a video and at the end of it.'),sw('x_calm_talk','Comments')),
+ part('Always allow copy','',sw('x_copy','Always allow copy','Select, copy and right click on sites that try to stop it.')),
+ list('Sites where Always allow copy is off','',excepted(1),'No sites.'),
+ part('Focus','Closes the sites below for as long as you choose. Start it from the button in the top bar.',closed),
+ part('In the panel','These work on the tab you are in. Start them from the button in the top bar.',row('Video speed','Plays any video slower or faster.'),row('Louder','Turns up the sound past 100 percent.'),row('Read aloud','Reads an article to you with the voices your computer has.'),row('Write like a human','Types your text into a page, one letter at a time.'))]],
 ['privacy','Privacy','{{icon:shield 16}}','Aphelion has no accounts and does not collect your data.',[
  part('Tracking','',sw('shield','Block ads and trackers'),sw('https','Always try a secure connection','Private windows ask before they open a site without one.'),...D.more?[sw('clean','Remove tracking from links','Takes out codes that show where you came from, such as fbclid.'),
   sw('signal','Tell sites not to sell or share my data','Sends the Global Privacy Control signal to every site. Some places, such as California, require sites to follow it. Elsewhere they may ignore it.')]:[]),
@@ -102,7 +118,7 @@ const S=[
   pick('resolver','Lookup service','For profiles with encrypted lookups. It sees which sites they look up, but not what you do there.',[['Quad9','Quad9'],['Mullvad','Mullvad'],['Cloudflare','Cloudflare']]))]:[],
  list('Sites with ads allowed','To allow ads on a site, click the shield in the address field.',shieldOff,'No sites.'),
  ...D.more?[list('Fixed sites','Where you used “Fix this page”. Aphelion protects you less there.',fixed,'No sites.')]:[],
- $id('delete',part('Delete data','',sw('quit_clear','Delete history when Aphelion closes'),row('History','All pages you have visited, your downloads list and how far you zoomed in.',far()),row('Cookies and site data','This signs you out of all sites.',sure('Delete','Delete and sign out?',()=>send('wipe'),'Deleted'))))]],
+ $id('delete',part('Delete data','',sw('quit_clear','Delete history when Aphelion closes'),pick('keep','Delete old history by itself','Also the list of downloads. Your bookmarks and passwords stay.',[['0','Never'],['1','After a day'],['7','After a week'],['30','After a month']]),row('History','All pages you have visited, your downloads list and how far you zoomed in.',far()),row('Cookies and site data','This signs you out of all sites.',sure('Delete','Delete and sign out?',()=>send('wipe'),'Deleted'))))]],
 ['private','Private windows','{{icon:lock 16}}','History and logins are not saved there, and everything is deleted when you close the window.',[
  part('Lock',D.locks?'':NOLOCK,...D.locks?[sw('lock','Lock when I leave the window','Unlock with '+(D.mac?'Touch ID or your password':'Windows Hello')+'.'),
   pick('lock_idle','Lock when nobody uses the computer','Not while something is playing.',[['1','After 1 minute'],['5','After 5 minutes'],['15','After 15 minutes'],['0','Never']])]:[]),
@@ -111,7 +127,7 @@ const S=[
 ['sites','Site permissions','{{icon:switches 16}}','Sites have to ask before they use your camera, microphone or location'+(D.more?', or reach devices on your network.':'.'),[
  part('Notifications','',sw('notify','Let sites ask to send notifications','You get them while Aphelion is open.')),list('Allowed and blocked sites','',perms,'No sites yet.')]],
 ['passwords','Passwords','{{icon:key 16}}','Saved in '+D.vault+'.',[
- part('Saving','',sw('save_logins','Ask to save passwords')),list('Saved passwords','',logins,'No saved passwords.')]],
+ part('Saving','',sw('save_logins','Ask to save passwords'),sw('strong','Suggest strong passwords','When you make an account. They are saved with your other passwords.')),list('Saved passwords','',logins,'No saved passwords.')]],
 ['keys','Shortcuts','{{icon:keyboard 16}}','',D.menus.map(([n,i])=>keys(n,i))],
 ['dev','Developer','{{icon:code 16}}','',[
  part('Developer tools','Look at the code, network, storage and speed of a page.',row('Open developer tools','',el('kbd','',[...sym[2],'I'].join(D.mac?'':' + '))),pick('dock','Position','',[['bottom','Below the page'],['right','Next to the page']]))]],

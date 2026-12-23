@@ -46,6 +46,8 @@ struct Info {
     agent: Cell<bool>,
     /// Asked for your own network since the page was opened.
     asked: Cell<bool>,
+    /// The page that says Focus keeps this site closed is on its way.
+    shut: Cell<bool>,
     /// How many alerts this page has put up, and whether you had enough of them.
     says: Cell<(u32, bool)>,
     /// The address without a secure connection that WebKit tries to open with one.
@@ -131,7 +133,7 @@ impl View {
             let world = WKContentWorld::worldWithName(&s("aphelion"), mtm);
             let page = |js: &str| c.addUserScript(&WKUserScript::initWithSource_injectionTime_forMainFrameOnly(WKUserScript::alloc(mtm), &s(js), start, false));
             c.addUserScript(&WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(WKUserScript::alloc(mtm), &s(&pages::own_js(self.info.private)), start, false, &world));
-            page(&pages::page_js(self.tor()));
+            page(&pages::page_js(self.tor(), self.info.private));
             if self.info.route == Route::Lookups { page(lookup::GUARD_JS) }
             if self.info.agent.get() { c.addUserScript(&WKUserScript::initWithSource_injectionTime_forMainFrameOnly(WKUserScript::alloc(mtm), &s(&pages::agent_js()), start, true)) }
         }
@@ -210,6 +212,8 @@ impl View {
         }
     }
     pub fn run(&self, js: &str, own: bool) { self.js(js, own, |_| {}) }
+    /// As if you had clicked in the page, which sound and voices wait for. WebKit always takes Aphelion's scripts that way.
+    pub fn touch(&self, js: &str, done: impl FnOnce(Value) + 'static) { self.js(js, true, |r| done(r.unwrap_or(Value::Null))) }
     /// Runs a script and gives its value, or what went wrong.
     pub fn js(&self, js: &str, own: bool, done: impl FnOnce(Result<Value, String>) + 'static) {
         let mtm = self.web.mtm();
@@ -443,6 +447,7 @@ define_class!(
         unsafe fn commit(&self, v: &WKWebView, _n: Option<&WKNavigation>) {
             let me = self.view(v);
             me.info.asked.set(false);
+            me.info.shut.set(false);
             me.info.says.set((0, false));
             me.info.plain.take();
             // What the page before asked for doesn't belong to this one.
@@ -455,7 +460,7 @@ define_class!(
         unsafe fn failed(&self, v: &WKWebView, _n: Option<&WKNavigation>, e: &NSError) {
             // -999: cancelled. 102 and 204: became a download or a media plug-in took over.
             if matches!(e.code(), -999 | 102 | 204) { return; }
-            let bad = e.userInfo().objectForKey(ns_string!("NSErrorFailingURLStringKey")).and_then(|o| o.downcast::<NSString>().ok()).map(|s| s.to_string());
+            let bad = e.userInfo().objectForKey(ns_string!("NSErrorFailingURLKey")).and_then(|o| o.downcast::<NSURL>().ok()).and_then(|u| u.absoluteString()).map(|s| s.to_string());
             let Some(url) = bad.or_else(|| self.win().and_then(|w| w.tab_of(&self.view(v))).map(|t| t.url.borrow().clone())) else { return };
             let why = match e.code() {
                 -1009 => "You are offline.",
@@ -468,7 +473,7 @@ define_class!(
             };
             let me = self.view(v);
             let host = crate::store::host_of(&url);
-            let ends = matches!(e.code(), -1009 | -1003 | -1006);
+            let ends = matches!(e.code(), -1009 | -1003 | -1006 | 104);
             if !ends && !me.info.private && me.info.plain.borrow().is_some() { return me.go_plain() }
             if let Some(url) = me.info.plain.take().filter(|_| !ends) {
                 if let Some(t) = self.win().and_then(|w| w.tab_of(&me)) { t.failed.set(true); *t.plain.borrow_mut() = host }
@@ -478,10 +483,12 @@ define_class!(
             let real = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
             let known = match me.info.route { Route::Lookups => lookup::why(&real), _ => None };
             if known == Some(lookup::Why::Local) { self.ask_local(v, &host) }
-            let why = match me.info.route { Route::Normal => None, Route::Lookups => known.map(|k| k.text()), Route::Tor => crate::tor::why().map(String::from) }.unwrap_or_else(|| why.into());
+            let why = match me.info.route { Route::Normal => None, Route::Lookups => known.map(|k| k.text()), Route::Tor if crate::net::is_local(&real) => Some("Tor doesn’t reach your own network. Open it in a normal window instead.".into()), Route::Tor => crate::tor::why().map(String::from) }.unwrap_or_else(|| why.into());
             if let Some(t) = self.win().and_then(|w| w.tab_of(&me)) { t.failed.set(true) }
-            let html = pages::error(&url, &why);
+            let look = me.info.route == Route::Normal && matches!(e.code(), -1009 | -1006..=-1003 | -1001 | -1200) && crate::meter::helps(&url);
+            let html = pages::error(&url, &why, look);
             unsafe { v.loadHTMLString_baseURL(&s(&html), NSURL::URLWithString(&s(&url)).as_deref()); }
+            if look { crate::meter::explain(&me, matches!(e.code(), -1003 | -1006)) }
         }
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         unsafe fn died(&self, v: &WKWebView) { unsafe { v.reload(); } }
@@ -709,7 +716,8 @@ impl Delegate {
         let clean = app::pref_on("clean") && fix == 0;
         let signal = app::pref_on("signal") && fix == 0;
         let home = net::is_local(&host) || text.starts_with("file:") || text.starts_with("aphelion:");
-        let local = app::pref_on("local") && !home && self.win().and_then(|w| w.may(short, net::LOCAL)) != Some(true);
+        // Nothing on your own network goes through Tor, so there it stays closed, whoever asks.
+        let local = me.tor() && text.starts_with("http") || app::pref_on("local") && !home && self.win().and_then(|w| w.may(short, net::LOCAL)) != Some(true);
         let own_signal = p.respondsToSelector(sel!(setGlobalPrivacyControlEnabled:));
         if own_signal { let _: () = unsafe { msg_send![p, setGlobalPrivacyControlEnabled: signal] }; }
         let off = |name: &str| match name {
@@ -740,7 +748,7 @@ impl Delegate {
     /// The page wants something on your own network. Asks once, and opens the page again when it may.
     fn ask_local(&self, v: &WKWebView, host: &str) {
         let (Some(w), me) = (self.win(), self.view(v)) else { return };
-        if me.info.asked.replace(true) { return }
+        if me.tor() || me.info.asked.replace(true) { return }
         let Some(t) = w.tab_of(&me) else { return };
         let (win, id, host) = (Rc::downgrade(&w), t.id, host.to_string());
         let site = host.clone();
@@ -790,6 +798,21 @@ impl Delegate {
                 let clicked = kind == WKNavigationType::LinkActivated && unsafe { a.targetFrame() }.is_some_and(|f| unsafe { f.isMainFrame() });
                 let plain = unsafe { a.request() }.HTTPMethod().is_none_or(|m| m.to_string() == "GET") && !(a.respondsToSelector(sel!(_isRedirect)) && unsafe { msg_send![a, _isRedirect] });
                 if clicked && plain && w.tab_of(&self.view(v)).is_some_and(|t| w.reroute(&t, &text)) { return P::Cancel }
+                // Sent on to your own network by a site. Asked for again, the rule against that stops it.
+                if a.respondsToSelector(sel!(_isRedirect)) && unsafe { msg_send![a, _isRedirect] } && self.view(v).tor() && net::is_local(&url::Url::parse(&text).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default()) {
+                    let me = self.view(v);
+                    if main { super::later(0.0, move || me.load(&text)) }
+                    return P::Cancel;
+                }
+                // Focus keeps this site closed. Its own page has the same address, so that one may pass, once.
+                if let Some(left) = crate::kit::shut(&crate::store::host_of(&text)).filter(|_| main) {
+                    let me = self.view(v);
+                    if me.info.shut.take() { return P::Allow }
+                    me.info.shut.set(true);
+                    if let Some(t) = w.tab_of(&me) { t.failed.set(true) }
+                    super::later(0.0, move || unsafe { me.web.loadHTMLString_baseURL(&s(&pages::shut(&text, left)), NSURL::URLWithString(&s(&text)).as_deref()); });
+                    return P::Cancel;
+                }
                 P::Allow
             }
             "about" | "blob" | "data" | "javascript" => if unsafe { a.shouldPerformDownload() } { P::Download } else { P::Allow },

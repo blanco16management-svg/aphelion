@@ -58,13 +58,14 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
             let size = std::fs::metadata(&d.title).ok().map(|m| m.len());
             json!({"path": d.title, "name": name, "url": d.url, "last": d.last, "size": size.map(|s| ui::bytes(s as f64))})
         }).collect::<Vec<_>>()})),
-        "settings" => ("Settings", include_str!("pages/settings.html"), json!({ "more": plat::PROFILES,
+        "settings" => ("Settings", include_str!("pages/settings.html"), json!({ "more": plat::PROFILES, "except": crate::kit::excepted(),
             "prefs": PREFS.iter().map(|p| (p.0.to_string(), Value::from(store.pref(p.0)))).collect::<serde_json::Map<_, _>>(),
             "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "accents": ui::ACCENTS.iter().map(|a| json!([a.0, hex(a.1)])).collect::<Vec<_>>(),
             "profiles": store.profiles().iter().map(|p| profile_json(store, p)).collect::<Vec<_>>(), "fixes": store.fixes().ok()?,
             "logins": store.all_accounts().ok()?, "allowed": store.all_allowed().ok()?, "open": store.open_sites().ok()?, "menus": app::MENUS,
             "browsers": crate::store::others().iter().map(|o| json!([o.key, o.name])).collect::<Vec<_>>(), "version": VERSION, "home": HOMEPAGE, "mac": cfg!(target_os = "macos"), "locks": plat::can_unlock(), "vault": plat::VAULT, "update": crate::update::look(), "default": plat::is_default(), "show": plat::SHOW_FILE,
         })),
+        "speed" => ("Speed test", include_str!("pages/speed.html"), json!({"now": crate::meter::look(), "tor": crate::profile::get(0).route == crate::profile::Route::Tor})),
         // It opens the logo itself.
         "welcome" => ("Welcome", include_str!("pages/welcome.html"), json!({ "first": !OPENED.swap(true, Ordering::Relaxed),
             "browsers": crate::store::others().iter().map(|o| json!([o.key, o.name])).collect::<Vec<_>>(), "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "engine": store.pref("engine"), "favs": store.favorites(), "bank": !plat::PROFILES || store.profiles().iter().any(|p| p.name == "Bank"),
@@ -98,39 +99,57 @@ fn shell(title: &str, body: &str, data: &Value, accent: &str) -> String {
 fn own_font() -> String { format!("@font-face{{font-family:Aphelion;src:url(data:font/ttf;base64,{});font-weight:100 900}}", base64::engine::general_purpose::STANDARD.encode(ui::FONT)) }
 /// For a site that only works without encryption. The button is a link to the same address, and the tab knows what it means.
 pub fn plain(url: &str) -> String {
-    said("This site isn’t secure", url, "It has no encrypted connection. Others on the network can see what you do there, and change it.", "Open anyway", "btn")
+    said("This site isn’t secure", url, "It has no encrypted connection. Others on the network can see what you do there, and change it.", "Open anyway", "btn", "")
 }
-pub fn error(url: &str, reason: &str) -> String { said("Can’t open this page", url, reason, "Try again", "btn primary") }
-fn said(title: &str, url: &str, reason: &str, act: &str, look: &str) -> String {
+/// A site that Focus keeps closed.
+pub fn shut(url: &str, left: i64) -> String { said("Closed for now", url, &format!("Focus is on for {} more.", crate::kit::minutes(left)), "Try again", "btn", "") }
+/// `look`: Aphelion is finding out where the problem is, and says so here in a moment.
+pub fn error(url: &str, reason: &str, look: bool) -> String { said("Can’t open this page", url, reason, "Try again", "btn primary", if look { "<p id=aphelion-why role=status>Finding out where the problem is…</p>" } else { "" }) }
+fn said(title: &str, url: &str, reason: &str, act: &str, look: &str, more: &str) -> String {
     let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
-    format!(include_str!("pages/error.html"), CSP = CSP, CSS = CSS, accent = hex(app::accent()), font = own_font(), host = esc(&crate::store::host_of(url)), reason = esc(reason), url = esc(url), title = title, act = act, look = look)
+    format!(include_str!("pages/error.html"), CSP = CSP, CSS = CSS, accent = hex(app::accent()), font = own_font(), host = esc(&crate::store::host_of(url)), reason = esc(reason), url = esc(url), title = title, act = act, look = look, more = more)
 }
 
 // ── scripts for websites ──
 
-/// The two halves talk through page events. The name is new every launch, so sites can't look for it.
-fn fill_in(js: &str) -> String {
-    static KEY: OnceLock<String> = OnceLock::new();
-    js.replace("%KEY%", KEY.get_or_init(|| format!("h{}", &tor::token()[..12]))).replace("%POST%", plat::POST_JS)
+/// What both halves need. They talk through events in the page, under a name that is made up in every page: one that stays the same
+/// would tell two sites that it's you. `under`: whether this site is on a list, without handing the list to anything a page could have changed.
+const MEET: &str = "const D=document,EV=CustomEvent,RUN=Reflect.apply,T=EventTarget.prototype,ON=T.addEventListener,OFF=T.removeEventListener,SEND=T.dispatchEvent,\
+on=(n,f,o)=>RUN(ON,D,[n,f,o]),off=(n,f)=>RUN(OFF,D,[n,f]),send=(n,d)=>RUN(SEND,D,[new EV(n,{detail:d,cancelable:true})]),\
+name=()=>{let s='h';for(const n of crypto.getRandomValues(new Uint8Array(12)))s+=(n%36).toString(36);return s},\
+meet=(k,n)=>{const hi=()=>!send('aphelion',k+n);if(!hi()){const f=()=>{off('aphelion?',f);hi()};on('aphelion?',f)}},\
+under=l=>{let h=location.hostname.replace(/^www\\./,'');for(;;){if(l[h])return true;const i=h.indexOf('.');if(i<0)return false;h=h.slice(i+1)}};";
+fn fill_in(js: &str) -> String { js.replace("%MEET%", MEET).replace("%POST%", plat::POST_JS) }
+/// A list of sites, to look one up in.
+pub fn sites(l: &[String]) -> String {
+    format!("({{__proto__:null{}}})", l.iter().map(|s| format!(",{}:1", Value::from(s.as_str()))).collect::<String>()).replace('<', "\\u003c")
 }
 /// Runs in Aphelion's own isolated world where the system has one: websites can't see it.
 pub fn own_js(private: bool) -> String {
     let perms: serde_json::Map<String, Value> = if private || !app::pref_on("notify") { Default::default() } else {
         app::with(|a| a.store.borrow().all_allowed()).unwrap_or_default().into_iter().filter(|p| p.1 == "notifications").map(|p| (p.0, p.2.into())).collect()
     };
-    let login = if private { String::new() } else { crate::vault::CATCH_JS.into() };
-    fill_in(&format!("{};\n{login}", include_str!("pages/own.js"))).replace("%PERMS%", &Value::from(perms).to_string().replace('<', "\\u003c")).replace("%WATCH%", if private { "false" } else { "true" })
+    let login = if private { String::new() } else { format!("{}\n;{}", crate::vault::CATCH_JS, crate::vault::NEW_JS) };
+    fill_in(&format!("(()=>{{'use strict';%MEET%{}\n;{login}\n;{}\n}})()", include_str!("pages/own.js"), crate::kit::start(private))).replace("%PERMS%", &Value::from(perms).to_string().replace('<', "\\u003c")).replace("%WATCH%", if private { "false" } else { "true" })
 }
-pub fn page_js(tor: bool) -> String {
-    format!("{}\n{}\n{}", if tor { tor::GUARD_JS } else { "" }, include_str!("pages/youtube.js"), fill_in(include_str!("pages/page.js")).replace("%NOTIFY%", if plat::NOTIFY_SHIM { "true" } else { "false" }))
+pub fn page_js(tor: bool, private: bool) -> String {
+    // copy.js before page.js: the other half stops listening when it has met page.js.
+    format!("{}\n{}\n{}\n;{}", if tor { tor::GUARD_JS } else { "" }, include_str!("pages/youtube.js"), crate::kit::copy(private).unwrap_or_default(), fill_in(include_str!("pages/page.js")).replace("%NOTIFY%", if plat::NOTIFY_SHIM { "true" } else { "false" }))
 }
 /// Makes this computer harder to recognize, where the engine doesn't do that itself.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn prints_js(seed: &str) -> String {
     let not: Vec<String> = app::with(|a| a.store.borrow().fixes()).unwrap_or_default().into_iter().filter(|f| f.1 > 0).map(|f| f.0).collect();
-    include_str!("pages/prints.js").replace("%NOT%", &Value::from(not).to_string()).replace("%SEED%", seed)
+    include_str!("pages/prints.js").replace("%NOT%", &sites(&not)).replace("%SEED%", seed)
 }
 pub fn agent_js() -> String { fill_in(include_str!("pages/agent.js")) }
+
+// The extensions. What they do is decided in kit.rs.
+/// `light`, `not`: sites where it is off. Part of own_js.
+pub fn kit_js(look: &Value, light: &[String]) -> String { include_str!("pages/kit.js").replace("%KIT%", &look.to_string().replace('<', "\\u003c")).replace("%LIGHT%", &sites(light)) }
+pub fn copy_js(not: &[String]) -> String { fill_in(include_str!("pages/copy.js")).replace("%NOT%", &sites(not)) }
+pub fn read_js() -> String { fill_in(include_str!("pages/read.js")).replace("%ARTICLE%", include_str!("pages/article.js")).replace("%VOLUME%", if crate::silent() { "0" } else { "1" }) }
+pub fn write_js() -> String { include_str!("pages/write.js").replace("%ACCENT%", &hex(app::accent())) }
 
 /// Safe to put a tab to sleep: nothing playing, nothing typed.
 /// Asks the page what it would say if you left now. True: you typed something there that it hasn't saved.
