@@ -13,6 +13,29 @@ P['/ask']='''<!doctype html><title>Asks</title><style>button{position:absolute;l
 <button style="top:220px" onclick="document.title='prompt '+prompt('Name?','ada')">Prompt</button>
 <script>addEventListener('beforeunload',e=>{if(i.value||window.dirty)e.preventDefault()})</script>'''
 P['/menu']="<!doctype html><title>Menu</title><body style='margin:0;font:20px sans-serif'><p style='margin:40px' id=p>Some words here</p><a id=a href=/links style='position:absolute;left:40px;top:120px'>A link</a><script>window.before=document.cookie+'|'+localStorage.z;document.cookie='x=1;path=/';localStorage.z='1';const r=document.createRange();r.selectNodeContents(p);getSelection().addRange(r)</script>"
+# Tries to catch the names Aphelion's own scripts talk to each other with. They must be other ones in every page.
+P['/names']="""<!doctype html><title>names</title><script>
+const spy=(W,got,from)=>{const C=W.CustomEvent,T=W.EventTarget.prototype,A=T.addEventListener,X=T.dispatchEvent,S=W.Function.prototype.toString,up=f=>{try{for(let c=f.caller,i=0;c&&i<6;c=c.caller,i++){const s=S.call(c);if(/__proto__|aphelion/i.test(s))got.add(from+'source '+s.length+' '+(s.match(/"[a-z.]+\\.(com|org|se)"/g)||''))}}catch{}};
+W.CustomEvent=function f(n,d){up(f);got.add(from+'new '+n);return new C(n,d)};T.addEventListener=function f(n,...r){up(f);got.add(from+'on '+n);return A.call(this,n,...r)};T.dispatchEvent=function f(e){up(f);got.add(from+'send '+e.type+(typeof e.detail==='string'?' '+e.detail.slice(0,60):''));return X.call(this,e)};
+for(const m of['some','includes','map','filter','find','every','indexOf']){const f=W.Array.prototype[m];W.Array.prototype[m]=function(...a){if(this.length&&typeof this[0]==='string'&&/\\.(se|com|org)$/.test(this[0]))got.add(from+'list '+this.join());return f.apply(this,a)}}
+for(const m of['endsWith','startsWith','includes','indexOf','slice']){const f=W.String.prototype[m];W.String.prototype[m]=function(...a){if(/secret-site/.test(this+a.join()))got.add(from+'site '+this+' '+a);return f.apply(this,a)}}
+const O=W.Object.assign;W.Object.assign=function(...a){try{if(/secret-site/.test(JSON.stringify(a)))got.add(from+'site in an object')}catch{}return O(...a)};
+A.call(W,'message',e=>got.add(from+'message '+JSON.stringify(e.data)),true)};
+const got=new Set(),inner=new Set();spy(window,got,'');
+try{Notification.permission}catch{}const v=document.createElement('video');v.src='/v.mp4';v.muted=true;document.documentElement.append(v);v.play();
+// Proof that the trap works: these must be caught.
+(function(){/* __proto__ aphelion "control.com" */document.dispatchEvent(new CustomEvent('control'))})();['a.com','control.com'].some(()=>false);
+const PLAIN=/^(on|send|new) (load|play|playing|pause|message|click|scroll|DOMContentLoaded|ended|error|volumechange|loadedmetadata|emptied)$/;
+addEventListener('DOMContentLoaded',()=>{// A frame the page gets to before Aphelion does.
+const f=document.createElement('iframe');document.body.append(f);try{spy(f.contentWindow,inner,'')}catch(e){inner.add('no '+e.name)}f.src='/frame';
+setTimeout(()=>{for(const s of Object.getOwnPropertySymbols(globalThis))got.add('symbol '+String(s));for(const k of Object.getOwnPropertyNames(globalThis))if(/aphelion|hush/i.test(k))got.add('global '+k);
+for(const e of document.querySelectorAll('*'))for(const n of e.getAttributeNames())if(!/^(src|width|height|style|id|muted|srcdoc)$/.test(n))got.add('attribute '+n);
+const say=s=>[...s].filter(g=>!PLAIN.test(g)).join(' ; ');window.all='PAGE '+say(got)+' FRAME '+say(inner)},2500)})</script><body><div style="width:200px;height:90px;background:url(/i.png)"></div><iframe srcdoc="<p>hello</p>"></iframe>"""
+P['/frame']="""<!doctype html><title>frame</title><script>try{Notification.permission}catch{}(function(){/* __proto__ aphelion "control.com" */document.dispatchEvent(new CustomEvent('control'))})();['a.com','control.com'].some(()=>false);</script><p>A frame"""
+# A frame from another site that plays, goes dark and tells what happens in it.
+P['/outer']="""<!doctype html><title>outer</title><body style="margin:0;background:#fff"><h1>Outer</h1><iframe id=f src="http://localhost:8931/inner" allow="autoplay" width=700 height=500></iframe><script>window.log=[];addEventListener('message',e=>log.push(typeof e.data==='string'?e.data:'object '+JSON.stringify(e.data)))</script>"""
+P['/inner']="""<!doctype html><title>inner</title><body style="margin:0;background:#fff"><video id=v src=/v.mp4 width=320 height=180 loop playsinline></video><script>const say=x=>parent.postMessage(x,'*');navigator.mediaSession.metadata=new MediaMetadata({title:'In a frame'});for(const e of['play','pause','ratechange'])v.addEventListener(e,()=>say(e+' '+v.playbackRate));navigator.mediaSession.setActionHandler('nexttrack',()=>say('next'));
+addEventListener('message',e=>{if(e.data==='go')v.play().then(()=>say('started'),x=>say('no '+x.name));else if(e.data==='look')say('filter '+getComputedStyle(document.documentElement).filter+' styles '+document.adoptedStyleSheets.length);else say('leaked '+JSON.stringify(e.data))})</script>"""
 # A drum, a hi-hat and three chords at 124 beats a minute, in A minor.
 P['/song']="""<!doctype html><title>Song</title><button id=b style='position:absolute;left:0;top:0;width:300px;height:90px'>Play</button><script>b.onclick=()=>{const c=new AudioContext(),o=c.createGain();o.gain.value=+(new URLSearchParams(location.search).get('v')||.3);o.connect(c.destination);const beat=60/124,t0=c.currentTime+.1;
 const tone=(f,t,d,v,end)=>{const s=c.createOscillator(),g=c.createGain();s.frequency.setValueAtTime(f,t);if(end)s.frequency.exponentialRampToValueAtTime(end,t+.09);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);s.connect(g).connect(o);s.start(t);s.stop(t+d)};

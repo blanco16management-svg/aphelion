@@ -1,0 +1,14 @@
+size 1280 800
+wait 5
+new http://127.0.0.1:8931/names
+wait 4
+js window.all
+go http://localhost:8931/names
+wait 4
+js window.all
+cmd 3
+wait 2
+new http://127.0.0.1:8931/names
+wait 4
+js window.all
+quit

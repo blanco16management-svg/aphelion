@@ -962,7 +962,7 @@ fn sends(a: &ICoreWebView2NavigationStartingEventArgs) -> bool { unsafe { a.Requ
 fn signal_js() -> String {
     if !app::pref_on("signal") { return String::new() }
     let not: Vec<String> = app::with(|a| a.store.borrow().fixes()).unwrap_or_default().into_iter().filter(|f| f.1 > 0).map(|f| f.0).collect();
-    format!("(()=>{{if(!{}.includes(location.hostname.replace(/^www\\./,'')))try{{Object.defineProperty(Navigator.prototype,'globalPrivacyControl',{{get:()=>true,enumerable:true,configurable:true}})}}catch{{}}}})()", Value::from(not))
+    format!("(()=>{{'use strict';if(!{}[location.hostname.replace(/^www\\./,'')])try{{Object.defineProperty(Navigator.prototype,'globalPrivacyControl',{{get:()=>true,enumerable:true,configurable:true}})}}catch{{}}}})()", pages::sites(&not))
 }
 /// One rule each, so a selector the engine doesn't know can't take the others down with it.
 fn css<'a>(s: impl Iterator<Item = &'a String>) -> String { s.map(|s| format!("{s}{{display:none!important}}\n")).collect() }

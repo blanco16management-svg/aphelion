@@ -108,10 +108,17 @@ fn said(title: &str, url: &str, reason: &str, act: &str, look: &str) -> String {
 
 // ── scripts for websites ──
 
-/// The two halves talk through page events. The name is new every launch, so sites can't look for it.
-fn fill_in(js: &str) -> String {
-    static KEY: OnceLock<String> = OnceLock::new();
-    js.replace("%KEY%", KEY.get_or_init(|| format!("h{}", &tor::token()[..12]))).replace("%POST%", plat::POST_JS)
+/// What both halves need. They talk through events in the page, under a name that is made up in every page: one that stays the same
+/// would tell two sites that it's you. `under`: whether this site is on a list, without handing the list to anything a page could have changed.
+const MEET: &str = "const D=document,EV=CustomEvent,RUN=Reflect.apply,T=EventTarget.prototype,ON=T.addEventListener,OFF=T.removeEventListener,SEND=T.dispatchEvent,\
+on=(n,f,o)=>RUN(ON,D,[n,f,o]),off=(n,f)=>RUN(OFF,D,[n,f]),send=(n,d)=>RUN(SEND,D,[new EV(n,{detail:d,cancelable:true})]),\
+name=()=>{let s='h';for(const n of crypto.getRandomValues(new Uint8Array(12)))s+=(n%36).toString(36);return s},\
+meet=(k,n)=>{const hi=()=>!send('aphelion',k+n);if(!hi()){const f=()=>{off('aphelion?',f);hi()};on('aphelion?',f)}},\
+under=l=>{let h=location.hostname.replace(/^www\\./,'');for(;;){if(l[h])return true;const i=h.indexOf('.');if(i<0)return false;h=h.slice(i+1)}};";
+fn fill_in(js: &str) -> String { js.replace("%MEET%", MEET).replace("%POST%", plat::POST_JS) }
+/// A list of sites, to look one up in.
+pub fn sites(l: &[String]) -> String {
+    format!("({{__proto__:null{}}})", l.iter().map(|s| format!(",{}:1", Value::from(s.as_str()))).collect::<String>()).replace('<', "\\u003c")
 }
 /// Runs in Aphelion's own isolated world where the system has one: websites can't see it.
 pub fn own_js(private: bool) -> String {
@@ -119,7 +126,7 @@ pub fn own_js(private: bool) -> String {
         app::with(|a| a.store.borrow().all_allowed()).unwrap_or_default().into_iter().filter(|p| p.1 == "notifications").map(|p| (p.0, p.2.into())).collect()
     };
     let login = if private { String::new() } else { crate::vault::CATCH_JS.into() };
-    fill_in(&format!("{};\n{login}", include_str!("pages/own.js"))).replace("%PERMS%", &Value::from(perms).to_string().replace('<', "\\u003c")).replace("%WATCH%", if private { "false" } else { "true" })
+    fill_in(&format!("(()=>{{'use strict';%MEET%{}\n;{login}\n}})()", include_str!("pages/own.js"))).replace("%PERMS%", &Value::from(perms).to_string().replace('<', "\\u003c")).replace("%WATCH%", if private { "false" } else { "true" })
 }
 pub fn page_js(tor: bool) -> String {
     format!("{}\n{}\n{}", if tor { tor::GUARD_JS } else { "" }, include_str!("pages/youtube.js"), fill_in(include_str!("pages/page.js")).replace("%NOTIFY%", if plat::NOTIFY_SHIM { "true" } else { "false" }))
@@ -128,7 +135,7 @@ pub fn page_js(tor: bool) -> String {
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn prints_js(seed: &str) -> String {
     let not: Vec<String> = app::with(|a| a.store.borrow().fixes()).unwrap_or_default().into_iter().filter(|f| f.1 > 0).map(|f| f.0).collect();
-    include_str!("pages/prints.js").replace("%NOT%", &Value::from(not).to_string()).replace("%SEED%", seed)
+    include_str!("pages/prints.js").replace("%NOT%", &sites(&not)).replace("%SEED%", seed)
 }
 pub fn agent_js() -> String { fill_in(include_str!("pages/agent.js")) }
 

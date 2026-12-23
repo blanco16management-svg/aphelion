@@ -1,0 +1,15 @@
+size 1280 800
+wait 5
+new http://127.0.0.1:8931/outer
+wait 2.5
+js f.contentWindow.postMessage('go','*');1
+wait 1.5
+playing
+media toggle
+wait .8
+media toggle
+wait .8
+media next
+wait .5
+js log.splice(0).join(' ; ')
+quit
