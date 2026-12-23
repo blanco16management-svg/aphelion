@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths: ["src/**", "app/**", "design/mark.svg", "lists/**", "test/**", "Cargo.*", "build.rs", ".github/workflows/windows.yml"]
   workflow_dispatch:
+    inputs:
+      names: { description: 'Only these, like ["kit", "names frames"]', required: false, default: "" }
 concurrency: { group: "windows-${{ github.ref }}", cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
@@ -31,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        names: ["home again-home keys", "dev side", "music logins", "split news", "tor big", "speed more", "kit", "calm", "names frames", "look load", "read scenes", "profiles", "routes", "beat menu", "alone leave", "update update-bad", "stress1 stress2", "stress3 stress4"]
+        names: ${{ fromJSON(inputs.names || '["home again-home keys", "dev side", "music logins", "split news", "tor big", "speed more", "kit", "panels", "calm", "names frames", "look load", "read scenes", "profiles", "routes", "beat menu", "alone leave", "update update-bad", "stress1 stress2", "stress3 stress4"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6

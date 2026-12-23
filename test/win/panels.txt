@@ -1,0 +1,41 @@
+size 1280 800
+wait 5
+new http://127.0.0.1:8931/white
+wait 3
+click 640 700
+wait .5
+hit Shield
+wait .3
+panels
+wait 1
+panels
+shot panels-site.png
+hit Kit
+wait 1.2
+panels
+shot panels-kit.png
+hit Kit dark
+wait 1
+js getComputedStyle(document.documentElement).filter
+panels
+hit Kit here
+wait .8
+js getComputedStyle(document.documentElement).filter
+shot panels-here.png
+hit Kit
+wait .8
+panels
+hit Kit
+wait .8
+panels
+click 640 700
+wait .8
+panels
+cmd 28
+wait .8
+panels
+press esc
+wait .8
+panels
+js document.hasFocus()
+quit

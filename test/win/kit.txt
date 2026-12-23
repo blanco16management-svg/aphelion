@@ -21,28 +21,40 @@ press_on Kit dark
 clip before
 go http://127.0.0.1:8931/nocopy
 wait 1.5
-js getSelection().selectAllChildren(p);getComputedStyle(p).userSelect
-cmd 28
+js getComputedStyle(p).userSelect
 click 640 700
+wait .3
 js getSelection().selectAllChildren(p);1
 press ctrl+c
-wait .6
-js navigator.clipboard.readText().then(t=>document.title='clip '+t,e=>document.title='clip no '+e.name);1
 wait .5
-js document.title
+go http://127.0.0.1:8931/type
+wait 1.5
+click 640 700
+wait .3
+js t.focus();1
+press ctrl+v
+wait .5
+js t.value
+go http://127.0.0.1:8931/nocopy
+wait 1.5
 cmd 28
 wait .4
 press_on Kit copy
 wait .8
 js getComputedStyle(p).userSelect
-cmd 28
 click 640 700
+wait .3
 js getSelection().selectAllChildren(p);1
 press ctrl+c
-wait .6
-js navigator.clipboard.readText().then(t=>document.title='clip '+t,e=>document.title='clip no '+e.name);1
 wait .5
-js document.title
+go http://127.0.0.1:8931/type
+wait 1.5
+click 640 700
+wait .3
+js t.focus();1
+press ctrl+v
+wait .5
+js t.value
 go http://127.0.0.1:8931/video
 wait 2
 js v.muted=true;v.loop=true;v.play();1

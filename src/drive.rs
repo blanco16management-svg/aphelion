@@ -102,6 +102,14 @@ fn run(line: &str) {
         // Real mouse and key events, from the window's top left.
         "click" => { let p = nums(arg); hands::mouse(&w, &[(p[0], p[1])]) }
         "tap" => { let p = nums(arg); hands::tap(&w, p[0], p[1]) }
+        // hit Shield, or: hit Kit dark. A real click on a button of the bar, or of a panel.
+        "hit" => {
+            let at = match arg.split_once(' ') {
+                Some((f, what)) => FLOATS.into_iter().find(|x| format!("{x:?}") == f).and_then(|f| { let a = w.float_at(f); w.shell.spots(f).iter().find(|h| h.2 == what).map(|h| (a.x + h.0.x + h.0.w / 2.0, a.y + h.0.y + h.0.h / 2.0)) }),
+                None => w.hits.borrow().iter().find(|h| format!("{:?}", h.1) == arg).map(|h| (h.0.x + h.0.w / 2.0, h.0.y + h.0.h / 2.0)),
+            };
+            match at { Some(p) => hands::tap(&w, p.0, p.1), None => println!("no {arg}") }
+        }
         // Right click. Prints the menu of the page instead of opening it.
         "rclick" => { let p = nums(arg); hands::right(&w, p[0], p[1]) }
         // Holds the button down until "drop".
