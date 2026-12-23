@@ -1,19 +1,23 @@
 <style>
 :root{--bg:#08090a}#f{width:min(520px,100%);margin-top:32px}#q{width:100%;height:44px;font-size:15px;padding:0 16px;border-radius:8px}
 .hero{position:relative;padding-bottom:17vh;pointer-events:none}.hero>*{pointer-events:auto}.hero>p{min-height:48px;white-space:pre-line}#g{position:fixed;inset:0;width:100%;height:100%;opacity:0;transition:opacity .8s ease-out}#g.on{opacity:1}
-.tor{display:flex;align-items:center;gap:16px;width:min(520px,100%);min-height:44px;padding:0 16px;margin-top:20px;text-align:left}.tor div{flex:1}.tor b{font-weight:510}.tor p{color:var(--dim);text-wrap:pretty}
+.tor{display:flex;align-items:center;gap:16px;width:min(520px,100%);min-height:44px;padding:0 16px;margin-top:20px;text-align:left}.tor+.tor{margin-top:12px}.tor div{flex:1}.tor b{font-weight:510}.tor p{color:var(--dim);text-wrap:pretty}
 .hero>#esc{font-size:13px;margin-top:20px;min-height:0}
 </style>
 <canvas id=g aria-hidden=true></canvas><main class=hero><h1 id=h role=status>Private window</h1><p id=s>History and logins are not saved.
 Everything is deleted when you close this window.</p>
 <form id=f><input id=q aria-label="Search or type a site" autocomplete=off spellcheck=false autofocus></form>
 <div class=tor><div><b>Use Tor</b><p id=why>Hides your location from sites, and the sites you visit from your internet provider. Pages load slower.</p></div><button id=again type=button hidden>Try again</button><button class=sw id=t role=switch aria-label="Use Tor"></button></div>
-<p id=esc>Press Esc three times to delete everything right away.
+<div class=tor><div><b>Delete everything</b><p id=what></p></div><button id=over type=button>Delete</button></div>
+<p id=esc>Press Esc three times to delete everything and close.
 Downloaded files are kept.</p></main>
 <script>/*GALAXY*/</script>
 <script>
 const $=i=>document.getElementById(i);$('q').placeholder='Search '+D.engine+' or type a site';$('f').onsubmit=e=>{e.preventDefault();if($('q').value.trim())send('go',$('q').value)};
-$('t').setAttribute('aria-checked',D.tor);$('t').onclick=()=>send('tor',D.tor?'off':'on');$('again').onclick=()=>{send('toragain');tor(1)};
+$('t').setAttribute('aria-checked',D.tor);$('t').onclick=()=>send('tor',D.tor?'off':'on');$('over').onclick=()=>send('startover');
+// What was kept away in this window so far. Told again each time you come back to this page.
+window.stopped=n=>{$('what').textContent=(n?n.toLocaleString('en')+(n===1?' ad or tracker':' ads and trackers')+' stopped so far. ':'')+(D.tor?'Closes all tabs in this window and starts over, with another route through Tor.':'Closes all tabs in this window and starts over.')};stopped(D.stopped);
+$('again').onclick=()=>{send('toragain');tor(1)};
 const SAY={1:['Connecting to Tor','Pages load when Tor is ready.'],2:['Connected to Tor','Sites can’t see where you are.\nFor the strongest protection, use Tor Browser.'],3:['Can’t connect to Tor','Aphelion keeps trying.\nPages don’t load until it works.']};
 let was=-1;
 // Low as a horizon and without its colors. While Tor connects it is dim and turns quickly, and it lights up when Tor is ready.

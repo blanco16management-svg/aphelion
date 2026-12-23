@@ -124,9 +124,71 @@ fn post(w: &Win, kind: NSEventType, p: (f64, f64)) {
     let e = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(kind, NSPoint::new(p.0, w.shell.window.frame().size.height - p.1), NSEventModifierFlags::empty(), NSProcessInfo::processInfo().systemUptime(), w.shell.window.windowNumber(), None, 1, 1, 1.0).unwrap();
     NSApplication::sharedApplication(MainThreadMarker::new().unwrap()).postEvent_atStart(&e, false);
 }
+/// Straight to the page, so it also works while another window is in front.
+pub fn right(w: &Win, x: f64, y: f64) {
+    let e = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(NSEventType::RightMouseDown, NSPoint::new(x, w.shell.window.frame().size.height - y), NSEventModifierFlags::empty(), NSProcessInfo::processInfo().systemUptime(), w.shell.window.windowNumber(), None, 1, 1, 1.0).unwrap();
+    if let Some(v) = w.shell.window.contentView().and_then(|r| r.hitTest(e.locationInWindow())) { v.rightMouseDown(&e) }
+}
 pub fn key(w: &Win, code: u16, chars: &str) {
     let c = NSString::from_str(if code == 53 { "\u{1b}" } else if code == 36 { "\r" } else { chars });
     let e = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(NSEventType::KeyDown, NSPoint::ZERO, NSEventModifierFlags::empty(), NSProcessInfo::processInfo().systemUptime(), w.shell.window.windowNumber(), None, &c, &c, false, code);
     let _ = c.retain();
     NSApplication::sharedApplication(MainThreadMarker::new().unwrap()).postEvent_atStart(&e.unwrap(), false);
 }
+
+fn list(m: &NSMenu, deep: usize) {
+    m.update();
+    for i in m.itemArray().iter() {
+        if i.isSeparatorItem() || i.isHidden() { continue }
+        let k = i.keyEquivalentModifierMask();
+        let key = i.keyEquivalent().to_string();
+        let signs: String = [(NSEventModifierFlags::Control, "⌃"), (NSEventModifierFlags::Option, "⌥"), (NSEventModifierFlags::Shift, "⇧"), (NSEventModifierFlags::Command, "⌘")].iter().filter(|(f, _)| k.contains(*f)).map(|x| x.1).collect();
+        println!("{}{}{}{}", "  ".repeat(deep), i.title(), if key.is_empty() { String::new() } else { format!("  {signs}{key}") }, if i.isAlternate() { "  (other)" } else if i.isEnabled() || i.hasSubmenu() { "" } else { "  (off)" });
+        if let Some(s) = i.submenu() { list(&s, deep + 1) }
+    }
+}
+/// The menu bar and the menu in the Dock, as they are right now.
+pub fn menus() {
+    let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
+    if let Some(m) = app.mainMenu() { list(&m, 0) }
+    println!("Dock");
+    if let Some(d) = dock() { list(&d, 1) }
+}
+fn dock() -> Option<Retained<NSMenu>> {
+    let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
+    let d = app.delegate()?;
+    unsafe { objc2::msg_send![&*d, applicationDockMenu: &*app] }
+}
+/// Chooses something from the menu bar or the Dock, the way a click does.
+pub fn menu(title: &str) {
+    fn find(m: &NSMenu, t: &str) -> bool {
+        m.update();
+        for (n, i) in m.itemArray().iter().enumerate() {
+            if i.title().to_string() == t && !i.hasSubmenu() { m.performActionForItemAtIndex(n as isize); return true }
+            if i.submenu().is_some_and(|s| find(&s, t)) { return true }
+        }
+        false
+    }
+    let found = match title.strip_prefix("Dock ") { Some(t) => dock().is_some_and(|d| find(&d, t)), None => NSApplication::sharedApplication(MainThreadMarker::new().unwrap()).mainMenu().is_some_and(|m| find(&m, title)) };
+    println!("menu {title}: {}", if found { "chosen" } else { "NOT THERE" });
+}
+/// The question in front: prints it and presses the button with this name. "stop X" ticks its box first.
+pub fn panel(press: &str) {
+    let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
+    let Some(w) = app.modalWindow() else { return println!("panel none") };
+    fn all(v: &NSView, into: &mut Vec<Retained<NSView>>) { for s in v.subviews().iter() { all(&s, into); into.push(s); } }
+    let (mut views, mut said, mut buttons) = (vec![], vec![], vec![]);
+    if let Some(v) = w.contentView() { all(&v, &mut views) }
+    for v in views {
+        if v.isHiddenOrHasHiddenAncestor() { continue }
+        if let Some(b) = v.downcast_ref::<NSButton>() { buttons.push(b.retain()) } else if let Some(t) = v.downcast_ref::<NSTextField>() { said.push(t.stringValue().to_string()) }
+    }
+    println!("panel {said:?} {:?}", buttons.iter().map(|b| b.title().to_string()).collect::<Vec<_>>());
+    let (stop, name) = press.strip_prefix("stop ").map_or((false, press), |n| (true, n));
+    if stop { if let Some(b) = buttons.iter().find(|b| b.title().to_string().starts_with("Don’t let")) { unsafe { b.performClick(None) } } }
+    if let Some(b) = buttons.iter().find(|b| b.title().to_string() == name) { unsafe { b.performClick(None) } }
+}
+/// What macOS tells every app when the screen goes dark. Only told to this one.
+pub fn dark() { unsafe { NSWorkspace::sharedWorkspace().notificationCenter().postNotificationName_object(NSWorkspaceScreensDidSleepNotification, None) } }
+/// macOS says that a window came to the front, or went. Test windows often stay behind yours.
+pub fn front(w: &Win, on: bool) { unsafe { NSNotificationCenter::defaultCenter().postNotificationName_object(if on { NSWindowDidBecomeKeyNotification } else { NSWindowDidResignKeyNotification }, Some(&w.shell.window)) } }

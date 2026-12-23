@@ -156,6 +156,10 @@ pub struct Inner {
     send: Cell<bool>,
     /// The last address without its tracking codes. A site that puts them back is left alone.
     cleaned: RefCell<String>,
+    /// The address without a secure connection that was opened with one instead, and when.
+    plain: RefCell<Option<(String, std::time::Instant)>>,
+    /// The address whose page only says that it has no secure connection. Nothing is sent there.
+    warn: RefCell<String>,
     /// Stopped requests that weren't handed over yet, and every address where something was.
     stops: RefCell<Vec<String>>,
     stopped: RefCell<HashSet<String>>,
@@ -194,7 +198,7 @@ impl View {
         let v = View(Rc::new(Inner {
             slot, main: shell.hwnd, private, live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
             agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), download: Cell::new(false), hidden: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None),
-            profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), cleaned: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), env: env.clone(),
+            profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), cleaned: RefCell::default(), plain: RefCell::default(), warn: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), env: env.clone(),
         }));
         let me = Rc::downgrade(&v.0);
         env.with(move |env| if let Some(v) = me.upgrade().map(View) { if let Err(e) = v.create(env, popup, 0) { missing(&e) } });
@@ -256,7 +260,8 @@ impl View {
             // Microsoft's warning for dangerous sites sends addresses to Microsoft. Never from a private window or through Tor.
             if let Ok(s) = s.cast::<ICoreWebView2Settings8>() { s.SetIsReputationCheckingRequired(!self.0.private && !self.tor())? }
             if let Ok(p) = web.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()) { p.SetPreferredColorScheme(COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK)? }
-            if cfg!(feature = "drive") { web.cast::<ICoreWebView2_8>()?.SetIsMuted(true)? }
+            if self.0.private { if let Ok(p) = web.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile3>()) { let _ = p.SetPreferredTrackingPreventionLevel(COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_STRICT); } }
+            if crate::silent() { web.cast::<ICoreWebView2_8>()?.SetIsMuted(true)? }
 
             on!(self, web, add_NavigationStarting, NavigationStartingEventHandler, |v, a| { v.starting(&a) });
             on!(self, web, add_FrameNavigationStarting, NavigationStartingEventHandler, |_v, a| { let u = text(|p| a.Uri(p)); if u.starts_with("aphelion:") || u.starts_with("file:") { a.SetCancel(true)? } });
@@ -292,6 +297,7 @@ impl View {
                 later(0.0, move || if let Some(w) = v.win() { if let Some(t) = w.tab_of(&v) { w.close_tab(t.id) } });
             });
             on!(self, web, add_PermissionRequested, PermissionRequestedEventHandler, |v, a| { v.permission(a)? });
+            if let Ok(web) = web.cast::<ICoreWebView2_11>() { on!(self, web, add_ContextMenuRequested, ContextMenuRequestedEventHandler, |v, a| { v.menu(&a)? }); }
             on!(self, web, add_ContainsFullScreenElementChanged, ContainsFullScreenElementChangedEventHandler, |v| {
                 let on = v.0.live.borrow().as_ref().is_some_and(|l| flag(|p| l.web.ContainsFullScreenElement(p)));
                 later(0.0, move || if let Some(w) = v.win() { w.shell.fullscreen(on) });
@@ -338,6 +344,8 @@ impl View {
         let signal = signal_js();
         let mut js = format!("{}\n;{}\n;{}\n;{}\n;{signal}", pages::own_js(self.0.private), pages::page_js(self.tor()), if self.0.env.route == Route::Lookups { lookup::GUARD_JS } else { "" }, EXTRA_JS.replace("%POST%", super::POST_JS));
         *self.0.signal.borrow_mut() = signal;
+        // Another one for every private window. Its engine leaves with it, so the number does too.
+        if self.0.private && app::pref_on("private_prints") { js += &format!("\n;{}", pages::prints_js(&format!("{}{:p}", crate::tor::token(), Rc::as_ptr(&self.0.env)))) }
         if self.0.agent.get() { js += &format!("\n;if(top===window){{{}}}", pages::agent_js()) }
         unsafe {
             for id in self.0.scripts.take() { let _ = web.RemoveScriptToExecuteOnDocumentCreated(&hstr(&id)); }
@@ -358,6 +366,28 @@ impl View {
         self.scripts();
         if on { self.run(&pages::agent_js(), false) } else { self.run("window.__apheliondev&&__apheliondev({c:'off'})", false) }
     }
+    /// Everything `site` and what belongs to it saved with this profile.
+    pub fn forget_site(&self, site: &str, done: impl FnOnce() + 'static) {
+        let (site, url) = (site.to_string(), self.url());
+        let origin = url::Url::parse(&url).map(|u| u.origin().ascii_serialization()).unwrap_or_default();
+        self.when(move |l| unsafe {
+            let Ok(m) = l.web.cast::<ICoreWebView2_2>().and_then(|w| w.CookieManager()) else { return };
+            let (m2, web) = (m.clone(), l.web.clone());
+            // Without an address it lists all of them, so the ones of other names under this site are there too.
+            let _ = m.GetCookies(w!(""), &GetCookiesCompletedHandler::create(Box::new(move |_, list| {
+                if let Some(list) = list {
+                    for c in (0..num(|p| list.Count(p))).filter_map(|i| list.GetValueAtIndex(i).ok()) { if crate::net::site(text(|p| c.Domain(p)).trim_start_matches('.')) == site { let _ = m2.DeleteCookie(&c); } }
+                }
+                let ask = |o: &str| hstr(&json!({"origin": o, "storageTypes": "all"}).to_string());
+                let more = format!("https://{site}");
+                if more != origin { let _ = web.CallDevToolsProtocolMethod(w!("Storage.clearDataForOrigin"), &ask(&more), &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())))); }
+                let _ = web.CallDevToolsProtocolMethod(w!("Storage.clearDataForOrigin"), &ask(&origin), &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |_, _| { later(0.0, done); Ok(()) })));
+                Ok(())
+            })));
+        })
+    }
+    /// Windows takes everything that belongs to Aphelion.
+    pub fn sound_from(&self) -> i32 { 0 }
     pub fn run(&self, js: &str, own: bool) { self.js(js, own, |_| {}) }
     /// Runs a script and gives its value, or what went wrong.
     pub fn js(&self, js: &str, _own: bool, done: impl FnOnce(std::result::Result<Value, String>) + 'static) {
@@ -383,7 +413,12 @@ impl View {
         self.when(move |l| unsafe {
             // Asked for something else before the engine was up.
             if *v.0.asked.borrow() != url { return }
-            let go = { let (v, web) = (v.clone(), l.web.clone()); move || if web.Navigate(&hstr(&url)).is_err() { v.failed(&url, "Aphelion can’t open this address.") } };
+            let go = { let (v, web) = (v.clone(), l.web.clone()); move || {
+                let before = v.0.nav.get();
+                if web.Navigate(&hstr(&url)).is_err() { return v.failed(&url, "Aphelion can’t open this address.") }
+                // The page asks whether to leave, or you chose to stay. The address field shows where you are until it really goes.
+                later(1.5, move || if v.0.nav.get() == before && !v.0.closed.get() && *v.0.asked.borrow() == url { if let Some(w) = v.win() { w.on_url(&v, v.url()) } });
+            } };
             // Where the signal isn't sent has changed, and scripts have to be there before the page.
             if *v.0.signal.borrow() != signal_js() { v.add_scripts(&l.web, go) } else { go() }
         })
@@ -397,6 +432,8 @@ impl View {
         });
         None
     }
+    /// The engine can't hand over a page's history, so a tab that comes back starts at its last address.
+    pub fn keep(&self) -> Option<Saved> { None }
     pub fn reload(&self) { self.when(|l| unsafe { let _ = l.web.Reload(); }) }
     pub fn stop(&self) { self.when(|l| unsafe { let _ = l.web.Stop(); }) }
     pub fn back(&self) { self.when(|l| unsafe { let _ = l.web.GoBack(); }) }
@@ -408,7 +445,7 @@ impl View {
     pub fn set_zoom(&self, z: f64) { self.0.zoom.set(z); self.when(move |l| unsafe { let _ = l.ctl.SetZoomFactor(z); }) }
     pub fn focus(&self) { self.when(|l| unsafe { let _ = l.ctl.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); }) }
     pub fn recording(&self) -> bool { self.0.recording.get() }
-    pub fn set_muted(&self, on: bool) { self.when(move |l| unsafe { if let Ok(w) = l.web.cast::<ICoreWebView2_8>() { let _ = w.SetIsMuted(on || cfg!(feature = "drive")); } }) }
+    pub fn set_muted(&self, on: bool) { self.when(move |l| unsafe { if let Ok(w) = l.web.cast::<ICoreWebView2_8>() { let _ = w.SetIsMuted(on || crate::silent()); } }) }
     pub fn phone(&self, on: bool) {
         if self.0.phone.replace(on) == on { return }
         self.when(move |l| unsafe {
@@ -525,6 +562,54 @@ impl View {
 
     // ── what the engine reports ──
 
+    /// The menu of a page. The engine's own items stay, except what only makes sense in Edge.
+    fn menu(&self, a: &ICoreWebView2ContextMenuRequestedEventArgs) -> Result<()> {
+        unsafe {
+            let (Some(w), Some(l)) = (self.win(), self.0.live.borrow().clone()) else { return Ok(()) };
+            let (t, all) = (a.ContextMenuTarget()?, a.MenuItems()?);
+            let link = if flag(|p| t.HasLinkUri(p)) { text(|p| t.LinkUri(p)) } else { String::new() };
+            let selected = if flag(|p| t.HasSelection(p)) { text(|p| t.SelectionText(p)) } else { String::new() };
+            let own = self.url().starts_with("aphelion:");
+            for i in (0..num::<u32>(|p| all.Count(p))).rev() {
+                let name = text(|p| all.GetValueAtIndex(i)?.Name(p));
+                if matches!(name.as_str(), "openLinkInNewWindow" | "webSearch" | "share" | "webCapture" | "createQrCode" | "copyLinkToHighlight" | "inspectElement") || own && matches!(name.as_str(), "reload" | "saveAs" | "print" | "back" | "forward") { all.RemoveValueAtIndex(i)?; }
+            }
+            let ours = w.page_menu(&link, &selected.chars().take(400).collect::<String>());
+            let env = l.env.cast::<ICoreWebView2Environment9>()?;
+            if !ours.is_empty() && num::<u32>(|p| all.Count(p)) > 0 { all.InsertValueAtIndex(0, &env.CreateContextMenuItem(w!(""), None, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR)?)? }
+            self.put(&env, &all, &ours)?;
+            #[cfg(feature = "drive")]
+            {
+                println!("menu {:?}", (0..num::<u32>(|p| all.Count(p))).map(|i| text(|p| all.GetValueAtIndex(i)?.Label(p))).collect::<Vec<_>>());
+                a.SetHandled(true)?;
+            }
+            Ok(())
+        }
+    }
+    fn put(&self, env: &ICoreWebView2Environment9, into: &ICoreWebView2ContextMenuItemCollection, items: &[app::Item]) -> Result<()> {
+        unsafe {
+            for (i, item) in items.iter().enumerate() {
+                let made = match item {
+                    app::Item::Line => env.CreateContextMenuItem(w!(""), None, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR)?,
+                    app::Item::Sub(title, sub) => { let m = env.CreateContextMenuItem(&hstr(title), None, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SUBMENU)?; self.put(env, &m.Children()?, sub)?; m }
+                    app::Item::Act { title, cmd, .. } => {
+                        // In a Windows menu, one of these signs only underlines the letter after it.
+                        let m = env.CreateContextMenuItem(&hstr(&title.replace('&', "&&")), None, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND)?;
+                        let (me, cmd, mut token) = (Rc::downgrade(&self.0), cmd.clone(), 0);
+                        m.add_CustomItemSelected(&CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
+                            let (me, cmd) = (me.clone(), cmd.clone());
+                            later(0.0, move || if let Some(w) = me.upgrade().and_then(|v| View(v).win()) { w.chose(&cmd) });
+                            Ok(())
+                        })), &mut token)?;
+                        m
+                    }
+                };
+                into.InsertValueAtIndex(i as u32, &made)?;
+            }
+            Ok(())
+        }
+    }
+
     fn starting(&self, a: &ICoreWebView2NavigationStartingEventArgs) {
         unsafe {
             let raw = text(|p| a.Uri(p));
@@ -559,6 +644,27 @@ impl View {
                     return;
                 }
             }
+            if url.starts_with("http:") && kind == COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT && !sends(a) && *self.0.warn.borrow() != url {
+                // "Open anyway" on the page that says there is no secure connection.
+                let here = host(&url);
+                let again = flag(|p| a.IsUserInitiated(p)) && host(&now) == here && w.tab_of(self).is_some_and(|t| *t.plain.borrow() == here);
+                if again { app::let_plain(&url, w.private) }
+                if let Some(to) = app::secure_first(&url, w.private) {
+                    let _ = a.SetCancel(true);
+                    // The secure address sent it straight back here, so there is no page behind it.
+                    let back = self.0.plain.borrow().as_ref().is_some_and(|p| host(&p.0) == here && (flag(|p| a.IsRedirected(p)) || p.0 == url && p.1.elapsed().as_secs() < 4));
+                    let v = self.clone();
+                    if back { later(0.0, move || v.no_secure(url)); return }
+                    let began = std::time::Instant::now();
+                    *self.0.plain.borrow_mut() = Some((url.clone(), began));
+                    later(0.0, move || if !v.0.closed.get() { v.load(&to) });
+                    // Some sites never answer at all on the secure address.
+                    let v = self.clone();
+                    later(7.0, move || if !v.0.closed.get() && v.0.plain.borrow().as_ref().is_some_and(|p| p.1 == began) && !v.0.private { v.no_secure(url) });
+                    return;
+                }
+            }
+            if *self.0.warn.borrow() != url { self.0.warn.borrow_mut().clear() }
             if url.starts_with("http") { net::opened(&url::Url::parse(&url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default()) }
             self.0.wants_home.set(false);
             self.0.send.set(app::pref_on("signal") && app::fix(&host(&url)) == 0);
@@ -579,6 +685,8 @@ impl View {
         let Some(l) = self.0.live.borrow().clone() else { return };
         let (url, can) = unsafe { (tidy(text(|p| l.web.Source(p))), (flag(|p| l.web.CanGoBack(p)), flag(|p| l.web.CanGoForward(p)))) };
         self.0.can.set(can);
+        // It answered, so nothing has to go back any more.
+        if url.starts_with("https:") { if let Some(p) = &mut *self.0.plain.borrow_mut() { p.1 = std::time::Instant::now() } }
         let new = *self.0.url.borrow() != url;
         *self.0.url.borrow_mut() = url.clone();
         if let Some(w) = self.win() { if new { w.on_url(self, url) } else { w.shell.redraw() } }
@@ -596,6 +704,9 @@ impl View {
             return w.on_finish(self);
         }
         if self.0.download.get() || why == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED { return }
+        let ends = matches!(why, COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED | COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED);
+        let plain = self.0.plain.borrow_mut().take().map(|p| p.0).filter(|p| !ends && host(p) == host(&self.0.heading.borrow()));
+        if let Some(url) = plain { return self.no_secure(url) }
         let why = match why {
             COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => "There is no site at this address, or you are offline.",
             COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED => "You are offline.",
@@ -613,6 +724,15 @@ impl View {
         // Going somewhere else cuts off the page before it. That isn't an error, and its message would land on the new page.
         let (id, to, v) = (unsafe { num::<u64>(|p| a.NavigationId(p)) }, to, self.clone());
         later(0.12, move || if v.0.nav.get() == id && !v.0.closed.get() { v.failed(&to, &why) });
+    }
+    /// A site without a secure connection: opened after all in a normal window. A private one says so and leaves it to you.
+    fn no_secure(&self, url: String) {
+        self.0.plain.borrow_mut().take();
+        if self.0.closed.get() { return }
+        if !self.0.private { app::let_plain(&url, false); return self.load(&url) }
+        if let Some(t) = self.win().and_then(|w| w.tab_of(self)) { *t.plain.borrow_mut() = host(&url) }
+        *self.0.warn.borrow_mut() = url.clone();
+        self.load(&url);
     }
     fn failed(&self, url: &str, why: &str) {
         self.run(&format!("document.open();document.write({});document.close()", Value::from(pages::error(url, why))), false);
@@ -675,13 +795,14 @@ impl View {
                 // Aphelion has its own notifications, and a hidden location stays hidden.
                 COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS => return a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY),
                 COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION if self.0.private => return a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY),
+                COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION => "location",
                 _ => return Ok(()),
             };
             if let Ok(a) = a.cast::<ICoreWebView2PermissionRequestedEventArgs3>() { a.SetSavesInProfile(false)? }
             let (site, wait, v) = (host(&text(|p| a.Uri(p))), a.GetDeferral()?, self.clone());
             later(0.0, move || {
                 let answer = { let v = v.clone(); move |yes: bool| {
-                    if yes { v.0.recording.set(true) }
+                    if yes && kind != "location" { v.0.recording.set(true) }
                     let _ = a.SetState(if yes { COREWEBVIEW2_PERMISSION_STATE_ALLOW } else { COREWEBVIEW2_PERMISSION_STATE_DENY });
                     let _ = wait.Complete();
                 } };
@@ -761,7 +882,7 @@ impl View {
                     let r = l.CreateWebResourceResponse(SHCreateMemStream(Some(crate::ui::FONT)).as_ref(), 200, w!("OK"), w!("Content-Type: font/ttf\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: max-age=86400"))?;
                     return a.SetResponse(&r);
                 }
-                let html = app::with(|x| pages::render(&name, &x.store.borrow(), private, w.tor.get(), playing));
+                let html = app::with(|x| pages::render(&name, &x.store.borrow(), private, w.tor.get(), w.stopped.get(), playing));
                 let (code, body) = html.map_or((404, String::new()), |h| (200, h));
                 let Some(l) = self.env() else { return Ok(()) };
                 let r = l.CreateWebResourceResponse(SHCreateMemStream(Some(body.as_bytes())).as_ref(), code, if code == 200 { w!("OK") } else { w!("Not Found") }, w!("Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store"))?;
@@ -777,6 +898,10 @@ impl View {
                 let v = self.clone();
                 later(0.0, move || v.ask_local());
                 return Ok(());
+            }
+            if main && *self.0.warn.borrow() == url {
+                let Some(l) = self.env() else { return Ok(()) };
+                return a.SetResponse(&l.CreateWebResourceResponse(SHCreateMemStream(Some(pages::plain(&url).as_bytes())).as_ref(), 200, w!("OK"), w!("Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store"))?);
             }
             if self.0.send.get() { if let Ok(h) = a.Request().and_then(|r| r.Headers()) { let _ = h.SetHeader(w!("Sec-GPC"), w!("1")); } }
             if self.0.open.get() || main { return Ok(()) }

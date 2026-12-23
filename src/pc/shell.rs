@@ -184,6 +184,14 @@ impl Shell {
             let _ = SetForegroundWindow(self.hwnd);
         }
     }
+    /// Leaves the window, and everything that floats over it, out of screenshots and shared screens.
+    pub fn unseen(&self, on: bool) {
+        let how = if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+        for h in [self.hwnd, self.find, self.tips].into_iter().chain(self.floats.iter().map(|p| p.hwnd)) { unsafe {
+            // Before Windows 10 from 2004 it can only be black there, not gone.
+            if SetWindowDisplayAffinity(h, how).is_err() && on { let _ = SetWindowDisplayAffinity(h, WDA_MONITOR); }
+        } }
+    }
     pub fn front(&self) {
         unsafe {
             if IsIconic(self.hwnd).as_bool() { let _ = ShowWindow(self.hwnd, SW_RESTORE); }
@@ -352,6 +360,9 @@ impl Shell {
             }
         }
     }
+    pub fn refresh_player(&self) { let p = self.at(Float::Player); if let (true, Some(w)) = (p.on.get(), self.win()) { p.draw(&w) } }
+    /// The window isn't put away.
+    pub fn seen(&self) -> bool { unsafe { IsWindowVisible(self.hwnd).as_bool() && !IsIconic(self.hwnd).as_bool() } }
     /// What can be used on a panel right now.
     pub fn spots(&self, f: Float) -> Vec<Spot> { self.at(f).hits.borrow().clone() }
     /// From the page to Aphelion, which then hears every key.
@@ -661,9 +672,9 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
                 s.carry();
                 for t in w.tabs.borrow().iter() { if let Some(v) = &*t.view.borrow() { v.moved() } }
             }
-            WM_ACTIVATE if low(wp) != WA_INACTIVE => super::touched(h),
-            WM_ACTIVATE if low(wp) == WA_INACTIVE && win_of(HWND(lp.0 as _)).is_none() => { w.end_picks(); w.close_panels(None); }
-            WM_ACTIVATEAPP if wp.0 == 0 && super::can_unlock() => w.lock(),
+            WM_ACTIVATE if low(wp) != WA_INACTIVE => { super::touched(h); app::came(&w) }
+            WM_ACTIVATE => { app::left(&w); if win_of(HWND(lp.0 as _)).is_none() { w.end_picks(); w.close_panels(None); } }
+            WM_ACTIVATEAPP if wp.0 == 0 => w.lock(),
             WM_SETFOCUS => {
                 if w.locked.get() { let _ = SetFocus(Some(s.cover)); } else if let Some(v) = w.web() { v.focus() }
                 return DONE;
@@ -676,7 +687,7 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
                 s.place_find();
                 return DONE;
             }
-            WM_ENDSESSION if wp.0 != 0 => app::save(),
+            WM_ENDSESSION if wp.0 != 0 => app::leaving(),
             WM_CLOSE => {
                 if app::windows().len() == 1 && super::downloading() && !s.ask("Stop the download?", "A download is still running. It stops if you close Aphelion.", "Close anyway") { return DONE }
                 s.remember_place();

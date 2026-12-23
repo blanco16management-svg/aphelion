@@ -5,6 +5,7 @@
 //   G.pour(seat,slow)  begins as the logo, which opens and pours out into the arms
 //   G.build={core,all,spots:[[x,z,how much]]}   lights only a part of it. Null lights all
 //   G.touch(x,y), G.release()   turn it by hand, like a record. G.lean(x,y) follows the mouse
+//   G.music=music   moves with what music.js says
 //   G.size(w,h,scale), G.energy, G.light, G.spin, G.wake(), G.stop(), G.still
 const SEAT={x:0,y:0,z:0,around:0,above:.127,far:173,roll:0,zoom:2.4,sx:0,sy:0,gas:.9,stars:1,sky:1,color:1,wx:0,wy:0,ww:1,wh:1,calm:0,blur:0},SEATS=Object.keys(SEAT);
 /// The places it is seen from, for a page of this size. y is where its middle lies, and words is the quiet place below, from and to.
@@ -21,7 +22,7 @@ S.typing={...S.home,far:230,zoom:S.home.zoom*.8,above:.40,gas:.12,stars:.20,sky:
 const GALAXY=(()=>{
 const HEAD=`#version 300 es
 precision highp float;precision highp int;precision highp sampler3D;
-uniform vec4 U[14];
+uniform vec4 U[18];
 #define EYE U[0].xyz
 #define RIGHT U[1].xyz
 #define UP U[2].xyz
@@ -36,7 +37,13 @@ uniform vec4 U[14];
 #define DRIFT U[11]
 #define LOGO U[12]
 #define HOLE U[13]
+#define WAVE U[14]
+#define FORCE U[15]
+#define BAND U[16]
+#define TINT U[17]
 const float REACH=132.;
+// Waves from the middle outwards, one for each beat: how strong they are this far out.
+float ripple(float r){vec4 k=(r-WAVE)/8.5;return dot(exp(-k*k),FORCE);}
 vec2 turned(vec2 p,float a){float c=cos(a),s=sin(a);return vec2(p.x*c-p.y*s,p.x*s+p.y*c);}
 float dice(uint n){n=(n<<13u)^n;n=n*(n*n*15731u+789221u)+1376312589u;return float(n&0x7fffffffu)/2147483647.;}
 float grain(int x,int y,int k){uint n=uint(x)*374761393u+uint(y)*668265263u+uint(k)*2246822519u;n=(n^(n>>13))*1274126177u;n^=n>>16;n*=2654435769u;return float((n^(n>>15))&0xffffffu)/16777215.;}
@@ -72,15 +79,15 @@ float A=max(dot(d.xz,d.xz),1e-5),M=dot(e.xz,d.xz),C=dot(e.xz,e.xz)-122.*122.,D=M
 float a=abs(d.y)>1e-4?clamp((-e.y/d.y-t0)/(t1-t0),0.,1.):0.,mid=mix(t0,t1,a),jit=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));const int N=34;
 vec3 col=vec3(0),T=vec3(1);
 for(int i=0;i<N;i++){float x=(float(i)+jit)/float(N)-a,t,dt;if(x>0.){float k=x/max(1.-a,1e-4);t=mid+(t1-mid)*k*k;dt=(t1-mid)*2.*k/max(1.-a,1e-4)/float(N);}else{float k=-x/max(a,1e-4);t=mid-(mid-t0)*k*k;dt=(mid-t0)*2.*k/max(a,1e-4)/float(N);}
-vec3 p=e+d*t;vec2 q=before(p.xz);float r=length(q),y=abs(p.y),lod=log2(max(1.,t/VIEW.z/(REACH*2./1024.)*.8));
+vec3 p=e+d*t;vec2 q=before(p.xz);float r=length(q),lift=ripple(r),y=abs(p.y-lift*2.6),lod=log2(max(1.,t/VIEW.z/(REACH*2./1024.)*.8));
 float n1=textureLod(lump,vec3(q.x,p.y*1.6,q.y)*.030,0.).r,n2=textureLod(lump,vec3(q.x,p.y*1.3,q.y)*.135,0.).r,rough=.25+1.5*smoothstep(.25,.75,n1*.55+n2*.45);
 vec4 m=textureLod(map,place(q+(vec2(n1,n2)-.5)*p.y*1.5),lod);
-float bulge=exp(-sqrt(r*r+p.y*p.y*2.4)/4.6)*1.25+exp(-sqrt(r*r+p.y*p.y*1.6)/1.5)*3.2;
+float bulge=exp(-sqrt(r*r+p.y*p.y*2.4)/4.6)*1.25+exp(-sqrt(r*r+p.y*p.y*1.6)/1.5)*3.2;bulge*=1.+BAND.x*.75;m.r*=1.+BAND.y*.45;m.b*=1.+BAND.z*1.3;
 vec3 lit=vec3(.16,.38,1)*(m.r*.42*exp(-y/1.1)*rough)+vec3(1,.66,.34)*(m.g*.046*exp(-y/2.1))+vec3(1,.13,.30)*(m.b*.85*exp(-y/.9)*rough)+vec3(1,.62,.29)*bulge*.085
 +(vec3(.42,.58,1)*m.r*.20*exp(-y/.9)+vec3(1,.72,.46)*(m.g*.040*exp(-y/1.8)+bulge*.05)+vec3(1,.36,.46)*m.b*.30*exp(-y/.7))*LENS.w;
-if(LOGO.w>.5)lit*=.012+textureLod(glow,place(q),0.).r*1.3333;
+lit*=1.+lift*1.25;if(LOGO.w>.5)lit*=.012+textureLod(glow,place(q),0.).r*1.3333;
 float thick=m.a*exp(-y/.75)*rough*1.7;T*=exp(-thick*dt*vec3(.60,.98,1.50));col+=T*lit*dt;if(max(T.r,T.g)<.01)break;}
-o=vec4(min(col*LIGHT.x,vec3(60)),1);}`,
+o=vec4(min(col*TINT.rgb*LIGHT.x,vec3(60)),1);}`,
 SHOW=HEAD+`uniform sampler2D gas;out vec4 o;
 void main(){vec2 s=vec2(textureSize(gas,0)),uv=gl_FragCoord.xy/VIEW.xy,p=uv*s-.5,f=fract(p),i=floor(p)+.5,a=f*f,b=a*f,w0=(1.-f)*(1.-f)*(1.-f)/6.,w1=(4.-6.*a+3.*b)/6.,w3=b/6.,w2=1.-w0-w1-w3,g0=w0+w1,g1=w2+w3,h0=(i-1.+w1/g0)/s,h1=(i+1.+w3/g1)/s;
 vec3 c=(textureLod(gas,vec2(h0.x,h0.y),0.).rgb*g0.x+textureLod(gas,vec2(h1.x,h0.y),0.).rgb*g1.x)*g0.y+(textureLod(gas,vec2(h0.x,h1.y),0.).rgb*g0.x+textureLod(gas,vec2(h1.x,h1.y),0.).rgb*g1.x)*g1.y;
@@ -93,14 +100,15 @@ float soft(float x){x=clamp(x,0.,1.);return x*x*x*(x*(x*6.-15.)+10.);}
 void main(){vec3 at=a.xyz*140.;uint i=uint(gl_VertexID);float power=a.w*9.,k=G.y,white=0.,high=at.y*k;vec2 q=at.xz,xz=turned(q,G.x+G.z*(1.-k)*(1.-k))*k;
 if(LOGO.x>=0.){float h=dice(i*5u+7u),h2=dice(i*5u+9u),r=max(length(q),.15),g=atan(q.y,q.x),wind=.5*h2-1.55*log(max(r,6.)/6.),f=soft((LOGO.x-.16-.22*h*h-.16*(1.-clamp(r/90.,0.,1.)))/.94);
 float t=fract((g+wind+LOGO.z)/6.2831853)*128.;int j=int(t);vec2 e=mix(ring[j&127],ring[(j+1)&127],fract(t));float from=sqrt(mix(e.x*e.x,e.y*e.y,h2))*LOGO.y,d=exp(mix(log(from),log(r),f)),to=g+wind*(1.-f)+G.x;xz=d*vec2(cos(to),sin(to))+HOLE.xy*(1.-f);high=at.y*f;white=pow(1.-f,4.);}
+float lift=ripple(length(q));high+=lift*(3.4+1.6*sin(float(i)));
 vec3 w=vec3(xz.x,high,xz.y),p=seen(w-EYE);if(p.z<.3){none();return;}
 vec2 c=p.xy/p.z*VIEW.z+AT.xy;if(abs(c.x)>VIEW.x*.53||abs(c.y)>VIEW.y*.52){none();return;}
 vec3 d=EYE-w;float dist=length(d);d/=dist;float L=min(dist,(2.2+abs(w.y))/max(abs(d.y),.03)),tau=0.;
 for(int j=0;j<4;j++){vec3 e=w+d*L*(float(j)+.5)/4.;tau+=textureLod(map,place(before(e.xz)),1.).a*exp(-abs(e.y)/.75)*L/4.;}
-float r=length(q),wave=exp(-pow((r-G.w)/7.,2.))*LENS.z,pt=VIEW.w,close=62./(dist+14.),size=AT.z*pt*(.95+1.25*pow(power,.33))*clamp(sqrt(close),.75,1.9),coc=min(LENS.x*VIEW.z*abs(1./p.z-1./LENS.y),pt*22.),W=size+coc;
-float glint=1.+.35*sin(AT.w*(.7+1.9*dice(i*3u+1u))+6.28*dice(i*3u+2u)),light=power*close*pow(size/W,2.)*smoothstep(.3,3.,p.z)*(1.+1.8*wave)*glint;if(white>0.)W=mix(W,1.15*pt,white);if(W<1.7){light*=W*W/2.89;W=1.7;}
+float r=length(q),wave=exp(-pow((r-G.w)/7.,2.))*LENS.z,pt=VIEW.w,close=62./(dist+14.),size=AT.z*(1.+.35*lift)*pt*(.95+1.25*pow(power,.33))*clamp(sqrt(close),.75,1.9),coc=min(LENS.x*VIEW.z*abs(1./p.z-1./LENS.y),pt*22.),W=size+coc;
+float glint=1.+(.35+.5*BAND.z)*sin(AT.w*(.7+1.9*dice(i*3u+1u))+6.28*dice(i*3u+2u)),light=power*close*pow(size/W,2.)*smoothstep(.3,3.,p.z)*(1.+1.8*wave+1.7*lift)*glint*(1.+BAND.x*.9*exp(-r/9.));if(white>0.)W=mix(W,1.15*pt,white);if(W<1.7){light*=W*W/2.89;W=1.7;}
 vec3 own=pow(b.rgb,vec3(2.2));if(LOGO.w>.5){float g=textureLod(glow,place(q),0.).r*1.3333;own=mix(vec3(dot(own,vec3(.3,.6,.1)))*.20,own,clamp(g,0.,1.))*(1.+1.2*max(g-1.,0.));}
-vec3 l=own*light*exp(-tau*vec3(.60,.98,1.50))*LIGHT.y*LIGHT.z*pow(quiet(c),2.);if(max(l.r,l.b)<.004&&white<.01){none();return;}
+vec3 l=own*TINT.rgb*light*exp(-tau*vec3(.60,.98,1.50))*LIGHT.y*LIGHT.z*pow(quiet(c),2.);if(max(l.r,l.b)<.004&&white<.01){none();return;}
 put(c,W,mix(picture(l,LIGHT.w),vec3(.97),white));}`,
 SUN=HEAD+`in vec3 color;in float wide;out vec4 o;void main(){float r=length(gl_PointCoord-.5)*wide;o=vec4(color*clamp(wide*.5-r,0.,1.),1);}`,
 FAR=HEAD+POINT+`void main(){uint i=uint(gl_VertexID);float h1=dice(i*5u+11u),h2=dice(i*5u+12u),h3=dice(i*5u+13u),h4=dice(i*5u+14u),y=h1*2.-1.,r=sqrt(1.-y*y),q=h2*6.2832;vec3 v=seen(vec3(r*cos(q),y,r*sin(q)));
@@ -134,7 +142,7 @@ const calm=matchMedia('(prefers-reduced-motion:reduce)').matches,par=g.getExtens
 const make=(v,f,names)=>{const p=g.createProgram();for(const[t,s]of[[g.VERTEX_SHADER,v],[g.FRAGMENT_SHADER,f]]){const o=g.createShader(t);g.shaderSource(o,s);g.compileShader(o);g.attachShader(p,o)}g.linkProgram(p);return{p,names,at:{}}};
 const X=GALAXY,P={map:make(X.FULL,X.MAP,['W']),lump:make(X.FULL,X.LUMP,['W']),gas:make(X.FULL,X.GAS,['map','lump','glow']),show:make(X.FULL,X.SHOW,['gas']),suns:make(X.SUNS,X.SUN,['map','glow','ring']),far:make(X.FAR,X.SUN,[]),dust:make(X.DUST,X.SPECK,[])};
 const tex=(n,kind,how,filter=g.LINEAR,wrap=g.CLAMP_TO_EDGE)=>{const t=g.createTexture();g.activeTexture(g.TEXTURE0+n);g.bindTexture(kind,t);how();g.texParameteri(kind,g.TEXTURE_MIN_FILTER,filter);g.texParameteri(kind,g.TEXTURE_MAG_FILTER,g.LINEAR);for(const w of[g.TEXTURE_WRAP_S,g.TEXTURE_WRAP_T,...kind===T?[]:[g.TEXTURE_WRAP_R]])g.texParameteri(kind,w,wrap);return t};
-const frame=g.createFramebuffer(),none=g.createVertexArray(),all=g.createVertexArray(),U=new Float32Array(56);let map,lump,glow,small,sw=0,sh=0,count=0,dead=false,up=false;
+const frame=g.createFramebuffer(),none=g.createVertexArray(),all=g.createVertexArray(),U=new Float32Array(72);let map,lump,glow,small,sw=0,sh=0,count=0,dead=false,up=false;
 const use=(o)=>{g.useProgram(o.p);if(o.at.U)g.uniform4fv(o.at.U,U)};
 function wait(){if(dead)return;for(const k in P)if(par&&!g.getProgramParameter(P[k].p,par.COMPLETION_STATUS_KHR))return setTimeout(wait,16);
 for(const k in P){const o=P[k];if(!g.getProgramParameter(o.p,g.LINK_STATUS)){console.error('galaxy',k,g.getProgramInfoLog(o.p),...g.getAttachedShaders(o.p).map(s=>g.getShaderInfoLog(s)));return}for(const n of['U',...o.names])o.at[n]=g.getUniformLocation(o.p,n)}
@@ -162,14 +170,14 @@ let W=1,H=1,scale=1,goal=seat(SEAT),first=goal,v1=goal.map(()=>0),second=goal,v2
 let raf=0,last=0,seen=performance.now(),pace=1,slow=0,level=0,odd=0;
 let weak=false;
 const eyes=s=>{const c=Math.cos(s.above),q=[c*Math.sin(s.around),Math.sin(s.above),c*Math.cos(s.around)],f=q.map(v=>-v),r=[Math.cos(s.around),0,-Math.sin(s.around)],u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]],a=Math.cos(s.roll),b=Math.sin(s.roll);return{eye:[s.x+q[0]*s.far,s.y+q[1]*s.far,s.z+q[2]*s.far],right:r.map((v,i)=>v*a+u[i]*b),up:u.map((v,i)=>v*a-r[i]*b),front:f}};
-const now=()=>{const s=open(second);s.around+=lx*.05;s.above+=ly*.035;return s};
-function step(dt){time+=dt*pace;E+=(me.energy-E)*Math.min(1,dt*1.4);
+const now=()=>{const s=open(second);s.around+=lx*.05;s.above+=ly*.035;const M=me.music;if(M&&M.on){s.zoom*=1+.075*M.lift*M.level+.012*M.pulse;s.above-=.05*M.lift*M.level;s.gas*=1+.18*M.lift*M.level}return s};
+function step(dt){const M=me.music,B=M&&M.on?M:null;time+=dt*pace*(1+(B?B.high*1.6:0));E+=(me.energy-E)*Math.min(1,dt*1.4);
 const want=form>=0&&form<.13?first:goal,glide=(x,v,to)=>{const nx=x.slice(),nv=v.slice();for(let i=0;i<x.length;i++){const w=speed*2*(i>13&&i<19?3:1),e=Math.exp(-w*dt),d=x[i]-to[i],t=(v[i]+w*d)*dt;nx[i]=to[i]+(d+t)*e;nv[i]=(v[i]-w*t)*e}return[nx,nv]};
 [first,v1]=glide(first,v1,want);[second,v2]=glide(second,v2,first);let quick=0;
 if(form>=0){const t=Math.max(0,form-.12);quick=-46*t*Math.exp(-3.4*t)*formed;form+=dt*formed;if(form>1.6)form=-1}else dusty=Math.min(1,dusty+dt*.8);
-wave+=dt;if(!grip){turn+=(me.spin*pace*(1+E*3)+quick+flick)*dt;flick*=Math.exp(-dt*1.3)}
+wave+=dt;if(!grip){turn+=((B?me.spin*(1.6+(B.bpm||100)/120*3.2*B.level)*(1+B.pulse*2.2):me.spin*pace*(1+E*3))+quick+flick)*dt;flick*=Math.exp(-dt*1.3)}
 const k=1-Math.exp(-dt*5);lx+=(mx-lx)*k;ly+=(my-ly)*k;shine(dt);const s=now(),e=eyes(s).eye;if(was){const v=e.map((x,i)=>(x-was[i])/Math.max(dt,.001));drift=v.map(x=>x*.045);rush+=(Math.min(1,Math.hypot(...v)/Math.max(s.far*.9,1))-rush)*(1-Math.exp(-dt*12))}was=e}
-const resting=()=>rush<.01&&wave>2&&form<0&&!grip&&Math.abs(flick)<.05&&!(lit&&lit.moving)&&first.every((v,i)=>Math.abs(v-second[i])<.002&&Math.abs(v-goal[i])<.002);
+const resting=()=>!me.music?.on&&rush<.01&&wave>2&&form<0&&!grip&&Math.abs(flick)<.05&&!(lit&&lit.moving)&&first.every((v,i)=>Math.abs(v-second[i])<.002&&Math.abs(v-goal[i])<.002);
 // ── building it: which parts have light ──
 function shine(dt){const b=me.build;if(!b&&form<0){lit=null;return}
 if(b){lit??={core:0,all:0,spots:new Map()};const k=1-Math.exp(-dt*5.5),q=1-Math.exp(-dt*2.6),o=[lit.core,lit.all];let move=false;lit.core+=(b.core-lit.core)*k;lit.all+=(b.all-lit.all)*q;const want=new Map((b.spots||[]).map(p=>[p[0]+','+p[1],p]));
@@ -180,7 +188,7 @@ g.activeTexture(g.TEXTURE2);g.pixelStorei(g.UNPACK_ALIGNMENT,1);g.texSubImage2D(
 // ── drawing ──
 function sky(w,h,k){const s=now(),e=eyes(s),put=(i,...v)=>U.set(v,i*4);put(0,...e.eye);put(1,...e.right);put(2,...e.up);put(3,...e.front);put(4,w,h,s.zoom*s.far*k,k);put(5,s.sx*k-w/2,h/2-s.sy*k,.40,time);put(6,turn,1,3,wave*96);
 put(7,s.gas*1.9*(1+E*.12),s.stars*1.5*(1+E*.25),me.light,s.color);put(8,s.wx*k-w/2,h/2-s.wy*k,s.ww/2*k,s.wh/2*k);put(9,s.calm+(.94-s.calm)*Math.min(1,rush*1.6)*Math.min(1,s.calm*4),Math.min(1,rush*2.2)*me.light*dusty,Math.min(90,Math.max(14,s.far*.55)),s.sky*me.light);
-put(10,s.blur,s.far,strong*Math.exp(-wave*1.1),me.small);put(11,...drift);put(12,form,logo,held,me.build||form>=0?1:0);put(13,X.RING.hole[0]*logo,X.RING.hole[1]*logo);return s}
+put(10,s.blur,s.far,strong*Math.exp(-wave*1.1),me.small);put(11,...drift);put(12,form,logo,held,me.build||form>=0?1:0);put(13,X.RING.hole[0]*logo,X.RING.hole[1]*logo);const M=me.music;if(M&&M.on){put(14,...M.radius);put(15,...M.force);put(16,M.low,M.mid,M.high,M.lift);put(17,...M.tint,M.pulse)}else{put(14,-99,-99,-99,-99);put(15,0,0,0,0);put(16,0,0,0,0);put(17,1,1,1,0)}return s}
 function draw(){if(!up||dead||g.isContextLost())return;const w=canvas.width,h=canvas.height,q=gasAt*(level>1?1.5:1),a=Math.max(1,Math.round(w/q)),b=Math.max(1,Math.round(h/q));g.bindVertexArray(none);
 if(a!==sw||b!==sh){sw=a;sh=b;g.deleteTexture(small);small=tex(3,T,()=>g.texStorage2D(T,1,g.RGBA16F,a,b))}
 const s=sky(a,b,scale*a/w);if(s.gas>.002){g.bindFramebuffer(g.FRAMEBUFFER,frame);g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,T,small,0);g.viewport(0,0,a,b);g.disable(g.BLEND);use(P.gas);g.drawArrays(g.TRIANGLES,0,3)}
@@ -190,14 +198,14 @@ if(s.sky>.002){use(P.far);g.drawArrays(g.POINTS,0,2600)}if(rush>.01){use(P.dust)
 function loop(t){raf=0;if(dead||document.hidden||!up||me.still||weak)return;const quiet=resting();
 // Turning slowly needs only every other picture.
 if(quiet&&(odd^=1)&&t-last<30){raf=requestAnimationFrame(loop);return}
-const dt=Math.min(.1,(t-last)/1000||.016);last=t;pace+=((performance.now()-seen<75000||me.energy?1:0)-pace)*Math.min(1,dt*.8);step(dt);draw();
+const dt=Math.min(.1,(t-last)/1000||.016);last=t;pace+=((performance.now()-seen<75000||me.energy||me.music?.on?1:0)-pace)*Math.min(1,dt*.8);step(dt);draw();
 // Too slow for a while: fewer stars. Still too slow with the fewest: it stands still.
 if(!quiet||dt>.045){if(dt>.028&&performance.now()-began>900){if((slow+=dt<.1?1:3)>20){slow=0;if(level<3)me.onlevel?.(++level);else if(dt>.045){weak=true;return wake()}}}else if(slow)slow--}
 if(pace>.01||!resting())raf=requestAnimationFrame(loop)}
 function wake(){seen=performance.now();if(!up||dead)return;if(me.still||calm||weak){first=goal;second=goal;v1=goal.map(()=>0);v2=v1;form=-1;was=null;shine(9);draw();return}if(!raf&&!document.hidden){last=performance.now();raf=requestAnimationFrame(loop)}}
 document.addEventListener('visibilitychange',wake);
 const under=(x,y)=>{const s=now(),e=eyes(s),k=1/(s.zoom*s.far),d=e.front.map((v,i)=>v+e.right[i]*(x-s.sx)*k+e.up[i]*(s.sy-y)*k);if(d[1]*e.eye[1]>=-1e-6)return null;const t=e.eye[1]/d[1];return[e.eye[0]-d[0]*t,e.eye[2]-d[2]*t]};
-const me={energy:0,light:1,spin:-.012,build:null,still:false,small:1,wake,draw,
+const me={energy:0,light:1,spin:-.012,build:null,still:false,music:null,small:1,wake,draw,
 size(w,h,r){W=w;H=h;scale=r;canvas.width=Math.max(1,Math.round(w*r));canvas.height=Math.max(1,Math.round(h*r));if(up&&!raf)draw()},
 sit(s){goal=seat(s);first=goal;second=goal;v1=goal.map(()=>0);v2=v1;was=null;wake()},go(s,v=3.2){goal=seat(s);speed=v;wake()},
 pour(to,slow=false,px=96){const s={...to,above:Math.PI/2,around:0,roll:0,gas:0,sky:0,calm:0};me.sit(s);goal=seat(to);form=0;formed=slow?.72:1;held=turn;dusty=0;logo=px/s.zoom;speed=slow?1.9:2.7;wake()},

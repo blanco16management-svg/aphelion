@@ -6,7 +6,7 @@ nav button,nav label{justify-content:flex-start;gap:9px;width:100%;height:28px;f
 nav svg{flex:none}
 nav label{display:flex;align-items:center}nav input{flex:1;min-width:0;height:28px;padding:0;background:none!important}
 main{width:min(620px,100% - 72px);margin-left:max(36px,50vw - 530px);padding:52px 0 120px}section{display:none}section.on{display:block}body:not(.finding) section.on{animation:show .18s cubic-bezier(.2,.7,.2,1)}@keyframes show{from{opacity:0;transform:translateY(4px)}}section>p{font-size:15px;line-height:1.5;color:var(--dim);margin-top:4px}.finding section>p{display:none}.finding nav button.on{background:none;color:var(--dim)}.finding section.on~section.on{margin-top:56px}
-.set{display:flex;align-items:center;gap:32px;min-height:40px;padding:8px 0}.set select{height:24px}.set>div:first-child{flex:1;min-width:0}.set b{display:block;font-weight:400;overflow-wrap:anywhere}.set span{display:block;color:var(--dim);max-width:440px;overflow-wrap:anywhere;text-wrap:pretty}.none1{padding:9px 0;color:var(--dim)}.set button:disabled{padding:0}
+.set{display:flex;align-items:center;gap:32px;min-height:40px;padding:8px 0}.set select{height:24px}.two{display:flex;align-items:center;gap:14px}.set>div:first-child{flex:1;min-width:0}.set b{display:block;font-weight:400;overflow-wrap:anywhere}.set span{display:block;color:var(--dim);max-width:440px;overflow-wrap:anywhere;text-wrap:pretty}.none1{padding:9px 0;color:var(--dim)}.set button:disabled{padding:0}
 /* A button without a shape ends where its words end, in line with the ones above it. */.set .quiet,.site .quiet{margin-right:-13px}
 .keys .set{padding:4px 0;min-height:28px}.keys b{font-weight:400;color:var(--mid)}kbd{font:inherit;color:var(--dim);letter-spacing:.04em}
 .scenes{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:9px 0 14px}
@@ -28,10 +28,13 @@ const sw=(k,t,s)=>{const b=el('button','sw');b.setAttribute('role','switch');b.s
 const pick=(k,t,s,o)=>{const e=el('select');e.setAttribute('aria-label',t);for(const[v,n]of o){const x=el('option','',n);x.value=v;e.append(x)}e.value=P[k];e.onchange=()=>set(k,e.value);return row(t,s,e)};
 const btn=(t,f,c)=>{const b=el('button',c,t);b.onclick=()=>f(b);return b};
 // Asks a second time before anything that can't be undone.
+// How far back the history goes, and the button that deletes it.
+function far(){const d=el('div','two'),e=el('select'),make=()=>sure('Delete','Delete it?',()=>{send('clear',e.value);setTimeout(()=>d.lastChild.replaceWith(make()),1600)},'Deleted');e.setAttribute('aria-label','How far back');for(const[v,n]of[['3600','Last hour'],['86400','Last 24 hours'],['604800','Last 7 days'],['0','Everything']]){const x=el('option','',n);x.value=v;e.append(x)}e.value='0';d.append(e,make());return d}
 const sure=(t,q,f,done)=>btn(t,b=>{if(!b.dataset.y){b.dataset.y=1;b.textContent=q;b.classList.add('sure');b.onblur=()=>{if(b.disabled)return;delete b.dataset.y;b.textContent=t;b.classList.remove('sure')};return}b.disabled=true;b.classList.remove('sure');b.textContent=done;f(b)},'danger');
 const part=(t,say,...r)=>{const p=el('div','part'),d=el('div'),c=el('div');d.append(el('h3','',t));if(say)d.append(el('p','',say));c.append(...r);p.append(d,c);return p};
 const list=(t,say,rows,none)=>{const p=part(t,say,...rows),c=p.lastChild,fix=()=>{if(!c.children.length)c.append(el('div','none1',none))};for(const r of rows)r.gone=()=>leave(r,fix);fix();return p};
 const cap=s=>s[0].toUpperCase()+s.slice(1),nice=o=>o.replace(/^https?:\/\//,'').replace(/^www\./,'');
+const $id=(i,e)=>{e.id=i;return e},NOLOCK=D.mac?'Your Mac account needs a password before private windows can lock.':'Set up Windows Hello in Windows Settings before private windows can lock.';
 // ── pages ──
 const folder=btn('Change',()=>send('folder')),place=row('Download folder',P.folder||'Your Downloads folder',folder);window.folder=p=>{place.querySelector('span').textContent=p};
 const from={},others=D.browsers.map(([key,name])=>row('Import from '+name,'Copies your bookmarks and history, but not passwords or cookies.',from[key]=btn('Import',b=>{b.textContent='Importing…';b.disabled=true;setTimeout(()=>send('import',key),60)})));window.imported=(t,key)=>{from[key].textContent=t};
@@ -42,7 +45,7 @@ const KIND={local:'Devices on your network'};
 const perms=D.allowed.map(([s,k,y])=>{const e=el('select');e.setAttribute('aria-label',s);for(const[v,n]of[['1','Allowed'],['0','Blocked'],['','Ask again']]){const x=el('option','',n);x.value=v;e.append(x)}e.value=y?'1':'0';e.onchange=()=>{send('allow',JSON.stringify([s,k,e.value===''?null:e.value==='1']));if(e.value==='')r.gone()};const r=row(s,KIND[k]||cap(k),e);return r});
 const logins=D.logins.map(l=>{const r=row(nice(l[0]),l[1]||'No username',sure('Delete','Delete password?',()=>{send('unlogin',JSON.stringify(l));r.gone()},'Deleted'));return r});
 const sym={0:D.mac?['⌘']:['Ctrl'],1:D.mac?['⇧','⌘']:['Ctrl','Shift'],2:D.mac?['⌥','⌘']:['Ctrl','Shift']};
-const keys=(n,items)=>{const g=part(n,'');g.className+=' keys';for(const[t,k,m,tag]of items){if(tag>51&&tag<59)continue;const own=!D.mac&&{20:['Alt','←'],21:['Alt','→'],22:['Ctrl','H'],24:['F9'],40:['Ctrl','Tab'],41:['Ctrl','Shift','Tab']}[tag];g.lastChild.append(row(tag===51?'First tab, second tab…':t,'',el('kbd','',(own||[...sym[m],tag===51?'1 – 8':k.toUpperCase()]).join(D.mac?'':' + '))))}return g};
+const keys=(n,items)=>{const g=part(n,'');g.className+=' keys';for(const[t,k,m,tag]of n==='File'?[...items,['Settings',',',0,60]]:n==='History'?[...items,['Delete private windows','Esc',0,-1]]:items){if(!k||tag>51&&tag<59)continue;const own=tag<0?['Esc Esc Esc']:!D.mac&&{20:['Alt','←'],21:['Alt','→'],22:['Ctrl','H'],24:['F9'],40:['Ctrl','Tab'],41:['Ctrl','Shift','Tab']}[tag];g.lastChild.append(row(tag===51?'First tab, second tab…':t,'',el('kbd','',(own||[...sym[m],tag===51?'1 – 8':k==='\b'?D.mac?'⌫':'Delete':k.toUpperCase()]).join(D.mac?'':' + '))))}return g};
 const mark=el('div','mark');mark.innerHTML='{{mark}}';
 const scenes=el('div','scenes');previews(scenes,SCENES[P.scene]?P.scene:'galaxy',n=>set('scene',n));
 // ── profiles ──
@@ -84,7 +87,7 @@ const S=[
  part('Downloads','',place,sw('ask_save','Ask where to save each file')),
  ...others.length?[part('Import','',...others)]:[]]],
 ['home','Home screen','{{icon:home 16}}','',[
- part('Background','It moves with your music. You can turn the galaxy with the mouse.',scenes,sw('home_motion','Animate the background','Turn this off to save battery.')),
+ part('Background','You can turn the galaxy with the mouse.',scenes,sw('home_motion','Animate the background','Turn this off to save battery.'),sw('home_beat','Move with the music','The background follows the beat, tempo and key. Aphelion only listens to its own tabs while you see it, and saves nothing.'+(D.mac?' macOS asks for permission the first time.':''))),
  part('Show on the home screen','',pick('clock','Clock','',[['24','24-hour (19:30)'],['12','12-hour (7:30)']]),sw('home_favs','Favorites','Drag them on the home screen to change the order.'),sw('home_music','Music player'),sw('home_count','Number of blocked trackers'))]],
 ['look','Appearance','{{icon:look 16}}','',[
  part('Color','',row('Accent color','Used for switches and selected items.',colors),sw('tint','Tint the top bar','The bar takes a little color from the page you are on.'))]],
@@ -93,15 +96,19 @@ const S=[
  part('Memory','',pick('sleep','Put unused tabs to sleep','Saves memory. A tab loads again when you click it.',[['15','After 15 minutes'],['30','After 30 minutes'],['120','After 2 hours'],['0','Never']]))]],
 ...D.more?[['profiles','Profiles','{{icon:people 16}}','Each profile has its own logins and its own connection. Use one to keep your bank or your work apart from everything else, in the same window.',[people,more]]]:[],
 ['privacy','Privacy','{{icon:shield 16}}','Aphelion has no accounts and does not collect your data.',[
- part('Tracking','',sw('shield','Block ads and trackers'),...D.more?[sw('clean','Remove tracking from links','Takes out codes that show where you came from, such as fbclid.'),
+ part('Tracking','',sw('shield','Block ads and trackers'),sw('https','Always try a secure connection','Private windows ask before they open a site without one.'),...D.more?[sw('clean','Remove tracking from links','Takes out codes that show where you came from, such as fbclid.'),
   sw('signal','Tell sites not to sell or share my data','Sends the Global Privacy Control signal to every site. Some places, such as California, require sites to follow it. Elsewhere they may ignore it.')]:[]),
  ...D.more?[part('Your network','',sw('local','Ask before sites reach devices on your network','Such as your router, printer or TV.'),
   pick('resolver','Lookup service','For profiles with encrypted lookups. It sees which sites they look up, but not what you do there.',[['Quad9','Quad9'],['Mullvad','Mullvad'],['Cloudflare','Cloudflare']]))]:[],
  list('Sites with ads allowed','To allow ads on a site, click the shield in the address field.',shieldOff,'No sites.'),
  ...D.more?[list('Fixed sites','Where you used “Fix this page”. Aphelion protects you less there.',fixed,'No sites.')]:[],
- part('Private windows','',sw('lock','Lock when I leave the window','Unlock with '+(D.mac?'Touch ID or your password':'Windows Hello')+'.')),
- part('Delete data','',sw('quit_clear','Delete history when Aphelion closes'),row('History','All pages you have visited.',sure('Delete','Delete all history?',()=>send('clear'),'Deleted')),row('Cookies and site data','This signs you out of all sites.',sure('Delete','Delete and sign out?',()=>send('wipe'),'Deleted')))]],
-['sites','Site permissions','{{icon:switches 16}}','Sites have to ask before they use your camera or microphone'+(D.more?', or reach devices on your network.':'.'),[
+ $id('delete',part('Delete data','',sw('quit_clear','Delete history when Aphelion closes'),row('History','All pages you have visited, your downloads list and how far you zoomed in.',far()),row('Cookies and site data','This signs you out of all sites.',sure('Delete','Delete and sign out?',()=>send('wipe'),'Deleted'))))]],
+['private','Private windows','{{icon:lock 16}}','History and logins are not saved there, and everything is deleted when you close the window.',[
+ part('Lock',D.locks?'':NOLOCK,...D.locks?[sw('lock','Lock when I leave the window','Unlock with '+(D.mac?'Touch ID or your password':'Windows Hello')+'.'),
+  pick('lock_idle','Lock when nobody uses the computer','Not while something is playing.',[['1','After 1 minute'],['5','After 5 minutes'],['15','After 15 minutes'],['0','Never']])]:[]),
+ part('Protection','',sw('private_prints','Make this computer harder to recognize','Sites get slightly different answers about your screen, graphics and sound in every private window. Turn it off if a site looks wrong.'),sw('private_hide','Hide in screenshots and shared screens','Others can’t see the window when you share your screen.'),sw('private_clip','Empty the clipboard at the end','When you close the last private window, what you copied there is gone too.')),
+ part('Search and connection','',pick('private_engine','Search engine','',[['','Same as normal windows'],...D.engines.map(e=>[e,e])]),sw('private_tor','Always start with Tor','Hides your location from sites. Pages load slower.'))]],
+['sites','Site permissions','{{icon:switches 16}}','Sites have to ask before they use your camera, microphone or location'+(D.more?', or reach devices on your network.':'.'),[
  part('Notifications','',sw('notify','Let sites ask to send notifications','You get them while Aphelion is open.')),list('Allowed and blocked sites','',perms,'No sites yet.')]],
 ['passwords','Passwords','{{icon:key 16}}','Saved in '+D.vault+'.',[
  part('Saving','',sw('save_logins','Ask to save passwords')),list('Saved passwords','',logins,'No saved passwords.')]],
@@ -116,7 +123,7 @@ const S=[
 const HEADS={general:'Aphelion',privacy:'Your data',keys:'More'};
 const nav=document.querySelector('nav');
 for(const[id,name,icon,sub,body]of S){if(HEADS[id])nav.append(el('h4','',HEADS[id]));const b=el('button');b.dataset.id=id;b.title=name;b.innerHTML=icon;b.append(el('span','',name));b.onclick=()=>go(id);nav.append(b);const s=el('section');s.id='s-'+id;if(id==='about')s.append(mark);s.append(el('h2','',id==='about'?'Aphelion':name));if(sub)s.append(el('p','',sub));s.append(...body);$('m').append(s)}
-function go(id){if(!S.some(s=>s[0]===id))id='general';for(const s of document.querySelectorAll('section'))s.classList.toggle('on',s.id==='s-'+id);for(const b of nav.querySelectorAll('button')){b.classList.toggle('on',b.dataset.id===id);b.dataset.id===id?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')}scrollTo(0,0);history.replaceState(null,'','#'+id)}
+function go(id){const at=id==='delete'&&$(id);if(at)id='privacy';if(!S.some(s=>s[0]===id))id='general';for(const s of document.querySelectorAll('section'))s.classList.toggle('on',s.id==='s-'+id);for(const b of nav.querySelectorAll('button')){b.classList.toggle('on',b.dataset.id===id);b.dataset.id===id?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')}scrollTo(0,0);if(at)at.scrollIntoView({block:'center'});history.replaceState(null,'','#'+id)}
 // Searching shows matching rows from every section at once.
 $('q').oninput=()=>{const f=$('q').value.trim().toLowerCase();document.body.classList.toggle('finding',!!f);if(!f){for(const e of document.querySelectorAll('main [hidden]'))e.hidden=false;return go(location.hash.slice(1))}
 for(const s of document.querySelectorAll('section')){let any=false;for(const c of s.querySelectorAll('.part')){let hit=false;for(const r of c.querySelectorAll('.set,.one')){const y=(r.find||'').includes(f);r.hidden=!y;hit||=y}for(const e of c.querySelectorAll('.scenes,.none1'))e.hidden=true;c.hidden=!hit;any||=hit}s.classList.toggle('on',any)}};

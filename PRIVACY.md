@@ -1,6 +1,6 @@
 # Privacy policy
 
-This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: December 22, 2026.
+This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: December 23, 2026.
 
 **Nothing is collected.** Aphelion has no account, no server and no statistics. The people who make it receive nothing about you or what you do.
 
@@ -9,7 +9,7 @@ This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: Decemb
 - History, tabs, bookmarks or favorites, downloads and settings are kept on your device. If you back it up, the backup may include them.
 - On Mac, saved logins go in the keychain. On Windows, they go in Credential Manager, and stay there if you remove Aphelion. Delete them in Settings first if you don't want that. On iPhone, Aphelion doesn't save passwords.
 - Private windows and private tabs don't save history or logins. Everything is deleted when you close them. Files you download stay.
-- In Settings you can delete your history and what sites have saved.
+- In Settings you can delete your history and what sites have saved. On Mac and Windows, the shield can also delete what one site has saved.
 
 ## What goes out
 
@@ -41,7 +41,20 @@ The web engine comes from Apple on iPhone and Mac, and from Microsoft on Windows
 
 ## Camera, microphone and location
 
-A site can only use them if you allow it. Aphelion itself doesn't use them.
+A site can only use them if you allow it. Aphelion itself doesn't use them. On Mac and Windows, private windows never give away your location.
+
+## Music on the home screen
+
+On Mac and Windows, the home screen and the player can move with the music in your tabs. To do that, Aphelion listens to the sound its own pages play, and only while you can see one of the two. It works out how loud it is, the beat, the tempo and the key. The sound itself is never saved or sent. It doesn't use the microphone and doesn't hear other apps.
+
+- Mac: off until you turn it on. macOS then asks for permission.
+- Windows: on. You can turn it off in Settings, under Home screen.
+
+## Private windows on Mac and Windows
+
+- They can't be seen in screenshots or when you share your screen. You can turn that off in Settings.
+- They make your computer harder to recognize, by giving sites slightly different answers each time.
+- Aphelion asks before it opens a site without a secure connection.
 
 ## Face ID, Touch ID and Windows Hello
 

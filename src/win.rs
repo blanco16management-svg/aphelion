@@ -62,6 +62,8 @@ pub struct Tab {
     pub empty: Cell<bool>,
     /// It shows Aphelion's own page about what went wrong, which doesn't belong in the history.
     pub failed: Cell<bool>,
+    /// Its site has no secure connection, and that is on screen with the question whether to open it anyway.
+    pub plain: RefCell<String>,
     /// Its page is on the way and the view is still bare. After a moment the dots show meanwhile, at `at`.
     pub bare: Cell<bool>,
     pub dots: RefCell<Option<Rc<ui::Swirl>>>,
@@ -133,6 +135,12 @@ pub const FLOATS: [Float; 7] = [Float::Find, Float::Shelf, Float::Player, Float:
 pub struct Pick { pub to: To, pub row: ui::Row }
 #[derive(Clone, Debug)]
 pub enum To { Url(String), Tab(u32) }
+/// A closed tab, or all tabs of a closed window.
+pub struct Shut { pub tabs: Vec<Gone>, pub window: bool }
+/// What it takes to open a closed tab again: `at` is its place in the bar, `saved` its history and how far it was scrolled.
+pub struct Gone { pub url: String, title: String, pub profile: u32, pinned: bool, at: usize, saved: Option<plat::Saved> }
+/// As many as "Reopen Closed Tab" goes back.
+const SHUT: usize = 25;
 #[derive(Clone, Copy)]
 struct Drag { id: u32, from: f64, grab: f64, moved: bool }
 
@@ -147,8 +155,12 @@ pub struct Win {
     /// The active tab is the right half of the split.
     pub right: Cell<bool>,
     pub ratio: Cell<f64>,
-    /// Addresses of closed tabs, each with the profile it was in.
-    pub closed: RefCell<Vec<(String, u32)>>,
+    /// What was closed in a private window, the newest last. It ends with the window. Normal windows share one list in `App`.
+    pub closed: RefCell<Vec<Shut>>,
+    /// How far you zoomed in on sites in a private window. Normal windows keep that in the store.
+    pub zooms: RefCell<HashMap<String, f64>>,
+    /// Ads and trackers stopped since this private window was opened or emptied.
+    pub stopped: Cell<u32>,
     pub picks: RefCell<Vec<Pick>>,
     pub picked: Cell<Option<usize>>,
     /// The address field is searching open tabs. `first` is how far that list is scrolled.
@@ -167,6 +179,8 @@ pub struct Win {
     asks: RefCell<Vec<Ask>>,
     /// The little player is open.
     pub player: Cell<bool>,
+    /// What the music sounds like at this moment, while the player is open.
+    pub sound: Cell<Option<crate::beat::Sound>>,
     /// The downloads panel is open. `peek`: it opened by itself and goes away by itself.
     pub shelf: Cell<bool>,
     peek: Cell<u64>,
@@ -175,6 +189,8 @@ pub struct Win {
     /// The panel about the site is open. `whole`: with all companies, scrolled this far. `soon`: news is on its way to it.
     pub site: Cell<bool>,
     whole: Cell<bool>,
+    /// Deleting what the site saved: 0 not asked for, 1 asked whether you are sure, 2 done.
+    erased: Cell<u8>,
     down: Cell<f64>,
     soon: Cell<bool>,
     /// The VPN panel, its ball and the country that was picked.
@@ -200,8 +216,8 @@ impl Win {
     pub fn new(shell: Shell, private: bool) -> Rc<Win> {
         Rc::new_cyclic(|me| Win {
             me: me.clone(), shell, private, tor: Cell::new(false), tabs: RefCell::default(), active: Cell::new(0), split: Cell::new(None), right: Cell::new(false), ratio: Cell::new(0.5),
-            closed: RefCell::default(), picks: RefCell::default(), picked: Cell::new(None), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
-            asks: RefCell::default(), player: Cell::new(false), shelf: Cell::new(false), peek: Cell::new(0), open: RefCell::default(), site: Cell::new(false), whole: Cell::new(false), down: Cell::new(0.0), soon: Cell::new(false), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
+            closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
+            asks: RefCell::default(), player: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), open: RefCell::default(), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
         })
     }
     fn rc(&self) -> Rc<Win> { self.me.upgrade().expect("window alive") }
@@ -220,7 +236,7 @@ impl Win {
             id: app::next_id(), view: RefCell::default(), url: RefCell::new(url.into()), title: RefCell::new(title.into()),
             guess: RefCell::default(), group: RefCell::default(), opener: cur.as_ref().filter(|_| near).and_then(|t| t.group.borrow().clone()),
             used: Cell::new(now()), saved: RefCell::default(), asleep: Cell::new(false), tint: Cell::new(None), icon: RefCell::default(), loading: Cell::new(false), progress: Cell::new(0.0), login: RefCell::default(),
-            noise: Cell::new(false), muted: Cell::new(false), media: RefCell::default(), art: RefCell::default(), heard: Cell::new(0), pinned: Cell::new(false), reader: Cell::new(None), video: Cell::new(false), empty: Cell::new(true), failed: Cell::new(false), bare: Cell::new(false), dots: RefCell::default(), at: Cell::default(), fixing: Cell::new(false), profile: Cell::new(0), report: RefCell::default(), dev: RefCell::default(), device: Cell::new(None),
+            noise: Cell::new(false), muted: Cell::new(false), media: RefCell::default(), art: RefCell::default(), heard: Cell::new(0), pinned: Cell::new(false), reader: Cell::new(None), video: Cell::new(false), empty: Cell::new(true), failed: Cell::new(false), plain: RefCell::default(), bare: Cell::new(false), dots: RefCell::default(), at: Cell::default(), fixing: Cell::new(false), profile: Cell::new(0), report: RefCell::default(), dev: RefCell::default(), device: Cell::new(None),
         });
         // Aphelion's own pages belong to no profile, so they start in Everyday.
         tab.profile.set(cur.as_ref().filter(|_| near && !url.starts_with("aphelion:")).map_or(0, |t| t.profile.get()));
@@ -337,6 +353,7 @@ impl Win {
     pub fn select(&self, id: u32) {
         let Some(tab) = self.tab(id) else { return };
         if id != self.active.get() { self.show_site(false) }
+        crate::plat::later(0.2, crate::listen::look);
         if let Some(old) = self.current() {
             old.used.set(now());
             // The video you were watching comes along, and goes back when you do.
@@ -360,15 +377,14 @@ impl Win {
         self.shell.stop_typing();
         self.show_address();
         self.show_ask();
+        if self.private && *tab.url.borrow() == HOME { if let Some(v) = self.web() { v.run(&format!("globalThis.stopped?.({})", self.stopped.get()), false) } }
         if *tab.url.borrow() == HOME { self.shell.focus_address("", TYPE) } else if let Some(v) = self.web() { v.focus() }
     }
 
     pub fn close_tab(&self, id: u32) {
         let order = self.order();
         let Some(tab) = self.tab(id) else { return };
-        if !self.private && tab.web() {
-            self.closed.borrow_mut().push((tab.url.borrow().clone(), tab.profile.get()));
-        }
+        self.remember(vec![tab.clone()], false);
         let was_split = self.split.get();
         if was_split == Some(id) { self.split.set(None) }
         self.detach(&tab);
@@ -388,6 +404,70 @@ impl Win {
             self.regroup();
             self.place();
         }
+    }
+
+    /// You close a tab. A page that would lose what you typed is asked first. Closing it twice needs no answer.
+    pub fn leave_tab(&self, id: u32) { self.leave_tab_then(id, |_| {}) }
+    /// `then` runs when it closed without a question.
+    fn leave_tab_then(&self, id: u32, then: impl Fn(&Rc<Win>) + Clone + 'static) {
+        const ASK: &str = "Close this tab?";
+        let Some(tab) = self.tab(id) else { return };
+        let v = tab.view.borrow().clone().filter(|_| tab.web() && !tab.asleep.get());
+        let asked = self.asks.borrow().iter().any(|a| a.tab == Some(id) && a.title == ASK);
+        let Some(v) = v.filter(|_| !asked) else { self.close_tab(id); return then(&self.rc()) };
+        let (me, open) = (self.me.clone(), Rc::new(Cell::new(true)));
+        let answer = move |typed: bool| {
+            let Some(w) = me.upgrade().filter(|w| open.replace(false) && w.tab(id).is_some()) else { return };
+            if !typed { w.close_tab(id); return then(&w) }
+            w.end_picks();
+            w.select(id);
+            w.asks.borrow_mut().insert(0, Ask { title: ASK.into(), sub: "What you typed there may not be saved.".into(), acts: vec![("Close", Box::new(move |w| w.close_tab(id))), ("Keep", Box::new(|_| {}))], tab: Some(id), skip: None });
+            w.show_ask();
+        };
+        let late = answer.clone();
+        v.js(crate::pages::LEAVE_JS, true, move |r| answer(r == Ok(Value::Bool(true))));
+        // A page that hangs doesn't answer, and closes all the same.
+        plat::later(0.6, move || late(false));
+    }
+
+    // ── closed tabs ──
+
+    fn shut<R>(&self, f: impl FnOnce(&mut Vec<Shut>) -> R) -> R { if self.private { f(&mut self.closed.borrow_mut()) } else { app::with(|a| f(&mut a.shut.borrow_mut())) } }
+    /// Keeps websites that are about to close, so they can come back.
+    pub fn remember(&self, tabs: Vec<Rc<Tab>>, window: bool) {
+        let gone: Vec<Gone> = tabs.iter().filter(|t| t.web()).map(|t| Gone {
+            url: t.url.borrow().clone(), title: t.name(), profile: t.profile.get(), pinned: t.pinned.get(), at: self.tabs.borrow().iter().position(|x| x.id == t.id).unwrap_or(usize::MAX),
+            saved: t.saved.take().or_else(|| t.view.borrow().as_ref().and_then(|v| v.keep())),
+        }).collect();
+        if gone.is_empty() { return }
+        self.shut(|l| { l.push(Shut { tabs: gone, window }); if l.len() > SHUT { l.remove(0); } });
+    }
+    /// The newest one, or the one at this place in the list.
+    pub fn reopen_closed(&self, i: Option<usize>) {
+        let Some(s) = self.shut(|l| match i { Some(i) => (i < l.len()).then(|| l.remove(i)), None => l.pop() }) else { return };
+        let w = if s.window && !self.private { app::window(false) } else { self.rc() };
+        let back: Vec<u32> = s.tabs.into_iter().map(|g| w.bring_back(g).id).collect();
+        w.regroup();
+        if let Some(id) = if s.window { back.first() } else { back.last() } { w.select(*id) }
+    }
+    fn bring_back(&self, g: Gone) -> Rc<Tab> {
+        let t = self.restore(&g.url, &g.title, None);
+        if !self.private { t.profile.set(profile::get(g.profile).id) }
+        t.pinned.set(g.pinned);
+        *t.saved.borrow_mut() = g.saved;
+        let mut all = self.tabs.borrow_mut();
+        all.retain(|x| x.id != t.id);
+        let at = g.at.min(all.len());
+        all.insert(at, t.clone());
+        t
+    }
+    /// The newest first, as a menu shows them.
+    fn shut_menu(&self) -> Vec<Item> {
+        let short = |t: &str| { let s: String = t.chars().take(60).collect(); if s.len() < t.len() { format!("{}…", s.trim_end()) } else { s } };
+        self.shut(|l| l.iter().enumerate().rev().take(12).map(|(i, s)| {
+            let name = short(s.tabs.first().map_or("", |g| &g.title));
+            Item::act(&if s.window && s.tabs.len() > 1 { format!("Window with {} tabs: {name}", s.tabs.len()) } else { name }, &format!("back:{i}"))
+        }).collect())
     }
 
     pub fn close_all(&self) {
@@ -439,7 +519,7 @@ impl Win {
     /// What the keyboard does. A pinned tab stays: you go to the tab beside the pinned ones instead.
     pub fn close_current(&self) {
         let id = self.active.get();
-        if !self.current().is_some_and(|t| t.pinned.get()) { return self.close_tab(id) }
+        if !self.current().is_some_and(|t| t.pinned.get()) { return self.leave_tab(id) }
         match self.order().into_iter().filter(|t| !t.pinned.get()).max_by_key(|t| t.used.get()) { Some(t) => self.select(t.id), None => self.shell.close() }
     }
 
@@ -767,7 +847,7 @@ impl Win {
         // Moving away before letting go calls it off.
         let Some(h) = self.hit(x, y).filter(|h| held.as_ref() == Some(h)) else { return };
         match h {
-            Hit::Close(id) => { self.motion.hold.set(Some(self.motion.width.get())); self.close_tab(id) }
+            Hit::Close(id) => { self.motion.hold.set(Some(self.motion.width.get())); self.leave_tab(id) }
             Hit::Tabs => if self.listing.get() { self.end_typing() } else { self.list_tabs("") },
             Hit::Reader => self.read(),
             Hit::Pop => self.pop_video(self.active.get()),
@@ -813,7 +893,11 @@ impl Win {
         let t = self.current();
         all.push(c("New Tab", 1));
         if plat::PROFILES && !self.private { all.push(Item::Sub("New Tab in".into(), self.profile_menu())) }
-        all.extend([c("New Window", 2), c("New Private Window", 3), Item::Line, c("History", 22), c("Bookmarks", 31), c("Downloads", 23), Item::Line,
+        all.extend([c("New Window", 2), c("New Private Window", 3)]);
+        if self.private { all.extend([Item::Line, c("Delete Everything", 80), c("Lock Private Windows", 81)]) }
+        let shut = self.shut_menu();
+        if !shut.is_empty() { all.extend([Item::Line, c("Reopen Closed Tab", 7), Item::Sub("Recently Closed".into(), shut)]) }
+        all.extend([Item::Line, c("History", 22), c("Bookmarks", 31), c("Downloads", 23), Item::Line,
             c("Find on Page", 11)]);
         if net::vpn::offered() && !self.private { all.push(c("VPN", 26)) }
         if let Some(on) = t.as_ref().and_then(|t| t.reader.get()) { all.push(c(if on { "Close Reader" } else { "Open in Reader" }, 24)) }
@@ -875,6 +959,7 @@ impl Win {
                 items.push(Item::Sub("Always Open This Site in".into(), sites));
             }
         }
+        if t.web() && !self.private { items.extend([Item::Line, act("Open in Private Window", "private")]) }
         items.extend([Item::Line, act("Close Tab", "close"), act("Close Other Tabs", "others")]);
         self.shell.menu(&items, None);
     }
@@ -897,13 +982,41 @@ impl Win {
             "into" => if let Ok(p) = more.parse() { self.move_to(id, p) },
             "always" => self.always(id, more.parse().ok()),
             "group" => self.teach(id, more),
-            "close" => self.close_tab(id),
+            "back" => self.reopen_closed(Some(id as usize)),
+            "private" => if let Some(t) = self.tab(id) { let u = t.url.borrow().clone(); app::open_private(&u) },
+            "close" => self.leave_tab(id),
+            // From the menu of a page.
+            "link" => { let p = self.current().map(|t| t.profile.get()); self.new_tab_in(more, false, p); }
+            "linkin" => drop(self.new_tab_in(more, false, Some(id))),
+            "linkprivate" => app::open_private(more),
+            "seek" => { let p = self.current().map(|t| t.profile.get()); self.new_tab_in(&crate::store::search(more, &self.engine()), true, p); }
             "others" => {
                 self.select(id);
-                for t in self.order().iter().filter(|t| t.id != id && !t.pinned.get()) { self.close_tab(t.id) }
+                for t in self.order().iter().filter(|t| t.id != id && !t.pinned.get()) { self.leave_tab(t.id) }
             }
             _ => {}
         }
+    }
+
+    /// What Aphelion adds to the menu of a page: `link` is under the mouse, and `text` is selected.
+    pub fn page_menu(&self, link: &str, text: &str) -> Vec<Item> {
+        let mut m = vec![];
+        if link.starts_with("http://") || link.starts_with("https://") {
+            m.push(Item::act("Open Link in New Tab", &format!("link:0:{link}")));
+            if !self.private {
+                m.push(Item::act("Open Link in Private Window", &format!("linkprivate:0:{link}")));
+                let here = self.current().map_or(0, |t| t.profile.get());
+                let all: Vec<Item> = profile::all().iter().filter(|p| p.id != here).map(|p| Item::act(&p.name, &format!("linkin:{}:{link}", p.id))).collect();
+                if !all.is_empty() { m.push(Item::Sub("Open Link in Profile".into(), all)) }
+            }
+        }
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        // The engine selects the words of a link by itself, and nobody means to search for those.
+        if m.is_empty() && !text.is_empty() {
+            let short: String = if text.chars().count() > 28 { text.chars().take(26).collect::<String>().trim_end().to_string() + "…" } else { text.clone() };
+            m.push(Item::act(&format!("Search {} for “{short}”", self.engine()), &format!("seek:0:{text}")));
+        }
+        m
     }
 
     pub fn page(&self, name: &str) {
@@ -1002,7 +1115,7 @@ impl Win {
     pub fn via_tor(&self, t: &Tab) -> bool { self.tor.get() || (t.profile.get() != 0 || !self.private) && profile::get(t.profile.get()).route == Route::Tor }
     /// Google turns most Tor visitors away, so there the search is DuckDuckGo.
     pub fn engine(&self) -> String {
-        if self.tor.get() || self.current().is_some_and(|t| self.via_tor(&t)) { "DuckDuckGo".into() } else { app::pref("engine") }
+        if self.tor.get() || self.current().is_some_and(|t| self.via_tor(&t)) { "DuckDuckGo".into() } else { app::with(|a| crate::store::engine(&a.store.borrow(), self.private)) }
     }
     /// The rows on screen: all of them, or the part a long list of tabs is scrolled to.
     fn shown(&self) -> std::ops::Range<usize> {
@@ -1159,7 +1272,7 @@ impl Win {
                 let m = t.media.borrow().clone().unwrap_or_default();
                 let art = t.art.borrow().as_ref().and_then(|a| plat::Icon::new(&a.1));
                 let (title, artist) = (if m.title.is_empty() { t.name() } else { m.title }, if m.artist.is_empty() { t.host() } else { m.artist });
-                ui::player(p, &ui::Song { title: &title, artist: &artist, art: art.as_ref(), playing: t.loud(), muted: t.muted.get(), next: m.next, prev: m.prev, video: t.video.get() }, over)
+                ui::player(p, &ui::Song { title: &title, artist: &artist, art: art.as_ref(), playing: t.loud(), muted: t.muted.get(), next: m.next, prev: m.prev, video: t.video.get(), bars: self.sound.get().map(|s| s.bars) }, over)
             }).unwrap_or_default(),
             Float::Site => self.about(|s| ui::site(p, s, app::accent(), over)).unwrap_or_default(),
             Float::Vpn => {
@@ -1190,11 +1303,14 @@ impl Win {
                 let at = self.shown().start + i;
                 let to = self.picks.borrow().get(at).map(|p| p.to.clone());
                 let (find, first) = (self.shell.address(), self.first.get());
-                if let Some(To::Tab(id)) = to { self.close_tab(id) }
-                if self.tabs.borrow().is_empty() { return }
-                self.list_tabs(&find);
-                self.first.set(first);
-                self.show(Float::Drop);
+                if let Some(To::Tab(id)) = to {
+                    // The list stays open, without the one that is gone.
+                    self.leave_tab_then(id, move |w| if !w.tabs.borrow().is_empty() {
+                        w.list_tabs(&find);
+                        w.first.set(first);
+                        w.show(Float::Drop);
+                    })
+                }
             }
             (Float::Drop, _) => if let Some(i) = ui::drop_row(y, self.shown().len(), self.listing.get()) { self.picked.set(Some(self.shown().start + i)); self.submit() },
             (Float::Find, Some((_, _, what))) => match what { "back" => self.find(true), "next" => self.find(false), _ => { self.find_bar(false); self.end_typing() } },
@@ -1206,6 +1322,15 @@ impl Win {
                 "shield" => { app::toggle_shield(self); self.turn() }
                 "settings" => { self.show_site(false); self.page("settings#privacy") }
                 "undo" => self.unfix(),
+                "erase" => match self.erased.get() {
+                    0 => { self.erased.set(1); self.show(Float::Site) }
+                    1 => {
+                        self.erased.set(2);
+                        self.show(Float::Site);
+                        if let (Some(v), Some(t)) = (self.web(), self.current()) { let me = v.clone(); v.forget_site(net::site(&t.host()), move || me.reload()) }
+                    }
+                    _ => {}
+                },
                 _ => self.fix(),
             },
             (Float::Vpn, Some((_, i, what))) => {
@@ -1245,6 +1370,7 @@ impl Win {
         let on = on && self.current().is_some_and(|t| t.web());
         if self.site.replace(on) == on { return }
         self.whole.set(false);
+        self.erased.set(0);
         self.down.set(0.0);
         if on { self.close_panels(Some(Float::Site)); self.shell.take_keys(); self.knob.set(self.shielded()) }
         self.show(Float::Site);
@@ -1271,7 +1397,7 @@ impl Win {
         let fix = app::fix(&host);
         Some(f(&ui::Site {
             host: &host, line: &line, stopped: report.stopped(), parties: &all[from..from + most], all: all.len(), open: self.whole.get(),
-            shield: app::pref_on("shield").then(|| self.knob.get()), fix, further: fix < net::FIX_MAX && !self.private,
+            shield: app::pref_on("shield").then(|| self.knob.get()), fix, further: fix < net::FIX_MAX && !self.private, erased: self.erased.get(),
         }))
     }
     /// Opens by itself when something happens, and leaves again unless you are looking at it.
@@ -1394,6 +1520,7 @@ impl Win {
     pub fn seen(&self, v: &View, url: &str, stopped: bool) {
         let Some(t) = self.tab_of(v) else { return };
         t.report.borrow_mut().note(&host_of(url), stopped);
+        if stopped { self.stopped.set(self.stopped.get() + 1) }
         // The open panel follows along, a few times a second at most.
         if self.site.get() && t.id == self.active.get() && !self.soon.replace(true) {
             let me = self.me.clone();
@@ -1405,7 +1532,6 @@ impl Win {
         let mine: Vec<u32> = self.tabs.borrow().iter().filter(|t| t.profile.get() == id).map(|t| t.id).collect();
         if mine.len() == self.tabs.borrow().len() { self.new_tab(HOME, true); }
         for t in mine { self.close_tab(t) }
-        self.closed.borrow_mut().retain(|c| c.1 != id);
     }
     /// Its pages load again, with the profile as it is now.
     pub fn profile_changed(&self, id: u32) {
@@ -1438,7 +1564,7 @@ impl Win {
             plat::later(1.5, move || if let Some(w) = me.upgrade() { w.look_for_article(&v, id) });
         }
         if host != t.host() {
-            let z = app::with(|a| a.store.borrow().get(&format!("zoom:{host}"))).and_then(|z| z.parse().ok()).unwrap_or(1.0);
+            let z = if self.private { self.zooms.borrow().get(&host).copied() } else { app::with(|a| a.store.borrow().get(&format!("zoom:{host}"))).and_then(|z| z.parse().ok()) }.unwrap_or(1.0);
             if (v.zoom() - z).abs() > 0.01 { v.set_zoom(z) }
         }
         *t.url.borrow_mut() = url;
@@ -1583,7 +1709,8 @@ impl Win {
     }
     /// Asks once per site; the answer is remembered. `done` is always called.
     pub fn permission(&self, tab: Option<u32>, host: &str, kind: &'static str, done: Box<dyn FnOnce(bool)>) {
-        if host.is_empty() || (kind == "notifications" && !app::pref_on("notify")) { return done(false) }
+        // A notification stays in the system's own list, so a private window never sends one.
+        if host.is_empty() || (kind == "notifications" && (self.private || !app::pref_on("notify"))) { return done(false) }
         if let Some(y) = self.may(host, kind) { return done(y) }
         let done = Rc::new(Cell::new(Some(done)));
         let act = |yes: bool| -> Act {
@@ -1599,7 +1726,7 @@ impl Win {
         let (allow, block, skip) = (act(true), act(false), done.clone());
         self.ask(Ask {
             title: match kind { "notifications" => format!("Allow notifications from {host}?"), "local" => format!("Allow {host} to reach devices on your network?"), _ => format!("Allow {host} to use your {kind}?") },
-            sub: "You can change this later in Settings.".into(), acts: vec![("Allow", allow), ("Don’t allow", block)], tab, skip: Some(Box::new(move || if let Some(d) = skip.take() { d(false) })),
+            sub: if self.private { "Aphelion forgets your answer when you close this window." } else { "You can change this later in Settings." }.into(), acts: vec![("Allow", allow), ("Don’t allow", block)], tab, skip: Some(Box::new(move || if let Some(d) = skip.take() { d(false) })),
         });
     }
 
@@ -1681,7 +1808,8 @@ impl Win {
             let Some((w, t)) = me.upgrade().and_then(|w| w.tab(id).map(|t| (w, t))).filter(|_| r == Ok(Value::Bool(false))) else { return };
             let Some((origin, user, pass)) = t.login.take() else { return };
             let old = plat::secret(&origin, &user);
-            if old.as_deref() == Some(&pass) { return }
+            // Already saved. It may be missing from the list, after starting over with an empty one.
+            if old.as_deref() == Some(&pass) { app::with(|a| a.store.borrow().add_account(&origin, &user).ok()); w.shell.redraw(); return }
             let o = origin.clone();
             w.ask(Ask {
                 title: format!("{} for {}?", if old.is_some() { "Update password" } else { "Save password" }, host_of(&origin)),
@@ -1735,11 +1863,13 @@ impl Win {
             let homes: Vec<View> = w.tabs.borrow().iter().filter(|t| *t.url.borrow() == HOME).filter_map(|t| t.view.borrow().clone()).collect();
             for v in homes { v.run(&js, false) }
         }
+        crate::listen::look();
     }
     pub fn show_player(&self, on: bool) {
         if self.player.replace(on) == on { return }
         if on { self.close_panels(Some(Float::Player)); self.shell.take_keys() }
         self.show(Float::Player);
+        crate::listen::look();
     }
 
     // ── private windows ──
@@ -1749,16 +1879,46 @@ impl Win {
     pub fn set_tor(&self, on: bool) {
         if !self.private || self.tor.get() == on { return }
         if self.tabs.borrow().len() > 1 && !self.shell.ask(if on { "Turn on Tor?" } else { "Turn off Tor?" }, "This closes all tabs in this window and starts over.", if on { "Turn On" } else { "Turn Off" }) { return }
-        if let Err(e) = self.shell.fresh_data(on) {
-            return self.shell.tell("Couldn’t turn on Tor", &e);
-        }
+        self.empty(on, "Couldn’t turn on Tor");
+    }
+    /// Deletes everything from this private window and keeps it open. With Tor it also gets another route.
+    pub fn start_over(&self) { if self.private { self.empty(self.tor.get(), "Couldn’t start over") } }
+    fn empty(&self, tor: bool, failed: &str) {
+        if let Err(e) = self.shell.fresh_data(tor) { return self.shell.tell(failed, &e) }
         let old: Vec<u32> = self.tabs.borrow().iter().map(|t| t.id).collect();
-        self.tor.set(on);
+        self.close_panels(None);
+        self.tor.set(tor);
+        self.stopped.set(0);
         self.new_tab(HOME, true);
         for id in old { self.close_tab(id) }
+        self.closed.borrow_mut().clear();
+        self.perms.borrow_mut().clear();
+        self.zooms.borrow_mut().clear();
+        app::private_gone(self);
+        // You are still in it, so what you copy from here on counts again.
+        app::came(self);
     }
-    pub fn lock(&self) {
-        if self.private && app::pref_on("lock") && !self.locked.replace(true) { self.shell.cover(true) }
+    /// For a new private window, before it has a page. False when Tor can't be used yet.
+    pub fn begin_with_tor(&self) -> bool {
+        let ok = self.shell.fresh_data(true);
+        self.tor.set(ok.is_ok());
+        ok.is_ok()
+    }
+    /// You left. Only when that is wanted, in Settings.
+    pub fn lock(&self) { if app::pref_on("lock") { self.lock_now(); } }
+    /// True when it is locked. A window that couldn't be opened again never is.
+    pub fn lock_now(&self) -> bool {
+        if !self.private || !plat::can_unlock() { return false }
+        if self.locked.get() { return true }
+        self.close_panels(None);
+        self.find_bar(false);
+        self.end_picks();
+        self.shell.stop_typing();
+        // A video in its own small window would stay in sight.
+        for t in self.tabs.borrow().iter().filter(|t| t.video.get()) { if let Some(v) = &*t.view.borrow() { v.pop_out(Some(false)) } }
+        self.locked.set(true);
+        self.shell.cover(true);
+        true
     }
     pub fn unlock(&self) {
         if self.locked.replace(false) { self.shell.cover(false) }

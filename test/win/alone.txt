@@ -1,0 +1,26 @@
+size 1280 800
+wait 3
+pref private_hide 0
+pref lock_idle 0
+cmd 3
+wait 3
+shot alone-start.png
+go http://127.0.0.1:8931/fp
+wait 3
+js document.title
+new http://127.0.0.1:8931/dev
+wait 2
+cmd 5
+wait 1
+cmd 7
+wait 2
+dump
+go http://neverssl.com
+wait 6
+dump
+shot alone-plain.png
+cmd 80
+wait 2
+dump
+wait 1.5
+quit

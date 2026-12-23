@@ -762,8 +762,17 @@ pub fn finder(p: &dyn Paint, count: Option<(usize, usize)>, over: At) -> Vec<Spo
     }).collect()
 }
 
-pub struct Song<'a> { pub title: &'a str, pub artist: &'a str, pub art: Option<&'a crate::plat::Icon>, pub playing: bool, pub muted: bool, pub next: bool, pub prev: bool, pub video: bool }
+pub struct Song<'a> { pub title: &'a str, pub artist: &'a str, pub art: Option<&'a crate::plat::Icon>, pub playing: bool, pub muted: bool, pub next: bool, pub prev: bool, pub video: bool, pub bars: Option<[f32; 6]> }
 pub const PLAYER: (f64, f64) = (328.0, 138.0);
+/// Six bars that stand as high as the music is loud, from the lowest sounds to the highest.
+fn wave(p: &dyn Paint, at: R, bars: &[f32; 6]) {
+    let (wide, step) = (3.0, (at.w - 3.0) / 5.0);
+    // The low ones in the middle, where a wave is highest.
+    for (i, n) in [4, 2, 0, 1, 3, 5].into_iter().enumerate() {
+        let h = (bars[n] as f64 * at.h).max(wide);
+        p.fill(r(at.x + i as f64 * step, at.y + (at.h - h) / 2.0, wide, h), wide / 2.0, INK);
+    }
+}
 /// The names match what the page script and the home screen use.
 pub fn player(p: &dyn Paint, s: &Song, over: At) -> Vec<Spot> {
     let (w, h) = PLAYER;
@@ -773,8 +782,10 @@ pub fn player(p: &dyn Paint, s: &Song, over: At) -> Vec<Spot> {
         Some(i) => p.picture(i, art, 4.0),
         None => { p.fill(art, 4.0, white(0.06)); p.sign("note", art, 24.0, GREY) }
     }
-    p.text(s.title, r(86.0, 20.0, w - 104.0, 24.0), 13.5, Medium, INK, Left);
-    p.text(s.artist, r(86.0, 43.0, w - 104.0, 20.0), 13.0, Regular, GREY, Left);
+    let room = w - 104.0 - if s.bars.is_some() { 44.0 } else { 0.0 };
+    p.text(s.title, r(86.0, 20.0, room, 24.0), 13.5, Medium, INK, Left);
+    p.text(s.artist, r(86.0, 43.0, room, 20.0), 13.0, Regular, GREY, Left);
+    if let Some(b) = s.bars { wave(p, r(w - 46.0, 31.0, 28.0, 26.0), &b) }
     let mut hits = vec![(r(0.0, 0.0, w, 80.0), 0, "show")];
     let y = 84.0;
     let main = r(w / 2.0 - 21.0, y, 42.0, 42.0);
@@ -808,13 +819,15 @@ pub struct Site<'a> {
     pub shield: Option<f64>,
     /// How far "Fix this page" went, and whether it can go further.
     pub fix: u8,
+    /// Deleting what the site saved: 0 not asked for, 1 asked whether you are sure, 2 done.
+    pub erased: u8,
     pub further: bool,
 }
 pub const SITE: f64 = 344.0;
 /// This many companies show before you ask for the rest.
 pub const FEW: usize = 5;
 pub const PARTY: f64 = 26.0;
-pub fn site_height(s: &Site) -> f64 { 96.0 + s.parties.len().max(1) as f64 * PARTY + if s.all > FEW { PARTY } else { 0.0 } + 14.0 + 38.0 + 38.0 + 10.0 }
+pub fn site_height(s: &Site) -> f64 { 38.0 + 96.0 + s.parties.len().max(1) as f64 * PARTY + if s.all > FEW { PARTY } else { 0.0 } + 14.0 + 38.0 + 38.0 + 10.0 }
 fn small_pill(p: &dyn Paint, name: &str, right: f64, y: f64, over: At) -> R {
     let w = p.width(name, 13.0, Medium) + 28.0;
     let b = r(right - w, y + 5.0, w, 28.0);
@@ -876,6 +889,9 @@ pub fn site(p: &dyn Paint, s: &Site, accent: Rgb, over: At) -> Vec<Spot> {
         right = b.x - 8.0;
     }
     if s.fix > 0 { hits.push((small_pill(p, "Undo", right, y, over), 0, "undo")) }
+    y += 38.0;
+    p.text(if s.erased == 1 { "This signs you out here" } else { "Data saved by this site" }, r(X, y, wide, 38.0), 13.0, Regular, INK, Left);
+    if s.erased < 2 { hits.push((small_pill(p, if s.erased == 1 { "Delete it" } else { "Delete" }, w - X, y, over), 0, "erase")) } else { let sw = p.width("Deleted", 13.0, Regular); p.text("Deleted", r(w - X - sw, y, sw + 2.0, 38.0), 13.0, Regular, GREY, Left) }
     hits
 }
 
@@ -1065,6 +1081,7 @@ pub fn locked(p: &dyn Paint, w: f64, h: f64, how: &str) {
     let y = BAR + (h - BAR) * 0.45 - size;
     p.text("Locked", r(24.0, y, w - 48.0, size * 1.3), size, Semibold, INK, Center);
     p.text(how, r(24.0, y + size * 1.3 + 8.0, w - 48.0, 24.0), 15.0, Regular, GREY, Center);
+    p.text("Press Esc three times to delete everything and close.", r(24.0, y + size * 1.3 + 48.0, w - 48.0, 20.0), 13.0, Regular, GREY, Center);
 }
 
 #[cfg(test)]

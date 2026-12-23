@@ -27,6 +27,9 @@ pub fn here() -> bool { family().is_some() }
 /// The package's own folder. Everywhere else in AppData, Windows would quietly give the package a private copy.
 pub fn folder(local: &Path) -> Option<PathBuf> { family().map(|f| local.join("Packages").join(f).join("LocalState")) }
 
+/// The short name that starts the package, as the manifest gives it.
+pub fn door() -> Option<PathBuf> { std::env::var_os("LOCALAPPDATA").map(|l| Path::new(&l).join(r"Microsoft\WindowsApps\aphelion.exe")) }
+
 pub fn is_default() -> bool {
     let mut text = [0u16; 256];
     let mut n = text.len() as u32;

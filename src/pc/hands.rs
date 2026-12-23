@@ -74,6 +74,11 @@ pub fn mouse(w: &Rc<Win>, at: &[(f64, f64)]) {
     }
     later(0.08 + 0.03 * at.len() as f64, || button(MOUSEEVENTF_LEFTUP));
 }
+pub fn right(w: &Rc<Win>, x: f64, y: f64) {
+    place(w, (x, y));
+    later(0.05, || button(MOUSEEVENTF_RIGHTDOWN));
+    later(0.10, || button(MOUSEEVENTF_RIGHTUP));
+}
 pub fn tap(w: &Rc<Win>, x: f64, y: f64) { mouse(w, &[(x, y)]) }
 fn stroke(k: VIRTUAL_KEY, up: bool) -> INPUT { INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: k, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } } } }
 fn send(k: &[VIRTUAL_KEY]) { let all: Vec<INPUT> = k.iter().map(|k| stroke(*k, false)).chain(k.iter().rev().map(|k| stroke(*k, true))).collect(); unsafe { SendInput(&all, size_of::<INPUT>() as i32); } }
@@ -89,3 +94,10 @@ pub fn press(keys: &str) {
         k => VIRTUAL_KEY(k.to_ascii_uppercase().as_bytes()[0] as u16),
     }).collect::<Vec<_>>());
 }
+pub fn menus() { println!("menus: only on the Mac") }
+pub fn menu(_title: &str) { println!("menu: only on the Mac") }
+pub fn panel(_press: &str) { println!("panel: only on the Mac") }
+/// What Windows says when someone locks the computer. Only told to Aphelion.
+pub fn dark() { unsafe { let _ = PostMessageW(Some(super::hub()), WM_WTSSESSION_CHANGE, WPARAM(WTS_SESSION_LOCK as usize), LPARAM(0)); } }
+/// Windows are really in front in these tests.
+pub fn front(_w: &Win, _on: bool) {}

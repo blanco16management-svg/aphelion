@@ -10,7 +10,7 @@ use crate::win::Win;
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, ProtocolObject, Sel};
-use objc2::{AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2::{AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::*;
 use objc2_foundation::*;
 use objc2_quartz_core::CATransaction;
@@ -46,11 +46,24 @@ struct Info {
     agent: Cell<bool>,
     /// Asked for your own network since the page was opened.
     asked: Cell<bool>,
+    /// How many alerts this page has put up, and whether you had enough of them.
+    says: Cell<(u32, bool)>,
+    /// The address without a secure connection that WebKit tries to open with one.
+    plain: std::cell::RefCell<Option<String>>,
+}
+/// WebKit's own protection against being recognized. Its source tells what the numbers do, whatever they are called there:
+/// 64 blurs drawings, sound and screen sizes, 256 takes tracking codes out of links.
+const PRINTS: usize = 64 | 256;
+impl Info {
+    /// WebKit may ask a second time, for the secure address it made itself.
+    fn asked_same(&self, url: &str) -> bool { self.plain.borrow().as_deref().and_then(net::secure).is_some_and(|s| s == url) }
 }
 #[derive(Clone)]
 pub struct View { pub web: Retained<WKWebView>, info: Rc<Info> }
 
 impl View {
+    /// There is no secure connection, so without one after all. Only in normal windows: private ones ask first.
+    fn go_plain(&self) { if let Some(url) = self.info.plain.take() { app::let_plain(&url, false); self.load(&url) } }
     /// `popup`: the settings WebKit hands over when a page opens a window; they keep the two connected.
     pub fn make(shell: &Shell, tor: bool, profile: &Profile, popup: Option<&WKWebViewConfiguration>) -> View {
         let mtm = shell.window.mtm();
@@ -146,6 +159,8 @@ impl View {
     fn calm(&self, url: &str, f: impl FnOnce() + 'static) { if url.starts_with("aphelion:") { f() } else { ways::when_calm(self.tor(), f) } }
     pub fn restore(&self, saved: Saved, url: &str) { let web = self.web.clone(); self.calm(url, move || unsafe { web.setInteractionState(Some(&saved.0)) }) }
     pub fn rest(&self) -> Option<Saved> { unsafe { self.web.interactionState() }.map(Saved) }
+    /// The same, for a page that goes on until it is closed.
+    pub fn keep(&self) -> Option<Saved> { self.rest() }
     pub fn reload(&self) { unsafe { self.web.reload() }; }
     pub fn stop(&self) { unsafe { self.web.stopLoading() } }
     pub fn back(&self) { unsafe { self.web.goBack() }; }
@@ -156,9 +171,11 @@ impl View {
     pub fn zoom(&self) -> f64 { unsafe { self.web.pageZoom() } }
     pub fn set_zoom(&self, z: f64) { unsafe { self.web.setPageZoom(z) } }
     pub fn focus(&self) { if let Some(w) = self.web.window() { w.makeFirstResponder(Some(&self.web)); } }
+    /// The process that plays what is heard from here.
+    pub fn sound_from(&self) -> i32 { if self.web.respondsToSelector(sel!(_gpuProcessIdentifier)) { unsafe { msg_send![&self.web, _gpuProcessIdentifier] } } else { 0 } }
     pub fn recording(&self) -> bool { unsafe { self.web.cameraCaptureState() != WKMediaCaptureState::None || self.web.microphoneCaptureState() != WKMediaCaptureState::None } }
     pub fn set_muted(&self, on: bool) {
-        let on = on || cfg!(feature = "drive");
+        let on = on || crate::silent();
         if self.web.respondsToSelector(sel!(_setPageMuted:)) { let _: () = unsafe { msg_send![&self.web, _setPageMuted: on as usize] }; }
     }
     pub fn phone(&self, on: bool) {
@@ -176,6 +193,22 @@ impl View {
         }
     }
 
+    /// Everything `site` and what belongs to it saved with this profile.
+    pub fn forget_site(&self, site: &str, done: impl FnOnce() + 'static) {
+        let (mtm, site, done) = (self.web.mtm(), site.to_string(), Cell::new(Some(done)));
+        unsafe {
+            let (data, kinds) = (self.web.configuration().websiteDataStore(), WKWebsiteDataStore::allWebsiteDataTypes(mtm));
+            let (d, k) = (data.clone(), kinds.clone());
+            let found = RcBlock::new(move |all: NonNull<NSArray<WKWebsiteDataRecord>>| {
+                let its: Vec<_> = all.as_ref().iter().filter(|r| crate::net::site(&r.displayName().to_string()) == site).collect();
+                #[cfg(feature = "drive")]
+                println!("erased {:?} of {}", its.iter().map(|r| r.displayName().to_string()).collect::<Vec<_>>(), all.as_ref().count());
+                let f = Cell::new(done.take());
+                d.removeDataOfTypes_forDataRecords_completionHandler(&k, &NSArray::from_retained_slice(&its), &RcBlock::new(move || if let Some(f) = f.take() { f() }));
+            });
+            data.fetchDataRecordsOfTypes_completionHandler(&kinds, &found);
+        }
+    }
     pub fn run(&self, js: &str, own: bool) { self.js(js, own, |_| {}) }
     /// Runs a script and gives its value, or what went wrong.
     pub fn js(&self, js: &str, own: bool, done: impl FnOnce(Result<Value, String>) + 'static) {
@@ -311,6 +344,74 @@ define_class!(
         fn found_none(&self, v: &WKWebView, _t: &NSString) { if let Some(w) = self.win() { w.on_found(&self.view(v), Some(0), 0) } }
         #[unsafe(method(_webView:contentRuleListWithIdentifier:performedAction:forURL:))]
         fn acted_(&self, v: &WKWebView, list: &NSString, a: &AnyObject, url: &NSURL) { self.acted(v, &list.to_string(), a, url) }
+        /// The same for where you are. A private window doesn't give that away, and doesn't bother you with it.
+        #[unsafe(method(_webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:))]
+        unsafe fn place_(&self, v: &WKWebView, o: &WKSecurityOrigin, _f: &WKFrameInfo, done: &DynBlock<dyn Fn(WKPermissionDecision)>) {
+            let done = done.copy();
+            let Some(w) = self.win().filter(|w| !w.private) else { return done.call((WKPermissionDecision::Deny,)) };
+            let tab = w.tab_of(&self.view(v)).map(|t| t.id);
+            w.permission(tab, unsafe { o.host() }.to_string().trim_start_matches("www."), "location", Box::new(move |yes| done.call((if yes { WKPermissionDecision::Grant } else { WKPermissionDecision::Deny },))));
+        }
+        /// The menu of a page. WebKit's own search would open in the default browser, also from a private window.
+        #[unsafe(method(_webView:getContextMenuFromProposedMenu:forElement:userInfo:completionHandler:))]
+        unsafe fn menu_(&self, v: &WKWebView, menu: &NSMenu, at: &AnyObject, _i: Option<&AnyObject>, done: &DynBlock<dyn Fn(*mut NSMenu)>) {
+            let (me, menu, done) = (self.view(v), menu.retain(), done.copy());
+            let Some(w) = self.win() else { return done.call((std::ptr::null_mut(),)) };
+            let hit: Option<Retained<AnyObject>> = unsafe { msg_send![at, hitTestResult] };
+            let link: Option<Retained<NSURL>> = hit.and_then(|h| unsafe { msg_send![&h, absoluteLinkURL] });
+            let link = link.and_then(|u| u.absoluteString()).map(|u| u.to_string()).unwrap_or_default();
+            // What is typed into a password field stays out of it.
+            let js = "(()=>{const a=document.activeElement;let s=String(getSelection());if(!s&&a&&a.type!=='password'&&a.selectionStart!=null)s=a.value.slice(a.selectionStart,a.selectionEnd);return s.slice(0,400)})()";
+            me.js(js, true, move |r| {
+                let text = r.ok().and_then(|r| r.as_str().map(String::from)).unwrap_or_default();
+                let own = w.web().is_some_and(|v| v.url().starts_with("aphelion:"));
+                for i in menu.itemArray().iter() {
+                    let id = i.identifier().map(|i| i.to_string()).unwrap_or_default();
+                    match id.strip_prefix("WKMenuItemIdentifier").unwrap_or(&id) {
+                        "SearchWeb" | "OpenLinkInNewWindow" | "OpenFrameInNewWindow" => menu.removeItem(&i),
+                        "OpenImageInNewWindow" => i.setTitle(ns_string!("Open Image in New Tab")),
+                        "OpenMediaInNewWindow" => i.setTitle(ns_string!("Open Video in New Tab")),
+                        "DownloadImage" => i.setTitle(ns_string!("Save Image to Downloads")),
+                        "Reload" if own => menu.removeItem(&i),
+                        _ => {}
+                    }
+                }
+                let ours = super::shell::build(&w.page_menu(&link, &text), &w.shell.bar);
+                let all = ours.itemArray();
+                if all.count() > 0 && menu.numberOfItems() > 0 { menu.insertItem_atIndex(&NSMenuItem::separatorItem(menu.mtm()), 0) }
+                for i in all.to_vec().into_iter().rev() { ours.removeItem(&i); menu.insertItem_atIndex(&i, 0) }
+                // No two lines in a row where something was taken out, and none at the ends.
+                let mut line = true;
+                for i in menu.itemArray().iter() { if i.isSeparatorItem() && line { menu.removeItem(&i) } else { line = i.isSeparatorItem() } }
+                if let Some(i) = menu.itemArray().iter().last().filter(|i| i.isSeparatorItem()) { menu.removeItem(&i) }
+                #[cfg(feature = "drive")]
+                {
+                    println!("menu {:?}", menu.itemArray().iter().map(|i| if i.isSeparatorItem() { "-".into() } else { i.title().to_string() }).collect::<Vec<_>>());
+                    return done.call((std::ptr::null_mut(),));
+                }
+                #[cfg(not(feature = "drive"))]
+                done.call((Retained::as_ptr(&menu).cast_mut(),));
+            });
+        }
+        /// Leaving a page where you typed something.
+        #[unsafe(method(_webView:runBeforeUnloadConfirmPanelWithMessage:initiatedByFrame:completionHandler:))]
+        unsafe fn leaving(&self, v: &WKWebView, _m: &NSString, _f: &WKFrameInfo, done: &DynBlock<dyn Fn(Bool)>) {
+            if self.view(v).info.says.get().1 { return done.call((Bool::YES,)) }
+            let p = alert(self.mtm(), "Leave this page?", "What you typed here may not be saved.");
+            p.addButtonWithTitle(ns_string!("Leave"));
+            p.addButtonWithTitle(ns_string!("Stay"));
+            let leave = p.runModal() == NSAlertFirstButtonReturn;
+            done.call((Bool::new(leave),));
+            if leave { return }
+            // You stay, so the address field shows where you are, not where you were going.
+            let (me, w) = (self.view(v), self.win());
+            super::later(0.1, move || if let Some(w) = w {
+                me.stop();
+                w.on_loading(&me, false, 1.0);
+                let at: Option<Retained<NSURL>> = if me.web.respondsToSelector(sel!(_committedURL)) { unsafe { msg_send![&me.web, _committedURL] } } else { unsafe { me.web.URL() } };
+                if let Some(u) = at.and_then(|u| u.absoluteString()) { w.on_url(&me, u.to_string()) }
+            });
+        }
         /// Camera and microphone: Aphelion asks once per site and remembers.
         #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
         unsafe fn capture(&self, v: &WKWebView, o: &WKSecurityOrigin, _f: &WKFrameInfo, kind: WKMediaCaptureType, done: &DynBlock<dyn Fn(WKPermissionDecision)>) {
@@ -342,6 +443,8 @@ define_class!(
         unsafe fn commit(&self, v: &WKWebView, _n: Option<&WKNavigation>) {
             let me = self.view(v);
             me.info.asked.set(false);
+            me.info.says.set((0, false));
+            me.info.plain.take();
             // What the page before asked for doesn't belong to this one.
             super::forget_seen(v);
             if let Some(w) = self.win() { w.on_commit(&me) }
@@ -365,6 +468,13 @@ define_class!(
             };
             let me = self.view(v);
             let host = crate::store::host_of(&url);
+            let ends = matches!(e.code(), -1009 | -1003 | -1006);
+            if !ends && !me.info.private && me.info.plain.borrow().is_some() { return me.go_plain() }
+            if let Some(url) = me.info.plain.take().filter(|_| !ends) {
+                if let Some(t) = self.win().and_then(|w| w.tab_of(&me)) { t.failed.set(true); *t.plain.borrow_mut() = host }
+                unsafe { v.loadHTMLString_baseURL(&s(&pages::plain(&url)), NSURL::URLWithString(&s(&url)).as_deref()); }
+                return;
+            }
             let real = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
             let known = match me.info.route { Route::Lookups => lookup::why(&real), _ => None };
             if known == Some(lookup::Why::Local) { self.ask_local(v, &host) }
@@ -385,22 +495,23 @@ define_class!(
             if let Some(w) = self.win() { if let Some(t) = w.tab_of(&self.view(v)) { w.close_tab(t.id); } }
         }
         #[unsafe(method(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:))]
-        unsafe fn alert(&self, _v: &WKWebView, m: &NSString, f: &WKFrameInfo, done: &DynBlock<dyn Fn()>) {
-            self.panel(f, m, false).runModal();
+        unsafe fn alert(&self, v: &WKWebView, m: &NSString, f: &WKFrameInfo, done: &DynBlock<dyn Fn()>) {
+            if let Some(p) = self.panel(v, f, m, false) { self.put(v, &p); }
             done.call(());
         }
         #[unsafe(method(webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:))]
-        unsafe fn confirm(&self, _v: &WKWebView, m: &NSString, f: &WKFrameInfo, done: &DynBlock<dyn Fn(Bool)>) {
-            done.call((Bool::new(self.panel(f, m, true).runModal() == NSAlertFirstButtonReturn),));
+        unsafe fn confirm(&self, v: &WKWebView, m: &NSString, f: &WKFrameInfo, done: &DynBlock<dyn Fn(Bool)>) {
+            done.call((Bool::new(self.panel(v, f, m, true).is_some_and(|p| self.put(v, &p))),));
         }
         #[unsafe(method(webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:))]
-        unsafe fn prompt(&self, _v: &WKWebView, m: &NSString, d: Option<&NSString>, f: &WKFrameInfo, done: &DynBlock<dyn Fn(*mut NSString)>) {
-            let p = self.panel(f, m, true);
+        unsafe fn prompt(&self, v: &WKWebView, m: &NSString, d: Option<&NSString>, f: &WKFrameInfo, done: &DynBlock<dyn Fn(*mut NSString)>) {
+            let Some(p) = self.panel(v, f, m, true) else { return done.call((std::ptr::null_mut(),)) };
             let t = NSTextField::new(self.mtm());
             t.setFrame(super::draw::rect(0.0, 0.0, 260.0, 24.0));
             t.setStringValue(d.unwrap_or(ns_string!("")));
             p.setAccessoryView(Some(&t));
-            if p.runModal() == NSAlertFirstButtonReturn {
+            p.window().setInitialFirstResponder(Some(&t));
+            if self.put(v, &p) {
                 let v = t.stringValue();
                 done.call((Retained::as_ptr(&v).cast_mut(),));
             } else {
@@ -476,8 +587,10 @@ define_class!(
         fn resized(&self, _n: &NSNotification) { if let Some(w) = self.win() { w.shell.layout(); w.place(); } }
         #[unsafe(method(windowDidExitFullScreen:))]
         fn small(&self, _n: &NSNotification) { if let Some(w) = self.win() { w.shell.layout(); } }
+        #[unsafe(method(windowDidBecomeKey:))]
+        fn came(&self, _n: &NSNotification) { if let Some(w) = self.win() { app::came(&w); } }
         #[unsafe(method(windowDidResignKey:))]
-        fn away(&self, _n: &NSNotification) { if let Some(w) = self.win() { w.end_picks(); w.close_panels(None); } }
+        fn away(&self, _n: &NSNotification) { if let Some(w) = self.win() { app::left(&w); w.end_picks(); w.close_panels(None); } }
         #[unsafe(method(windowWillClose:))]
         fn closing(&self, _n: &NSNotification) { if let Some(w) = self.win() { app::closed(&w); } }
     }
@@ -574,7 +687,25 @@ impl Delegate {
         let me = self.view(v);
         let web = text.starts_with("http");
         if main && web { net::opened(&host) }
+        let tab = self.win().and_then(|w| w.tab_of(&me));
+        if main {
+            // "Open anyway" on the page that says there is no secure connection.
+            let again = unsafe { a.navigationType() } == WKNavigationType::LinkActivated && tab.is_some_and(|t| !text.starts_with("https") && *t.plain.borrow() == short && unsafe { v.URL() }.and_then(|u| u.host()).is_some_and(|h| h.to_string().trim_start_matches("www.") == short));
+            if again { app::let_plain(&text, me.info.private) }
+            let plain = app::secure_first(&text, me.info.private).filter(|_| p.respondsToSelector(sel!(setPreferredHTTPSNavigationPolicy:)));
+            // 3: an error when there is no secure connection. WebKit's own way back (1) hangs on sites that send you back themselves.
+            let how = if plain.is_none() { 0 } else { 3isize };
+            if p.respondsToSelector(sel!(setPreferredHTTPSNavigationPolicy:)) { let _: () = unsafe { msg_send![p, setPreferredHTTPSNavigationPolicy: how] }; }
+            if !me.info.asked_same(&text) || plain.is_some() {
+                let waits = plain.is_some() && !me.info.private;
+                *me.info.plain.borrow_mut() = plain.map(|_| text.clone());
+                // Some sites never answer at all on the secure address.
+                if waits { let (v, text) = (me.clone(), text.clone()); super::later(7.0, move || if v.info.plain.borrow().as_deref() == Some(&text) { v.go_plain() }) }
+            }
+        }
         let (open, fix) = (app::site_open(&host), app::with(|a| a.store.borrow().fix(short)));
+        // Drawings, sound and what this Mac looks like come out a little different on every site, as in Safari's private windows.
+        if me.info.private && fix == 0 && app::pref_on("private_prints") && p.respondsToSelector(sel!(_setNetworkConnectionIntegrityPolicy:)) { let _: () = unsafe { msg_send![p, _setNetworkConnectionIntegrityPolicy: PRINTS] }; }
         let clean = app::pref_on("clean") && fix == 0;
         let signal = app::pref_on("signal") && fix == 0;
         let home = net::is_local(&host) || text.starts_with("file:") || text.starts_with("aphelion:");
@@ -689,10 +820,10 @@ impl Delegate {
         let Some(url) = req.URL() else { return };
         let doc = req.mainDocumentURL().and_then(|u| u.scheme()).is_none_or(|s| s.to_string() == "aphelion");
         let name = url.host().map(|h| h.to_string()).unwrap_or_default();
-        let (private, tor) = self.win().map_or((true, false), |w| (w.private && name != "dev", w.tor.get()));
+        let (private, tor, stopped) = self.win().map_or((true, false, 0), |w| (w.private && name != "dev", w.tor.get(), w.stopped.get()));
         if doc && name == "font" { return Self::answer(t, &url, "font/ttf", crate::ui::FONT) }
         let playing = if name == "newtab" { app::playing_json(private) } else { Value::Null };
-        let html = if doc { app::with(|a| pages::render(&name, &a.store.borrow(), private, tor, playing)) } else { None };
+        let html = if doc { app::with(|a| pages::render(&name, &a.store.borrow(), private, tor, stopped, playing)) } else { None };
         unsafe {
             let Some(html) = html else {
                 let e = NSError::errorWithDomain_code_userInfo(NSURLErrorDomain, -1100, None);
@@ -716,11 +847,24 @@ impl Delegate {
     fn only_download(&self, v: &WKWebView) { if let Some(w) = self.win() { app::only_download(&w, &self.view(v)) } }
     pub fn keep(&self, d: &WKDownload) { unsafe { d.setDelegate(Some(ProtocolObject::from_ref(self))) } super::keep_download(d) }
 
-    fn panel(&self, f: &WKFrameInfo, m: &NSString, cancel: bool) -> Retained<NSAlert> {
+    /// None: you told this page to stop asking.
+    fn panel(&self, v: &WKWebView, f: &WKFrameInfo, m: &NSString, cancel: bool) -> Option<Retained<NSAlert>> {
+        let me = self.view(v);
+        let (n, enough) = me.info.says.get();
+        if enough { return None }
+        me.info.says.set((n + 1, false));
         let host = unsafe { f.securityOrigin().host() }.to_string();
         let p = alert(self.mtm(), &format!("{} says", if host.is_empty() { "This page" } else { &host }), &m.to_string().chars().take(2000).collect::<String>());
         p.addButtonWithTitle(ns_string!("OK"));
         if cancel { p.addButtonWithTitle(ns_string!("Cancel")); }
-        p
+        // From the third one on it could be a page that won't let you go.
+        if n >= 2 { p.setShowsSuppressionButton(true); if let Some(b) = p.suppressionButton() { b.setTitle(ns_string!("Don’t let this page ask again")) } }
+        Some(p)
+    }
+    /// Whether the first button was pressed.
+    fn put(&self, v: &WKWebView, p: &NSAlert) -> bool {
+        let yes = p.runModal() == NSAlertFirstButtonReturn;
+        if p.suppressionButton().is_some_and(|b| b.state() == NSControlStateValueOn) { let me = self.view(v); me.info.says.set((me.info.says.get().0, true)) }
+        yes
     }
 }

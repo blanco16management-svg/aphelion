@@ -1,0 +1,50 @@
+size 1280 800
+wait 2
+new http://127.0.0.1:8931/ask
+wait 2.5
+click 100 180
+wait 0.5
+js window.dirty=1
+wait 0.5
+say close, keep
+cmd 5
+wait 1
+ask
+shot leave-close.png
+wait 0.5
+answer 1
+wait 0.5
+dump
+say go away, stay
+go http://127.0.0.1:8931/dev
+wait 2.5
+shot leave-stay.png
+wait 0.5
+press esc
+wait 1
+dump
+say close twice
+cmd 5
+wait 1
+cmd 5
+wait 1
+dump
+say nothing typed
+new http://127.0.0.1:8931/dev
+wait 2
+cmd 5
+wait 1
+dump
+say what was copied in a private window
+pref private_clip 1
+pref private_hide 0
+pref lock 0
+cmd 3
+wait 3
+clip secret
+wait 0.5
+cmd 6
+wait 2
+clip
+wait 1
+quit

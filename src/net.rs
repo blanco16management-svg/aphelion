@@ -111,6 +111,14 @@ pub fn is_private(ip: IpAddr) -> bool {
 pub fn is_own_name(host: &str) -> bool { !host.contains('.') && !host.contains(':') || ["localhost", "local", "lan", "home", "internal", "home.arpa"].iter().any(|e| host.strip_suffix(e).is_some_and(|h| h.ends_with('.'))) }
 /// `host` as it is in an address, so with brackets around the long kind of number.
 pub fn is_local(host: &str) -> bool { host.trim_matches(['[', ']']).parse::<IpAddr>().map_or_else(|_| is_own_name(host), is_private) }
+/// The secure address of a page that was asked for without one. None for your own network and for Tor's own sites, which are secure by themselves.
+pub fn secure(url: &str) -> Option<String> {
+    let mut u = url::Url::parse(url).ok().filter(|u| u.scheme() == "http" && u.port().is_none())?;
+    let host = u.host_str()?.to_string();
+    if is_local(&host) || host.ends_with(".onion") || host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok() { return None }
+    u.set_scheme("https").ok()?;
+    Some(u.into())
+}
 /// The same for WebKit, which checks each address itself. Its patterns know no "or", so this is a list.
 #[cfg_attr(windows, allow(dead_code))]
 pub fn local_filters() -> Vec<String> {

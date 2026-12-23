@@ -31,6 +31,8 @@ dump
 cmd 52
 wait 3
 js scrollY
+pref private_hide 0
+pref lock_idle 0
 cmd 3
 wait 2
 wins

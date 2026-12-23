@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod app;
+mod beat;
 mod block;
 #[cfg(feature = "drive")]
 mod drive;
@@ -7,6 +8,7 @@ mod group;
 mod icons;
 // Windows has no profiles yet, so most of these two waits there.
 #[cfg_attr(windows, allow(dead_code))]
+mod listen;
 mod lookup;
 #[cfg_attr(windows, allow(dead_code))]
 mod net;
@@ -30,3 +32,6 @@ mod plat;
 fn main() {
     plat::main();
 }
+
+/// Test builds make no noise, except where the sound itself is tried out.
+pub fn silent() -> bool { cfg!(feature = "drive") && std::env::var_os("APHELION_SOUND").is_none() }

@@ -31,6 +31,8 @@ shot scenes-error.png
 cmd 22
 wait 1
 shot scenes-history.png
+pref private_hide 0
+pref lock_idle 0
 cmd 3
 wait 3
 shot scenes-private.png

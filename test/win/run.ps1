@@ -22,6 +22,8 @@ foreach ($n in $Names -split ' ') {
   # "again-x" opens what "x" left behind.
   if ($n -match '^stress(\d+)$') { python "$here\..\stress.py" $Matches[1] | Set-Content -Encoding ascii "$here\$n.txt" }
   $env:APHELION_DATA = Join-Path $env:RUNNER_TEMP "data-$($n -replace '^again-')"; $env:APHELION_DRIVE = Join-Path $here "$n.txt"
+  # Only the song may be heard, by Aphelion itself.
+  $env:APHELION_SOUND = if ($n -eq 'beat') { '1' } else { $null }
   $env:APHELION_UPDATE = if ($n -match '^update') { "http://127.0.0.1:8931/up/$n.json" } else { $null }; Remove-Item $ran -ErrorAction SilentlyContinue
   $p = Start-Process $Exe -WorkingDirectory $out -RedirectStandardOutput "$out\$n.log" -RedirectStandardError "$out\$n.err" -PassThru
   $null = $p.Handle

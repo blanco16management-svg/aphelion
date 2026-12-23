@@ -1,0 +1,31 @@
+size 1280 800
+wait 3
+pref home_beat 1
+new http://127.0.0.1:8931/song
+wait 2
+click 150 130
+wait 2
+js document.title
+playing
+player on
+wait 6
+heard
+shot beat-player.png
+player off
+cmd 1
+wait 12
+heard
+js JSON.stringify([music.on,music.bpm,music.count,music.bars.map(b=>+b.toFixed(2)),music.tint.map(b=>+b.toFixed(2))])
+shot beat-real.png
+wait 1
+hear 124 minor
+wait 10
+heard
+js JSON.stringify([music.on,music.bpm,music.count,music.bars.map(b=>+b.toFixed(2)),music.tint.map(b=>+b.toFixed(2))])
+shot beat-home.png
+wait 1
+hear off
+wait 3
+heard
+wait 1.5
+quit

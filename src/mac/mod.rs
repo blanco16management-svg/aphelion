@@ -2,6 +2,7 @@
 mod draw;
 #[cfg(feature = "drive")]
 pub mod hands;
+pub mod hear;
 mod shell;
 mod tor;
 pub mod update;
@@ -105,7 +106,7 @@ pub fn beside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, done
 pub fn quit() { NSApplication::sharedApplication(mtm()).terminate(None) }
 
 pub fn copy(t: &str) {
-    let p = NSPasteboard::generalPasteboard();
+    let p = board();
     p.clearContents();
     p.setString_forType(&s(t), unsafe { NSPasteboardTypeString });
 }
@@ -141,6 +142,19 @@ pub fn set_secret(origin: &str, user: &str, pass: &str) -> Result<(), String> {
     security_framework::passwords::set_generic_password(&service(origin), user, pass.as_bytes()).map_err(|e| e.to_string())
 }
 pub fn drop_secret(origin: &str, user: &str) { let _ = security_framework::passwords::delete_generic_password(&service(origin), user); }
+
+/// Someone without a password on this Mac couldn't open a locked window again.
+pub fn can_unlock() -> bool { cfg!(feature = "drive") || unsafe { LAContext::new().canEvaluatePolicy_error(LAPolicy::DeviceOwnerAuthentication) }.is_ok() }
+pub const NO_LOCK: &str = "This Mac account has no password, so nothing could unlock it again.";
+/// Seconds since anyone last touched the keyboard, mouse or trackpad.
+pub fn idle() -> f64 { objc2_core_graphics::CGEventSource::seconds_since_last_event_type(objc2_core_graphics::CGEventSourceStateID::CombinedSessionState, objc2_core_graphics::CGEventType(u32::MAX)) }
+/// The clipboard. Test builds have one of their own, so yours stays as it is.
+fn board() -> Retained<NSPasteboard> { if cfg!(feature = "drive") { NSPasteboard::pasteboardWithName(ns_string!("se.aphelion.test.clip")) } else { NSPasteboard::generalPasteboard() } }
+#[cfg(feature = "drive")]
+pub fn clip_full() -> bool { board().types().is_some_and(|t| t.count() > 0) }
+/// Counts up whenever anyone copies something.
+pub fn clip() -> i64 { board().changeCount() as i64 }
+pub fn empty_clip() { board().clearContents(); }
 
 pub fn ask_unlock(w: &Rc<Win>) {
     let number = w.shell.window.windowNumber();
@@ -384,9 +398,21 @@ define_class!(
         fn away(&self, _n: &NSNotification) { for w in app::windows() { w.lock(); } }
         #[unsafe(method(applicationWillTerminate:))]
         fn quit(&self, _n: &NSNotification) {
-            app::save();
+            app::leaving();
             with(|a| a.quitting.set(true));
             crate::update::leaving();
+        }
+        /// Right click on Aphelion in the Dock.
+        #[unsafe(method_id(applicationDockMenu:))]
+        fn dock(&self, _a: &NSApplication) -> Option<Retained<NSMenu>> {
+            let m = NSMenu::new(self.mtm());
+            for (t, tag) in [("New Window", 2), ("New Private Window", 3)] {
+                let i = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(self.mtm()), &s(t), Some(sel!(run:)), ns_string!("")) };
+                unsafe { i.setTarget(Some(self)) };
+                i.setTag(tag);
+                m.addItem(&i);
+            }
+            Some(m)
         }
         #[unsafe(method(applicationSupportsSecureRestorableState:))]
         fn secure(&self, _a: &NSApplication) -> bool { true }
@@ -405,7 +431,11 @@ define_class!(
     }
     impl AppDelegate {
         #[unsafe(method(run:))]
-        fn run(&self, item: &NSMenuItem) { app::command(item.tag() as i32, None); }
+        fn run(&self, item: &NSMenuItem) {
+            app::command(item.tag() as i32, None);
+            // From the Dock, Aphelion may still be behind other apps.
+            if matches!(item.tag(), 2 | 3) { NSApplication::sharedApplication(self.mtm()).activate() }
+        }
     }
 );
 
@@ -428,6 +458,12 @@ fn start() {
     app::started();
     ways::finish_drops();
     NSApplication::sharedApplication(mtm()).activate();
+    // The screen sleeps, someone else signs in, or this Mac gets locked.
+    let gone = RcBlock::new(|_: NonNull<NSNotification>| app::away());
+    let (own, all) = (NSWorkspace::sharedWorkspace().notificationCenter(), NSDistributedNotificationCenter::defaultCenter());
+    for (at, name) in [(&*own, unsafe { NSWorkspaceScreensDidSleepNotification }), (&own, unsafe { NSWorkspaceSessionDidResignActiveNotification }), (&all, ns_string!("com.apple.screenIsLocked"))] {
+        std::mem::forget(unsafe { at.addObserverForName_object_queue_usingBlock(Some(name), None, Some(&NSOperationQueue::mainQueue()), &gone) });
+    }
     let find = |ev: &NSEvent| app::windows().into_iter().find(|w| w.shell.window.windowNumber() == ev.windowNumber());
     let keys = RcBlock::new(move |e: NonNull<NSEvent>| -> *mut NSEvent {
         let ev = unsafe { e.as_ref() };
@@ -492,10 +528,21 @@ fn menus(target: &AppDelegate) {
         i
     };
     let m = add("Aphelion");
-    m.addItem(&item("About Aphelion", Some(sel!(orderFrontStandardAboutPanel:)), ""));
+    m.addItem(&own("About Aphelion", "", 63));
     m.addItem(&own("Settings", ",", 60));
     m.addItem(&NSMenuItem::separatorItem(mtm));
+    let services = NSMenu::initWithTitle(NSMenu::alloc(mtm), ns_string!("Services"));
+    let i = item("Services", None, "");
+    i.setSubmenu(Some(&services));
+    m.addItem(&i);
+    app.setServicesMenu(Some(&services));
+    m.addItem(&NSMenuItem::separatorItem(mtm));
     m.addItem(&item("Hide Aphelion", Some(sel!(hide:)), "h"));
+    let others = item("Hide Others", Some(sel!(hideOtherApplications:)), "h");
+    others.setKeyEquivalentModifierMask(mods(2));
+    m.addItem(&others);
+    m.addItem(&item("Show All", Some(sel!(unhideAllApplications:)), ""));
+    m.addItem(&NSMenuItem::separatorItem(mtm));
     m.addItem(&item("Quit Aphelion", Some(sel!(terminate:)), "q"));
     for (name, items) in MENUS {
         let m = add(name);
@@ -507,12 +554,24 @@ fn menus(target: &AppDelegate) {
         if *name == "File" {
             let m = add("Edit");
             for (t, a, k) in [("Undo", sel!(undo:), "z"), ("Redo", sel!(redo:), "Z"), ("Cut", sel!(cut:), "x"), ("Copy", sel!(copy:), "c"), ("Paste", sel!(paste:), "v"), ("Select All", sel!(selectAll:), "a")] { m.addItem(&item(t, Some(a), k)) }
+            let plain = item("Paste and Match Style", Some(sel!(pasteAsPlainText:)), "v");
+            plain.setKeyEquivalentModifierMask(mods(2) | NSEventModifierFlags::Shift);
+            m.insertItem_atIndex(&plain, 5);
         }
     }
     let m = add("Window");
     m.addItem(&item("Minimize", Some(sel!(performMiniaturize:)), "m"));
-    m.addItem(&item("Enter Full Screen", Some(sel!(toggleFullScreen:)), ""));
+    m.addItem(&item("Zoom", Some(sel!(performZoom:)), ""));
+    let full = item("Enter Full Screen", Some(sel!(toggleFullScreen:)), "f");
+    full.setKeyEquivalentModifierMask(NSEventModifierFlags::Command | NSEventModifierFlags::Control);
+    m.addItem(&full);
+    m.addItem(&NSMenuItem::separatorItem(mtm));
+    m.addItem(&item("Bring All to Front", Some(sel!(arrangeInFront:)), ""));
     app.setWindowsMenu(Some(&m));
+    let m = add("Help");
+    m.addItem(&own("Keyboard Shortcuts", "", 64));
+    m.addItem(&own("Report a Problem", "", 65));
+    app.setHelpMenu(Some(&m));
     app.setMainMenu(Some(&bar));
 }
 

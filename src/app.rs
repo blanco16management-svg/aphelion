@@ -4,7 +4,7 @@ use crate::plat::{self, View};
 use crate::profile::{self, Profile, Route};
 use crate::store::{Store, data_dir, now};
 use crate::ui::{self, Hit, State};
-use crate::win::{HOME, Tab, WELCOME, Win};
+use crate::win::{HOME, Shut, Tab, WELCOME, Win};
 use crate::{block, pages, vault};
 use serde_json::{Value, json};
 use std::cell::{Cell, OnceCell, RefCell};
@@ -27,6 +27,8 @@ pub struct Download {
     timed: (Instant, f64),
     why: String,
     seen: bool,
+    /// Being erased: once it has stopped, nothing of it stays.
+    erase: bool,
 }
 
 pub struct App {
@@ -41,6 +43,12 @@ pub struct App {
     saving: Cell<bool>,
     /// Sites a private window let through (or not), which is forgotten with it.
     loose: RefCell<HashMap<String, bool>>,
+    /// Sites without a secure connection that may open anyway until Aphelion closes. True: in private windows.
+    plain: RefCell<HashSet<(bool, String)>>,
+    /// Closed tabs and windows, for "Reopen Closed Tab". Only what was open in normal windows.
+    pub shut: RefCell<Vec<Shut>>,
+    /// The clipboard's number when you came to a private window, and the one it had after you copied something there.
+    clip: Cell<(i64, Option<i64>)>,
     pub quitting: Cell<bool>,
 }
 
@@ -69,7 +77,7 @@ pub fn begin() {
     std::fs::create_dir_all(&dir).expect("data folder");
     let store = Store::open(&crate::store::database(&dir)).expect("database");
     if store.on("quit_clear") { store.clear_history().ok(); }
-    APP.with(|a| a.set(App { store: RefCell::new(store), wins: RefCell::default(), plat: plat::State::default(), downloads: RefCell::default(), ready: Cell::new(false), waiting: RefCell::default(), hosts: OnceCell::new(), saving: Cell::new(false), loose: RefCell::default(), quitting: Cell::new(false) }).ok());
+    APP.with(|a| a.set(App { store: RefCell::new(store), wins: RefCell::default(), plat: plat::State::default(), downloads: RefCell::default(), ready: Cell::new(false), waiting: RefCell::default(), hosts: OnceCell::new(), saving: Cell::new(false), loose: RefCell::default(), plain: RefCell::default(), shut: RefCell::default(), clip: Cell::default(), quitting: Cell::new(false) }).ok());
 }
 /// The first windows, and the timers that run as long as Aphelion does.
 pub fn started() {
@@ -83,6 +91,7 @@ pub fn started() {
     plat::later(15.0, update_lists);
     crate::update::started();
     minute();
+    watch_idle();
 }
 /// Nobody has used Aphelion on this computer before. True once.
 fn new_here() -> bool {
@@ -97,6 +106,21 @@ fn minute() {
         minute();
     });
 }
+
+/// Nobody has touched the computer for a while: private windows lock, unless something is playing in one.
+fn watch_idle() {
+    plat::later(15.0, || {
+        let m: f64 = pref("lock_idle").parse().unwrap_or(0.0);
+        let open: Vec<Rc<Win>> = windows().into_iter().filter(|w| w.private && !w.locked.get()).collect();
+        if m > 0.0 && !open.is_empty() && plat::idle() >= m * 60.0 {
+            for w in open { if !w.tabs.borrow().iter().any(|t| t.loud()) { w.lock_now(); } }
+        }
+        watch_idle();
+    });
+}
+
+/// The screen went dark, or someone locked the computer.
+pub fn away() { if pref_on("lock") || pref("lock_idle") != "0" { for w in windows() { w.lock_now(); } } }
 
 // ── blocking ──
 
@@ -173,6 +197,12 @@ pub fn save() {
         }
     });
 }
+/// Aphelion is about to end.
+pub fn leaving() {
+    save();
+    for w in windows() { left(&w) }
+    if let Some(n) = with(|a| a.clip.get().1).filter(|_| pref_on("private_clip")) { if plat::clip() == n { plat::empty_clip() } }
+}
 /// Everything from last time, or only the pinned tabs and a new one beside them.
 fn restore(all: bool) -> bool {
     let Some(v) = with(|a| a.store.borrow().get("session")).and_then(|s| serde_json::from_str::<Value>(&s).ok()) else { return false };
@@ -196,11 +226,53 @@ fn restore(all: bool) -> bool {
 pub fn window(private: bool) -> Rc<Win> {
     let w = Win::new(plat::Shell::new(private), private);
     w.shell.bind(&w);
+    if private { w.shell.unseen(pref_on("private_hide")) }
     with(|a| a.wins.borrow_mut().push(w.clone()));
     w.shell.show();
     w
 }
 pub fn fresh() { window(false).new_tab(HOME, true); }
+/// A new private window, through Tor when that is how they start.
+pub fn private(url: &str) {
+    let w = window(true);
+    let tor = pref_on("private_tor") && profile::get(0).route != Route::Tor;
+    let failed = tor && !w.begin_with_tor();
+    w.new_tab(if failed { HOME } else { url }, true);
+    // Never without it in silence.
+    if failed { w.shell.tell("Tor isn’t ready yet", "This window doesn’t use Tor. Turn it on in the window in a few seconds.") }
+}
+/// In the private window that is open, or in a new one.
+pub fn open_private(url: &str) {
+    match windows().into_iter().rev().find(|w| w.private && !w.locked.get()) { Some(w) => { w.new_tab(url, true); w.shell.front() } None => private(url) }
+}
+/// Nothing that only counts in private windows outlives them. `w` is closing, or was emptied.
+pub fn private_gone(w: &Win) {
+    if windows().iter().any(|o| o.private && !std::ptr::eq(&**o, w)) { return }
+    left(w);
+    let old: Vec<u32> = with(|a| {
+        a.loose.borrow_mut().clear();
+        a.plain.borrow_mut().retain(|p| !p.0);
+        crate::net::rules_changed(&a.store.borrow());
+        a.downloads.borrow().iter().filter(|d| d.private && d.state != State::Running).map(|d| d.id).collect()
+    });
+    forget_downloads(&old);
+    if let (_, Some(n)) = with(|a| a.clip.replace((0, None))) { if pref_on("private_clip") && plat::clip() == n { plat::empty_clip() } }
+}
+/// The secure address to try first, unless you turned that off or the site has none and may open anyway.
+pub fn secure_first(url: &str, private: bool) -> Option<String> {
+    let to = crate::net::secure(url).filter(|_| pref_on("https"))?;
+    let host = crate::store::host_of(url);
+    if fix(&host) > 0 || with(|a| a.plain.borrow().contains(&(private, host))) { None } else { Some(to) }
+}
+pub fn let_plain(url: &str, private: bool) { with(|a| a.plain.borrow_mut().insert((private, crate::store::host_of(url)))); }
+/// You came to a private window, or left it. What was copied in between came from there.
+pub fn came(w: &Win) { crate::listen::look(); if w.private { with(|a| a.clip.set((plat::clip(), a.clip.get().1))) } }
+pub fn left(w: &Win) {
+    if !w.private { return }
+    let n = plat::clip();
+    // Until you come back, whatever is copied is from somewhere else.
+    with(|a| { let (came, ours) = a.clip.get(); a.clip.set((0, if came != 0 && came != n { Some(n) } else { ours })) })
+}
 /// A normal window: outside links never open in a private one.
 pub fn normal() -> Rc<Win> {
     plat::key_win().filter(|w| !w.private).or_else(|| windows().into_iter().find(|w| !w.private)).unwrap_or_else(|| window(false))
@@ -219,19 +291,23 @@ pub fn closed(w: &Rc<Win>) {
             o.regroup();
         }
         save();
+        w.remember(w.tabs.borrow().iter().filter(|t| !t.pinned.get() || !windows().iter().any(|o| !o.private && !Rc::ptr_eq(o, w))).cloned().collect(), true);
     }
     w.close_all();
     let w = w.clone();
     // Freed after the system is done closing it. For a private window this also erases its data store.
     plat::later(0.0, move || {
         with(|a| a.wins.borrow_mut().retain(|x| !Rc::ptr_eq(x, &w)));
+        if w.private { private_gone(&w) }
         drop(w);
-        if !windows().iter().any(|w| w.private) { with(|a| a.loose.borrow_mut().clear()) }
         for w in windows() { w.media_changed() }
         if windows().is_empty() { plat::no_windows() }
     });
 }
+/// Every private window closes at once. What they were still downloading stops, and the half of it that is there goes as well.
 pub fn erase_private() {
+    let busy: Vec<u32> = with(|a| a.downloads.borrow_mut().iter_mut().filter(|d| d.private && d.state == State::Running).map(|d| { d.erase = true; d.id }).collect());
+    for id in busy { plat::stop_download(id) }
     for w in windows().into_iter().filter(|w| w.private) { w.shell.close() }
 }
 
@@ -302,7 +378,7 @@ pub fn download_started(private: bool, path: &str, url: &str) -> u32 {
         let mut all = a.downloads.borrow_mut();
         // Trying again takes the old one's place.
         all.retain(|d| d.path != path);
-        all.push(Download { id, path: path.into(), url: url.into(), private, state: State::Running, got: 0.0, all: 0.0, speed: 0.0, timed: (Instant::now(), 0.0), why: String::new(), seen: false });
+        all.push(Download { id, path: path.into(), url: url.into(), private, state: State::Running, got: 0.0, all: 0.0, speed: 0.0, timed: (Instant::now(), 0.0), why: String::new(), seen: false, erase: false });
     });
     downloads_changed(private);
     if let Some(w) = plat::key_win().filter(|w| w.private == private) { w.peek_shelf() }
@@ -330,14 +406,23 @@ pub fn download_ended(w: Option<Rc<Win>>, id: u32, end: End) {
         let d = l.iter_mut().find(|d| d.id == id)?;
         (d.state, d.why) = match end { End::Done => (State::Done, String::new()), End::Stopped => (State::Stopped, String::new()), End::Failed(why) => (State::Failed, why) };
         d.speed = 0.0;
-        Some((d.private, d.state != State::Stopped))
+        Some((d.private, d.state != State::Stopped, d.erase.then(|| d.path.clone())))
     });
-    let Some((private, tell)) = private else { return };
+    let Some((private, tell, erase)) = private else { return };
+    if let Some(p) = &erase { std::fs::remove_file(p).ok(); }
+    // The private window it came from is gone, and so is its list.
+    if erase.is_some() || private && !windows().iter().any(|w| w.private) { return forget_downloads(&[id]) }
     downloads_changed(private);
     files_changed();
     // Where it was started, if that window is still there.
     let w = w.filter(|w| !w.tabs.borrow().is_empty()).or_else(plat::key_win).filter(|w| w.private == private && !w.locked.get());
     if let Some(w) = w.filter(|_| tell) { w.peek_shelf() }
+}
+/// Takes them off the list. The files stay.
+fn forget_downloads(ids: &[u32]) {
+    with(|a| a.downloads.borrow_mut().retain(|d| !ids.contains(&d.id)));
+    ids.iter().for_each(|i| plat::drop_download(*i));
+    for p in [false, true] { downloads_changed(p) }
 }
 /// The Downloads page, wherever it is open.
 fn files_changed() {
@@ -432,6 +517,8 @@ fn set_pref(k: &str, v: &str) {
         "notify" => scripts_changed(),
         "dock" => for w in windows() { w.place() },
         "update" => crate::update::started(),
+        "home_beat" => if v == "1" { crate::listen::again() },
+        "private_hide" => for w in windows().iter().filter(|w| w.private) { w.shell.unseen(v == "1") },
         _ => {}
     }
     for w in windows() { w.shell.restyle(); w.shell.redraw() }
@@ -457,7 +544,7 @@ fn change_profile(id: u32, name: &str, color: &str, route: Route) {
 fn drop_profile(id: u32) {
     let Some(p) = profile::all().into_iter().find(|p| p.id == id && id != 0) else { return };
     for w in windows().into_iter().filter(|w| !w.private) { w.profile_gone(id) }
-    with(|a| a.store.borrow().drop_profile(id).ok());
+    with(|a| { a.store.borrow().drop_profile(id).ok(); a.shut.borrow_mut().iter_mut().for_each(|s| s.tabs.retain(|t| t.profile != id)); a.shut.borrow_mut().retain(|s| !s.tabs.is_empty()) });
     plat::drop_profile(&p);
     save_soon();
 }
@@ -476,16 +563,18 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
             plat::later(0.0, move || w.set_tor(on));
         }
         "toragain" => crate::tor::again(),
+        "startover" => { let w = w.clone(); plat::later(0.0, move || w.start_over()) }
         "torstate" => view.run(&format!("tor({})", crate::tor::state()), false),
         _ if w.private => {}
         "favs" => if serde_json::from_str::<Vec<(String, String)>>(v).is_ok_and(|f| f.len() <= 12 && f.iter().all(|f| f.0.starts_with("http"))) {
             st(&|s| drop(s.set("favs", v)));
             favorite_icons(w, view);
         },
+        "hearing" => { plat::hear::allow(); crate::listen::again() }
         "faviconless" => favorite_icons(w, view),
-        "forget" => st(&|s| drop(s.forget(v))),
+        "forget" => { st(&|s| drop(s.forget(v))); with(|a| { let mut l = a.shut.borrow_mut(); l.iter_mut().for_each(|s| s.tabs.retain(|t| t.url != v)); l.retain(|s| !s.tabs.is_empty()) }) }
         "unbookmark" => st(&|s| if s.is_bookmarked(v) { s.toggle_bookmark(v, "").ok(); }),
-        "clear" => st(&|s| drop(s.clear_history())),
+        "clear" => { st(&|s| drop(match v.parse() { Ok(secs) if secs > 0 => s.clear_since(secs), _ => s.clear_history() })); with(|a| a.shut.borrow_mut().clear()) }
         "set" => if let Ok([k, v]) = serde_json::from_str::<[String; 2]>(v) { set_pref(&k, &v) },
         "allow" => if let Ok((h, k, y)) = serde_json::from_str::<(String, String, Option<bool>)>(v) {
             st(&|s| drop(s.allow(&h, &k, y)));
@@ -577,18 +666,26 @@ impl Item {
 #[rustfmt::skip]
 pub const MENUS: &[(&str, &[(&str, &str, u8, i32)])] = &[
     // modifiers: 0 = Cmd (Ctrl on Windows), 1 = +Shift, 2 = +Option (+Shift on Windows)
-    ("File", &[("New Tab", "t", 0, 1), ("New Window", "n", 0, 2), ("New Private Window", "n", 1, 3), ("Open Location", "l", 0, 4), ("Close Tab", "w", 0, 5), ("Close Window", "w", 1, 6), ("Reopen Closed Tab", "t", 1, 7), ("Print", "p", 0, 8)]),
+    ("File", &[("New Tab", "t", 0, 1), ("New Window", "n", 0, 2), ("New Private Window", "n", 1, 3), ("Open Location", "l", 0, 4), ("Close Tab", "w", 0, 5), ("Close Window", "w", 1, 6), ("Lock Private Windows", "x", 1, 81), ("Reopen Closed Tab", "t", 1, 7), ("Print", "p", 0, 8)]),
     ("View", &[("Reload", "r", 0, 10), #[cfg(target_os = "macos")] ("About This Site", "i", 0, 27), ("Find on Page", "f", 0, 11), ("Find Next", "g", 0, 12), ("Find Previous", "g", 1, 13), ("Zoom In", "+", 0, 14), ("Zoom Out", "-", 0, 15), ("Actual Size", "0", 0, 16), ("Split View", "s", 1, 17), ("Fill Saved Password", "l", 1, 18), ("Reader", "r", 1, 24), ("Pop Out Video", "p", 2, 25)]),
-    ("History", &[("Back", "[", 0, 20), ("Forward", "]", 0, 21), ("Show History", "y", 0, 22), ("Downloads", "j", 0, 23)]),
+    ("History", &[("Back", "[", 0, 20), ("Forward", "]", 0, 21), ("Show History", "y", 0, 22), ("Downloads", "j", 0, 23), ("Delete Data", "\u{8}", 1, 80)]),
     ("Bookmarks", &[("Bookmark This Page", "d", 0, 30), ("Show Bookmarks", "b", 1, 31)]),
     ("Tabs", &[("Search Tabs", "a", 1, 42), ("Pin Tab", "", 0, 43), ("Mute Tab", "m", 1, 19), ("Next Tab", "]", 1, 40), ("Previous Tab", "[", 1, 41), ("Tab 1", "1", 0, 51), ("Tab 2", "2", 0, 52), ("Tab 3", "3", 0, 53), ("Tab 4", "4", 0, 54), ("Tab 5", "5", 0, 55), ("Tab 6", "6", 0, 56), ("Tab 7", "7", 0, 57), ("Tab 8", "8", 0, 58), ("Last Tab", "9", 0, 59)]),
     ("Developer", &[("Developer Tools", "i", 2, 70), ("Console", "j", 2, 71), ("Pick an Element", "c", 2, 72), ("Network", "k", 2, 73)]),
 ];
 
+/// All of them, also from a normal window.
+fn lock_private() {
+    let all: Vec<Rc<Win>> = windows().into_iter().filter(|w| w.private).collect();
+    let locked = all.iter().filter(|w| w.lock_now()).count();
+    if locked < all.len() { all[0].shell.tell("Can’t lock this window", plat::NO_LOCK) }
+}
 pub fn command(tag: i32, w: Option<Rc<Win>>) {
     match tag {
         2 => return fresh(),
-        3 => return drop(window(true).new_tab(HOME, true)),
+        3 => return private(HOME),
+        81 => return lock_private(),
+        7 if windows().is_empty() => { fresh(); if let Some(w) = windows().pop() { w.reopen_closed(None) } return }
         _ => {}
     }
     let Some(w) = w.or_else(plat::key_win) else {
@@ -601,7 +698,7 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
     let zoom = |f: &dyn Fn(f64) -> f64| if let (Some(v), Some(t)) = (w.web(), w.current()) {
         let z = f(v.zoom()).clamp(0.4, 4.0);
         v.set_zoom(z);
-        if t.web() && !w.private { with(|a| a.store.borrow().set(&format!("zoom:{}", t.host()), &format!("{z:.2}")).ok()); }
+        if t.web() && w.private { w.zooms.borrow_mut().insert(t.host(), z); } else if t.web() { with(|a| a.store.borrow().set(&format!("zoom:{}", t.host()), &format!("{z:.2}")).ok()); }
     };
     if let Some(h) = match tag { 1 => Some(Hit::New), 10 => Some(Hit::Reload), 17 => Some(Hit::Split), 20 => Some(Hit::Back), 21 => Some(Hit::Forward), 30 => Some(Hit::Star), _ => None } { w.tapped(h) }
     match tag {
@@ -609,7 +706,7 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
         4 => w.focus_address(),
         5 => w.close_current(),
         6 => w.shell.close(),
-        7 => { let last = w.closed.borrow_mut().pop(); if let Some((u, p)) = last { w.new_tab_in(&u, true, Some(p)); } }
+        7 => w.reopen_closed(None),
         8 => if let Some(v) = v { v.print(&w.shell) },
         10 => if let Some(v) = v { v.reload() },
         11 => w.find_bar(true),
@@ -638,8 +735,13 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
             let o = w.order();
             if let Some(t) = if tag == 59 { o.last() } else { o.get(tag as usize - 51) } { w.select(t.id) }
         }
+        // Everything from a private window, or the place to choose what from the normal ones.
+        80 => if w.private { w.start_over() } else { w.page("settings#delete") },
         60 => w.page("settings"),
         62 => w.page("settings#profiles"),
+        63 => w.page("settings#about"),
+        64 => w.page("settings#keys"),
+        65 => drop(normal().new_tab(&format!("{}/issues", crate::pages::HOMEPAGE), true)),
         61 => crate::update::restart(),
         70 => w.dev(""),
         71 => w.dev("console"),

@@ -1,3 +1,5 @@
+pref private_hide 0
+pref lock_idle 0
 cmd 3
 size 1100 760
 wait 3

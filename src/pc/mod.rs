@@ -2,6 +2,7 @@
 mod draw;
 #[cfg(feature = "drive")]
 pub mod hands;
+pub mod hear;
 mod shell;
 pub mod shop;
 pub mod update;
@@ -42,6 +43,8 @@ use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::System::Memory::*;
 use windows::Win32::System::Ole::*;
 use windows::Win32::System::Registry::*;
+use windows::Win32::System::RemoteDesktop::*;
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::*;
 use windows::Win32::System::WinRT::IUserConsentVerifierInterop;
 use windows::Win32::UI::HiDpi::*;
@@ -95,17 +98,26 @@ fn on_main(f: impl FnOnce() + Send + 'static) {
     FROM_THREADS.lock().unwrap().push(Box::new(f));
     unsafe { let _ = PostMessageW(Some(hub()), DO_FROM_THREAD, WPARAM(0), LPARAM(0)); }
 }
+const SCREEN: windows::core::GUID = windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE;
 unsafe extern "system" fn hub_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let run = |id: usize| if let Some(f) = JOBS.with(|j| j.borrow_mut().remove(&id)) { f() };
     match m {
         DO => run(wp.0),
         WM_TIMER => { unsafe { let _ = KillTimer(Some(h), wp.0); } run(wp.0) }
         DO_FROM_THREAD => { let all = std::mem::take(&mut *FROM_THREADS.lock().unwrap()); for f in all { f() } }
+        // Someone locked the computer.
+        WM_WTSSESSION_CHANGE if wp.0 as u32 == WTS_SESSION_LOCK => app::away(),
+        // The screen went dark. Windows also tells the state it is in when you start listening.
+        WM_POWERBROADCAST if wp.0 as u32 == PBT_POWERSETTINGCHANGE && lp.0 != 0 => {
+            let s = unsafe { &*(lp.0 as *const windows::Win32::System::Power::POWERBROADCAST_SETTING) };
+            if s.PowerSetting == SCREEN && s.DataLength >= 1 && s.Data[0] == 0 { later(0.0, app::away) }
+            return LRESULT(1);
+        }
         // Aphelion was started again while it runs, perhaps by a link in another program.
         WM_COPYDATA => {
             let d = unsafe { &*(lp.0 as *const COPYDATASTRUCT) };
             let url = if d.cbData == 0 || d.cbData > 60_000 || d.lpData.is_null() { String::new() } else { String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(d.lpData as *const u8, d.cbData as usize) }).into_owned() };
-            later(0.0, move || open(Some(url).filter(|u| outside(u))));
+            later(0.0, move || open(Some(url).filter(|u| outside(u) || u == PRIVATE)));
             return LRESULT(1);
         }
         _ => return unsafe { DefWindowProcW(h, m, wp, lp) },
@@ -115,7 +127,7 @@ unsafe extern "system" fn hub_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
 fn outside(u: &str) -> bool { ["http://", "https://", "file:"].iter().any(|p| u.get(..p.len()).is_some_and(|s| s.eq_ignore_ascii_case(p))) }
 /// What Aphelion was started with: an address, or a page that lies on this computer.
 fn given(a: String) -> Option<String> {
-    if outside(&a) { return Some(a) }
+    if outside(&a) || a == PRIVATE { return Some(a) }
     let p = std::fs::canonicalize(&a).ok().filter(|p| p.is_file() && p.extension().is_some_and(|e| PAGES.iter().any(|x| e.eq_ignore_ascii_case(x))))?;
     // Without the \\?\ that Windows puts in front of a whole path.
     let p = p.to_string_lossy().trim_start_matches(r"\\?\").to_string();
@@ -123,8 +135,38 @@ fn given(a: String) -> Option<String> {
 }
 /// Also in microsoft-store/package/AppxManifest.xml, where Windows learns which files Aphelion opens.
 const PAGES: [&str; 5] = ["htm", "html", "xhtml", "svg", "pdf"];
+/// From the menu of Aphelion's button in the taskbar.
+const PRIVATE: &str = "--private-window";
 fn open(url: Option<String>) {
-    match url { Some(u) => { let w = app::normal(); w.new_tab(&u, true); w.shell.front() } None => app::fresh() }
+    match url { Some(u) if u == PRIVATE => app::private(crate::win::HOME), Some(u) => { let w = app::normal(); w.new_tab(&u, true); w.shell.front() } None => app::fresh() }
+}
+
+/// What a right click on Aphelion in the taskbar offers.
+fn taskbar_menu() -> windows::core::Result<()> {
+    use windows::Win32::Storage::EnhancedStorage::PKEY_Title;
+    use windows::Win32::UI::Shell::Common::{IObjectArray, IObjectCollection};
+    use windows::core::Interface;
+    unsafe {
+        let list: ICustomDestinationList = CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER)?;
+        if !shop::here() { list.SetAppID(&hstr(APP_ID))?; }
+        let _: IObjectArray = list.BeginList(&mut 0)?;
+        let all: IObjectCollection = CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)?;
+        let me = std::env::current_exe().map(|e| hstr(&e.display().to_string())).unwrap_or_default();
+        // The program inside a package can't be started by its own path, only by the short name Windows gave it.
+        let start = if shop::here() { shop::door().map(|p| hstr(&p.display().to_string())).unwrap_or(me.clone()) } else { me.clone() };
+        for (name, with) in [("New window", "--new-window"), ("New private window", PRIVATE)] {
+            let l: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+            l.SetPath(&start)?;
+            l.SetArguments(&hstr(with))?;
+            l.SetIconLocation(&me, 0)?;
+            let title: PropertiesSystem::IPropertyStore = l.cast()?;
+            title.SetValue(&PKEY_Title, &StructuredStorage::PROPVARIANT::from(name))?;
+            title.Commit()?;
+            all.AddObject(&l)?;
+        }
+        list.AddUserTasks(&all.cast::<IObjectArray>()?)?;
+        list.CommitList()
+    }
 }
 
 // ── small helpers ──
@@ -158,7 +200,7 @@ pub fn beside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, done
     });
 }
 pub fn quit() {
-    app::save();
+    app::leaving();
     with(|a| a.quitting.set(true));
     no_windows();
 }
@@ -283,7 +325,18 @@ pub fn drop_secret(origin: &str, user: &str) { for id in [APP_ID, OLD_ID] { forg
 
 /// Whether Windows Hello (face, finger or PIN) is set up. Without it, locking would lock you out.
 static HELLO: AtomicBool = AtomicBool::new(false);
-fn can_unlock() -> bool { HELLO.load(Ordering::Relaxed) }
+pub const NO_LOCK: &str = "Set up Windows Hello in Windows Settings first. It unlocks the window again.";
+/// Seconds since anyone last touched the keyboard or mouse.
+pub fn idle() -> f64 {
+    let mut i = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    unsafe { if GetLastInputInfo(&mut i).as_bool() { GetTickCount().wrapping_sub(i.dwTime) as f64 / 1000.0 } else { 0.0 } }
+}
+#[cfg(feature = "drive")]
+pub fn clip_full() -> bool { unsafe { CountClipboardFormats() > 0 } }
+/// Counts up whenever anyone copies something.
+pub fn clip() -> i64 { unsafe { GetClipboardSequenceNumber() as i64 } }
+pub fn empty_clip() { unsafe { if OpenClipboard(Some(hub())).is_ok() { let _ = EmptyClipboard(); let _ = CloseClipboard(); } } }
+pub fn can_unlock() -> bool { HELLO.load(Ordering::Relaxed) }
 fn look_for_hello() {
     if let Ok(op) = UserConsentVerifier::CheckAvailabilityAsync() { let _ = op.when(|r| HELLO.store(r == Ok(UserConsentVerifierAvailability::Available), Ordering::Relaxed)); }
 }
@@ -431,7 +484,7 @@ fn load_rules() {
 // ── shortcuts ──
 
 /// Ones that Windows people expect in another place than on a Mac.
-const OWN_KEYS: &[(i32, &str)] = &[(20, "Alt+Left"), (21, "Alt+Right"), (22, "Ctrl+H"), (24, "F9"), (40, "Ctrl+Tab"), (41, "Ctrl+Shift+Tab"), (60, "Ctrl+,")];
+const OWN_KEYS: &[(i32, &str)] = &[(20, "Alt+Left"), (21, "Alt+Right"), (22, "Ctrl+H"), (24, "F9"), (40, "Ctrl+Tab"), (41, "Ctrl+Shift+Tab"), (60, "Ctrl+,"), (80, "Ctrl+Shift+Del")];
 fn shortcut_text(tag: i32) -> String {
     if let Some(k) = OWN_KEYS.iter().find(|k| k.0 == tag) { return k.1.into() }
     MENUS.iter().flat_map(|m| m.1).find(|i| i.3 == tag && !i.1.is_empty()).map(|i| format!("Ctrl+{}{}", if i.2 > 0 { "Shift+" } else { "" }, i.1.to_uppercase())).unwrap_or_default()
@@ -455,6 +508,7 @@ fn command_for(w: Option<&Rc<Win>>, k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt
         VK_TAB => if shift { 41 } else { 40 },
         VK_NEXT => 40,
         VK_PRIOR => 41,
+        VK_DELETE if shift => 80,
         VK_H if !shift => 22,
         // Loads the page again everywhere else on Windows. Reader has F9.
         VK_R if shift => 10,
@@ -558,6 +612,9 @@ pub fn main() {
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(hub_proc), hInstance: me, lpszClassName: w!("AphelionHub"), ..Default::default() });
         let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("AphelionHub"), None, WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(me), None).expect("message window");
         HUB.store(h.0 as isize, Ordering::Relaxed);
+        let _ = WTSRegisterSessionNotification(h, NOTIFY_FOR_THIS_SESSION);
+        // For as long as Aphelion runs.
+        let _ = windows::Win32::System::Power::RegisterPowerSettingNotification(HANDLE(h.0), &SCREEN, DEVICE_NOTIFY_WINDOW_HANDLE);
     }
     shell::classes();
     // The engine takes the longest to start, so it goes first.
@@ -573,6 +630,7 @@ pub fn main() {
     if let Some(u) = url { open(Some(u)) }
     later(1.0, || {
         look_for_hello();
+        if std::env::var_os("APHELION_DATA").is_none() { let _ = taskbar_menu(); }
         if shop::here() { return }
         std::thread::spawn(update::tidy);
         // Tests leave the real registration alone.

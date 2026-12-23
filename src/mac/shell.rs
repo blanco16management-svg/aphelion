@@ -48,6 +48,8 @@ impl Shell {
         window.setTitle(&s(if private { "Aphelion Private" } else { "Aphelion" }));
         window.center();
         if !private { window.setFrameAutosaveName(&s("main")); }
+        // macOS keeps a picture of a window it may have to bring back, and that would be on the disk.
+        window.setRestorable(false);
         let root = window.contentView().unwrap();
         root.setWantsLayer(true);
         let size = root.bounds().size;
@@ -96,6 +98,8 @@ impl Shell {
     // ── window ──
 
     pub fn show(&self) { self.window.makeKeyAndOrderFront(None); }
+    /// Leaves the window out of screenshots and shared screens.
+    pub fn unseen(&self, on: bool) { self.window.setSharingType(if on { NSWindowSharingType::None } else { NSWindowSharingType::ReadOnly }) }
     pub fn front(&self) { self.window.makeKeyAndOrderFront(None); }
     pub fn close(&self) { self.window.close(); }
     pub fn minimize(&self) { self.window.performMiniaturize(None); }
@@ -177,6 +181,9 @@ impl Shell {
         v.show(true);
         v.panel.setNeedsDisplay(true);
     }
+    pub fn refresh_player(&self) { let v = self.at(Float::Player); if v.on() { v.panel.setNeedsDisplay(true) } }
+    /// Any part of the window can be seen.
+    pub fn seen(&self) -> bool { self.window.occlusionState().contains(NSWindowOcclusionState::Visible) }
     /// What can be used on a panel right now.
     pub fn spots(&self, f: Float) -> Vec<Spot> { self.at(f).panel.ivars().hits.borrow().clone() }
     /// Keys go to Aphelion first anyway.
@@ -278,7 +285,7 @@ pub fn alert(mtm: MainThreadMarker, title: &str, text: &str) -> Retained<NSAlert
     p.setInformativeText(&s(text));
     p
 }
-fn build(items: &[Item], target: &Bar) -> Retained<NSMenu> {
+pub(super) fn build(items: &[Item], target: &Bar) -> Retained<NSMenu> {
     let mtm = target.mtm();
     let m = NSMenu::new(mtm);
     m.setAutoenablesItems(false);

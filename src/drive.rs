@@ -3,22 +3,12 @@ use crate::app;
 use crate::plat::{hands, key_win, later};
 use crate::win::{FLOATS, Float};
 
-thread_local!(static LATE: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) });
-
 pub fn start() {
     let Ok(text) = std::env::var("APHELION_DRIVE").and_then(|p| std::fs::read_to_string(p).map_err(|_| std::env::VarError::NotPresent)) else { return };
-    let (mut at, began) = (0.5, std::time::Instant::now());
+    let mut at = 0.5;
     for line in text.lines().map(String::from).filter(|l| !l.is_empty()) {
         if let Some(s) = line.strip_prefix("wait ") { at += s.parse::<f64>().unwrap() } else {
-            let (due, began) = (at, began);
-            later(at, move || {
-                // How far behind the app is: a busy computer, or something that holds it up.
-                let (late, t) = (began.elapsed().as_secs_f64() - due, std::time::Instant::now());
-                if late > 2.0 && late > LATE.get() + 2.0 { println!("late {late:.1} s at {due:.1}: {line}") }
-                LATE.set(late);
-                run(&line);
-                if t.elapsed().as_secs_f64() > 1.0 { println!("took {:.1} s: {line}", t.elapsed().as_secs_f64()) }
-            });
+            later(at, move || run(&line));
             at += 0.05;
         }
     }
@@ -28,6 +18,13 @@ fn run(line: &str) {
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
     match cmd {
         "quit" => return hands::quit(),
+        "menus" => return hands::menus(),
+        "menu" => return hands::menu(arg),
+        // panel Leave: the question in front, and which button.
+        "panel" => return hands::panel(arg),
+        "dark" => return hands::dark(),
+        // clip some text: copies it. clip: whether anything is there.
+        "clip" => { if !arg.is_empty() { crate::plat::copy(arg) } return println!("clip {}", crate::plat::clip_full()) }
         "cmd" => return app::command(arg.parse().unwrap(), None),
         "erase" => return app::erase_private(),
         _ => {}
@@ -43,6 +40,7 @@ fn run(line: &str) {
         "submit" => w.submit(),
         "sleep" => w.sleep_old(-1),
         "lock" => w.lock(),
+        "front" => hands::front(&w, arg != "off"),
         "id" => println!("window {}", hands::id(&w)),
         "size" => { let p = nums(arg); hands::size(&w, p[0], p[1]) }
         "dump" => for t in w.order() {
@@ -60,6 +58,9 @@ fn run(line: &str) {
         "answer" => w.answer(arg.parse().unwrap()),
         "mute" => w.mute(w.active.get()),
         "media" => app::media(w.private, arg),
+        // hear 124 minor: a made-up song instead of the page's own. hear off.
+        "hear" => crate::listen::fake(arg),
+        "heard" => println!("heard {}", crate::listen::heard()),
         "playing" => println!("playing {}", { let mut j = app::playing_json(w.private); if j["art"].is_string() { j["art"] = "picture".into() } j }),
         "player" => { w.player.set(arg != "off"); w.show(Float::Player) }
         "shelf" => w.show_shelf(arg != "off"),
@@ -101,6 +102,8 @@ fn run(line: &str) {
         // Real mouse and key events, from the window's top left.
         "click" => { let p = nums(arg); hands::mouse(&w, &[(p[0], p[1])]) }
         "tap" => { let p = nums(arg); hands::tap(&w, p[0], p[1]) }
+        // Right click. Prints the menu of the page instead of opening it.
+        "rclick" => { let p = nums(arg); hands::right(&w, p[0], p[1]) }
         // Holds the button down until "drop".
         "hold" => { let p = nums(arg); w.hover(Some((p[0], p[1]))); w.press(p[0], p[1]); }
         "drop" => w.release(-1.0, -1.0),
@@ -111,6 +114,8 @@ fn run(line: &str) {
         "blocked" => println!("blocked {} rules {}", app::with(|a| a.store.borrow().blocked(crate::pages::today())), hands::rules()),
         "js" => if let Some(v) = v { v.js(arg, false, say("js")) },
         "own" => if let Some(v) = v { v.js(arg, true, say("own")) },
+        // page newtab home.html: one of Aphelion's own pages as a file, to look at in another engine.
+        "page" => { let (n, to) = arg.split_once(' ').unwrap(); let p = app::playing_json(w.private); let html = if n == "plain" { Some(crate::pages::plain("http://neverssl.com/")) } else if n == "error" { Some(crate::pages::error("https://nowhere.invalid/", "There is no site at this address, or you are offline.")) } else { app::with(|a| crate::pages::render(n, &a.store.borrow(), w.private, w.tor.get(), w.stopped.get(), p)) }; std::fs::write(to, html.unwrap()).unwrap() }
         "say" => println!("{arg}"),
         _ => println!("unknown {cmd}"),
     }

@@ -142,14 +142,20 @@ fn last_used(dir: &Path) -> Option<PathBuf> {
 pub const PREFS: &[(&str, &str)] = &[
     ("engine", "Google"), ("start", "tabs"), ("accent", "Blue"), ("tint", "1"), ("clock", "24"),
     ("scene", "galaxy"), ("home_favs", "1"), ("home_music", "1"), ("home_count", "1"), ("home_motion", "1"),
+    // A Mac asks for permission first, so there it waits until you turn it on.
+    ("home_beat", if cfg!(windows) { "1" } else { "" }),
     ("groups", "1"), ("sleep", "30"), ("shield", "1"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
     ("ask_save", "0"), ("folder", ""), ("quit_clear", "0"), ("dock", "bottom"), ("dock_size", "360"), ("dock_width", "480"),
     ("update", "1"), ("pop", "0"), ("clean", "1"), ("signal", "1"), ("local", "1"), ("resolver", "Quad9"),
+    ("private_engine", ""), ("private_tor", "0"), ("lock_idle", "5"), ("private_hide", "1"), ("private_clip", "0"), ("private_prints", "1"), ("https", "1"),
 ];
 pub const ENGINES: &[(&str, &str)] = &[
     ("Google", "https://www.google.com/search?q="), ("DuckDuckGo", "https://duckduckgo.com/?q="), ("Brave Search", "https://search.brave.com/search?q="),
     ("Startpage", "https://www.startpage.com/sp/search?query="), ("Ecosia", "https://www.ecosia.org/search?q="), ("Bing", "https://www.bing.com/search?q="),
 ];
+
+/// The search engine of normal windows, or the one private windows have for themselves.
+pub fn engine(s: &Store, private: bool) -> String { Some(s.pref("private_engine")).filter(|e| private && !e.is_empty()).unwrap_or_else(|| s.pref("engine")) }
 
 /// Asks about a host, then about each address above it, but never about a bare "se" or "com".
 fn up<T>(host: &str, ask: impl Fn(&str) -> Option<T>) -> Option<T> {
@@ -249,7 +255,16 @@ impl Store {
     }
 
     pub fn clear_history(&self) -> rusqlite::Result<()> {
-        self.db.execute_batch("DELETE FROM visits; DELETE FROM downloads; DELETE FROM blocked; DELETE FROM icons; VACUUM;")
+        self.db.execute_batch("DELETE FROM visits; DELETE FROM downloads; DELETE FROM blocked; DELETE FROM icons; DELETE FROM settings WHERE k LIKE 'zoom:%'; VACUUM;")
+    }
+
+    /// Only what was added in the last `secs` seconds.
+    pub fn clear_since(&self, secs: i64) -> rusqlite::Result<()> {
+        let from = now() - secs;
+        self.db.execute("DELETE FROM visits WHERE last>=?1", [from])?;
+        self.db.execute("DELETE FROM downloads WHERE added>=?1", [from])?;
+        self.db.execute("DELETE FROM settings WHERE k LIKE 'zoom:%' AND substr(k, 6) NOT IN (SELECT host FROM visits)", [])?;
+        self.db.execute_batch("VACUUM;")
     }
 
     pub fn forget(&self, url: &str) -> rusqlite::Result<()> {
@@ -560,7 +575,11 @@ pub fn resolve(typed: &str, engine: &str) -> String {
     if !t.contains(char::is_whitespace) && !t.contains('@') && (local || tld_ok) {
         return format!("{}://{t}", if local { "http" } else { "https" });
     }
-    let q: String = url::form_urlencoded::byte_serialize(t.as_bytes()).collect();
+    search(t, engine)
+}
+/// Always a search, also when it looks like an address.
+pub fn search(text: &str, engine: &str) -> String {
+    let q: String = url::form_urlencoded::byte_serialize(text.as_bytes()).collect();
     format!("{}{q}", ENGINES.iter().find(|e| e.0 == engine).unwrap_or(&ENGINES[0]).1)
 }
 

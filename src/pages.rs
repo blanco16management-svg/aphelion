@@ -32,7 +32,7 @@ fn galaxy() -> &'static str {
 
 /// Whether the home screen was shown since Aphelion started. The first time, the logo opens into the galaxy.
 static OPENED: AtomicBool = AtomicBool::new(false);
-pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, playing: Value) -> Option<String> {
+pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped: u32, playing: Value) -> Option<String> {
     let icon = |url: &str| store.icon(&crate::store::host_of(url)).map(|d| data_url(&d));
     let rows = |kind: &str, rows: Vec<crate::store::Page>| {
         let mut icons = serde_json::Map::new();
@@ -43,11 +43,11 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, playing:
         json!({"kind": kind, "rows": rows, "icons": icons})
     };
     let (title, body, data) = match name {
-        "newtab" if private => ("New tab", include_str!("pages/private.html"), json!({"tor": with_tor, "always": !with_tor && crate::profile::get(0).route == crate::profile::Route::Tor, "state": tor::state(), "engine": if with_tor { "DuckDuckGo".into() } else { store.pref("engine") }})),
+        "newtab" if private => ("New tab", include_str!("pages/private.html"), json!({"tor": with_tor, "always": !with_tor && crate::profile::get(0).route == crate::profile::Route::Tor, "state": tor::state(), "engine": if with_tor { "DuckDuckGo".into() } else { crate::store::engine(store, true) }, "stopped": stopped})),
         "newtab" => ("New tab", include_str!("pages/home.html"), json!({
             "favs": store.favorites().iter().map(|(u, t)| json!({"url": u, "title": t, "icon": icon(u)})).collect::<Vec<_>>(), "mine": store.get("favs").is_some(),
             "blocked": store.blocked(today()), "engine": store.pref("engine"), "playing": playing, "first": !OPENED.swap(true, Ordering::Relaxed),
-            "prefs": {"scene": store.pref("scene"), "h24": store.pref("clock") != "12", "motion": store.on("home_motion"), "count": store.on("home_count"), "music": store.on("home_music"), "favs": store.on("home_favs")},
+            "prefs": {"scene": store.pref("scene"), "h24": store.pref("clock") != "12", "motion": store.on("home_motion"), "beat": store.pref("home_beat"), "count": store.on("home_count"), "music": store.on("home_music"), "favs": store.on("home_favs")},
         })),
         // Private windows see none of what normal ones keep.
         _ if private => return None,
@@ -63,7 +63,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, playing:
             "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "accents": ui::ACCENTS.iter().map(|a| json!([a.0, hex(a.1)])).collect::<Vec<_>>(),
             "profiles": store.profiles().iter().map(|p| profile_json(store, p)).collect::<Vec<_>>(), "fixes": store.fixes().ok()?,
             "logins": store.all_accounts().ok()?, "allowed": store.all_allowed().ok()?, "open": store.open_sites().ok()?, "menus": app::MENUS,
-            "browsers": crate::store::others().iter().map(|o| json!([o.key, o.name])).collect::<Vec<_>>(), "version": VERSION, "home": HOMEPAGE, "mac": cfg!(target_os = "macos"), "vault": plat::VAULT, "update": crate::update::look(), "default": plat::is_default(), "show": plat::SHOW_FILE,
+            "browsers": crate::store::others().iter().map(|o| json!([o.key, o.name])).collect::<Vec<_>>(), "version": VERSION, "home": HOMEPAGE, "mac": cfg!(target_os = "macos"), "locks": plat::can_unlock(), "vault": plat::VAULT, "update": crate::update::look(), "default": plat::is_default(), "show": plat::SHOW_FILE,
         })),
         // It opens the logo itself.
         "welcome" => ("Welcome", include_str!("pages/welcome.html"), json!({ "first": !OPENED.swap(true, Ordering::Relaxed),
@@ -89,16 +89,21 @@ fn hex(c: ui::Rgb) -> String {
 
 /// Data is JSON in a non-script element with `<` escaped, so a page title can't become code here.
 fn shell(title: &str, body: &str, data: &Value, accent: &str) -> String {
-    let body = crate::icons::fill_in(&body.replace("{{mark}}", include_str!("../design/mark.svg").trim()).replace("/*SCENES*/", include_str!("pages/scenes.js")).replace("/*GALAXY*/", &galaxy()));
+    let body = crate::icons::fill_in(&body.replace("{{mark}}", include_str!("../design/mark.svg").trim()).replace("/*SCENES*/", include_str!("pages/scenes.js")).replace("/*MUSIC*/", include_str!("pages/music.js")).replace("/*GALAXY*/", &galaxy()));
     let data = data.to_string().replace('<', "\\u003c");
     format!("<!doctype html><html lang=en><meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"{CSP}\"><title>{title}</title><style>@font-face{{font-family:Aphelion;src:url({FONT_AT});font-weight:100 900;font-display:block}}{CSS}:root{{--ac:{accent}}}</style><script type=application/json id=data>{data}</script><script>const D=JSON.parse(document.getElementById('data').textContent),send=(a,v='')=>({})('aphelion',a,String(v)),plate=(m,box)=>{{m.addEventListener('load',()=>{{const c=document.createElement('canvas');c.width=c.height=12;const x=c.getContext('2d');x.drawImage(m,0,0,12,12);const d=x.getImageData(0,0,12,12).data;let s=0,l=0;for(let i=0;i<d.length;i+=4){{const a=d[i+3]/255;s+=a;l+=a*(.3*d[i]+.59*d[i+1]+.11*d[i+2])/255}}if(s&&s<130&&l/s<.27)box.style.background='#e8ecf2'}})}},leave=(r,then)=>{{const key=r.contains(document.activeElement)&&document.activeElement.matches(':focus-visible'),near=r.nextElementSibling||r.previousElementSibling,end=()=>{{r.remove();if(key)near?.querySelector('button,select')?.focus();then?.()}};if(matchMedia('(prefers-reduced-motion:reduce)').matches)return end();r.style.overflow='hidden';r.style.pointerEvents='none';r.style.minHeight=0;r.animate([{{height:r.offsetHeight+'px',opacity:1}},{{height:0,paddingTop:0,paddingBottom:0,marginTop:0,opacity:0}}],{{duration:170,easing:'cubic-bezier(.3,.7,.2,1)'}}).onfinish=end}};</script>{body}</html>", plat::POST_JS)
 }
 
 /// An error page has the website's address, so the font comes along inside it.
 fn own_font() -> String { format!("@font-face{{font-family:Aphelion;src:url(data:font/ttf;base64,{});font-weight:100 900}}", base64::engine::general_purpose::STANDARD.encode(ui::FONT)) }
-pub fn error(url: &str, reason: &str) -> String {
+/// For a site that only works without encryption. The button is a link to the same address, and the tab knows what it means.
+pub fn plain(url: &str) -> String {
+    said("This site isn’t secure", url, "It has no encrypted connection. Others on the network can see what you do there, and change it.", "Open anyway", "btn")
+}
+pub fn error(url: &str, reason: &str) -> String { said("Can’t open this page", url, reason, "Try again", "btn primary") }
+fn said(title: &str, url: &str, reason: &str, act: &str, look: &str) -> String {
     let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
-    format!(include_str!("pages/error.html"), CSP = CSP, CSS = CSS, accent = hex(app::accent()), font = own_font(), host = esc(&crate::store::host_of(url)), reason = esc(reason), url = esc(url))
+    format!(include_str!("pages/error.html"), CSP = CSP, CSS = CSS, accent = hex(app::accent()), font = own_font(), host = esc(&crate::store::host_of(url)), reason = esc(reason), url = esc(url), title = title, act = act, look = look)
 }
 
 // ── scripts for websites ──
@@ -119,9 +124,17 @@ pub fn own_js(private: bool) -> String {
 pub fn page_js(tor: bool) -> String {
     format!("{}\n{}\n{}", if tor { tor::GUARD_JS } else { "" }, include_str!("pages/youtube.js"), fill_in(include_str!("pages/page.js")).replace("%NOTIFY%", if plat::NOTIFY_SHIM { "true" } else { "false" }))
 }
+/// Makes this computer harder to recognize, where the engine doesn't do that itself.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn prints_js(seed: &str) -> String {
+    let not: Vec<String> = app::with(|a| a.store.borrow().fixes()).unwrap_or_default().into_iter().filter(|f| f.1 > 0).map(|f| f.0).collect();
+    include_str!("pages/prints.js").replace("%NOT%", &Value::from(not).to_string()).replace("%SEED%", seed)
+}
 pub fn agent_js() -> String { fill_in(include_str!("pages/agent.js")) }
 
 /// Safe to put a tab to sleep: nothing playing, nothing typed.
+/// Asks the page what it would say if you left now. True: you typed something there that it hasn't saved.
+pub const LEAVE_JS: &str = "(()=>{try{if(navigator.userActivation&&!navigator.userActivation.hasBeenActive)return false;const e=document.createEvent('BeforeUnloadEvent');e.initEvent('beforeunload',false,true);dispatchEvent(e);return e.defaultPrevented||(typeof e.returnValue=='string'&&e.returnValue!='')}catch(_){return false}})()";
 pub const IDLE_JS: &str = "(()=>{if([...document.querySelectorAll('video,audio')].some(m=>!m.paused&&!m.ended))return false;if([...document.querySelectorAll('input,textarea')].some(i=>!['hidden','checkbox','radio','submit','button'].includes(i.type)&&i.value!==i.defaultValue))return false;return ![...document.querySelectorAll('[contenteditable=true],[contenteditable=\"\"]')].some(e=>e.innerText.trim())})()";
 pub const ICON_JS: &str = "(()=>{const l=[...document.querySelectorAll('link[rel~=icon],link[rel=apple-touch-icon]')].filter(l=>!/svg/.test(l.type+l.href));const s=l=>parseInt(l.sizes?.value)||16;l.sort((a,b)=>Math.abs(s(a)-64)-Math.abs(s(b)-64));return l[0]?.href||location.origin+'/favicon.ico'})()";
 

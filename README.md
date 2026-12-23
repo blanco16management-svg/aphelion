@@ -8,13 +8,13 @@
 
 <sub>macOS 14 or later · Windows 10 or 11 · free, and stays that way</sub>
 
-<sub>Aphelion was called Hush. Version 1.0, shown here, isn't out yet: until then, the download is Hush 0.2.</sub>
+<sub>Aphelion was called Hush.</sub>
 
 <br><br>
 
 ### A home screen with nothing to sell
 
-No news and no ads. Only the time, your favorites, a search field,<br>and a galaxy you can turn with the mouse. It moves with your music.
+No news and no ads. Only the time, your favorites, a search field,<br>and a galaxy you can turn with the mouse.<br>It follows the beat, tempo and key of your music.
 
 <br>
 
@@ -44,7 +44,7 @@ Profiles have their own logins, in the same window. Tell Aphelion which sites be
 
 ### Private windows, with Tor
 
-History and logins are not saved, and everything is deleted when you close the window. Lock it with Touch ID or Windows Hello.<br>Tor is built in. If it can't connect, pages wait. They never use your own connection instead.
+History and logins are not saved, and everything is deleted when you close the window. Lock it with Touch ID or Windows Hello.<br>Screenshots don't show it, and sites have a harder time recognizing your computer.<br>Tor is built in. If it can't connect, pages wait. They never use your own connection instead.
 
 <br>
 
@@ -120,10 +120,10 @@ Aphelion is Hush with a new name. Download it once by hand, because Hush can't u
 ## Good to know
 
 - Aphelion uses the engine your system already has: WebKit on Mac, WebView2 on Windows. That keeps it small and gets you security updates with the system.
-- Apple hasn't looked through the Mac download yet, so your Mac stops it the first time. Open **System Settings**, then **Privacy & Security**, and choose **Open Anyway**.
+- Apple has checked the Mac download, so it opens like any other app.
 - The Windows download isn't signed yet, so Windows says it doesn't know the maker. Choose **More info**, then **Run anyway**.
 - There are no extensions. That is on purpose.
-- An iPhone version is coming, and so is the Microsoft Store.
+- An iPhone version is coming, and so is the Microsoft Store. The iPhone code is in [ios](ios).
 - Google turns most Tor visitors away, so those windows search with DuckDuckGo.
 
 ## Build it
