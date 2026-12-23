@@ -22,7 +22,6 @@ use crate::app::{self, MENUS, with};
 use crate::win::{Key, Win};
 use crate::{block, pages};
 use adblock::Engine;
-use adblock::lists::{FilterSet, ParseOptions};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -453,34 +452,25 @@ fn clicked(name: &str) {
 // ── blocking ──
 
 fn engine<T>(f: impl FnOnce(&Engine) -> T) -> Option<T> { with(|a| a.plat.engine.borrow().as_ref().map(f)) }
-fn blocked(url: &str, page: &str, kind: &str, private: bool) -> bool {
-    let yes = engine(|e| web::check(e, url, page, kind)).unwrap_or(false);
-    if yes && !private {
+fn blocked(url: &str, page: &str, kind: &str, private: bool) -> block::Does {
+    let does = engine(|e| block::check(e, url, page, kind, block::strict())).unwrap_or(block::Does::Load);
+    if does != block::Does::Load && !private {
         let n = with(|a| a.plat.blocked.replace(a.plat.blocked.get() + 1));
         if n == 0 { later(1.5, save_count) }
     }
-    yes
+    does
 }
 fn save_count() { with(|a| { let n = a.plat.blocked.take(); if n > 0 { a.store.borrow().count_blocked(pages::today(), n).ok(); } }) }
 /// Reading the lists takes a second, so the finished result is kept until they change.
 fn load_rules() {
     std::thread::spawn(|| {
-        let texts: Vec<_> = block::LISTS.iter().map(|l| block::text(l.0)).collect();
-        let dir = crate::store::data_dir().join("lists");
-        let name = format!("ready-{}-{}.bin", block::version(&texts.concat()), pages::VERSION);
-        let mut e = Engine::default();
-        if !std::fs::read(dir.join(&name)).is_ok_and(|d| e.deserialize(&d).is_ok()) {
-            let mut set = FilterSet::new(false);
-            for t in &texts { set.add_filter_list(t.to_string(), ParseOptions::default()); }
-            e = Engine::new_with_filter_set(set);
-            let _ = std::fs::create_dir_all(&dir);
-            for old in std::fs::read_dir(&dir).into_iter().flatten().flatten().filter(|f| f.file_name().to_string_lossy().starts_with("ready-")) { let _ = std::fs::remove_file(old.path()); }
-            let tmp = dir.join("ready.new");
-            if std::fs::write(&tmp, e.serialize()).is_ok() { let _ = std::fs::rename(tmp, dir.join(name)); }
-        }
-        on_main(move || { with(|a| *a.plat.engine.borrow_mut() = Some(e)); app::ready(); mark("blocker") });
+        let texts = block::texts();
+        let (e, js) = (block::load(&texts, true), block::fixes_js(&texts));
+        on_main(move || { with(|a| *a.plat.engine.borrow_mut() = Some(e)); app::got_fixes(js); app::ready(); mark("blocker") });
     });
 }
+/// Standard or Strict: asked for every request, so there is nothing to load again.
+pub fn blocking_changed() {}
 
 // ── shortcuts ──
 

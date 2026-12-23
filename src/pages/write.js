@@ -19,30 +19,47 @@ head.append(make('h2','','Write like a human'),x);row.append(say,slips,how,go);b
 // Where it goes: the field you were in last. Never one for passwords.
 const field=e=>{if(!e||e===host)return null;if(e.isContentEditable)return e;if(e.tagName==='TEXTAREA')return e.disabled||e.readOnly?null:e;return e.tagName==='INPUT'&&/^(text|search|email|url|tel|)$/.test(e.type)&&!e.disabled&&!e.readOnly?e:null};
 const inside=()=>{let e=D.activeElement;for(let i=0;e&&i<4;i++){if(e===host)return null;let next=e.shadowRoot?.activeElement;if(!next&&e.tagName==='IFRAME')try{next=e.contentDocument?.activeElement}catch{}if(!next)break;e=next}return field(e)};
-let to=inside(),letters=[],n=0,timer=0,on=false,since=0;
+let to=inside(),letters=[],n=0,timer=0,on=false,spot=null,wrong=0,stuck=0;
+// Whole signs, so an emoji isn't cut in half.
+const cut=t=>{t=t.replace(/\r\n?/g,'\n');return globalThis.Intl?.Segmenter?[...new Intl.Segmenter().segment(t)].map(x=>x.segment):[...t]};
+// Where the cursor was in a rich text field. It gets lost when the panel takes the keyboard.
+const mark=()=>{if(!to?.isContentEditable||inside()!==to)return;const s=to.getRootNode().getSelection?.()||to.ownerDocument.getSelection();if(s?.rangeCount&&to.contains(s.anchorNode))spot=s.getRangeAt(0).cloneRange()};
+const back=()=>{const d=to.ownerDocument;if(inside()===to)return;to.focus({preventScroll:true});if(!to.isContentEditable)return;const s=d.getSelection();if(spot&&to.contains(spot.startContainer)){s.removeAllRanges();s.addRange(spot)}else{s.selectAllChildren(to);s.collapseToEnd()}};
+mark();
 const said=t=>{say.textContent=t};
-const left=()=>{const m=(letters.length-n)*+how.value*1.75/60000;return m<1?'Less than a minute left':`About ${Math.round(m)} minute${Math.round(m)===1?'':'s'} left`};
-const ready=()=>{if(on)return;said(!to?'Click where the text should go.':letters.length&&n<letters.length&&n?'Paused. '+left()+'.':text.value.trim()?(letters=[...text.value.replace(/\r\n?/g,'\n')],n=0,left()+'.'):'');go.textContent=n&&n<letters.length?'Go on':'Start'};
-const pause=t=>{on=false;clearTimeout(timer);ready();if(t)said(t)};
-const put=c=>{const d=to.ownerDocument;if(d.activeElement!==to)to.focus({preventScroll:true});
+const left=()=>{const m=(letters.length-n)*+how.value*1.9/60000;return m<1?'Less than a minute left':`About ${Math.round(m)} minute${Math.round(m)===1?'':'s'} left`};
+const ready=()=>{if(on)return;said(!to?'Click where the text should go.':letters.length&&n<letters.length&&n?'Paused. '+left()+'.':text.value.trim()?(letters=cut(text.value),n=0,left()+'.'):'');go.textContent=n&&n<letters.length?'Go on':'Start'};
+const pause=t=>{on=false;clearTimeout(timer);for(;wrong>0;wrong--)if(to?.isConnected&&inside()===to)to.ownerDocument.execCommand('delete');ready();if(t)said(t)};
+const put=c=>{const d=to.ownerDocument;back();
 if(c==='\n'){if(to.tagName==='INPUT')c=' ';else if(to.isContentEditable)return d.execCommand('insertParagraph')||d.execCommand('insertLineBreak')}return d.execCommand('insertText',false,c)};
 const size=()=>(to.isContentEditable?to.textContent:to.value).length,NEAR={a:'sq',b:'vn',c:'xv',d:'sf',e:'wr',f:'dg',g:'fh',h:'gj',i:'uo',j:'hk',k:'jl',l:'kö',m:'n',n:'bm',o:'ip',p:'o',r:'et',s:'ad',t:'ry',u:'yi',v:'cb',w:'qe',x:'zc',y:'tu',z:'x'};
+const QUICK=/^(th|he|in|er|an|re|on|en|at|es|ed|or|ti|is|it|ar|te|de|st|nd|ng|ou|et|ha|to)$/i;let pace=1;
 // People aren't even: most letters come quickly, some late, and they stop to think between sentences.
-const wait=(c,was)=>{const base=+how.value,u=Math.max(1e-6,Math.random()),z=Math.sqrt(-2*Math.log(u))*Math.cos(6.2831853*Math.random());let t=base*Math.exp(z*.38-.07);if(c===was)t*=.7;if(c===' ')t*=1.15;if(/[A-ZÅÄÖ"“(]/.test(c))t*=1.35;
-if(/[,;:]/.test(was))t+=base*(1+Math.random()*2);if(/[.!?]/.test(was))t+=base*(3+Math.random()*5);if(was==='\n')t+=base*(5+Math.random()*9);if(c===' '&&Math.random()<.018)t+=base*(6+Math.random()*16);return t};
-const step=()=>{if(!on)return;if(!to.isConnected)return pause('The field is gone. Click a new one.');
+const wait=(c,was)=>{const base=+how.value,u=Math.max(1e-6,Math.random()),z=Math.sqrt(-2*Math.log(u))*Math.cos(6.2831853*Math.random());let t=base*Math.exp(z*.38-.07);if(c===was)t*=.7;if(QUICK.test(was+c))t*=.72;t*=pace;if(c===' ')t*=1.15;if(/[A-ZÅÄÖ"“(]/.test(c))t*=1.35;
+if(/[,;:]/.test(was))t+=base*(1+Math.random()*2);if(/[.!?]/.test(was))t+=base*(3+Math.random()*5);if(was==='\n')t+=base*(5+Math.random()*9);if(c===' ')pace=Math.min(1.3,Math.max(.75,pace+(Math.random()-.5)*.24+(1-pace)*.15));if(c===' '&&Math.random()<.018)t+=base*(6+Math.random()*16);return t};
+const again=(f,t)=>{timer=setTimeout(()=>{if(on)f()},t)};
+// A slip is often noticed a letter or two late. Then all of it goes, one by one.
+const slip=(c,next)=>{const w=next[Math.floor(Math.random()*next.length)],rest=[];for(let i=1;i<=2&&Math.random()<.45&&/^[a-zåäö]$/i.test(letters[n+i]||'');i++)rest.push(letters[n+i]);
+const all=[c===c.toLowerCase()?w:w.toUpperCase(),...rest];let i=0;
+const on1=()=>{put(all[i++]);wrong++;again(i<all.length?on1:off,i<all.length?wait(all[i],all[i-1]):+how.value*(1.6+Math.random()*2.4))},off=()=>{back();to.ownerDocument.execCommand('delete');i--;wrong--;again(i?off:step,+how.value*(i?.55+Math.random()*.25:.8+Math.random()))};on1()};
+const step=()=>{if(!on)return;
+// Some sites build their field anew while you write. The new one is where the cursor is.
+if(!to.isConnected){const f=inside();if(!f)return pause('The field is gone. Click a new one.');to=f;spot=null}
 const c=letters[n],was=letters[n-1]||'',next=NEAR[c?.toLowerCase()];
-if(tick.checked&&next&&/[a-zåäö]/i.test(was)&&Math.random()<.014){const w=next[Math.floor(Math.random()*next.length)];put(c===c.toLowerCase()?w:w.toUpperCase());timer=setTimeout(()=>{if(!on)return;to.ownerDocument.execCommand('delete');timer=setTimeout(step,+how.value*(.8+Math.random()))},+how.value*(1.6+Math.random()*2.4));return}
-const before=size();if(!put(c)||n<3&&size()===before&&c.trim())return pause('This field doesn’t take text this way.');
+if(tick.checked&&next&&/[a-zåäö]/i.test(was)&&Math.random()<.014)return slip(c,next);
+const before=size(),took=put(c);
+// Rich text fields may answer a moment later, so one look isn't enough to say it doesn't work.
+if(n<4&&c.trim())setTimeout(()=>{if(on&&to.isConnected&&size()<=before&&++stuck>1){n=0;pause('This field doesn’t take text this way.')}},60);else if(!took&&c.trim()&&n>=4&&size()===before)return pause('The field is full.');
 n++;fill.style.width=n/letters.length*100+'%';if(n%12===0)said(left()+'.');
 if(n>=letters.length){on=false;letters=[];n=0;go.textContent='Start';said('Done.');text.value='';fill.style.width='0';return}
 timer=setTimeout(step,wait(letters[n],c))};
-go.onclick=()=>{if(on)return pause();if(!text.value.trim()){text.focus();return said('Paste your text first.')}if(!to?.isConnected)return said('Click where the text should go.');if(!letters.length)letters=[...text.value.replace(/\r\n?/g,'\n')];on=true;since=performance.now();go.textContent='Pause';said(left()+'.');to.focus({preventScroll:true});timer=setTimeout(step,350)};
+go.onclick=()=>{if(on)return pause();if(!text.value.trim()){text.focus();return said('Paste your text first.')}if(!to?.isConnected)return said('Click where the text should go.');if(!letters.length)letters=cut(text.value);on=true;stuck=0;go.textContent='Pause';said(left()+'.');back();timer=setTimeout(step,350)};
 text.oninput=()=>{letters=[];n=0;fill.style.width='0';ready()};how.onchange=()=>{if(on)said(left()+'.');else ready()};
 // A click or a key of your own takes over at once.
-const press=e=>{if(!e.isTrusted||e.target===host||e.type==='focusin'&&field(e.composedPath()[0])===to)return;if(on)pause();setTimeout(()=>{const f=inside();if(f&&f!==to){to=f;ready()}},0)};
+const press=e=>{if(!e.isTrusted||e.target===host)return;if(e.type==='focusin'){const f=field(e.composedPath()[0]);if(!f||f===to)return}if(on)pause();setTimeout(()=>{const f=inside();if(f&&f!==to){to=f;ready()}},0)};
 const key=e=>{if(!e.isTrusted||e.target===host)return;if(on&&!/^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key)){if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation()}pause()}};
 D.addEventListener('mousedown',press,true);D.addEventListener('focusin',press,true);D.addEventListener('keydown',key,true);
-const shut=()=>{on=false;clearTimeout(timer);D.removeEventListener('mousedown',press,true);D.removeEventListener('focusin',press,true);D.removeEventListener('keydown',key,true);host.remove();delete globalThis.__aphelionwrite};
+D.addEventListener('selectionchange',mark);
+const shut=()=>{D.removeEventListener('selectionchange',mark);on=false;clearTimeout(timer);D.removeEventListener('mousedown',press,true);D.removeEventListener('focusin',press,true);D.removeEventListener('keydown',key,true);host.remove();delete globalThis.__aphelionwrite};
 globalThis.__aphelionwrite=shut;x.onclick=shut;root.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape')on?pause():shut()});for(const k of['keyup','keypress','paste','copy','cut'])root.addEventListener(k,e=>e.stopPropagation());
 (D.fullscreenElement||D.body).append(host);ready();text.focus({preventScroll:true});return true})()

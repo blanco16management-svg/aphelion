@@ -3,6 +3,7 @@
 use super::shell::{Shell, win_of, window};
 use super::{hstr, later, ways};
 use crate::app;
+use crate::block;
 use crate::lookup;
 use crate::net;
 use crate::pages;
@@ -10,7 +11,6 @@ use crate::profile::{Profile, Route};
 use crate::socks::Door;
 use crate::ui::R;
 use crate::win::Win;
-use adblock::request::Request;
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -141,7 +141,8 @@ pub struct Inner {
     open: Cell<bool>,
     /// The page just became a download, so its failed navigation isn't an error.
     download: Cell<bool>,
-    hidden: RefCell<HashSet<String>>,
+    /// The names that stay on screen, for each page and frame that asked what to hide.
+    spared: RefCell<std::collections::HashMap<String, HashSet<String>>>,
     scripts: RefCell<Vec<String>>,
     round: Cell<u32>,
     /// The newest page load the engine started.
@@ -199,7 +200,7 @@ impl View {
         let slot = window(w!("AphelionSlot"), "", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, WINDOW_EX_STYLE(0), Some(shell.stage));
         let v = View(Rc::new(Inner {
             slot, main: shell.hwnd, private, live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
-            agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), download: Cell::new(false), hidden: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None),
+            agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), download: Cell::new(false), spared: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None),
             profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), cleaned: RefCell::default(), plain: RefCell::default(), warn: RefCell::default(), shut: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), env: env.clone(),
         }));
         let me = Rc::downgrade(&v.0);
@@ -271,7 +272,6 @@ impl View {
             on!(self, web, add_HistoryChanged, HistoryChangedEventHandler, |v| { v.moved_to() });
             on!(self, web, add_ContentLoading, ContentLoadingEventHandler, |v| {
                 v.0.recording.set(false);
-                v.hide_ads();
                 if let Some(w) = v.win() { w.on_commit(&v); w.on_loading(&v, true, 0.55) }
             });
             on!(self, web.cast::<ICoreWebView2_2>()?, add_DOMContentLoaded, DOMContentLoadedEventHandler, |v| { if let Some(w) = v.win() { w.on_loading(&v, true, 0.8) } });
@@ -287,11 +287,11 @@ impl View {
                 let on = v.0.live.borrow().as_ref().and_then(|l| l.web.cast::<ICoreWebView2_8>().ok()).is_some_and(|w| flag(|p| w.IsDocumentPlayingAudio(p)));
                 if let Some(w) = v.win() { w.on_noise(&v, on) }
             });
-            on!(self, web, add_WebMessageReceived, WebMessageReceivedEventHandler, |v, a| { v.received(&a, true) });
+            on!(self, web, add_WebMessageReceived, WebMessageReceivedEventHandler, |v, a| { v.received(&a, None) });
             on!(self, web.cast::<ICoreWebView2_4>()?, add_FrameCreated, FrameCreatedEventHandler, |v, a| {
                 if let Ok(f) = a.Frame().and_then(|f| f.cast::<ICoreWebView2Frame2>()) {
                     let me = Rc::downgrade(&v.0);
-                    f.add_WebMessageReceived(&FrameWebMessageReceivedEventHandler::create(Box::new(move |_, a| { if let (Some(v), Some(a)) = (me.upgrade().map(View), a) { v.received(&a, false) } Ok(()) })), &mut 0)?;
+                    f.add_WebMessageReceived(&FrameWebMessageReceivedEventHandler::create(Box::new(move |f, a| { if let (Some(v), Some(a)) = (me.upgrade().map(View), a) { v.received(&a, f.and_then(|f| f.cast().ok())) } Ok(()) })), &mut 0)?;
                 }
             });
             on!(self, web, add_NewWindowRequested, NewWindowRequestedEventHandler, |v, a| { v.opened(a)? });
@@ -772,7 +772,8 @@ impl View {
         self.run(&format!("document.open();document.write({});document.close()", Value::from(pages::error(url, why, look))), false);
     }
 
-    fn received(&self, a: &ICoreWebView2WebMessageReceivedEventArgs, main: bool) {
+    fn received(&self, a: &ICoreWebView2WebMessageReceivedEventArgs, frame: Option<ICoreWebView2Frame2>) {
+        let main = frame.is_none();
         #[derive(serde::Deserialize)]
         struct Msg { c: String, a: String, #[serde(default)] v: String }
         let (from, body) = unsafe { (text(|p| a.Source(p)), text(|p| a.WebMessageAsJson(p))) };
@@ -787,7 +788,7 @@ impl View {
                     w.page_clicked(&v);
                 }
                 ("pc", "tint") if main => w.on_tint(&v, hex(&m.v)),
-                ("pc", "names") if main => v.hide_more(&m.v),
+                ("aphelionwatch", what @ ("look" | "names")) => v.hide(frame, what, &m.v),
                 // Counted where they are blocked, which is exact.
                 ("aphelionwatch", "failed") => {}
                 // What was stopped got an answer from Aphelion itself, so the page saw that as well.
@@ -947,7 +948,16 @@ impl View {
                 COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT => "subdocument",
                 _ => "other",
             };
-            if super::blocked(&url, &page, kind, self.0.private) { self.block(a, &url)? }
+            match super::blocked(&url, &page, kind, self.0.private) {
+                block::Does::Load => {}
+                block::Does::Stop => self.block(a, &url)?,
+                // Something harmless instead, for sites that stand still without it.
+                block::Does::Swap(kind, body) => {
+                    self.block(a, &url)?;
+                    let Some(l) = self.env() else { return Ok(()) };
+                    a.SetResponse(&l.CreateWebResourceResponse(SHCreateMemStream(Some(body)).as_ref(), 200, w!("OK"), &hstr(&format!("Content-Type: {kind}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store")))?)?;
+                }
+            }
             Ok(())
         }
     }
@@ -975,19 +985,24 @@ impl View {
     }
     fn env(&self) -> Option<ICoreWebView2Environment> { self.0.env.made.borrow().clone() }
 
-    /// Hides the boxes ads would have been in.
-    fn hide_ads(&self) {
-        let url = self.0.heading.borrow().clone();
-        if self.0.open.get() || !url.starts_with("http") || app::fix(&host(&url)) > 0 { return }
-        let Some(r) = super::engine(|e| e.url_cosmetic_resources(&url)) else { return };
-        let css = css(r.hide_selectors.iter());
-        *self.0.hidden.borrow_mut() = r.exceptions;
-        self.run(&format!("window.__aphelionhide&&__aphelionhide({},{})", Value::from(css), !r.generichide), false);
-    }
-    fn hide_more(&self, names: &str) {
-        let Ok((classes, ids)) = serde_json::from_str::<(Vec<String>, Vec<String>)>(names) else { return };
-        let more = super::engine(|e| e.hidden_class_id_selectors(classes, ids, &self.0.hidden.borrow())).unwrap_or_default();
-        if !more.is_empty() { self.run(&format!("__aphelionhide({},false)", Value::from(css(more.iter()))), false) }
+    /// A page, or a frame in it, asks what is left of ads there.
+    fn hide(&self, frame: Option<ICoreWebView2Frame2>, what: &str, v: &str) {
+        if self.0.open.get() || app::fix(&host(&self.0.heading.borrow())) > 0 { return }
+        let Some((url, names)) = (if what == "look" { serde_json::from_str::<String>(v).ok().map(|u| (u, String::new())) } else { serde_json::from_str::<(String, Value)>(v).ok().map(|(u, n)| (u, n.to_string())) }) else { return };
+        if what == "look" && frame.is_none() { self.0.spared.borrow_mut().clear() }
+        let answer = super::engine(|e| {
+            let mut spared = self.0.spared.borrow_mut();
+            if names.is_empty() || !spared.contains_key(&url) {
+                let (l, not) = block::look(e, &url, block::strict());
+                if spared.len() > 200 { spared.clear() }
+                spared.insert(url.clone(), not);
+                if names.is_empty() { return Some(l) }
+            }
+            block::more(e, &names, &spared[&url])
+        }).flatten();
+        let Some(a) = answer else { return };
+        let js = format!("window.__aphelionlook&&__aphelionlook({a})");
+        match frame { Some(f) => unsafe { let _ = f.ExecuteScript(&hstr(&js), None); }, None => self.run(&js, false) }
     }
 }
 /// The page is sent something, like a form, so opening it again would lose that.
@@ -998,8 +1013,6 @@ fn signal_js() -> String {
     let not: Vec<String> = app::with(|a| a.store.borrow().fixes()).unwrap_or_default().into_iter().filter(|f| f.1 > 0).map(|f| f.0).collect();
     format!("(()=>{{'use strict';if(!{}[location.hostname.replace(/^www\\./,'')])try{{Object.defineProperty(Navigator.prototype,'globalPrivacyControl',{{get:()=>true,enumerable:true,configurable:true}})}}catch{{}}}})()", pages::sites(&not))
 }
-/// One rule each, so a selector the engine doesn't know can't take the others down with it.
-fn css<'a>(s: impl Iterator<Item = &'a String>) -> String { s.map(|s| format!("{s}{{display:none!important}}\n")).collect() }
 fn hex(c: &str) -> Option<crate::ui::Rgb> {
     let h = c.strip_prefix('#').filter(|h| h.len() == 6 && *h != "010203")?;
     let b = |i: usize| u8::from_str_radix(h.get(i..i + 2)?, 16).ok().map(|v| v as f64 / 255.0);
@@ -1016,5 +1029,3 @@ fn broke(why: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON) -> &'static str {
     }
 }
 fn dpi(h: HWND) -> f64 { unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(h) as f64 / 96.0 } }
-/// Kept here so `mod` doesn't need to know the blocker's types.
-pub fn check(e: &adblock::Engine, url: &str, page: &str, kind: &str) -> bool { Request::new(url, page, kind, "get").is_ok_and(|r| e.check_network_request(&r).should_block()) }
