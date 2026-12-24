@@ -1751,7 +1751,8 @@ impl Win {
         });
     }
     pub fn on_noise(&self, v: &View, on: bool) {
-        if let Some(t) = self.tab_of(v).filter(|t| t.noise.replace(on) != on) {
+        // The clicks when someone chooses an @handle are not something that plays.
+        if let Some(t) = self.tab_of(v).filter(|t| { let on = on && !t.url.borrow().starts_with("aphelion:"); t.noise.replace(on) != on }) {
             if on { t.heard.set(app::tick()) }
             plat::ext::changed(&t, What::Sound);
             self.media_changed();

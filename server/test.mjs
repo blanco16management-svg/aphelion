@@ -20,7 +20,7 @@ const put = async (env, c, boss = 0) => env.DB.raw.prepare('INSERT INTO codes (c
 const join = (env, name, n, more = {}) => call(env, 'POST', 'me', { name, key: id(n), code: code(n), computer: id(1000 + n), ...more });
 
 if (process.argv[2] === 'serve') {
-  const env = make(); env.API_HOST = '127.0.0.1'; await put(env, RARE); await put(env, RARE2); await put(env, OWN, 1); await join(env, 'nova', 900); const now = Math.floor(Date.now() / 3600e3) * 3600;
+  const env = make(); await put(env, RARE); await put(env, RARE2); await put(env, OWN, 1); await join(env, 'nova', 900); env.API_HOST = '127.0.0.1'; const now = Math.floor(Date.now() / 3600e3) * 3600;
   createServer(async (q, a) => {
     let b = ''; for await (const c of q) b += c;
     if (q.url.startsWith('/weather/')) return a.setHeader('content-type', 'application/json').end(JSON.stringify({ hours: Array.from({ length: 60 }, (_, i) => [now + i * 3600, i % 9, ['partlycloudy_day', 'rain', 'lightsnow'][i % 3]]) }));
