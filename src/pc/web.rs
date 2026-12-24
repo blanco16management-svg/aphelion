@@ -945,7 +945,7 @@ impl View {
                 let name = name.split(['?', '#']).next().unwrap_or("").trim_end_matches('/').to_string();
                 let Some(w) = self.win() else { return Ok(()) };
                 let private = w.private && name != "dev";
-                let playing = if name == "newtab" { app::playing_json(private) } else { Value::Null };
+                let playing = if matches!(&*name, "newtab" | "journey") { app::playing_json(private) } else { Value::Null };
                 if name == "font" {
                     let Some(l) = self.env() else { return Ok(()) };
                     let r = l.CreateWebResourceResponse(SHCreateMemStream(Some(crate::ui::FONT)).as_ref(), 200, w!("OK"), w!("Content-Type: font/ttf\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: max-age=86400"))?;

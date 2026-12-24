@@ -942,7 +942,7 @@ impl Delegate {
         let name = url.host().map(|h| h.to_string()).unwrap_or_default();
         let (private, tor, stopped) = self.win().map_or((true, false, 0), |w| (w.private && name != "dev", w.tor.get(), w.stopped.get()));
         if doc && name == "font" { return Self::answer(t, &url, "font/ttf", crate::ui::FONT) }
-        let playing = if name == "newtab" { app::playing_json(private) } else { Value::Null };
+        let playing = if matches!(&*name, "newtab" | "journey") { app::playing_json(private) } else { Value::Null };
         let html = if doc { app::with(|a| pages::render(&name, &a.store.borrow(), private, tor, stopped, playing)) } else { None };
         unsafe {
             let Some(html) = html else {
