@@ -5,13 +5,22 @@ new http://127.0.0.1:8931/song
 wait 2
 click 150 130
 wait 2
+playing
 hear 124 whole
 journey on
-wait 6
-js [document.title,typeof G,view,G.level].join()
+wait 3
+playing
+tabs
+js [document.title,view,G&&G.gl?'drawn':'WRONG not drawn',JSON.stringify(song)].join(' ')
 shot journey-1.png
-wait 8
-js [view,G.level].join()
+wait 4
+playing
+tabs
+js document.title==='Journey'?'open '+view+' '+JSON.stringify(song):'WRONG closed'
+wait 5
+playing
+tabs
+js document.title==='Journey'?'open '+view+' '+JSON.stringify(song):'WRONG closed'
 shot journey-2.png
 journey off
 wait 2

@@ -2,18 +2,18 @@ size 1280 800
 wait 3
 new https://nowhere.invalid/page
 wait 7
-js [document.title,G&&G.gl?1:0,mode,ads.length].join()
+js (G&&G.gl&&!$('go').hidden&&document.title==='You’re offline'?'ready':'WRONG no game')+' '+[mode,ads.length,G&&G.level].join()
 shot offline-page.png
 js window.BOT_=setInterval(()=>{const l=ads.filter(a=>a.hit<0&&a.u>.45).sort((a,b)=>b.u-a.u)[0];if(l)shoot(l.x,l.y)},420);$('go').click();time=60;1
 wait 6
 shot offline-play.png
-js [score>0,mode,G.level].join()
+js (score>0?'played':'WRONG nothing hit')+' '+[score,mode,G.level].join()
 js clearInterval(BOT_);1
-wait 9
-js [mode,score===best].join()
+wait 10
+js (mode==='wait'&&score>0&&score===best?'over':'WRONG not over')+' '+[mode,score,best].join()
 shot offline-over.png
-wait 18
-js document.title
+wait 17
+js document.title==='You’re offline'?'WRONG still waiting':'back: '+document.title
 shot offline-back.png
 wait 1.5
 quit

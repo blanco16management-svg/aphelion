@@ -27,7 +27,14 @@ pub fn data_url(d: &[u8]) -> String {
 /// The galaxy with its two ready-made pictures inside, for computers that can't draw it.
 fn galaxy() -> &'static str {
     static WHOLE: OnceLock<String> = OnceLock::new();
-    WHOLE.get_or_init(|| include_str!("pages/galaxy.js").replace("{{still}}", &data_url(include_bytes!("pages/galaxy.webp"))).replace("{{quiet}}", &data_url(include_bytes!("pages/quiet.webp"))))
+    WHOLE.get_or_init(|| {
+        let js = include_str!("pages/galaxy.js").replace("{{still}}", &data_url(include_bytes!("pages/galaxy.webp"))).replace("{{quiet}}", &data_url(include_bytes!("pages/quiet.webp")));
+        // A test may take a computer without a graphics chip for one that has it ("soft"), or the other way around ("none").
+        #[cfg(feature = "drive")]
+        return match std::env::var("APHELION_CHIP").as_deref() { Ok("soft") => js.replace("&&!/swiftshader|basic render|llvmpipe|software/i.test(name)", ""), Ok("none") => js.replace("if(!chip())", "if(true)"), _ => js };
+        #[cfg(not(feature = "drive"))]
+        js
+    })
 }
 
 /// Whether the home screen was shown since Aphelion started. The first time, the logo opens into the galaxy.

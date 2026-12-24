@@ -25,6 +25,9 @@ foreach ($n in $Names -split ' ') {
   # The pretend extension comes from the test server instead of the Chrome Web Store.
   $env:APHELION_STORE = if ($n -match '^ext') { 'http://127.0.0.1:8931/' } else { $null }
   if ($n -match '^ext') { $env:APHELION_DRIVE = Join-Path $env:RUNNER_TEMP "$n.txt"; (Get-Content "$here\$n.txt" -Raw).Replace('%ID%', (Get-Content "$here\..\ext\hello.id" -Raw).Trim()) | Set-Content -Encoding ascii $env:APHELION_DRIVE }
+  # These two are drawn with the graphics chip, which the test computer doesn't have: there the processor does it.
+  $drawn = $n -in 'offline', 'journey'
+  $env:APHELION_CHIP = if ($drawn) { 'soft' } else { $null }; $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = if ($drawn) { '--enable-unsafe-swiftshader' } else { $null }
   # Pulls the plug, and puts it back in after a while.
   $env:APHELION_UNPLUGGED = if ($n -eq 'offline') { Join-Path $env:RUNNER_TEMP 'unplugged' } else { $null }
   if ($n -eq 'offline') { Set-Content $env:APHELION_UNPLUGGED 'x'; Start-Process powershell -ArgumentList "-NoProfile -Command Start-Sleep 38; Remove-Item '$env:APHELION_UNPLUGGED'" -WindowStyle Hidden }
@@ -41,6 +44,8 @@ foreach ($n in $Names -split ' ') {
     if (($n -eq 'update') -ne ($got -match '/UPDATE=1 /RELAUNCH=1')) { "WRONG" | Add-Content "$out\$n.log"; $bad++ }
   }
   if ($p.ExitCode -ne 0) { $bad++ }
+  # What a page of these says is wrong counts as well, not only a crash.
+  if ($drawn -and (Select-String -Quiet -Pattern 'WRONG|js error' "$out\$n.log")) { $bad++ }
   "=== $n"; Get-Content "$out\$n.log"; Get-Content "$out\$n.err"
 }
 exit $bad
