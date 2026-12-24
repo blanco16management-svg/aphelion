@@ -1,21 +1,24 @@
 <style>
 html{scrollbar-gutter:stable}body{display:grid;grid-template-columns:220px minmax(0,1fr)}
-nav{position:sticky;top:0;height:100vh;padding:22px 12px;display:flex;flex-direction:column;gap:1px;overflow:auto}
+nav{z-index:0;position:sticky;top:0;height:100vh;padding:22px 12px;display:flex;flex-direction:column;gap:1px;overflow:auto}
 nav h4{font-size:12px;font-weight:400;color:var(--dim);padding:20px 8px 6px}
-nav button,nav label{justify-content:flex-start;gap:9px;width:100%;height:28px;flex:none;padding:0 8px;background:none;color:var(--dim);font-weight:400;border-radius:6px}nav button:hover{background:none;color:var(--text)}nav button.on{background:var(--card2);color:var(--text)}nav button:focus-visible{outline-offset:-2px}
+nav button,nav label{justify-content:flex-start;gap:9px;width:100%;height:28px;flex:none;padding:0 8px;background:none;color:var(--dim);font-weight:400;border-radius:6px}nav button:hover{background:none;color:var(--text)}nav button.on{color:var(--text)}nav button:active{background:none}
+#here{position:absolute;left:12px;right:12px;top:0;height:28px;border-radius:7px;background:var(--card2);z-index:-1;transition:transform .26s cubic-bezier(.3,1.1,.4,1),opacity .14s}.finding #here{opacity:0}nav button:focus-visible{outline-offset:-2px}
 nav svg{flex:none}
 nav label{display:flex;align-items:center}nav input{flex:1;min-width:0;height:28px;padding:0;background:none!important}
-main{width:min(620px,100% - 72px);margin-left:max(36px,50vw - 530px);padding:52px 0 120px}section{display:none}section.on{display:block}body:not(.finding) section.on{animation:show .18s cubic-bezier(.2,.7,.2,1)}@keyframes show{from{opacity:0;transform:translateY(4px)}}section>p{font-size:15px;line-height:1.5;color:var(--dim);margin-top:4px}.finding section>p{display:none}.finding nav button.on{background:none;color:var(--dim)}.finding section.on~section.on{margin-top:56px}
+main{width:min(640px,100% - 72px);margin-left:max(36px,50vw - 540px);padding:56px 0 140px}main h2{font-size:28px;letter-spacing:-.024em;line-height:1.25}main .part{padding-top:48px}main .part>div:first-child{padding-bottom:6px}main .part>div:first-child:empty{display:none}main section>.part:first-of-type{padding-top:36px}
+/* What belongs to a switch is only there while it is on. */
+.kin{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows .24s cubic-bezier(.3,.8,.2,1),opacity .18s,visibility 0s .24s}.kin>div{overflow:hidden;min-height:0;padding-left:18px}.kin.on,.finding .kin{grid-template-rows:1fr;opacity:1;visibility:visible;transition-delay:0s}section{display:none}section.on{display:block}body:not(.finding) section.on{animation:show .12s ease-out}@keyframes show{from{opacity:0}}section>p{font-size:15px;line-height:1.5;color:var(--dim);margin-top:4px}.finding section>p{display:none}.finding nav button.on{color:var(--dim)}.finding section.on~section.on{margin-top:56px}
 .come{margin:12px 0 5px;max-width:440px}
-.keys .set{padding:4px 0;min-height:28px}.keys b{font-weight:400;color:var(--mid)}kbd{font:inherit;color:var(--dim);letter-spacing:.04em}
-.scenes{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;padding:9px 0 14px}
+.keys .set{padding:5px 0;min-height:30px}.keys b{font-size:13px;font-weight:400;color:var(--mid)}kbd{font:inherit;color:var(--dim);letter-spacing:.04em}
+.scenes{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;padding:12px 0 16px}
 .colors{display:flex;gap:10px}.colors button{width:16px;height:16px;padding:0;border-radius:50%;background:var(--c)}.colors .on{box-shadow:0 0 0 2px var(--bg),0 0 0 3.500px var(--c)}
-.who{display:flex;align-items:center;gap:32px;min-height:44px;margin-top:4px}.who>div{flex:1;min-width:0}.who b:after{content:"";display:inline-block;width:8px;height:8px;margin-left:8px;border-radius:50%;background:var(--c)}.who b{font-weight:510;display:block;overflow-wrap:anywhere}.who span{color:var(--dim)}
+.who{display:flex;align-items:center;gap:32px;min-height:44px;margin-top:4px}.who>div{flex:1;min-width:0}.who b:after{content:"";display:inline-block;width:8px;height:8px;margin-left:8px;border-radius:50%;background:var(--c)}.who b{font-size:14px;line-height:20px;font-weight:510;display:block;overflow-wrap:anywhere}.who span{color:var(--dim)}
 .edit{padding:0 0 28px;animation:show .18s cubic-bezier(.2,.7,.2,1)}.edit .set span{max-width:380px}.edit input{width:200px}.edit h4{font-size:13px;font-weight:400;padding-top:9px}.edit h4+p{color:var(--dim)}.site{display:flex;align-items:center;height:32px;color:var(--mid)}.site b{flex:1;min-width:0;font-weight:400;overflow:hidden;text-overflow:ellipsis}.edit form{margin:8px 0}
-.ext .who{gap:14px;min-height:52px}.ext .who .two{flex:none}.ext img,.ext i{width:24px;height:24px;border-radius:6px;flex:none;object-fit:contain}.ext i{display:grid;place-items:center;background:var(--card2);font-style:normal;font-size:13px}.ext .who b:after{display:none}.ext .who b{font-weight:400}.ext .who span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ext .edit{padding-left:38px}.get{padding:14px 0 10px}form.two{gap:8px;padding:4px 0}form.two input{flex:1}.bad{color:var(--dim)}.bad:empty{display:none}
+.ext .who{gap:14px;min-height:52px}.ext .who .two{flex:none}.ext img,.ext i{width:24px;height:24px;border-radius:6px;flex:none;object-fit:contain}.ext i{display:grid;place-items:center;background:var(--card2);font-style:normal;font-size:13px}.ext .who b:after{display:none}.ext .who b{font-weight:450}.ext .who span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ext .edit{padding-left:38px}.get{padding:14px 0 10px}form.two{gap:8px;padding:4px 0}form.two input{flex:1}.bad{color:var(--dim)}.bad:empty{display:none}
 .cmd{align-items:flex-start;gap:20px}.cmd pre{font:12px/1.6 'Cascadia Mono',Consolas,monospace;color:var(--mid);background:var(--card);border-radius:10px;padding:11px 14px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}.cmd pre span{display:inline;color:inherit;white-space:nowrap}.cmd button{margin-top:7px}
 .mark svg{display:block;width:44px;height:44px;margin:0 0 24px -3px}
-@media(max-width:820px){body{grid-template-columns:52px minmax(0,1fr)}nav{padding:20px 8px}nav h4{font-size:0;padding:7px 0}nav label,nav button span{display:none}nav button{justify-content:center;padding:0}main{width:min(620px,100% - 44px);margin-left:max(20px,50vw - 362px);padding:40px 0 80px}}
+@media(max-width:820px){body{grid-template-columns:52px minmax(0,1fr)}nav{padding:20px 8px}nav h4{font-size:0;padding:7px 0}nav label,nav button span{display:none}nav button{justify-content:center;padding:0}#here{left:8px;right:8px}main{width:min(640px,100% - 44px);margin-left:max(20px,50vw - 372px);padding:40px 0 80px}}
 @media(max-width:560px){.scenes{grid-template-columns:repeat(2,1fr)}.set{gap:16px}}
 </style>
 <script>/*GALAXY*/</script><script>/*SCENES*/</script><script>/*ROWS*/</script>
@@ -24,7 +27,11 @@ main{width:min(620px,100% - 72px);margin-left:max(36px,50vw - 530px);padding:52p
 const P=D.prefs;
 const set=(k,v)=>{P[k]=v;send('set',JSON.stringify([k,v]))};
 // ── parts ──
-const sw=(k,t,s)=>{const b=el('button','sw');b.setAttribute('role','switch');b.setAttribute('aria-label',t);b.setAttribute('aria-checked',P[k]==='1');b.onclick=()=>{const on=b.getAttribute('aria-checked')!=='true';b.setAttribute('aria-checked',on);set(k,on?'1':'0')};return row(t,s,b)};
+const sw=(k,t,s)=>{const b=el('button','sw');b.key=k;b.setAttribute('role','switch');b.setAttribute('aria-label',t);b.setAttribute('aria-checked',P[k]==='1');b.onclick=()=>{const on=b.getAttribute('aria-checked')!=='true';b.setAttribute('aria-checked',on);set(k,on?'1':'0');b.kin?.classList.toggle('on',on)};
+// The whole row is the switch, unless you are selecting its words.
+const r=row(t,s,b);r.classList.add('tap');r.onclick=e=>{if(!b.contains(e.target)&&!String(getSelection()))b.click()};return r};
+/// A switch, and the rows that only matter while it is on.
+const kin=(r,...rows)=>{const b=r.querySelector('.sw'),k=el('div','kin'+(P[b.key]==='1'?' on':'')),i=el('div');i.append(...rows);k.append(i);b.kin=k;return[r,k]};
 const pick=(k,t,s,o)=>{const e=el('select');e.setAttribute('aria-label',t);for(const[v,n]of o){const x=el('option','',n);x.value=v;e.append(x)}e.value=P[k];e.onchange=()=>set(k,e.value);return row(t,s,e)};
 // How far back the history goes, and the button that deletes it.
 function far(){const d=el('div','two'),e=el('select'),make=()=>sure('Delete','Delete it?',()=>{send('clear',e.value);setTimeout(()=>d.lastChild.replaceWith(make()),1600)},'Deleted');e.setAttribute('aria-label','How far back');for(const[v,n]of[['3600','Last hour'],['86400','Last 24 hours'],['604800','Last 7 days'],['0','Everything']]){const x=el('option','',n);x.value=v;e.append(x)}e.value='0';d.append(e,make());return d}
@@ -53,7 +60,10 @@ const logins=D.logins.map(l=>{const r=row(nice(l[0]),l[1]||'No username',sure('D
 const sym={0:D.mac?['⌘']:['Ctrl'],1:D.mac?['⇧','⌘']:['Ctrl','Shift'],2:D.mac?['⌥','⌘']:['Ctrl','Shift']};
 const keys=(n,items)=>{const g=part(n,'');g.className+=' keys';for(const[t,k,m,tag]of n==='File'?[...items,['Settings',',',0,60]]:n==='History'?[...items,['Delete private windows','Esc',0,-1]]:items){if(!k||tag>51&&tag<59)continue;const own=tag<0?['Esc Esc Esc']:!D.mac&&{20:['Alt','←'],21:['Alt','→'],22:['Ctrl','H'],24:['F9'],40:['Ctrl','Tab'],41:['Ctrl','Shift','Tab']}[tag];g.lastChild.append(row(tag===51?'First tab, second tab…':t,'',el('kbd','',(own||[...sym[m],tag===51?'1 – 8':k==='\b'?D.mac?'⌫':'Delete':k.toUpperCase()]).join(D.mac?'':' + '))))}return g};
 const mark=el('div','mark');mark.innerHTML='{{mark}}';
-const scenes=el('div','scenes');let photo=null;try{photo=D.picture&&JSON.parse(P.home_picture)}catch{}previews(scenes,SCENES[P.scene]?P.scene:'galaxy',n=>set('scene',n),{shape:shapeOf(mineOf(P.home_galaxy)),picture:photo});
+// The small pictures are drawn when you come there.
+const scenes=()=>{const scenes=el('div','scenes');let photo=null;try{photo=D.picture&&JSON.parse(P.home_picture)}catch{}setTimeout(()=>previews(scenes,SCENES[P.scene]?P.scene:'galaxy',n=>set('scene',n),{shape:shapeOf(mineOf(P.home_galaxy)),picture:photo}));return scenes};
+// How large a part of the home screen is: small, medium or large.
+const wide=(k,t)=>{const all=()=>{try{return JSON.parse(P.home_sizes)||{}}catch{return{}}},e=el('select');e.setAttribute('aria-label',t);for(const[v,n]of[['s','Small'],['m','Medium'],['l','Large']]){const x=el('option','',n);x.value=v;e.append(x)}e.value=all()[k]||'s';e.onchange=()=>set('home_sizes',JSON.stringify({...all(),[k]:e.value}));return row(t,'',e)};
 // ── profiles ──
 const dots=(now,then)=>{const c=el('div','colors');for(const[n,h]of D.accents){const b=el('button',now===n?'on':'');b.style.setProperty('--c',h);b.title=n;b.setAttribute('aria-label',n);b.onclick=()=>{for(const x of c.children)x.classList.toggle('on',x===b);then(n)};c.append(b)}return c};
 const ROUTES={normal:['Normal','Your internet connection as it is. Your internet provider can see which sites you visit.'],lookups:['Encrypted lookups','Your internet provider no longer sees your site lookups, but can often still tell which sites you visit.'],tor:['Tor','Hides your location from sites, and the sites you visit from your internet provider. Pages load slower.']};
@@ -99,7 +109,7 @@ if(!D.extable){const f=el('form'),i=el('input'),go=btn('Add',()=>{}),bad=el('p',
 const from=el('div','two get');from.append(btn('Open the Chrome Web Store',()=>say('store'),'primary'),btn('Add from a folder',()=>say('folder')));add.append(from,f,bad,sw('ext_update','Update them by themselves','Once a day Aphelion asks the store for new versions of the ones you have. If a new version wants more, you are asked first.'));
 window.exts=(l,wrong)=>{if(wrong){bad.textContent='That is not a link to an extension in the store.';return}if(l.length>list.length)i.value='';bad.textContent='';list=l;draw()}}else window.exts=()=>{}}
 const S=[
-['general','General','{{icon:gear 16}}','',[
+['general','General','{{icon:gear 16}}','',()=>[
  part('You','',me),
  part('Browser','',row('Default browser',D.default?'Aphelion is your default browser.':'Open links from other apps in Aphelion.',D.default?null:btn('Set as default',()=>send('default'),'primary')),
   pick('engine','Search engine','',D.engines.map(e=>[e,e])),
@@ -107,63 +117,65 @@ const S=[
  part('Video','',sw('pop','Pop out videos when I switch tabs','The video keeps playing in a small window on top.')),
  part('Downloads','',place,sw('ask_save','Ask where to save each file')),
  ...others.length?[part('Import','',...others)]:[]]],
-['home','Home screen','{{icon:home 16}}','',[
- part('Background','You can turn the galaxy with the mouse. Give it your own colors and shape with the button in the corner of the home screen.',scenes,sw('home_motion','Animate the background','Turn this off to save battery.'),sw('home_beat','Move with the music','The background follows the beat, tempo and key. Aphelion only listens to its own tabs while you see it, and saves nothing.'+(D.mac?' macOS asks for permission the first time.':''))),
+['home','Home screen','{{icon:home 16}}','',()=>[
+ part('Background','You can turn the galaxy with the mouse. Give it your own colors and shape with the button in the corner of the home screen.',scenes(),sw('home_motion','Animate the background','Turn this off to save battery.'),sw('home_beat','Move with the music','The background follows the beat, tempo and key. Aphelion only listens to its own tabs while you see it, and saves nothing.'+(D.mac?' macOS asks for permission the first time.':''))),
  part('Music journey','A flight through a galaxy that follows the song, over the whole screen. It is different every time. Open it from the music player.',pick('journey','Start by itself','When music plays and you don’t use the computer. Any key or a move of the mouse ends it.',[['0','Never'],['2','After 2 minutes'],['5','After 5 minutes'],['10','After 10 minutes'],['20','After 20 minutes']])),
  part('Show on the home screen','',pick('clock','Clock','',[['24','24-hour (19:30)'],['12','12-hour (7:30)']]),pick('home_clock','Size of the clock','',[['off','No clock'],['small','Small'],['normal','Normal'],['large','Large']]),pick('home_place','Where everything stands','Water keeps the clock on its surface.',[['','Automatic'],['high','High'],['middle','In the middle'],['low','Low']]),sw('home_favs','Favorites','Drag them on the home screen to change the order.'),sw('home_music','Music player'),...D.you.me?[sw('home_me','@handle')]:[],sw('home_count','Number of blocked trackers')),
- part('Widgets','Click one on the home screen to see more of it.',sw('home_day','Calendar','The day, and a countdown to the days you choose.'),sw('home_weather','Weather','You type your city. Aphelion doesn’t ask where you are.'))]],
-['look','Appearance','{{icon:look 16}}','',[
+ part('Widgets','Click one on the home screen to see more of it. A right click there changes its size.',...kin(sw('home_weather','Weather','You type your city. Aphelion doesn’t ask where you are.'),wide('sky','Size')),...kin(sw('home_day','Calendar','The day, and a countdown to the days you choose.'),wide('day','Size'),wide('date','Size of the countdowns')),...kin(sw('home_nums','Your numbers','How many ads and trackers were stopped, and the friends you invited.'),wide('nums','Size')))]],
+['look','Appearance','{{icon:look 16}}','',()=>[
  part('Color','',row('Accent color','Used for switches and selected items.',colors),sw('tint','Tint the top bar','The bar takes a little color from the page you are on.')),
  part('Address','',sw('light','Moving light while a page loads','A thin line runs around the address until the page is there. Drawing it takes extra power, so turn it off to save battery.'))]],
-['tabs','Tabs','{{icon:tabs 16}}','',[
+['tabs','Tabs','{{icon:tabs 16}}','',()=>[
  part('Tab groups','',sw('groups','Group tabs automatically','Puts tabs about the same thing together, whatever site they are on. This happens on your computer.'),row('What you showed it','When you move a tab to a group, similar pages go there next time.',sure('Reset','Reset groups?',()=>send('unlearn'),'Reset done'))),
  part('Memory','',pick('sleep','Put unused tabs to sleep','Saves memory. A tab loads again when you click it.',[['10','After 10 minutes'],['15','After 15 minutes'],['30','After 30 minutes'],['120','After 2 hours'],['0','Never']]))]],
-...D.more?[['profiles','Profiles','{{icon:people 16}}','Each profile has its own logins and its own connection. Use one to keep your bank or your work apart from everything else, in the same window.',[people,more]]]:[],
-['kit','Extensions','{{icon:kit 16}}','The ones below are from the Chrome Web Store or a folder. Aphelion’s own come after them. You open both with the extensions button in the top bar.',[
+...D.more?[['profiles','Profiles','{{icon:people 16}}','Each profile has its own logins and its own connection. Use one to keep your bank or your work apart from everything else, in the same window.',()=>[people,more]]]:[],
+['kit','Extensions','{{icon:kit 16}}','The ones below are from the Chrome Web Store or a folder. Aphelion’s own come after them. You open both with the extensions button in the top bar.',()=>[
  yours,
  part('Dark','',sw('x_dark','Dark on all sites','Turns white sites dark. Sites that are dark already stay as they are.')),
- list('Sites where Dark is off','',excepted(0),'No sites.'),
- part('Calm YouTube','',sw('x_calm','Calm YouTube','Hides what you choose below.'),sw('x_calm_shorts','Shorts'),sw('x_calm_next','Suggested videos','On the start page, next to a video and at the end of it.'),sw('x_calm_talk','Comments')),
+ ...D.except[0].length?[list('Sites where Dark is off','',excepted(0),'No sites.')]:[],
+ part('Calm YouTube','',...kin(sw('x_calm','Calm YouTube','Hides the parts that keep you watching. You choose which ones.'),sw('x_calm_shorts','Shorts'),sw('x_calm_next','Suggested videos','On the start page, next to a video and at the end of it.'),sw('x_calm_talk','Comments'))),
  part('Always allow copy','',sw('x_copy','Always allow copy','Select, copy and right click on sites that try to stop it.')),
- list('Sites where Always allow copy is off','',excepted(1),'No sites.'),
+ ...D.except[1].length?[list('Sites where Always allow copy is off','',excepted(1),'No sites.')]:[],
  part('Focus','Closes the sites below for as long as you choose. Start it from the button in the top bar.',closed),
  part('In the panel','These work on the tab you are in. Start them from the button in the top bar.',row('Video speed','Plays any video slower or faster.'),row('Louder','Turns up the sound past 100 percent.'),row('Read aloud','Reads an article to you with the voices your computer has.'),row('Write like a human','Types your text into a page, one letter at a time.'))]],
-...D.agents?[['agents','AI agents','{{icon:globe 16}}','An AI agent on this computer can search the web and read pages with Aphelion. It works out of sight, without your logins, your cookies and your tabs.',[
+...D.agents?[['agents','AI agents','{{icon:globe 16}}','An AI agent on this computer can search the web and read pages with Aphelion. It works out of sight, without your logins, your cookies and your tabs.',()=>[
  part('Claude Code','Run this once in a terminal.',paste(`claude mcp add --scope user aphelion "--" "${D.agents}" --mcp`)),
  part('Other agents','Any program that can use MCP servers. Add this to its settings.',paste(JSON.stringify({mcpServers:{aphelion:{command:D.agents,args:['--mcp']}}},null,2).replace(/\[\s+(\S+)\s+\]/,'[$1]'))),
  part('What an agent can do','',row('Search','Finds pages with DuckDuckGo, or with Bing when that doesn’t answer. It can read the first results in the same step.'),row('Read','Up to eight pages at once, as plain text, without ads, pictures and videos.'),row('Not more than that','It can’t reach this computer or your network, sign in or fill in a form. When a site checks for robots, Aphelion tells the agent and leaves.')) ]]]:[],
-['privacy','Privacy','{{icon:shield 16}}','Aphelion does not collect your data. The only thing its server can keep about you is an @handle, if you choose one.',[
- part('Tracking','',sw('shield','Block ads and trackers'),pick('blocking','How much to block','Standard keeps sites working. Strict also stops ads and trackers that come from the site itself, and breaks a site now and then.',[['standard','Standard'],['strict','Strict']]),sw('https','Always try a secure connection','Private windows ask before they open a site without one.'),...D.more?[sw('clean','Remove tracking from links','Takes out codes that show where you came from, such as fbclid.'),
+['privacy','Privacy','{{icon:shield 16}}','Aphelion does not collect your data. The only thing its server can keep about you is an @handle, if you choose one.',()=>[
+ part('Tracking','',...kin(sw('shield','Block ads and trackers'),pick('blocking','How much to block','Standard keeps sites working. Strict also stops ads and trackers that come from the site itself, and breaks a site now and then.',[['standard','Standard'],['strict','Strict']])),sw('https','Always try a secure connection','Private windows ask before they open a site without one.'),...D.more?[sw('clean','Remove tracking from links','Takes out codes that show where you came from, such as fbclid.'),
   sw('signal','Tell sites not to sell or share my data','Sends the Global Privacy Control signal to every site. Some places, such as California, require sites to follow it. Elsewhere they may ignore it.')]:[]),
  ...D.more?[part('Your network','',sw('local','Ask before sites reach devices on your network','Such as your router, printer or TV.'),
   pick('resolver','Lookup service','For profiles with encrypted lookups. It sees which sites they look up, but not what you do there.',[['Quad9','Quad9'],['Mullvad','Mullvad'],['Cloudflare','Cloudflare']]))]:[],
  list('Sites with ads allowed','To allow ads on a site, click the shield in the address field.',shieldOff,'No sites.'),
- ...D.more?[list('Fixed sites','Where you used “Fix this page”. Aphelion protects you less there.',fixed,'No sites.')]:[],
+ ...D.more&&fixed.length?[list('Fixed sites','Where you used “Fix this page”. Aphelion protects you less there.',fixed,'No sites.')]:[],
  $id('delete',part('Delete data','',sw('quit_clear','Delete history when Aphelion closes'),pick('keep','Delete old history by itself','Also the list of downloads. Your bookmarks and passwords stay.',[['0','Never'],['1','After a day'],['7','After a week'],['30','After a month']]),row('History','All pages you have visited, your downloads list and how far you zoomed in.',far()),row('Cookies and site data','This signs you out of all sites.',sure('Delete','Delete and sign out?',()=>send('wipe'),'Deleted'))))]],
-['private','Private windows','{{icon:lock 16}}','History and logins are not saved there, and everything is deleted when you close the window.',[
+['private','Private windows','{{icon:lock 16}}','History and logins are not saved there, and everything is deleted when you close the window.',()=>[
  part('Lock',D.locks?'':NOLOCK,...D.locks?[sw('lock','Lock when I leave the window','Unlock with '+(D.mac?'Touch ID or your password':'Windows Hello')+'.'),
   pick('lock_idle','Lock when nobody uses the computer','Not while something is playing.',[['1','After 1 minute'],['5','After 5 minutes'],['15','After 15 minutes'],['0','Never']])]:[]),
  part('Protection','',sw('private_prints','Make this computer harder to recognize','Sites get slightly different answers about your screen, graphics and sound in every private window. Turn it off if a site looks wrong.'),sw('private_hide','Hide in screenshots and shared screens','Others can’t see the window when you share your screen.'),sw('private_clip','Empty the clipboard at the end','When you close the last private window, what you copied there is gone too.')),
  part('Search and connection','',pick('private_engine','Search engine','',[['','Same as normal windows'],...D.engines.map(e=>[e,e])]),sw('private_tor','Always start with Tor','Hides your location from sites. Pages load slower.'))]],
-['sites','Site permissions','{{icon:switches 16}}','Sites have to ask before they use your camera, microphone or location'+(D.more?', or reach devices on your network.':'.'),[
+['sites','Site permissions','{{icon:switches 16}}','Sites have to ask before they use your camera, microphone or location'+(D.more?', or reach devices on your network.':'.'),()=>[
  part('Notifications','',sw('notify','Let sites ask to send notifications','You get them while Aphelion is open.')),list('Allowed and blocked sites','',perms,'No sites yet.')]],
-['passwords','Passwords','{{icon:key 16}}','Saved in '+D.vault+'.',[
+['passwords','Passwords','{{icon:key 16}}','Saved in '+D.vault+'.',()=>[
  part('Saving','',sw('save_logins','Ask to save passwords'),sw('strong','Suggest strong passwords','When you make an account. They are saved with your other passwords.')),list('Saved passwords','',logins,'No saved passwords.')]],
-['keys','Shortcuts','{{icon:keyboard 16}}','',D.menus.map(([n,i])=>keys(n,i))],
-['dev','Developer','{{icon:code 16}}','',[
+['keys','Shortcuts','{{icon:keyboard 16}}','',()=>D.menus.map(([n,i])=>keys(n,i))],
+['dev','Developer','{{icon:code 16}}','',()=>[
  part('Developer tools','Look at the code, network, storage and speed of a page.',row('Open developer tools','',el('kbd','',[...sym[2],'I'].join(D.mac?'':' + '))),pick('dock','Position','',[['bottom','Below the page'],['right','Next to the page']]))]],
-['about','About','{{icon:info 16}}','Version '+D.version+(D.mac?' for Mac':' for Windows'),[
+['about','About','{{icon:info 16}}','Version '+D.version+(D.mac?' for Mac':' for Windows'),()=>[
  part('Updates','',say,...D.update.is==='store'?[]:[sw('update','Update automatically','Asks GitHub every six hours and installs new versions when you restart. A small note tells you.')],row('What’s new','What the last large update brought.',btn('Show',()=>send('open','new')))),
  part('Introduction','',row('Show the introduction again','The steps from the first time you opened Aphelion.',btn('Show',()=>send('open','welcome')))),
  part('Open source','',row('Source code','Aphelion is free and open source (GPL-3.0).',link('GitHub',D.home)),row('Block lists','From EasyList and uBlock Origin.',link('EasyList','https://easylist.to')),row('Tor','Private windows can use the Tor network, through Arti.',link('Tor Project','https://www.torproject.org')),row('Weather','Data from MET Norway, under CC BY 4.0.',link('MET Norway','https://www.met.no/en')),row('Cities','From GeoNames, under CC BY 4.0.',link('GeoNames','https://www.geonames.org')))]]
 ];
 const HEADS={general:'Aphelion',privacy:'Your data',keys:'More'};
 const nav=document.querySelector('nav');
-for(const[id,name,icon,sub,body]of S){if(HEADS[id])nav.append(el('h4','',HEADS[id]));const b=el('button');b.dataset.id=id;b.title=name;b.innerHTML=icon;b.append(el('span','',name));b.onclick=()=>go(id);nav.append(b);const s=el('section');s.id='s-'+id;if(id==='about')s.append(mark);s.append(el('h2','',id==='about'?'Aphelion':name));if(sub)s.append(el('p','',sub));s.append(...body);$('m').append(s)}
-function go(id){const at=id==='delete'&&$(id);if(at)id='privacy';if(!S.some(s=>s[0]===id))id='general';for(const s of document.querySelectorAll('section'))s.classList.toggle('on',s.id==='s-'+id);for(const b of nav.querySelectorAll('button')){b.classList.toggle('on',b.dataset.id===id);b.dataset.id===id?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')}scrollTo(0,0);if(at)at.scrollIntoView({block:'center'});history.replaceState(null,'','#'+id)}
+for(const[id,name,icon,sub,body]of S){if(HEADS[id])nav.append(el('h4','',HEADS[id]));const b=el('button');b.dataset.id=id;b.title=name;b.innerHTML=icon;b.append(el('span','',name));b.onclick=()=>go(id);nav.append(b);const s=el('section');s.id='s-'+id;if(id==='about')s.append(mark);s.append(el('h2','',id==='about'?'Aphelion':name));if(sub)s.append(el('p','',sub));s.body=body;$('m').append(s)}
+// What is in a part is made the first time you see it, so Settings opens at once.
+const fill=s=>{if(s.body){s.append(...s.body());s.body=null}},spot=el('i');spot.id='here';nav.prepend(spot);
+function go(id){if(id==='delete')fill($('s-privacy'));const at=id==='delete'&&$(id);if(at)id='privacy';if(!S.some(s=>s[0]===id))id='general';fill($('s-'+id));for(const s of document.querySelectorAll('section'))s.classList.toggle('on',s.id==='s-'+id);for(const b of nav.querySelectorAll('button')){if(b.dataset.id===id)spot.style.transform=`translateY(${b.offsetTop}px)`;b.classList.toggle('on',b.dataset.id===id);b.dataset.id===id?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')}scrollTo(0,0);if(at)at.scrollIntoView({block:'center'});history.replaceState(null,'','#'+id)}
 // Searching shows matching rows from every section at once.
-$('q').oninput=()=>{const f=$('q').value.trim().toLowerCase();document.body.classList.toggle('finding',!!f);if(!f){for(const e of document.querySelectorAll('main [hidden]'))e.hidden=false;return go(location.hash.slice(1))}
-for(const s of document.querySelectorAll('section')){let any=false;for(const c of s.querySelectorAll('.part')){let hit=false;for(const r of c.querySelectorAll('.set,.one')){const y=(r.find||'').includes(f);r.hidden=!y;hit||=y}for(const e of c.querySelectorAll('.scenes,.none1'))e.hidden=true;c.hidden=!hit;any||=hit}s.classList.toggle('on',any)}};
-addEventListener('hashchange',()=>go(location.hash.slice(1)));
+$('q').oninput=()=>{const f=$('q').value.trim().toLowerCase();document.body.classList.toggle('finding',!!f);if(f)document.querySelectorAll('section').forEach(fill);if(!f){for(const e of document.querySelectorAll('main [hidden]'))e.hidden=false;return go(location.hash.slice(1))}
+for(const s of document.querySelectorAll('section')){let any=false;for(const c of s.querySelectorAll('.part')){let hit=false;for(const r of c.querySelectorAll('.set,.one')){const y=(r.find||'').includes(f);r.hidden=!y;hit||=y}for(const e of c.querySelectorAll('.scenes,.none1'))e.hidden=true;for(const e of c.querySelectorAll('.kin'))e.hidden=![...e.querySelectorAll('.set')].some(r=>!r.hidden);c.hidden=!hit;any||=hit}s.classList.toggle('on',any)}};
+addEventListener('hashchange',()=>go(location.hash.slice(1)));addEventListener('resize',()=>{const b=nav.querySelector('.on');if(b)spot.style.transform=`translateY(${b.offsetTop}px)`});
 go(location.hash.slice(1));
 </script>
