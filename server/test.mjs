@@ -8,16 +8,19 @@ import worker, { good, needs, typed, page } from './worker.js';
 
 function database() {
   const db = new DatabaseSync(':memory:'); db.exec('PRAGMA foreign_keys = ON'); db.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
-  const st = (sql, args = []) => ({ bind: (...a) => st(sql, a), first: async () => db.prepare(sql).get(...args) ?? null, run: async () => db.prepare(sql).run(...args), go: () => db.prepare(sql).run(...args) });
+  const st = (sql, args = []) => ({ bind: (...a) => st(sql, a), first: async () => db.prepare(sql).get(...args) ?? null, all: async () => ({ results: db.prepare(sql).all(...args) }), run: async () => ({ meta: { changes: db.prepare(sql).run(...args).changes } }), go: () => db.prepare(sql).run(...args) });
   return { raw: db, prepare: s => st(s), async batch(l) { db.exec('BEGIN'); try { const r = l.map(s => s.go()); db.exec('COMMIT'); return r } catch (e) { db.exec('ROLLBACK'); throw e } } };
 }
 const make = () => ({ DB: database(), API_HOST: 'api.test', PEPPER: 'pepper', AGENT: 'test' }), ctx = { waitUntil() {}, passThroughOnException() {} };
 const id = n => String(n).padStart(64, '0'), code = n => String(n).padStart(20, '0');
 const call = async (env, method, path, body, key) => { const r = await worker.fetch(new Request('https://api.test/' + path, { method, body: body && JSON.stringify(body), headers: key ? { authorization: 'Bearer ' + key } : {} }), env, ctx); return [r.status, await r.json()] };
+/// Codes for the tests. The real ones are made at random and never written down.
+const RARE = '7777-7777-7777-7777', RARE2 = '8888-8888-8888-8888', OWN = '0000-0000-0000-0000';
+const put = async (env, c, boss = 0) => env.DB.raw.prepare('INSERT INTO codes (code, start, made, boss) VALUES (?, ?, 1, ?)').run(Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('aphelion rare ' + c.replaceAll('-', '')))).toString('hex'), c.slice(0, 4), boss);
 const join = (env, name, n, more = {}) => call(env, 'POST', 'me', { name, key: id(n), code: code(n), computer: id(1000 + n), ...more });
 
 if (process.argv[2] === 'serve') {
-  const env = make(); env.API_HOST = '127.0.0.1'; const now = Math.floor(Date.now() / 3600e3) * 3600;
+  const env = make(); env.API_HOST = '127.0.0.1'; await put(env, RARE); await put(env, RARE2); await put(env, OWN, 1); await join(env, 'nova', 900); const now = Math.floor(Date.now() / 3600e3) * 3600;
   createServer(async (q, a) => {
     let b = ''; for await (const c of q) b += c;
     if (q.url.startsWith('/weather/')) return a.setHeader('content-type', 'application/json').end(JSON.stringify({ hours: Array.from({ length: 60 }, (_, i) => [now + i * 3600, i % 9, ['partlycloudy_day', 'rain', 'lightsnow'][i % 3]]) }));
@@ -26,20 +29,19 @@ if (process.argv[2] === 'serve') {
   }).listen(+process.argv[3], '127.0.0.1');
 } else {
   test('names', () => {
-    for (const n of ['lowe', 'a_b', 'x1', '42', 'a'.repeat(20)]) assert.ok(good(n), n);
-    for (const n of ['', 'a', '_ab', 'ab_', 'a__b', 'Lowe', 'å12', 'a b', 'a-b', 'a'.repeat(21), '../x', '<b>']) assert.ok(!good(n), n);
-    assert.deepEqual(['ab', 'abc', 'abcd'].map(needs), [5, 1, 0]);
+    for (const n of ['lowe', 'a_b', 'x1', '42', 'a', '7', 'a'.repeat(20)]) assert.ok(good(n), n);
+    for (const n of ['', '_', '_ab', 'ab_', 'a__b', 'Lowe', 'å12', 'a b', 'a-b', 'a'.repeat(21), '../x', '<b>']) assert.ok(!good(n), n);
+    assert.deepEqual(['a', 'ab', 'abc', 'abcd'].map(needs), [Infinity, 5, 1, 0]);
     assert.equal(typed('oil0-abcd'), '0110ABCD');
   });
   test('a name is made once, and numbers count up', async () => {
     const e = make();
-    assert.deepEqual(await join(e, 'Lowe', 1), [200, { no: 1, name: 'lowe', invited: 0, joined: new Date().toISOString().slice(0, 7), counted: false }]);
+    assert.deepEqual(await join(e, 'Lowe', 1), [200, { no: 2, name: 'lowe', invited: 0, joined: new Date().toISOString().slice(0, 7), counted: false }]);
     assert.deepEqual(await join(e, 'lowe', 2), [409, { error: 'taken' }]);
     assert.deepEqual(await join(e, 'other', 1), [409, { error: 'have' }]);
-    assert.equal((await join(e, 'maja', 3))[1].no, 2);
-    assert.deepEqual(await join(e, 'admin', 4), [409, { error: 'taken' }]);
-    assert.deepEqual(await call(e, 'GET', 'name/lowe'), [200, { free: false, needs: 0 }]);
-    assert.deepEqual(await call(e, 'GET', 'name/ab'), [200, { free: true, needs: 5 }]);
+    assert.equal((await join(e, 'maja', 3))[1].no, 3);
+    for (const n of ['admin', 'bro']) assert.deepEqual(await join(e, n, 4), [409, { error: 'taken' }]);
+    assert.deepEqual(await call(e, 'GET', 'name/ab'), [200, { free: true }]);
     assert.equal((await call(e, 'GET', 'me', null, id(1)))[1].name, 'lowe');
     assert.equal((await call(e, 'GET', 'me', null, id(9)))[0], 401);
   });
@@ -61,6 +63,55 @@ if (process.argv[2] === 'serve') {
     for (let i = 0; i < 4; i++) assert.equal((await join(e, 'more' + i, 20 + i, { by: 'abc' }))[1].counted, true);
     assert.equal((await call(e, 'POST', 'me/name', { name: 'ab' }, id(1)))[1].name, 'ab');
   });
+  test('a name that is taken comes with three that are free', async () => {
+    const e = make(); await join(e, 'nova', 1);
+    const [, r] = await call(e, 'GET', 'name/nova');
+    assert.equal(r.free, false); assert.deepEqual(r.ideas, ['itsnova', 'novahq', 'novaxo']);
+    await join(e, 'novahq', 2); assert.deepEqual((await call(e, 'GET', 'name/nova'))[1].ideas, ['itsnova', 'novaxo', 'thenova']);
+    for (const n of ['a'.repeat(20), 'a', 'ab']) { await put(e, n === 'a' ? RARE : n === 'ab' ? RARE2 : '9999-9999-9999-9999'); await join(e, n, 30 + n.length, { rare: n === 'a' ? RARE : n === 'ab' ? RARE2 : '9999-9999-9999-9999' }); for (const i of (await call(e, 'GET', 'name/' + n))[1].ideas) assert.ok(good(i) && i.length > 3, i) }
+    // Nothing that sounds like Aphelion or its owner.
+    for (const n of ['aphelion', 'admin', 'bro']) assert.deepEqual((await call(e, 'GET', 'name/' + n))[1], { free: false, ideas: [] });
+  });
+  test('a rare code works once, for any length', async () => {
+    const e = make(); await put(e, RARE); await put(e, RARE2); await join(e, 'nova', 1);
+    const enter = word => call(e, 'POST', 'enter', { word });
+    assert.deepEqual(await enter('@Nova'), [200, { friend: 'nova' }]); assert.deepEqual(await enter(' ' + RARE.replaceAll('-', '').toLowerCase()), [200, { rare: true }]);
+    assert.deepEqual(await enter('nobody'), [404, { error: 'by' }]); assert.deepEqual(await enter('1234-1234-1234-1234'), [404, { error: 'rare' }]); assert.equal((await call(e, 'POST', 'enter', { word: { a: 1 } }))[0], 404);
+    assert.deepEqual(await join(e, 'x', 2), [403, { error: 'short' }]);
+    assert.deepEqual(await join(e, 'x', 2, { rare: '1234-1234-1234-1234' }), [404, { error: 'rare' }]);
+    // Asking what a code is doesn't use it, and neither does a name that is taken.
+    assert.equal((await join(e, 'nova', 2, { rare: RARE }))[1].error, 'taken'); assert.equal((await join(e, 'bro', 2, { rare: RARE }))[1].error, 'taken');
+    const [s, x] = await join(e, 'x', 2, { rare: RARE }); assert.equal(s, 200); assert.equal(x.rare, true); assert.equal(x.boss, undefined);
+    assert.deepEqual(await enter(RARE), [409, { error: 'used' }]); assert.deepEqual(await join(e, 'y', 3, { rare: RARE }), [409, { error: 'used' }]);
+    assert.equal((await call(e, 'POST', 'me/name', { name: 'qq' }, id(2)))[1].name, 'qq');
+    // Someone who leaves doesn't make the code new again.
+    assert.equal((await call(e, 'DELETE', 'me', null, id(2)))[0], 200); assert.equal((await enter(RARE))[1].error, 'used'); assert.equal(e.DB.raw.prepare('SELECT used FROM codes ORDER BY used DESC').get().used, 0);
+    // Someone who already has a name can use one too.
+    assert.equal((await call(e, 'POST', 'me/rare', { rare: RARE }, id(1)))[1].error, 'used'); assert.equal((await call(e, 'POST', 'me/rare', { rare: RARE2 }))[0], 401);
+    assert.equal((await call(e, 'POST', 'me/rare', { rare: RARE2 }, id(1)))[1].rare, true); assert.equal((await call(e, 'POST', 'me/rare', { rare: RARE2 }, id(1)))[1].error, 'have');
+    assert.equal((await call(e, 'POST', 'me/name', { name: 'z' }, id(1)))[1].name, 'z');
+    assert.match(page({ no: 5, name: 'x', invited: 0, joined: '2026-12', rare: 1 }), /<h1 class=rare>@x<\/h1>.*Rare\. /s);
+  });
+  test('five at once with the same code: one gets in', async () => {
+    const e = make(); await put(e, RARE);
+    const r = await Promise.all([1, 2, 3, 4, 5].map(n => join(e, 'abcde'[n - 1], n, { rare: RARE })));
+    assert.deepEqual(r.map(x => x[0]).sort(), [200, 409, 409, 409, 409]); assert.ok(r.filter(x => x[0] === 409).every(x => x[1].error === 'used'));
+    assert.equal(e.DB.raw.prepare('SELECT count(*) n FROM people').get().n, 1);
+  });
+  test('the owner is No. 1, and only the owner makes codes', async () => {
+    const e = make(); await put(e, OWN, 1); await join(e, 'nova', 1);
+    assert.deepEqual((await call(e, 'POST', 'enter', { word: OWN }))[1], { rare: true, name: 'bro' });
+    assert.equal((await call(e, 'POST', 'me/rare', { rare: OWN }, id(1)))[0], 404);
+    const o = (await join(e, 'bro', 2, { rare: OWN }))[1]; assert.deepEqual([o.no, o.name, o.rare, o.boss], [1, 'bro', true, true]);
+    assert.equal((await join(e, 'maja', 3))[1].no, 3);
+    for (const m of ['GET', 'POST']) for (const k of [undefined, id(1), id(3)]) assert.deepEqual(await call(e, m, 'me/codes', m === 'POST' ? {} : null, k), [404, { error: 'nothing here' }]);
+    const c = (await call(e, 'POST', 'me/codes', {}, id(2)))[1].code; assert.match(c, /^([0-9A-HJKMNP-TV-Z]{4}-){3}[0-9A-HJKMNP-TV-Z]{4}$/);
+    assert.equal((await join(e, 'q', 4, { rare: c }))[1].rare, true);
+    const l = (await call(e, 'GET', 'me/codes', null, id(2)))[1].codes; assert.equal(l.length, 1); assert.deepEqual([l[0].start, l[0].name], [c.slice(0, 4), 'q']);
+    // The owner can leave the name and come back to it. Nobody else gets it meanwhile.
+    await call(e, 'POST', 'me/name', { name: 'boss1' }, id(2)); assert.equal((await call(e, 'POST', 'me/name', { name: 'bro' }, id(4)))[1].error, 'taken');
+    assert.equal((await call(e, 'POST', 'me/name', { name: 'bro' }, id(2)))[1].name, 'bro');
+  });
   test('two at once: one gets the name, and an invite counts once', async () => {
     const e = make(); await join(e, 'lowe', 1);
     const r = await Promise.all([2, 3, 4, 5].map(n => join(e, 'same', n, { by: 'lowe' })));
@@ -78,13 +129,13 @@ if (process.argv[2] === 'serve') {
     assert.equal((await call(e, 'DELETE', 'me', null, id(61)))[0], 200);
     assert.deepEqual(['people', 'keys'].map(t => e.DB.raw.prepare(`SELECT count(*) n FROM ${t}`).get().n), [0, 0]);
     // The number isn't given out again.
-    assert.equal((await join(e, 'lowe', 70))[1].no, 2);
+    assert.equal((await join(e, 'lowe', 70))[1].no, 3);
   });
   test('nothing kept says who you are', async () => {
-    const e = make(); await join(e, 'lowe', 1); await join(e, 'friend', 2, { by: 'lowe' });
-    const all = JSON.stringify(['people', 'keys', 'computers'].map(t => e.DB.raw.prepare(`SELECT * FROM ${t}`).all()));
-    for (const s of [id(1), code(1), id(1001), id(1002)]) assert.ok(!all.includes(s));
-    assert.deepEqual(Object.keys(e.DB.raw.prepare('SELECT * FROM people').get()), ['no', 'name', 'code', 'invited', 'joined']);
+    const e = make(); await put(e, RARE); await join(e, 'lowe', 1); await join(e, 'friend', 2, { by: 'lowe' }); await join(e, 'x', 3, { rare: RARE });
+    const all = JSON.stringify(['people', 'keys', 'computers', 'codes'].map(t => e.DB.raw.prepare(`SELECT * FROM ${t}`).all()));
+    for (const s of [id(1), code(1), id(1001), id(1002), RARE, RARE.replaceAll('-', '')]) assert.ok(!all.includes(s));
+    assert.deepEqual(Object.keys(e.DB.raw.prepare('SELECT * FROM people').get()), ['no', 'name', 'code', 'invited', 'joined', 'rare', 'boss']);
   });
   test('wrong things are turned away', async () => {
     const e = make();
@@ -97,7 +148,7 @@ if (process.argv[2] === 'serve') {
   test('the website asks for a name it has no page for', async () => {
     const e = make(); await join(e, 'lowe', 1);
     const get = async (p, method = 'GET', env = e) => { const r = await worker.fetch(new Request('https://aphelion.test' + p, { method }), env, ctx); return [r.status, await r.text()] };
-    for (const p of ['/lowe', '/Lowe', '/@lowe', '/lowe/']) { const r = await get(p); assert.equal(r[0], 200); assert.match(r[1], /<h1>lowe<\/h1>/) }
+    for (const p of ['/lowe', '/Lowe', '/@lowe', '/lowe/']) { const r = await get(p); assert.equal(r[0], 200); assert.match(r[1], /<h1>@lowe<\/h1>/) }
     for (const p of ['/', '/maja', '/lowe/x', '/a.b', '/js/site.js', '/me', '/name/lowe']) assert.deepEqual(await get(p), [404, ''], p);
     assert.equal((await get('/lowe', 'POST'))[0], 404);
     assert.deepEqual(await get('/lowe', 'HEAD'), [200, '']);

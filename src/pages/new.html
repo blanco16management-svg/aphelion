@@ -4,6 +4,8 @@ section{position:fixed;left:24px;right:24px;top:clamp(150px,43vh,430px);display:
 h1{font-size:clamp(32px,4vw,52px);font-weight:590;line-height:1.1;letter-spacing:-.032em;text-wrap:balance}#hello h1{font-size:clamp(52px,7.4vw,96px);letter-spacing:-.042em}
 section>p{font-size:16px;line-height:1.55;color:var(--mid);max-width:520px;margin-top:14px;text-wrap:balance}
 /*FILMCSS*/
+/*HANDLECSS*/
+section.hs{inset:0;display:block}
 .show{height:96px;margin-top:26px;display:flex;align-items:center;justify-content:center;position:relative;width:min(560px,100%)}
 /* every tab in the bar */
 .bar{display:flex;gap:4px;width:min(520px,100%);height:32px}.bar i{flex:1 1 0;min-width:0;height:32px;border-radius:16px;background:var(--card);display:flex;align-items:center;gap:7px;padding:0 9px;overflow:hidden;animation:tabin .3s cubic-bezier(.2,.8,.2,1);transition:background .2s}@keyframes tabin{from{flex-grow:.001;opacity:0}}.bar i:before{content:"";flex:none;width:14px;height:14px;border-radius:4px;background:var(--c)}.bar i:after{content:"";flex:0 1 74px;height:6px;border-radius:3px;background:#ffffff2e}.bar i:last-child{background:#2c2d31}
@@ -19,10 +21,10 @@ section>p{font-size:16px;line-height:1.55;color:var(--mid);max-width:520px;margi
 #foot{position:fixed;left:0;right:0;bottom:30px;display:flex;flex-direction:column;align-items:center;gap:26px}#foot button{height:40px;border-radius:20px;padding:0 24px;font-size:14px;transition:background .1s,transform .1s}#foot button:active{transform:scale(.97)}#foot nav{display:grid;grid-template-columns:1fr 200px 1fr;align-items:center;gap:22px;width:100%;height:24px;transition:opacity .4s}#foot nav.none{opacity:0;padding:0;pointer-events:none}#foot nav button{height:24px;padding:0;font-size:13px;border-radius:0}#back{justify-self:end}#skip{justify-self:start}#foot .come i,#foot .come:after{transition-duration:1.1s;transition-timing-function:cubic-bezier(.22,.8,.2,1)}
 @media(max-height:640px){section{top:30vh}#hello{top:44vh}.show{height:84px;margin-top:14px}}
 </style>
-<canvas id=g aria-hidden=true></canvas><main id=m></main>
+<canvas id=g aria-hidden=true></canvas><main id=m></main><section id=hs></section>
 <div id=foot><button id=go type=button class=primary>Continue</button><nav id=at class=none><button id=back type=button class=quiet>Back</button><div class=come aria-hidden=true><i></i></div><button id=skip type=button class=quiet>Skip</button></nav></div>
 <script>/*GALAXY*/</script>
-<script>/*FILM*/</script>
+<script>/*FILM*/</script><script>/*DIAL*/</script><script>/*NAMES*/</script><script>/*WORDS*/</script><script>/*HANDLE*/</script>
 <script>
 const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e},nap=s=>new Promise(r=>setTimeout(r,s*1000));
 const large=D.version.split('.').slice(0,2).join('.');
@@ -37,23 +39,26 @@ const ITEMS=[
 {id:'yours',title:'A home screen of your own',text:'Give the galaxy your colors and your shape, or choose a picture instead. The button in the corner of the home screen also moves the clock and changes the greeting.',seat:'home2',show(b){const d=el('div','dots');for(const[a,m]of Object.values(INKS)){const i=el('i');i.style.setProperty('--c',css(a));i.style.setProperty('--m',css(m));d.append(i)}b.append(d);return async here=>{const all=[...d.children];for(let k=0;here()&&k<all.length*2;k++){all.forEach((x,j)=>x.classList.toggle('on',j===k%all.length));await nap(.7)}}}},
 {id:'widgets',title:'Weather, calendar and countdowns',text:'Turn them on with the same button. You type your city, and nobody asks where you are.'+(D.mac?' They are also widgets for your Mac desktop.':''),seat:'import',show(b){const w=el('div','wid');for(const[t,s]of[['12°','Partly cloudy'],['Thu 24','December'],['7 days','to New Year']]){const d=el('div');d.append(el('b','',t),el('span','',s));w.append(d)}b.append(w);return async here=>{for(const d of w.children)d.classList.remove('on');for(const d of w.children){await nap(.35);if(!here())return;d.classList.add('on')}}}},
 ...D.mac?[{id:'agents',title:'For your AI agents',text:'An agent like Claude Code can search the web and read pages with Aphelion, out of sight and without your logins. Settings has the line to paste, under AI agents.',seat:'lock'}]:[],
-{id:'name',title:'Choose a username',text:'No email and no password. You get a member number and a page of your own. Invite one friend for a name with 3 characters, and five for one with 2. It is in Settings, under Username.',seat:'done',show(b){const t=el('div','typed');b.append(t);return async here=>{for(const n of['stargazer','nova','sky','io']){t.textContent='';await nap(.4);for(const c of n){if(!here())return;t.textContent+=c;await nap(.09)}await nap(1)}}}}];
+...D.you.me?[]:[{id:'name',title:'A name of your own',text:'Now you can have an @handle, with a member number and a page. Invite one friend for a name with 3 characters, and five for one with 2.',seat:'done',show(b){const r=reel(b);r.sign(true);r.size(64,520);r.tint(WHITE,0);return async here=>{for(const n of['stargazer','nova','sky','io']){if(!here())return;r.set(n);r.tint(WHITE,0);r.caret(n.length);await nap(1.5)}}}}]];
 const SHOW=ITEMS.map(i=>{const s=el('section');s.id=i.id;const h=el('h1');spell(h,i.title);s.append(h,el('p','',i.text));if(i.show){const b=el('div','show');b.setAttribute('aria-hidden',true);s.append(b);i.play=i.show(b)}$('m').append(s);return s});
 // ── the camera ──
 let at=-1,turn=0;const LAST=ITEMS.length-1,view=()=>{const S=seats(innerWidth,innerHeight),k=ITEMS[Math.max(0,at)].seat;return k==='engine2'?{...S.engine,around:4.6,roll:-.12,above:.38,far:88}:k==='home2'?{...S.engine,around:2.1,roll:.1,above:.5,far:104}:S[k]};
 const G=galaxy($('g'),{ready(){if(G&&!SERENE)G.pour(view(),true)}});if(G)G.spin=-.03;
 function place(){if(!G)return;G.size(innerWidth,innerHeight,Math.min(devicePixelRatio||1,2));G.sit(view())}
-addEventListener('resize',place);addEventListener('pointermove',e=>G?.lean(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),{passive:true});
+addEventListener('resize',()=>{place();if(naming)G?.sit(handleSeat('name'))});addEventListener('pointermove',e=>G?.lean(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),{passive:true});
 $('g').onpointerdown=e=>{$('g').setPointerCapture(e.pointerId);G?.touch(e.clientX,e.clientY);$('g').onpointermove=e=>G?.touch(e.clientX,e.clientY)};$('g').onpointerup=$('g').onpointercancel=()=>{$('g').onpointermove=null;G?.release()};
 function show(i){if(i<0||i>LAST||i===at)return;const old=SHOW[at],now=SHOW[i],first=at<0;document.body.classList.toggle('back',i<at);at=i;const mine=++turn;
 if(old){old.classList.remove('on');old.classList.add('off');setTimeout(()=>old.classList.remove('off'),360)}
 setTimeout(()=>{if(mine!==turn)return;now.classList.add('on');ITEMS[i].play?.(()=>mine===turn)},old?190:0);
 if(!first){swoop(G,view(),document.body.classList.contains('back'));if(i===LAST)setTimeout(()=>G?.ring(1.4),700)}
-$('at').classList.toggle('none',i<1);$('at').inert=i<1;$('at').querySelector('.come').style.setProperty('--at',i/LAST*100+'%');$('skip').style.visibility=i===LAST?'hidden':'';$('go').textContent=i===LAST?'Start browsing':'Continue'}
+$('at').classList.toggle('none',i<1);$('at').inert=i<1;$('at').querySelector('.come').style.setProperty('--at',i/LAST*100+'%');$('skip').style.visibility=i===LAST?'hidden':'';$('go').textContent=i<LAST?'Continue':H?'Choose your @handle':'Start browsing'}
 let gone=false;function depart(){if(gone)return;gone=true;turn++;const d=SHOW[at];d?.classList.remove('on');d?.classList.add('off');$('foot').style.cssText='opacity:0;transition:opacity .3s';if(!G||SERENE)return send('start');clearTimeout(bend);G.go(seats(innerWidth,innerHeight).home,2.3);setTimeout(()=>{try{sessionStorage.angle=G.angle}catch{}document.body.classList.add('gone');setTimeout(()=>send('start'),320)},900)}
-$('go').onclick=()=>at<0?show(0):at===LAST?depart():show(at+1);$('back').onclick=()=>show(at-1);$('skip').onclick=depart;
-addEventListener('keydown',e=>{if(at<0)return show(0);if(e.key==='Escape')depart();else if(['ArrowRight','ArrowDown','PageDown'].includes(e.key))show(at+1);else if(['ArrowLeft','ArrowUp','PageUp'].includes(e.key))show(at-1);else if(e.key==='Enter'&&!e.target.closest('button')&&!e.repeat)$('go').click()});
+// The last page goes straight over into choosing it. Skipped once, it doesn't come back by itself.
+let naming=false;const H=D.you.me?null:handle($('hs'),G,{by:D.you.by,seat:handleSeat,over:()=>depart()});window.me=(d,what,r)=>H?.me(d,what,r);window.named=(n,r)=>H?.named(n,r);
+function choose(){if(naming)return;naming=true;turn++;const d=SHOW[at];d.classList.remove('on');d.classList.add('off');$('foot').style.cssText='opacity:0;pointer-events:none;transition:opacity .3s';$('foot').inert=true;setTimeout(()=>H.open(),380)}
+$('go').onclick=()=>at<0?show(0):at<LAST?show(at+1):H?choose():depart();$('back').onclick=()=>show(at-1);$('skip').onclick=depart;
+addEventListener('keydown',e=>{if(at<0)return show(0);if(naming)return;if(e.key==='Escape')depart();else if(['ArrowRight','ArrowDown','PageDown'].includes(e.key))show(at+1);else if(['ArrowLeft','ArrowUp','PageUp'].includes(e.key))show(at-1);else if(e.key==='Enter'&&!e.target.closest('button')&&!e.repeat)$('go').click()});
 // A turn of the wheel is one step.
-let rolled=0;addEventListener('wheel',e=>{if(at<0||Math.abs(e.deltaY)<18||performance.now()-rolled<900)return;rolled=performance.now();show(at+Math.sign(e.deltaY))},{passive:true});
+let rolled=0;addEventListener('wheel',e=>{if(at<0||naming||Math.abs(e.deltaY)<18||performance.now()-rolled<900)return;rolled=performance.now();show(at+Math.sign(e.deltaY))},{passive:true});
 place();setTimeout(()=>{if(at<0)show(0)},SERENE?200:2100);
 </script>

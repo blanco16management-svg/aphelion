@@ -20,7 +20,7 @@ pub fn look(s: &Store) -> Value {
 /// The same rule as on the server.
 pub fn good(name: &str) -> bool {
     let b = name.as_bytes();
-    (2..=20).contains(&b.len()) && b.iter().all(|c| matches!(c, b'a'..=b'z' | b'0'..=b'9' | b'_')) && b[0] != b'_' && b[b.len() - 1] != b'_' && !name.contains("__")
+    (1..=20).contains(&b.len()) && b.iter().all(|c| matches!(c, b'a'..=b'z' | b'0'..=b'9' | b'_')) && b[0] != b'_' && b[b.len() - 1] != b'_' && !name.contains("__")
 }
 fn tidy(name: &str) -> String { name.trim().trim_start_matches('@').to_lowercase() }
 
@@ -70,7 +70,7 @@ fn now_is(what: &str, more: Value) {
 }
 fn failed(what: &str, why: &str) { now_is(what, json!({"error": why})) }
 fn set(v: &Value) {
-    let me = json!({"no": v["no"], "name": v["name"], "invited": v["invited"], "joined": v["joined"]});
+    let me = json!({"no": v["no"], "name": v["name"], "invited": v["invited"], "joined": v["joined"], "rare": v["rare"] == true, "boss": v["boss"] == true});
     app::with(|a| { let s = a.store.borrow(); s.set("me", &me.to_string()).ok(); s.set("me_at", &now().to_string()).ok(); s.set("me_by", "").ok(); });
 }
 fn forget() {
@@ -88,7 +88,19 @@ pub fn act(v: &str) {
             if !good(&name) { return tell(&format!("named({},{{error:'name'}})", Value::from(name))) }
             ask("GET", &format!("name/{name}"), None, None, move |r| tell(&format!("named({},{})", Value::from(name), r.unwrap_or_else(|e| json!({"error": e})))));
         }
-        "make" => make(tidy(&word(1)), tidy(&word(2))),
+        // One field for a friend's name and for a rare code. The server says which it is.
+        "enter" => ask("POST", "enter", None, Some(json!({"word": word(1)})), |r| match r { Ok(v) => now_is("enter", v), Err(e) => failed("enter", &e) }),
+        "make" => make(tidy(&word(1)), tidy(&word(2)), word(3)),
+        "rare" => {
+            let Some((key, _)) = kept() else { return failed("rare", "key") };
+            ask("POST", "me/rare", Some(&key), Some(json!({"rare": word(1)})), |r| match r { Ok(v) => { set(&v); now_is("rare", json!({})) } Err(e) => failed("rare", &e) });
+        }
+        // Only the owner gets an answer to these two.
+        "codes" | "newcode" => {
+            let Some((key, _)) = kept() else { return };
+            let (how, what) = if word(0) == "codes" { ("GET", "codes") } else { ("POST", "newcode") };
+            ask(how, "me/codes", Some(&key), (how == "POST").then(|| json!({})), move |r| match r { Ok(v) => now_is(what, v), Err(e) => failed(what, &e) });
+        }
         "name" => {
             let Some((key, _)) = kept() else { return failed("name", "key") };
             ask("POST", "me/name", Some(&key), Some(json!({"name": tidy(&word(1))})), |r| match r { Ok(v) => { set(&v); now_is("name", json!({})) } Err(e) => failed("name", &e) });
@@ -118,11 +130,11 @@ fn spaced(code: &str) -> String {
     c.chunks(5).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join("-")
 }
 
-fn make(name: String, by: String) {
+fn make(name: String, by: String, rare: String) {
     // The key is kept before anyone else hears of it. If the answer gets lost on the way, the same key asks again.
     let (key, code) = kept().unwrap_or_else(|| (hex(&random::<32>()), new_code()));
     if !keep(&key, &code) { return failed("make", "vault") }
-    let body = json!({"name": name, "key": key, "code": code, "computer": computer(), "by": by});
+    let body = json!({"name": name, "key": key, "code": code, "computer": computer(), "by": by, "rare": rare});
     let asked = !by.is_empty();
     ask("POST", "me", None, Some(body), move |r| match r {
         Ok(v) => { set(&v); now_is("make", json!({"code": spaced(&code), "uncounted": asked && v["counted"] == false})) }
@@ -154,13 +166,13 @@ pub fn from_link(u: &str) -> Option<String> {
     let name = tidy(u.get(..LINK.len()).filter(|s| s.eq_ignore_ascii_case(LINK)).and(u.get(LINK.len()..))?.trim_matches('/'));
     good(&name).then_some(name)
 }
-/// Someone's invite was opened. The setup takes the name if it is on screen, otherwise the settings do.
+/// Someone's invite was opened. The setup takes the name if it is on screen. Otherwise choosing an @handle opens, with the friend filled in.
 pub fn invited(by: &str) {
     let has = app::with(|a| { let s = a.store.borrow(); let has = look(&s)["me"].is_object(); if !has { s.set("me_by", by).ok(); } has });
     now_is("by", json!({}));
     let w = app::normal();
     let setting_up = !has && w.tabs.borrow().iter().any(|t| *t.url.borrow() == "aphelion://welcome");
-    if !setting_up { w.page("settings#me") }
+    if !setting_up { w.page(if has { "settings#me" } else { "handle" }) }
     w.shell.front();
 }
 
@@ -169,8 +181,8 @@ mod tests {
     use super::*;
     #[test]
     fn names_follow_the_servers_rule() {
-        for n in ["lowe", "a_b", "x1", "42", "aaaaaaaaaaaaaaaaaaaa"] { assert!(good(n), "{n}") }
-        for n in ["", "a", "_ab", "ab_", "a__b", "Lowe", "å12", "a b", "a-b", "aaaaaaaaaaaaaaaaaaaaa", "../x"] { assert!(!good(n), "{n}") }
+        for n in ["lowe", "a_b", "x1", "42", "x", "7", "aaaaaaaaaaaaaaaaaaaa"] { assert!(good(n), "{n}") }
+        for n in ["", "_", "_ab", "ab_", "a__b", "Lowe", "å12", "a b", "a-b", "aaaaaaaaaaaaaaaaaaaaa", "../x"] { assert!(!good(n), "{n}") }
         assert_eq!(tidy(" @Lowe "), "lowe");
     }
     #[test]

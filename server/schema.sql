@@ -4,7 +4,9 @@ CREATE TABLE IF NOT EXISTS people (
   name TEXT NOT NULL UNIQUE,
   code TEXT NOT NULL UNIQUE,            -- a hash of the recovery code. The code itself is only on your computer
   invited INTEGER NOT NULL DEFAULT 0,   -- how many, not who
-  joined TEXT NOT NULL                  -- the month, like 2026-12
+  joined TEXT NOT NULL,                 -- the month, like 2026-12
+  rare INTEGER NOT NULL DEFAULT 0,      -- came with a rare code: any length, and a mark that everyone can see
+  boss INTEGER NOT NULL DEFAULT 0       -- makes the rare codes. Only one person does
 );
 -- The computers you use your name on. Each has a secret key of its own, and this is a hash of it.
 CREATE TABLE IF NOT EXISTS keys (
@@ -15,3 +17,13 @@ CREATE TABLE IF NOT EXISTS keys (
 CREATE INDEX IF NOT EXISTS keys_no ON keys(no);
 -- Computers that made a name once, so that one computer counts as one friend. A hash of a hash, and not whose it is.
 CREATE TABLE IF NOT EXISTS computers (id TEXT PRIMARY KEY);
+-- Rare codes. Each works once. The code itself was only shown when it was made, and this is a hash of it.
+CREATE TABLE IF NOT EXISTS codes (
+  code TEXT PRIMARY KEY,
+  start TEXT NOT NULL,                  -- its first four characters, to tell them apart
+  made INTEGER NOT NULL,
+  boss INTEGER NOT NULL DEFAULT 0,      -- the one code that is for the owner
+  used INTEGER                          -- the member number of the one who used it, or 0 when they have deleted their name
+);
+-- No. 1 is the owner's, so everyone else begins at 2.
+INSERT INTO sqlite_sequence (name, seq) SELECT 'people', 1 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'people');

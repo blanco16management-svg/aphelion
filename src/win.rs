@@ -113,7 +113,7 @@ impl Tab {
 
 const TYPE: &str = "Search or type a site";
 /// Aphelion's own pages that a private window doesn't have.
-const PAGES: [&str; 7] = ["downloads", "history", "bookmarks", "settings", "speed", "new", "journey"];
+const PAGES: [&str; 8] = ["downloads", "history", "bookmarks", "settings", "speed", "new", "journey", "handle"];
 const FIND_TAB: &str = "Search tabs";
 /// How it is going with Tor, in words. `on`: also when all is well.
 fn tor_says(on: bool) -> Option<&'static str> {
