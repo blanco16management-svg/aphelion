@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const CSS: &str = include_str!("pages/style.css");
-pub const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src aphelion: data:";
+pub const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: aphelion:; font-src aphelion: data:";
 /// Where Aphelion's own pages get their font. Websites can't load it, or they could tell who uses Aphelion.
 pub const FONT_AT: &str = "aphelion://font";
 /// Shown in Settings and on the release page.
@@ -37,6 +37,21 @@ fn galaxy() -> &'static str {
     })
 }
 
+/// The picture you chose for the home screen.
+pub fn picture_at() -> std::path::PathBuf { crate::store::data_dir().join("home.jpg") }
+/// What is known about it, or nothing when it is gone.
+fn picture(store: &Store) -> Value { Some(store.pref("home_picture")).filter(|p| !p.is_empty() && picture_at().exists()).and_then(|p| serde_json::from_str(&p).ok()).unwrap_or(Value::Null) }
+/// Keeps a new one: a JPEG the page made small enough, and how light it is at the top, in the middle and at the bottom.
+pub fn keep_picture(v: &str) -> Option<Value> {
+    let v: Value = serde_json::from_str(v).ok()?;
+    let light: Vec<f64> = v["light"].as_array()?.iter().filter_map(Value::as_f64).map(|x| x.clamp(0.0, 1.0)).collect();
+    let d = base64::engine::general_purpose::STANDARD.decode(v["data"].as_str()?.strip_prefix("data:image/jpeg;base64,")?).ok()?;
+    if light.len() != 3 || d.len() > 12_000_000 || !d.starts_with(&[0xff, 0xd8]) { return None }
+    std::fs::create_dir_all(crate::store::data_dir()).ok()?;
+    std::fs::write(picture_at(), d).ok()?;
+    Some(json!({"at": crate::store::now(), "light": light}))
+}
+
 /// Whether the home screen was shown since Aphelion started. The first time, the logo opens into the galaxy.
 static OPENED: AtomicBool = AtomicBool::new(false);
 pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped: u32, playing: Value) -> Option<String> {
@@ -54,7 +69,10 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
         "newtab" => ("New tab", include_str!("pages/home.html"), json!({
             "favs": store.favorites().iter().map(|(u, t)| json!({"url": u, "title": t, "icon": icon(u)})).collect::<Vec<_>>(), "mine": store.get("favs").is_some(),
             "blocked": store.blocked(today()), "engine": store.pref("engine"), "playing": playing, "first": !OPENED.swap(true, Ordering::Relaxed),
-            "prefs": {"scene": store.pref("scene"), "h24": store.pref("clock") != "12", "motion": store.on("home_motion"), "beat": store.pref("home_beat"), "count": store.on("home_count"), "music": store.on("home_music"), "favs": store.on("home_favs")},
+            "prefs": {"scene": store.pref("scene"), "h24": store.pref("clock") != "12", "motion": store.on("home_motion"), "beat": store.pref("home_beat"), "count": store.on("home_count"), "music": store.on("home_music"), "favs": store.on("home_favs"),
+                "galaxy": store.pref("home_galaxy"), "picture": picture(store), "place": store.pref("home_place"), "size": store.pref("home_clock"), "say": store.pref("home_say"), "words": store.pref("home_words"),
+                "day": store.on("home_day"), "dates": store.pref("home_dates"), "weather": store.on("home_weather"), "city": store.pref("weather_place"), "unit": store.pref("weather_unit")},
+            "weather": crate::weather::last(store), "week": plat::week_starts(),
         })),
         // The window tells it about its own tabs.
         "groups" => ("Groups", include_str!("pages/groups.html"), json!({})),
@@ -67,7 +85,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
             let size = std::fs::metadata(&d.title).ok().map(|m| m.len());
             json!({"path": d.title, "name": name, "url": d.url, "last": d.last, "size": size.map(|s| ui::bytes(s as f64))})
         }).collect::<Vec<_>>()})),
-        "settings" => ("Settings", include_str!("pages/settings.html"), json!({ "more": plat::PROFILES, "except": crate::kit::excepted(), "exts": crate::ext::json(), "extable": if plat::ext::works() { "" } else { plat::ext::NEEDS }, "extprivate": plat::ext::PRIVATE, "agents": plat::agents(),
+        "settings" => ("Settings", include_str!("pages/settings.html"), json!({ "picture": picture_at().exists(), "more": plat::PROFILES, "except": crate::kit::excepted(), "exts": crate::ext::json(), "extable": if plat::ext::works() { "" } else { plat::ext::NEEDS }, "extprivate": plat::ext::PRIVATE, "agents": plat::agents(),
             "prefs": PREFS.iter().map(|p| (p.0.to_string(), Value::from(store.pref(p.0)))).collect::<serde_json::Map<_, _>>(),
             "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "accents": ui::ACCENTS.iter().map(|a| json!([a.0, hex(a.1)])).collect::<Vec<_>>(),
             "profiles": store.profiles().iter().map(|p| profile_json(store, p)).collect::<Vec<_>>(), "fixes": store.fixes().ok()?,
@@ -101,7 +119,7 @@ pub fn hex(c: ui::Rgb) -> String {
 
 /// Data is JSON in a non-script element with `<` escaped, so a page title can't become code here.
 fn shell(title: &str, body: &str, data: &Value, accent: &str) -> String {
-    let body = crate::icons::fill_in(&body.replace("{{mark}}", include_str!("../design/mark.svg").trim()).replace("/*SCENES*/", include_str!("pages/scenes.js")).replace("/*MUSIC*/", include_str!("pages/music.js")).replace("/*DIAL*/", include_str!("pages/dial.js")).replace("/*CLOCK*/", include_str!("pages/clock.js")).replace("/*FILM*/", include_str!("pages/film.js")).replace("/*FILMCSS*/", include_str!("pages/film.css")).replace("/*GALAXY*/", &galaxy()));
+    let body = crate::icons::fill_in(&body.replace("{{mark}}", include_str!("../design/mark.svg").trim()).replace("/*SCENES*/", include_str!("pages/scenes.js")).replace("/*MUSIC*/", include_str!("pages/music.js")).replace("/*DIAL*/", include_str!("pages/dial.js")).replace("/*WIDGETS*/", include_str!("pages/widgets.js")).replace("/*CLOCK*/", include_str!("pages/clock.js")).replace("/*FILM*/", include_str!("pages/film.js")).replace("/*FILMCSS*/", include_str!("pages/film.css")).replace("/*GALAXY*/", &galaxy()));
     let data = data.to_string().replace('<', "\\u003c");
     format!("<!doctype html><html lang=en><meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"{CSP}\"><title>{title}</title><style>@font-face{{font-family:Aphelion;src:url({FONT_AT});font-weight:100 900;font-display:block}}{CSS}:root{{--ac:{accent}}}</style><script type=application/json id=data>{data}</script><script>const D=JSON.parse(document.getElementById('data').textContent),send=(a,v='')=>({})('aphelion',a,String(v)),plate=(m,box)=>{{m.addEventListener('load',()=>{{const c=document.createElement('canvas');c.width=c.height=12;const x=c.getContext('2d');x.drawImage(m,0,0,12,12);const d=x.getImageData(0,0,12,12).data;let s=0,l=0;for(let i=0;i<d.length;i+=4){{const a=d[i+3]/255;s+=a;l+=a*(.3*d[i]+.59*d[i+1]+.11*d[i+2])/255}}if(s&&s<130&&l/s<.27)box.style.background='#e8ecf2'}})}},leave=(r,then)=>{{const key=r.contains(document.activeElement)&&document.activeElement.matches(':focus-visible'),near=r.nextElementSibling||r.previousElementSibling,end=()=>{{r.remove();if(key)near?.querySelector('button,select')?.focus();then?.()}};if(matchMedia('(prefers-reduced-motion:reduce)').matches)return end();r.style.overflow='hidden';r.style.pointerEvents='none';r.style.minHeight=0;r.animate([{{height:r.offsetHeight+'px',opacity:1}},{{height:0,paddingTop:0,paddingBottom:0,marginTop:0,opacity:0}}],{{duration:170,easing:'cubic-bezier(.3,.7,.2,1)'}}).onfinish=end}};</script>{body}</html>", plat::POST_JS)
 }

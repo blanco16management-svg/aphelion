@@ -23,9 +23,6 @@ section.off{animation-duration:.9s}
 const $=i=>document.getElementById(i),body=document.body,mix=(a,b,k)=>a+(b-a)*k,held=(v,a,b)=>Math.min(b,Math.max(a,v)),PI=Math.PI,roll=(a,b)=>a+(b-a)*crypto.getRandomValues(new Uint32Array(1))[0]/4294967296,any=l=>l[Math.floor(roll(0,l.length))];
 let song=D.playing,began=performance.now(),gone=false,ready=false,W=1,H=1;
 // ── what is different each time ──
-// The arms, the middle and the clouds. The first is the galaxy you know.
-const INKS={home:[[.16,.38,1],[1,.66,.34],[1,.13,.30]],emerald:[[.07,.72,.60],[1,.80,.48],[1,.36,.20]],ember:[[1,.27,.11],[1,.74,.40],[1,.07,.36]],ice:[[.27,.70,1],[.84,.91,1],[.22,.40,1]],violet:[[.46,.20,1],[1,.62,.70],[1,.15,.70]],
-gold:[[1,.58,.16],[1,.86,.62],[.24,.52,1]],rose:[[1,.26,.46],[1,.80,.68],[.44,.28,1]],sea:[[.05,.40,.92],[.56,.96,.90],[.10,1,.74]],silver:[[.52,.60,.76],[1,.90,.80],[.92,.22,.28]],dusk:[[.24,.26,1],[1,.54,.30],[1,.42,.12]]};
 const WAYS=['in','out','rose','through'];
 /// Not one of the last few again, also not the next time you open it.
 let had={};try{had=JSON.parse(D.was)||{}}catch{}

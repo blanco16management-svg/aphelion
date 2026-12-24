@@ -635,6 +635,13 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
             favorite_icons(w, view);
         },
         "journey" => match v { "open" => w.journey(false), "ready" => w.fill_screen(true), "leave" => { let w = w.clone(); plat::later(0.0, move || w.end_journey()) } "awake" | "rest" => plat::awake(v == "awake"), _ => {} },
+        "picture" => {
+            let kept = pages::keep_picture(v);
+            if let Some(p) = &kept { set_pref("home_picture", &p.to_string()) }
+            view.run(&format!("pictured({})", kept.unwrap_or(Value::Null)), false);
+        }
+        "weather" => crate::weather::look(),
+        "cities" => view.run(&format!("cities({},{})", Value::from(v), Value::from(crate::weather::cities(v))), false),
         "hearing" => { plat::hear::allow(); crate::listen::again() }
         "faviconless" => favorite_icons(w, view),
         "forget" => { st(&|s| drop(s.forget(v))); with(|a| { let mut l = a.shut.borrow_mut(); l.iter_mut().for_each(|s| s.tabs.retain(|t| t.url != v)); l.retain(|s| !s.tabs.is_empty()) }) }

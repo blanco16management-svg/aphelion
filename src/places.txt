@@ -1,0 +1,8 @@
+Tokyo||JP|35.69|139.69|Asia/Tokyo
+New York|New York City|US|40.71|-74.01|America/New_York
+London||GB|51.51|-0.13|Europe/London
+Paris||FR|48.85|2.35|Europe/Paris
+Berlin||DE|52.52|13.41|Europe/Berlin
+Stockholm||SE|59.33|18.07|Europe/Stockholm
+Göteborg|Gothenburg|SE|57.71|11.97|Europe/Stockholm
+Stockton||US|37.96|-121.29|America/Los_Angeles

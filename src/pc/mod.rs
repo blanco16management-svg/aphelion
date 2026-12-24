@@ -92,6 +92,14 @@ type Job = Box<dyn FnOnce()>;
 thread_local!(static JOBS: RefCell<HashMap<usize, Job>> = RefCell::default());
 fn hub() -> HWND { HWND(HUB.load(Ordering::Relaxed) as _) }
 
+/// The day a week begins with on this computer. 0 is Sunday.
+pub fn week_starts() -> u32 {
+    use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_IFIRSTDAYOFWEEK};
+    let mut b = [0u16; 4];
+    // Windows counts from Monday.
+    if unsafe { GetLocaleInfoEx(windows::core::PCWSTR::null(), LOCALE_IFIRSTDAYOFWEEK, Some(&mut b)) } == 0 { return 1 }
+    char::from_u32(b[0] as u32).and_then(|c| c.to_digit(10)).map_or(1, |d| (d + 1) % 7)
+}
 /// Also runs while a menu is open or the window is being moved.
 pub fn later(secs: f64, f: impl FnOnce() + 'static) {
     let id = app::next_id() as usize;

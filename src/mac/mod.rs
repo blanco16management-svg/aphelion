@@ -78,6 +78,8 @@ fn mtm() -> MainThreadMarker { MainThreadMarker::new().expect("main thread") }
 pub fn frame(secs: f64, f: impl FnOnce() + 'static) { later(secs, f) }
 pub fn cramped() -> bool { false }
 
+/// The day a week begins with on this computer. 0 is Sunday.
+pub fn week_starts() -> u32 { objc2_foundation::NSCalendar::currentCalendar().firstWeekday() as u32 - 1 }
 pub fn later(secs: f64, f: impl FnOnce() + 'static) {
     let f = Cell::new(Some(f));
     let b = RcBlock::new(move |_: NonNull<NSTimer>| if let Some(f) = f.take() { f() });

@@ -952,6 +952,11 @@ impl View {
                     let r = l.CreateWebResourceResponse(SHCreateMemStream(Some(crate::ui::FONT)).as_ref(), 200, w!("OK"), w!("Content-Type: font/ttf\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: max-age=86400"))?;
                     return a.SetResponse(&r);
                 }
+                if name == "picture" && !private && let Ok(d) = std::fs::read(pages::picture_at()) {
+                    let Some(l) = self.env() else { return Ok(()) };
+                    let r = l.CreateWebResourceResponse(SHCreateMemStream(Some(&d)).as_ref(), 200, w!("OK"), w!("Content-Type: image/jpeg\r\nCache-Control: max-age=86400"))?;
+                    return a.SetResponse(&r);
+                }
                 let html = app::with(|x| pages::render(&name, &x.store.borrow(), private, w.tor.get(), w.stopped.get(), playing));
                 let (code, body) = html.map_or((404, String::new()), |h| (200, h));
                 let Some(l) = self.env() else { return Ok(()) };

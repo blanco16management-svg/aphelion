@@ -3,6 +3,7 @@ mod agents;
 mod app;
 mod beat;
 mod block;
+mod cloud;
 #[cfg(feature = "drive")]
 mod drive;
 mod ext;
@@ -27,6 +28,7 @@ mod tor;
 mod ui;
 mod update;
 mod vault;
+mod weather;
 #[cfg(any(target_os = "macos", test))]
 mod webkit;
 mod win;

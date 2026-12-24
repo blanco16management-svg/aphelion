@@ -145,6 +145,10 @@ fn last_used(dir: &Path) -> Option<PathBuf> {
 pub const PREFS: &[(&str, &str)] = &[
     ("engine", "Google"), ("start", "tabs"), ("accent", "Blue"), ("tint", "1"), ("light", "1"), ("clock", "24"),
     ("scene", "galaxy"), ("home_favs", "1"), ("home_music", "1"), ("home_count", "1"), ("home_motion", "1"),
+    // Your own galaxy and picture, and where everything stands. The galaxy: its colors, arms, how tightly it winds, and where in the noise it lies.
+    ("home_galaxy", ""), ("home_picture", ""), ("home_place", ""), ("home_clock", "normal"), ("home_say", "jokes"), ("home_words", ""),
+    // What else you want to see there: the day, what you count down to, and the weather in the city you chose.
+    ("home_day", "0"), ("home_dates", "[]"), ("home_weather", "0"), ("weather_place", ""), ("weather_unit", ""),
     // A Mac asks for permission first, so there it waits until you turn it on.
     ("home_beat", if cfg!(windows) { "1" } else { "" }),
     ("groups", "1"), ("sleep", if cfg!(windows) { "10" } else { "30" }), ("shield", "1"), ("blocking", "standard"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
