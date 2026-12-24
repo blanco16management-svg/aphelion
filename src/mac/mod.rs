@@ -458,27 +458,58 @@ fn load_blocker(mut current: Vec<String>) {
     });
 }
 pub fn blocking_changed() { load_blocker(vec![]) }
+/// A finished text on its way to the main thread.
+struct Text(Retained<NSString>);
+// SAFETY: nobody changes it any more, and whoever made it has let go of it.
+unsafe impl Send for Text {}
 /// The compiled copy WebKit has kept, or a new one from what `text` gives.
 fn find_rules(name: &'static str, id: String, text: impl FnOnce() -> String + Send + 'static) { compiled(id, text, move |r| use_rules(name, r)) }
-fn compiled(id: String, text: impl FnOnce() -> String + Send + 'static, then: impl FnOnce(Option<Retained<WKContentRuleList>>) + 'static) {
-    let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm()) }) else { return then(None) };
-    let (key, work) = (id.clone(), Cell::new(Some((text, then))));
-    let found = RcBlock::new(move |r: *mut WKContentRuleList, _: *mut NSError| {
-        let Some((text, then)) = work.take() else { return };
-        if let Some(r) = unsafe { Retained::retain(r) } { return then(Some(r)) }
-        let id = key.clone();
-        beside(text, move |json| {
-            let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm()) }) else { return then(None) };
-            let (name, then) = (id.clone(), Cell::new(Some(then)));
-            let made = RcBlock::new(move |r: *mut WKContentRuleList, e: *mut NSError| {
-                let r = unsafe { Retained::retain(r) };
-                if r.is_none() { eprintln!("aphelion: list {name} failed: {:?}", unsafe { e.as_ref() }) }
-                if let Some(f) = then.take() { f(r) }
-            });
-            unsafe { store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(Some(&s(&id)), Some(&s(&json)), Some(&made)) };
+type Rules = Option<Retained<WKContentRuleList>>;
+fn compiled(id: String, text: impl FnOnce() -> String + Send + 'static, then: impl FnOnce(Rules) + 'static) {
+    look_up(&id.clone(), move |r| {
+        if r.is_some() { return then(r) }
+        let own = id.clone();
+        beside(move || { let t = text(); (t.len() > 200_000 && compiled_beside(&own, &t), Text(s(&t))) }, move |(there, Text(json))| {
+            if !there { return compile(&id, &json, then) }
+            look_up(&id.clone(), move |r| if r.is_some() { then(r) } else { compile(&id, &json, then) });
         });
     });
-    unsafe { store.lookUpContentRuleListForIdentifier_completionHandler(Some(&s(&id)), Some(&found)) };
+}
+fn look_up(id: &str, then: impl FnOnce(Rules) + 'static) {
+    let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm()) }) else { return then(None) };
+    let then = Cell::new(Some(then));
+    let found = RcBlock::new(move |r: *mut WKContentRuleList, _: *mut NSError| if let Some(f) = then.take() { f(unsafe { Retained::retain(r) }) });
+    unsafe { store.lookUpContentRuleListForIdentifier_completionHandler(Some(&s(id)), Some(&found)) };
+}
+fn compile(id: &str, json: &NSString, then: impl FnOnce(Rules) + 'static) {
+    let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm()) }) else { return then(None) };
+    let (name, then) = (id.to_string(), Cell::new(Some(then)));
+    let made = RcBlock::new(move |r: *mut WKContentRuleList, e: *mut NSError| {
+        let r = unsafe { Retained::retain(r) };
+        if r.is_none() { eprintln!("aphelion: list {name} failed: {:?}", unsafe { e.as_ref() }) }
+        if let Some(f) = then.take() { f(r) }
+    });
+    unsafe { store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(Some(&s(id)), Some(json), Some(&made)) };
+}
+/// WebKit reads a list on the main thread, and with a large one everything stands still meanwhile. So another Aphelion that nobody
+/// sees does it, and leaves the result where this one finds it. False when that didn't work: then it happens here after all.
+fn compiled_beside(id: &str, json: &str) -> bool {
+    use std::io::Write;
+    let Ok(me) = std::env::current_exe() else { return false };
+    let Ok(mut c) = std::process::Command::new(me).args(["--rules", id]).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn() else { return false };
+    let given = c.stdin.take().is_some_and(|mut i| i.write_all(json.as_bytes()).is_ok());
+    if !given { c.kill().ok(); }
+    c.wait().is_ok_and(|e| given && e.success())
+}
+/// The other Aphelion: `--rules` and the name, and the list comes in where typed text would.
+fn rules_only(id: &str) {
+    use std::io::Read;
+    let mut json = String::new();
+    if id.is_empty() || std::io::stdin().read_to_string(&mut json).is_err() { std::process::exit(2) }
+    compile(id, &s(&json), |r| std::process::exit(if r.is_some() { 0 } else { 1 }));
+    // It never outlives its use.
+    std::thread::spawn(|| { std::thread::sleep(std::time::Duration::from_secs(60)); std::process::exit(3) });
+    objc2_foundation::NSRunLoop::mainRunLoop().run();
 }
 /// Compiled copies of older lists.
 fn drop_rules(current: Vec<String>) {
@@ -491,6 +522,24 @@ fn drop_rules(current: Vec<String>) {
         }
     });
     unsafe { store.getAvailableContentRuleListIdentifiers(Some(&old)) };
+    std::thread::spawn(sweep_rules);
+}
+/// When Aphelion quits while WebKit is writing a list, the half of it stays behind, and nobody else ever takes it away.
+/// They are called ContentRuleList and six letters. A finished one has a dash there.
+fn sweep_rules() {
+    let (Some(home), Some(id)) = (std::env::var_os("HOME"), NSBundle::mainBundle().bundleIdentifier()) else { return };
+    let Ok(all) = std::fs::read_dir(std::path::Path::new(&home).join("Library/WebKit").join(id.to_string()).join("ContentRuleLists")) else { return };
+    for f in all.flatten() {
+        let old = f.metadata().is_ok_and(|m| m.is_file() && m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|t| t.as_secs() > 86400));
+        if old && half_a_list(&f.file_name().to_string_lossy()) { let _ = std::fs::remove_file(f.path()); }
+    }
+}
+fn half_a_list(name: &str) -> bool { name.strip_prefix("ContentRuleList").is_some_and(|r| r.len() == 6 && r.bytes().all(|b| b.is_ascii_alphanumeric())) }
+#[cfg(test)]
+#[test]
+fn only_halves_are_swept() {
+    for n in ["ContentRuleList1By5wd", "ContentRuleListjqvq3J"] { assert!(half_a_list(n), "{n}") }
+    for n in ["ContentRuleList-guard-a2a5e9c430c7c21f", "ContentRuleList-clean", "ContentRuleList", "ContentRuleList-abcde", "Other1By5wd"] { assert!(!half_a_list(n), "{n}") }
 }
 fn use_rules(name: &'static str, r: Option<Retained<WKContentRuleList>>) {
     if let Some(r) = r {
@@ -760,6 +809,7 @@ fn hush_quit() -> bool {
 pub fn main() {
     let how = std::env::args().nth(1).unwrap_or_default();
     if how == "--mcp" { return agents::between() }
+    if how == "--rules" { return rules_only(&std::env::args().nth(2).unwrap_or_default()) }
     HIDDEN.set(how == "--agents");
     let mtm = mtm();
     let a = NSApplication::sharedApplication(mtm);

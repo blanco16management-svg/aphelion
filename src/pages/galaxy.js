@@ -171,7 +171,8 @@ g.viewport(0,0,fine,fine);use(P.map);g.uniform1f(P.map.at.W,fine);g.uniform4f(P.
 lump=tex(1,g.TEXTURE_3D,()=>g.texStorage3D(g.TEXTURE_3D,1,g.R8,64,64,64),g.LINEAR,g.REPEAT);g.viewport(0,0,64,64);use(P.lump);for(let i=0;i<64;i++){g.framebufferTextureLayer(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,lump,0,i);g.uniform1f(P.lump.at.W,i);g.drawArrays(g.TRIANGLES,0,3)}
 glow=tex(2,T,()=>g.texStorage2D(T,1,g.R8,48,48));small=g.createTexture();
 // The map is read back once, to scatter the single stars where the light is. The page goes on meanwhile.
-const n=256;const got=px=>{const work=scatter(px,n,shape);work.next();all=stars(work.next(1e9).value);paint(shape);
+// It takes a few milliseconds at a time, so a page that is just coming in never waits for a hundred thousand stars.
+const n=256;const got=px=>{const work=scatter(px,n,shape);work.next();(function some(){if(dead)return;const t=performance.now();let v;do v=work.next(3000);while(!v.done&&performance.now()-t<5);v.done?there(v.value):setTimeout(some,0)})()},there=made=>{all=stars(made);paint(shape);
 for(const k of['gas','suns']){g.useProgram(P[k].p);g.uniform1i(P[k].at.map,0);if(k==='gas')g.uniform1i(P[k].at.lump,1);g.uniform1i(P[k].at.glow,2)}g.uniform2fv(P.suns.at.ring,X.RING.edges);g.useProgram(P.show.p);g.uniform1i(P.show.at.gas,3);
 up=true;began=performance.now();draw(0);ready();wake()};back(map,n,got)}
 const paint=k=>{g.useProgram(P.gas.p);g.uniform3fv(P.gas.at.INK,inks(k).gas)};

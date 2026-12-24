@@ -98,7 +98,9 @@ pub fn started() {
     plat::later(10.0, ready);
     // What Settings shows about this computer is known before it opens.
     plat::later(1.5, || { crate::store::look_for_browsers(); plat::look_at_locks() });
-    plat::later(15.0, lists_soon);
+    plat::later(15.0, || when_calm(update_lists));
+    // Counting what was stopped needs a table of every ad company, which takes a moment to read.
+    plat::later(0.8, || plat::beside(block::hosts, |h| with(|a| { a.hosts.set(h).ok(); })));
     crate::update::started();
     minute();
     kit::wait();
@@ -158,10 +160,19 @@ pub fn away() { if pref_on("lock") || pref("lock_idle") != "0" { for w in window
 
 // ── blocking ──
 
-/// New lists take a moment to go in, and nothing may stutter while someone goes through the setup or What's new.
-fn lists_soon() {
-    let busy = windows().iter().any(|w| w.current().is_some_and(|t| { let u = t.url.borrow(); *u == WELCOME || u.starts_with(crate::update::PAGE) }));
-    if busy { plat::later(10.0, lists_soon) } else { update_lists() }
+/// Nobody would notice if Aphelion stood still for a blink: nobody is typing or scrolling, nothing plays, and no page of its own that moves is in front.
+fn calm() -> bool {
+    let still = |t: &crate::win::Tab| {
+        let u = t.url.borrow();
+        !(*u == WELCOME || u.starts_with(crate::update::PAGE) || ["handle", "speed", "journey"].iter().any(|p| u.strip_prefix("aphelion://").is_some_and(|u| u.starts_with(p))) || t.loud())
+    };
+    // Tests don't wait for a pause in somebody else's typing.
+    (cfg!(feature = "drive") || plat::idle() >= 4.0) && windows().iter().all(|w| w.current().is_none_or(|t| still(&t)))
+}
+/// For work that WebKit or Windows only does on the thread that also moves everything. After ten minutes without a pause it happens anyway.
+pub fn when_calm(f: impl FnOnce() + 'static) { calm_or_later(60, f) }
+fn calm_or_later(left: u32, f: impl FnOnce() + 'static) {
+    if left == 0 || calm() { f() } else { plat::later(10.0, move || calm_or_later(left - 1, f)) }
 }
 pub fn count(failed: &str, tor: bool) {
     with(|a| {
@@ -189,11 +200,12 @@ pub fn update_lists() {
     for (name, _, url) in block::LISTS {
         let left = left.clone();
         plat::fetch(url, move |d| {
-            let kept = d.is_some_and(|d| block::keep(name, &d));
-            if !kept || cfg!(feature = "drive") { eprintln!("aphelion: list {name} updated: {kept}") }
-            let (n, any) = left.get();
-            left.set((n - 1, any || kept));
-            if n == 1 && (any || kept) { plat::lists_changed() }
+            plat::beside(move || d.is_some_and(|d| block::keep(name, &d)), move |kept| {
+                if !kept || cfg!(feature = "drive") { eprintln!("aphelion: list {name} updated: {kept}") }
+                let (n, any) = left.get();
+                left.set((n - 1, any || kept));
+                if n == 1 && (any || kept) { when_calm(plat::lists_changed) }
+            });
         });
     }
 }

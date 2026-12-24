@@ -15,6 +15,13 @@ pub fn start() {
     }
 }
 
+fn stalls(from: std::time::Instant, was: std::time::Instant) {
+    let gap = was.elapsed().as_secs_f64() * 1000.0;
+    if gap > 24.0 { println!("stall at {:.0} for {gap:.0}", (was - from).as_secs_f64() * 1000.0) }
+    let was = std::time::Instant::now();
+    later(0.004, move || stalls(from, was));
+}
+
 fn run(line: &str) {
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
     match cmd {
@@ -28,6 +35,8 @@ fn run(line: &str) {
         "clip" => { if !arg.is_empty() { crate::plat::copy(arg) } return println!("clip {}", crate::plat::clip_full()) }
         "cmd" => return app::command(arg.parse().unwrap(), None),
         "erase" => return app::erase_private(),
+        // stalls: from now on, every time Aphelion itself stood still for longer than a picture takes.
+        "stalls" => { let now = std::time::Instant::now(); return stalls(now, now) }
         // cost: how long each thing that Settings asks for takes, in milliseconds.
         "cost" => {
             fn t<T>(what: &str, f: impl FnOnce() -> T) { let a = std::time::Instant::now(); let _ = f(); println!("cost {what} {:.1}", a.elapsed().as_secs_f64() * 1000.0) }
