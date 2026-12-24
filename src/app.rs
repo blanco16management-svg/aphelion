@@ -285,6 +285,7 @@ pub fn window(private: bool) -> Rc<Win> {
     if private { w.shell.unseen(pref_on("private_hide")) }
     with(|a| a.wins.borrow_mut().push(w.clone()));
     w.shell.show();
+    if !private { plat::later(1.5, crate::update::say) }
     w
 }
 pub fn fresh() { window(false).new_tab(HOME, true); }

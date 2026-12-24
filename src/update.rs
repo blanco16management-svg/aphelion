@@ -1,4 +1,4 @@
-//! New versions of Aphelion. Once a day it asks GitHub for the newest release, downloads it, checks that it is genuine,
+//! New versions of Aphelion. Every six hours it asks GitHub for the newest release, downloads it, checks that it is genuine,
 //! and puts it in place when Aphelion closes. Nothing about you is sent, and it can be turned off in Settings.
 //! The edition from the Microsoft Store does none of this: there, the Store brings new versions.
 use crate::{app, pages, plat};
@@ -8,7 +8,7 @@ use std::cell::{Cell, RefCell};
 /// What is new, shown once after an update.
 pub const PAGE: &str = "aphelion://new";
 /// The version that page is about. Smaller ones that only repair something don't open it.
-const NEWS: &str = "1.3.0";
+const NEWS: &str = "1.5.0";
 /// Whether to show what is new: Aphelion was here before, and that was an older one.
 pub fn news() -> bool {
     let was = app::with(|a| { let s = a.store.borrow(); let was = s.get("version"); s.set("version", pages::VERSION).ok(); was });
@@ -39,12 +39,15 @@ thread_local! {
     static STAGED: RefCell<Option<PathBuf>> = RefCell::default();
     static AGAIN: Cell<bool> = const { Cell::new(false) };
     static TURN: Cell<u32> = const { Cell::new(0) };
+    /// The note about it is in a window now.
+    static SHOWN: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The version that goes in at the next restart.
 pub fn ready() -> Option<String> { NOW.with_borrow(|n| if let Now::Ready(v) = n { Some(v.clone()) } else { None }) }
 
-/// Hourly, a look at whether a day has passed.
+const EVERY: i64 = 6 * 3600;
+/// Hourly, a look at whether it is time to ask again.
 pub fn started() {
     if plat::update::elsewhere() { return }
     let n = TURN.get() + 1;
@@ -54,7 +57,7 @@ pub fn started() {
             if TURN.get() != n || !app::pref_on("update") { return }
             let last = checked();
             let t = crate::store::now();
-            if ready().is_none() && !(last..last + 86400).contains(&t) { check(false) }
+            if ready().is_none() && !(last..last + EVERY).contains(&t) { check(false) }
             turn(n, 3600.0);
         });
     }
@@ -101,7 +104,7 @@ fn check(by_hand: bool) {
         let Some(new) = d.and_then(|d| serde_json::from_slice::<Value>(&d).ok()).and_then(|v| newest(&v, plat::update::FILE)) else { return quiet("Couldn’t reach GitHub.") };
         app::with(|a| a.store.borrow().set("update_at", &crate::store::now().to_string()).ok());
         if !newer(&new.version, pages::VERSION) { return set(Now::Fresh) }
-        if let Err(why) = plat::update::able() { return set(Now::Told(new.version, why)) }
+        if let Err(why) = able() { set(Now::Told(new.version, why)); return say() }
         let v = new.version.clone();
         set(Now::Loading(v.clone(), 0.0));
         show(&v);
@@ -110,7 +113,7 @@ fn check(by_hand: bool) {
             if !is_same(&d, &new.sha) { return quiet("The download was damaged and has been deleted.") }
             // Unpacking and checking takes a few seconds, so it happens beside everything else.
             plat::beside(move || plat::update::stage(d, &v).map(|p| (p, v)), move |got| match got {
-                Ok((path, v)) => { STAGED.set(Some(path)); set(Now::Ready(v.clone())); say(v) }
+                Ok((path, v)) => { STAGED.set(Some(path)); set(Now::Ready(v)); say() }
                 Err(why) => quiet(&why),
             });
         });
@@ -136,11 +139,22 @@ fn follow(part: std::rc::Rc<Cell<f64>>, n: u32) {
     if n % 6 == 0 { let js = format!("update({})", look()); for w in app::windows() { for t in w.tabs.borrow().iter().filter(|t| t.url.borrow().starts_with("aphelion://settings")) { if let Some(v) = t.view.borrow().clone() { v.run(&js, false) } } } }
     if next == at { plat::later(0.1, move || follow(part, n + 6 - n % 6)) } else { plat::frame(1.0 / 60.0, move || follow(part, n + 1)) }
 }
-/// Once, and out of the way.
-fn say(v: String) {
+/// A small note that a new version is there, once for each. If its window closes before anyone answers, the next one shows it.
+pub fn say() {
+    let (v, by_hand) = match NOW.with_borrow(Clone::clone) { Now::Ready(v) => (v, false), Now::Told(v, _) => (v, true), _ => return };
+    if SHOWN.get() || app::with(|a| a.store.borrow().get("update_said")).as_deref() == Some(&*v) { return }
     let Some(w) = plat::key_win().filter(|w| !w.private).or_else(|| app::windows().into_iter().find(|w| !w.private)) else { return };
-    w.ask(crate::win::Ask { bar: None, title: format!("Aphelion {v} is ready"), sub: "It installs the next time you open Aphelion.".into(), acts: vec![("Restart now", Box::new(|_| restart())), ("Later", Box::new(|_| {}))], tab: None, skip: None });
+    SHOWN.set(true);
+    let seen = |v: &str| { SHOWN.set(false); app::with(|a| a.store.borrow().set("update_said", v).ok()); };
+    let (a, b) = (v.clone(), v.clone());
+    let first: (&str, crate::win::Act) = if by_hand { ("Download", Box::new(move |w| { seen(&a); w.new_tab("https://aphelionbrowser.com/download", true); })) } else { ("Restart now", Box::new(|_| restart())) };
+    w.ask(crate::win::Ask {
+        bar: None, title: format!("Aphelion {v} is {}", if by_hand { "out" } else { "ready" }), sub: if by_hand { "This copy can’t update itself." } else { "It installs the next time you open Aphelion." }.into(),
+        acts: vec![first, ("Later", Box::new(move |_| seen(&b)))], tab: None, skip: Some(Box::new(|| if SHOWN.try_with(|s| s.set(false)).is_ok() { plat::later(1.0, say) })),
+    });
 }
+/// Can this copy put a new version in by itself? Test builds can say no.
+fn able() -> Result<(), String> { if cfg!(feature = "drive") && std::env::var_os("APHELION_UNABLE").is_some() { Err("Install the update by hand.".into()) } else { plat::update::able() } }
 /// Closes Aphelion, puts the new version in and opens it again with the same tabs.
 pub fn restart() {
     if ready().is_none() { return }

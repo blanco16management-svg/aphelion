@@ -121,7 +121,7 @@ Elements, console, network, sources, storage and a page report, made for Aphelio
 Nothing. There is no account, no statistics and no server. These are the only things Aphelion fetches by itself:
 
 - new block lists, once a day, from the people who make them
-- a new version of Aphelion, once a day, from GitHub. It is checked before it goes in, and you can turn it off
+- a new version of Aphelion, every six hours, from GitHub. It is checked before it goes in, and you can turn it off
 - icons and covers for sites you visit or save as favorites
 - the Tor network, when you ask for it
 - the addresses of sites from Quad9, Mullvad or Cloudflare, only for profiles with encrypted lookups

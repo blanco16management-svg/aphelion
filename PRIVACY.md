@@ -2,30 +2,31 @@
 
 This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: December 24, 2026.
 
-**What you do in Aphelion is not collected.** You need no account, and there are no statistics. Aphelion for Mac and Windows has a small server for two things you can choose to use: a username, and the weather. If you use neither, it hears nothing from you. This page says exactly what it keeps.
+**What you do in Aphelion is not collected.** You need no account, and there are no statistics. Aphelion for Mac and Windows has a small server for two things you can choose to use: an @handle, and the weather. If you use neither, it hears nothing from you. This page says exactly what it keeps.
 
-## Usernames and invites, on Mac and Windows
+## @handles and invites, on Mac and Windows
 
-You can make a username in the setup or in Settings. You never have to. It takes no email, no password and no real name.
+An @handle is your name in Aphelion, like @nova. You can choose one in the setup or in Settings. You never have to. It takes no email, no password and no real name.
 
-If you make one, the server keeps this:
+If you choose one, the server keeps this:
 
 | What | Why |
 | --- | --- |
-| Your username | So that nobody else can have it |
+| Your @handle | So that nobody else can have it |
 | Your member number | It is shown with your name |
 | How many friends you invited | It unlocks short names. The server doesn't keep who they are, or who invited you |
 | The month you joined | It is shown on your page |
+| If you used a rare code: that you did, and which code it was | A rare code gives a short name and a mark, and works once. The person behind Aphelion makes them, and can see which @handle used which |
 | A hash of your recovery code, and a hash of a secret key for each computer you use the name on, with the time it was added | To know that the name is yours. The code and the keys themselves can't be read from it |
 | A hash made from your computer's own number | So that one computer counts as one invited friend. It is kept apart from your name, and doesn't say whose it is |
 
-**Anyone can see** your username, your member number, how many friends you invited and the month you joined, at aphelionbrowser.com/ followed by your name. The page asks search engines not to list it.
+**Anyone can see** your @handle, your member number, how many friends you invited, the month you joined and whether your name is rare, at aphelionbrowser.com/ followed by your name. The page asks search engines not to list it.
 
 The key and the recovery code are kept in the Mac keychain or in Windows Credential Manager.
 
-Aphelion contacts the server when you make, change or look up a username, when you open its page in Settings, and at most once a day from the home screen to see how many friends have come. That happens only if you have a username.
+Aphelion contacts the server when you choose, change or look up an @handle, when you type a friend's @handle or a rare code, when you open its page in Settings, and at most once a day from the home screen to see how many friends have come. If you have no @handle and aren't choosing one, none of this happens.
 
-When you delete your username in Settings, your name, number, invites and keys are erased from the server at once. The hash from your computer's number stays, because it isn't tied to your name, and without it one computer could count again and again.
+When you delete your @handle in Settings, your name, number, invites and keys are erased from the server at once. A rare code you used stays used, but no longer says by whom. The hash from your computer's number stays, because it isn't tied to your name, and without it one computer could count again and again.
 
 The server runs at Cloudflare. It sees your IP address when Aphelion contacts it, uses it for a minute to stop floods of requests, and doesn't keep it. If the Everyday profile uses Tor, the server sees Tor instead.
 
@@ -65,17 +66,17 @@ On the pages where you sign in to Google, Microsoft or Apple, Aphelion for Mac a
 | What | From | When |
 | --- | --- | --- |
 | Block lists | easylist.to and ublockorigin.github.io | Once a day |
-| A new version of Aphelion | GitHub | Once a day. You can turn it off. The version from the Microsoft Store doesn't do this: the Store updates it |
+| A new version of Aphelion | GitHub | Every six hours while Aphelion is open. You can turn it off. The version from the Microsoft Store doesn't do this: the Store updates it |
 | Icons and covers | The sites you visit or save as favorites | When they are shown |
 | The Tor network | Tor's own servers | When you choose Tor |
 | The addresses of sites | Quad9, Mullvad or Cloudflare | Only in profiles with encrypted lookups |
 | Does the internet work? | A page at Apple (captive.apple.com) on Mac or at Microsoft (www.msftconnecttest.com) on Windows, and an address at Cloudflare (1.1.1.1) | When a page doesn't load, and every second or two while the page "You're offline" is open, so the site you wanted can open by itself. Never through Tor or in profiles with encrypted lookups. They aren't told which site you wanted |
 | The speed test | Apple (mensura.cdn-apple.com) and Cloudflare (speed.cloudflare.com) | Only when you start it. It gets and sends test files, and never goes through Tor. The results are kept on your computer |
 | Optimize in the speed test | Quad9, Mullvad and Cloudflare | Only when you press it. It asks them for the addresses of a few well-known sites to see who is fastest. They aren't told which sites you visit |
-| Usernames and weather | Aphelion's own server (api.aphelionbrowser.com) | Only if you use them, as it says above |
+| @handles and weather | Aphelion's own server (api.aphelionbrowser.com) | Only if you use them, as it says above |
 | Extensions you added | Google (clients2.google.com) | When you add one, and once a day for new versions. Google sees which ones you have. You can turn the daily check off |
 
-They see your IP address, like any site does. Except for your username on Aphelion's own server, Aphelion doesn't tell them who you are.
+They see your IP address, like any site does. Except for your @handle on Aphelion's own server, Aphelion doesn't tell them who you are.
 
 ## Extensions
 

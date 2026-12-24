@@ -159,13 +159,13 @@ export function page(p) {
 <meta name=description content="@${p.name} uses Aphelion, a private and fast browser. Join with this invite."><meta property=og:title content="@${p.name} on Aphelion"><meta property=og:description content="No. ${p.no}. Join with this invite."><meta name=robots content=noindex>
 <link rel=icon href=/favicon.svg><style>@font-face{font-family:Inter;src:url(/font/inter.woff2);font-weight:100 900}*{box-sizing:border-box;margin:0}:root{color-scheme:dark}
 body{min-height:100vh;min-height:100svh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 24px 9vh;text-align:center;background:#08090a;color:#f7f8f8;font:15px/1.6 Inter,-apple-system,"Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-h1{font-size:clamp(44px,11vw,104px);font-weight:590;letter-spacing:-.04em;line-height:1.05;overflow-wrap:anywhere}.no{color:#8a8f98;font-size:17px;font-variant-numeric:tabular-nums}.is{color:#d0d6e0;margin-top:14px}
+h1{font-size:clamp(44px,11vw,104px);font-weight:590;letter-spacing:-.04em;line-height:1.05;overflow-wrap:anywhere}.rare{color:#f6d084;position:relative}.dusty{color:#0000}#dust{position:fixed;left:0;top:0;pointer-events:none}.no{color:#8a8f98;font-size:17px;font-variant-numeric:tabular-nums}.is{color:#d0d6e0;margin-top:14px}
 .do{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:40px}a{color:inherit;text-decoration:none}.do a{height:44px;padding:0 22px;border-radius:22px;display:flex;align-items:center;font-weight:510;background:#1e1f22;transition:background .12s}.do a:hover{background:#2a2b2f}.do .first{background:#e5e5e6;color:#08090a}.do .first:hover{background:#fff}.how{color:#8a8f98;max-width:400px;margin-top:22px;text-wrap:balance}a:focus-visible{outline:2px solid #3b8cff;outline-offset:3px}</style>
 <p class=no>No. ${p.no.toLocaleString('en')}</p><h1${p.rare ? ' class=rare' : ''}>@${p.name}</h1><p class=is>${p.rare ? 'Rare. ' : ''}${friends}. Joined in ${words(p.joined)}.</p>
-<div class=do><a class=first href=/download>Get Aphelion</a><a href="aphelion-invite:${p.name}">I have Aphelion</a></div><p class=how>Aphelion is a private and fast browser. Type @${p.name} when it asks if you were invited.</p></html>`;
+<div class=do><a class=first href=/download>Get Aphelion</a><a href="aphelion-invite:${p.name}">I have Aphelion</a></div><p class=how>Aphelion is a private and fast browser. Type @${p.name} when it asks if you were invited.</p>${p.rare ? '<script src="/js/words.js?v=gold" defer></script><script src="/js/rare.js?v=1" defer></script>' : ''}</html>`;
 }
 const PAGE = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=60', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'strict-transport-security': 'max-age=31536000; includeSubDomains',
-  'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" };
+  'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" };
 
 /// The website asks here for an address it has no page for. That can only be a name.
 async function person(req, env, url) {
