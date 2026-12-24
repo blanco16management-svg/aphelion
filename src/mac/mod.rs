@@ -223,6 +223,11 @@ pub fn set_secret(origin: &str, user: &str, pass: &str) -> Result<(), String> {
 }
 pub fn drop_secret(origin: &str, user: &str) { let _ = security_framework::passwords::delete_generic_password(&service(origin), user); }
 
+/// The same answer for a page that only shows it: macOS takes its time the first time it is asked, so that happens on the side.
+/// What locks a window asks `can_unlock` itself.
+pub fn locks() -> bool { LOCKS.load(std::sync::atomic::Ordering::Relaxed) }
+static LOCKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+pub fn look_at_locks() { std::thread::spawn(|| LOCKS.store(can_unlock(), std::sync::atomic::Ordering::Relaxed)); }
 /// Someone without a password on this Mac couldn't open a locked window again.
 pub fn can_unlock() -> bool { cfg!(feature = "drive") || unsafe { LAContext::new().canEvaluatePolicy_error(LAPolicy::DeviceOwnerAuthentication) }.is_ok() }
 pub const NO_VOICE: &str = "You can add one in System Settings, under Accessibility.";
@@ -281,7 +286,7 @@ fn keep_download(d: &WKDownload) { with(|a| a.plat.downloads.borrow_mut().push((
 fn came_by(id: u32, path: &str, url: &str, private: bool, way: (u32, bool)) {
     with(|a| {
         a.plat.came.borrow_mut().insert(id, way);
-        if private { a.plat.last.borrow_mut().insert(url.into(), id); } else { a.store.borrow().download_came_by(path, way.0).ok(); }
+        if private { a.plat.last.borrow_mut().insert(url.into(), id); } else { let s = a.store.borrow(); s.download_came_by(path, way.0).ok(); if !way.1 { s.tally("file", "", 1) } }
     });
 }
 fn watch_download(id: u32, d: &WKDownload) {

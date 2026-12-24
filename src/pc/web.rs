@@ -994,7 +994,7 @@ impl View {
                 COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT => "subdocument",
                 _ => "other",
             };
-            match super::blocked(&url, &page, kind, self.0.private) {
+            match super::blocked(&url, &page, kind, self.0.private, self.tor()) {
                 block::Does::Load => {}
                 block::Does::Stop => self.block(a, &url)?,
                 // Something harmless instead, for sites that stand still without it.

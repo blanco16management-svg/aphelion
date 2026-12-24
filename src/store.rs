@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub struct Kept { pub id: String, pub version: String, pub on: bool, pub private: bool, pub web: bool }
 
 pub struct Store {
-    db: Connection,
+    pub(crate) db: Connection,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -130,6 +130,19 @@ pub fn others() -> Vec<Other> {
     all.sort_by_key(|o| std::cmp::Reverse(o.0));
     all.into_iter().map(|o| o.1).collect()
 }
+/// The same by key and name, for a page that lists them. Looking takes a moment on a busy disk, so it happens on the side and the page
+/// shows what was found last. Only when nobody has looked yet does it wait.
+pub fn browsers() -> Vec<(&'static str, &'static str)> {
+    if let Some(l) = &*FOUND.lock().unwrap() { return l.clone() }
+    find_browsers()
+}
+static FOUND: std::sync::Mutex<Option<Vec<(&'static str, &'static str)>>> = std::sync::Mutex::new(None);
+fn find_browsers() -> Vec<(&'static str, &'static str)> {
+    let l: Vec<_> = others().iter().map(|o| (o.key, o.name)).collect();
+    *FOUND.lock().unwrap() = Some(l.clone());
+    l
+}
+pub fn look_for_browsers() { std::thread::spawn(find_browsers); }
 /// These browsers have profiles too: the one that was open last, or the first.
 fn last_used(dir: &Path) -> Option<PathBuf> {
     let full = |d: &PathBuf| d.join("History").exists() || d.join("Bookmarks").exists();
@@ -166,6 +179,8 @@ pub const PREFS: &[(&str, &str)] = &[
     ("best", "0"),
     // Offers a strong password when you make an account.
     ("strong", "1"),
+    // Counts what the look back in December shows.
+    ("wrapped", "1"),
     // Older history goes by itself after so many days. 0: never.
     ("keep", "0"),
 ];
@@ -217,6 +232,7 @@ impl Store {
              CREATE TABLE IF NOT EXISTS extensions(id TEXT PRIMARY KEY, version TEXT NOT NULL, live INTEGER NOT NULL, private INTEGER NOT NULL, web INTEGER NOT NULL, added INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
         )?;
+        db.execute_batch(crate::wrapped::TABLE)?;
         // Which profile a file came through. Fails when it is already there.
         db.execute("ALTER TABLE downloads ADD COLUMN profile INTEGER NOT NULL DEFAULT 0", []).ok();
         // Aphelion's own pages started with hush:// before 1.0.
@@ -277,13 +293,14 @@ impl Store {
     }
 
     pub fn clear_history(&self) -> rusqlite::Result<()> {
+        self.year_gone()?;
         self.db.execute_batch("DELETE FROM visits; DELETE FROM downloads; DELETE FROM blocked; DELETE FROM icons; DELETE FROM settings WHERE k LIKE 'zoom:%'; VACUUM;")
     }
 
     /// Everything older than so many days. True when there was something.
     pub fn tidy(&self, days: i64) -> rusqlite::Result<bool> {
         let from = now() - days * 86400;
-        let n = self.db.execute("DELETE FROM visits WHERE last<?1", [from])? + self.db.execute("DELETE FROM downloads WHERE added<?1", [from])? + self.db.execute("DELETE FROM blocked WHERE day<?1", [from / 86400])?;
+        let n = self.db.execute("DELETE FROM visits WHERE last<?1", [from])? + self.db.execute("DELETE FROM downloads WHERE added<?1", [from])? + self.db.execute("DELETE FROM blocked WHERE day<?1", [from / 86400])? + usize::from(self.year_tidy(days)?);
         if n == 0 { return Ok(false) }
         self.db.execute("DELETE FROM settings WHERE k LIKE 'zoom:%' AND substr(k, 6) NOT IN (SELECT host FROM visits)", [])?;
         // Bookmarks and favorites keep their icons.
@@ -299,13 +316,15 @@ impl Store {
         let from = now() - secs;
         self.db.execute("DELETE FROM visits WHERE last>=?1", [from])?;
         self.db.execute("DELETE FROM downloads WHERE added>=?1", [from])?;
+        self.year_undone(secs)?;
         self.db.execute("DELETE FROM settings WHERE k LIKE 'zoom:%' AND substr(k, 6) NOT IN (SELECT host FROM visits)", [])?;
         self.db.execute_batch("VACUUM;")
     }
 
     pub fn forget(&self, url: &str) -> rusqlite::Result<()> {
+        let title: String = self.db.query_row("SELECT title FROM visits WHERE url=?1", [url], |r| r.get(0)).optional()?.unwrap_or_default();
         self.db.execute("DELETE FROM visits WHERE url=?1", [url])?;
-        Ok(())
+        self.year_forgets(url, &title)
     }
 
     pub fn is_bookmarked(&self, url: &str) -> bool {

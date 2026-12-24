@@ -118,6 +118,7 @@ fn tick(round: u32, mut crew: Crew, began: Instant, mut marks: Vec<Mark>) {
         l.insert(0, one);
         l.truncate(KEPT);
         keep(&l);
+        with(|a| a.store.borrow().peak("speed", one[1].round() as i64));
         tell();
     });
 }
@@ -311,7 +312,7 @@ fn wait(v: View, url: String, name: String, private: bool, plain: bool, patience
             let best = r.ok().and_then(|r| r.as_f64()).filter(|b| *b >= 0.0);
             // It may still be on its way in.
             let Some(best) = best else { if patience > 0 { wait(me, url, name, private, plain, patience - 1) } return };
-            if !private && best > app::pref("best").parse().unwrap_or(0.0) { app::set_pref("best", &(best as u32).to_string()) }
+            if !private && best > app::pref("best").parse().unwrap_or(0.0) { app::set_pref("best", &(best as u32).to_string()); with(|a| a.store.borrow().peak("score", best as i64)) }
             beside(move || if plain { matches!(find_out(), Verdict::Site | Verdict::SignIn) } else { routed() }, move |back| {
                 if !back { return wait(me, url, name, private, plain, 0) }
                 let v = me.clone();

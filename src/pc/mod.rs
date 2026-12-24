@@ -70,6 +70,8 @@ pub struct State {
     engine: RefCell<Option<Engine>>,
     /// Blocked since the counter was last saved.
     blocked: Cell<i64>,
+    /// The part of them that didn't come from a page that goes through Tor.
+    open: Cell<i64>,
     /// Running ones and ones that can go on. Each keeps its page, because the engine may stop with it.
     downloads: RefCell<HashMap<u32, (ICoreWebView2DownloadOperation, View)>>,
     /// Recent notifications. Clicking one only works while it is kept.
@@ -442,6 +444,9 @@ pub fn clip_full() -> bool { unsafe { CountClipboardFormats() > 0 } }
 pub fn clip() -> i64 { unsafe { GetClipboardSequenceNumber() as i64 } }
 pub fn empty_clip() { unsafe { if OpenClipboard(Some(hub())).is_ok() { let _ = EmptyClipboard(); let _ = CloseClipboard(); } } }
 pub fn can_unlock() -> bool { HELLO.load(Ordering::Relaxed) }
+/// Windows answered this on the side already.
+pub fn locks() -> bool { can_unlock() }
+pub fn look_at_locks() {}
 fn look_for_hello() {
     if let Ok(op) = UserConsentVerifier::CheckAvailabilityAsync() { let _ = op.when(|r| HELLO.store(r == Ok(UserConsentVerifierAvailability::Available), Ordering::Relaxed)); }
 }
@@ -477,7 +482,7 @@ pub fn stop_download(id: u32) {
 fn came_by(id: u32, path: &str, url: &str, private: bool, way: (u32, bool)) {
     with(|a| {
         a.plat.came.borrow_mut().insert(id, way);
-        if private { a.plat.last.borrow_mut().insert(url.into(), id); } else { a.store.borrow().download_came_by(path, way.0).ok(); }
+        if private { a.plat.last.borrow_mut().insert(url.into(), id); } else { let s = a.store.borrow(); s.download_came_by(path, way.0).ok(); if !way.1 { s.tally("file", "", 1) } }
     });
 }
 /// What came through Tor in a private window never goes on without it.
@@ -557,15 +562,16 @@ fn clicked(name: &str) {
 // ── blocking ──
 
 fn engine<T>(f: impl FnOnce(&Engine) -> T) -> Option<T> { with(|a| a.plat.engine.borrow().as_ref().map(f)) }
-fn blocked(url: &str, page: &str, kind: &str, private: bool) -> block::Does {
+fn blocked(url: &str, page: &str, kind: &str, private: bool, tor: bool) -> block::Does {
     let does = engine(|e| block::check(e, url, page, kind, block::strict())).unwrap_or(block::Does::Load);
     if does != block::Does::Load && !private {
         let n = with(|a| a.plat.blocked.replace(a.plat.blocked.get() + 1));
+        if !tor { with(|a| a.plat.open.set(a.plat.open.get() + 1)) }
         if n == 0 { later(1.5, save_count) }
     }
     does
 }
-fn save_count() { with(|a| { let n = a.plat.blocked.take(); if n > 0 { a.store.borrow().count_blocked(pages::today(), n).ok(); } }) }
+fn save_count() { with(|a| { let n = a.plat.blocked.take(); if n > 0 { let s = a.store.borrow(); s.count_blocked(pages::today(), n).ok(); s.tally("blocked", "", a.plat.open.take()) } }) }
 /// Reading the lists takes a second, so the finished result is kept until they change.
 fn load_rules() {
     std::thread::spawn(|| {

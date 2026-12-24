@@ -33,6 +33,7 @@ mod weather;
 #[cfg(any(target_os = "macos", test))]
 mod webkit;
 mod win;
+mod wrapped;
 
 #[cfg(target_os = "macos")]
 #[path = "mac/mod.rs"]

@@ -17,6 +17,7 @@ pub const HOME: &str = "aphelion://newtab";
 /// The introduction. Alone in a window, it has the whole window to itself.
 pub const WELCOME: &str = "aphelion://welcome";
 pub const JOURNEY: &str = "aphelion://journey";
+pub const WRAPPED: &str = "aphelion://wrapped";
 
 #[derive(Clone, Default, serde::Deserialize)]
 #[serde(default)]
@@ -113,7 +114,7 @@ impl Tab {
 
 const TYPE: &str = "Search or type a site";
 /// Aphelion's own pages that a private window doesn't have.
-const PAGES: [&str; 8] = ["downloads", "history", "bookmarks", "settings", "speed", "new", "journey", "handle"];
+const PAGES: [&str; 9] = ["downloads", "history", "bookmarks", "settings", "speed", "new", "journey", "handle", "wrapped"];
 const FIND_TAB: &str = "Search tabs";
 /// How it is going with Tor, in words. `on`: also when all is well.
 fn tor_says(on: bool) -> Option<&'static str> {
@@ -391,6 +392,7 @@ impl Win {
         if let Some(old) = self.current() {
             // Whoever goes to another tab has left the journey.
             if old.id != id && *old.url.borrow() == JOURNEY { let (me, gone) = (self.me.clone(), old.id); crate::plat::later(0.0, move || if let Some(w) = me.upgrade() { w.close_tab(gone) }) }
+            if old.id != id && *old.url.borrow() == WRAPPED { self.fill_screen(false) }
             old.used.set(now());
             // The video you were watching comes along, and goes back when you do.
             if app::pref_on("pop") && old.id != id && self.split.get().is_none() {
@@ -423,6 +425,7 @@ impl Win {
         let was_split = self.split.get();
         if was_split == Some(id) { self.split.set(None) }
         if *tab.url.borrow() == JOURNEY { crate::plat::awake(false); self.fill_screen(false) }
+        if *tab.url.borrow() == WRAPPED { self.fill_screen(false) }
         self.detach(&tab);
         self.tabs.borrow_mut().retain(|t| t.id != id);
         let gone: Vec<Ask> = { let mut a = self.asks.borrow_mut(); let (g, k) = a.drain(..).partition(|x| x.tab == Some(id)); *a = k; g };
@@ -1732,6 +1735,7 @@ impl Win {
         if t.web() && !self.private {
             let (url, title) = (t.url.borrow().clone(), t.name());
             app::with(|a| a.store.borrow().visit(&url, &title).ok());
+            if !self.via_tor(&t) { crate::wrapped::opened(&url) }
             if t.icon.borrow().is_none() && !self.via_tor(&t) { self.fetch_icon(v, t.id) }
         }
         if *t.url.borrow() == HOME && self.via_tor(&t) { v.run(&format!("engine({})", Value::from(self.engine())), false) }
@@ -1789,7 +1793,7 @@ impl Win {
             "aphelionwatch" => match a {
                 // The button on the store's own page.
                 "store" if main && host == ext::STORE_HOST => if x.is_empty() { ext::told(v) } else { ext::add(&self.rc(), x) },
-                "failed" if !self.private => app::count(x),
+                "failed" if !self.private => app::count(x, self.tab_of(v).is_some_and(|t| self.via_tor(&t))),
                 "login" if main => self.login(v, x),
                 "media" => self.media_message(v, x),
                 "newpass" => self.new_pass(v),
@@ -2068,7 +2072,7 @@ impl Win {
         #[cfg(windows)]
         if on != self.filled.get() && (!on || !self.shell.is_full()) { self.filled.set(on); self.shell.fullscreen(on) }
         #[cfg(target_os = "macos")]
-        if on && !self.filled.get() && self.on_journey() { if let Some(v) = self.web() { v.fill() } }
+        if on && !self.filled.get() && self.current().is_some_and(|t| [JOURNEY, WRAPPED].contains(&t.url.borrow().as_str())) { if let Some(v) = self.web() { v.fill() } }
         #[cfg(target_os = "macos")]
         self.filled.set(on);
     }

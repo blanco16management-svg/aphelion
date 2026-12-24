@@ -97,7 +97,7 @@ pub fn act(v: &str) {
         }
         // Only the owner gets an answer to these two.
         "codes" | "newcode" => {
-            let Some((key, _)) = kept() else { return };
+            let Some((key, _)) = kept() else { return failed(&word(0), "key") };
             let (how, what) = if word(0) == "codes" { ("GET", "codes") } else { ("POST", "newcode") };
             ask(how, "me/codes", Some(&key), (how == "POST").then(|| json!({})), move |r| match r { Ok(v) => now_is(what, v), Err(e) => failed(what, &e) });
         }

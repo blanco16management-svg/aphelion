@@ -80,6 +80,7 @@ pub fn begin() {
     let store = Store::open(&crate::store::database(&dir)).expect("database");
     if store.on("quit_clear") { store.clear_history().ok(); }
     if let Some(d) = keeps(&store) { store.tidy(d).ok(); }
+    store.year_begins();
     APP.with(|a| a.set(App { store: RefCell::new(store), wins: RefCell::default(), plat: plat::State::default(), downloads: RefCell::default(), ready: Cell::new(false), waiting: RefCell::default(), hosts: OnceCell::new(), fixes: RefCell::default(), saving: Cell::new(false), loose: RefCell::default(), plain: RefCell::default(), shut: RefCell::default(), clip: Cell::default(), quitting: Cell::new(false) }).ok());
 }
 /// The first windows, and the timers that run as long as Aphelion does.
@@ -95,6 +96,8 @@ pub fn started() {
     }
     // Never leave someone staring at an empty page if a list can't be read.
     plat::later(10.0, ready);
+    // What Settings shows about this computer is known before it opens.
+    plat::later(1.5, || { crate::store::look_for_browsers(); plat::look_at_locks() });
     plat::later(15.0, lists_soon);
     crate::update::started();
     minute();
@@ -129,6 +132,7 @@ fn minute() {
 fn watch_music() {
     plat::later(10.0, || {
         watch_music();
+        crate::wrapped::heard();
         let m: f64 = pref("journey").parse().unwrap_or(0.0);
         if m <= 0.0 || plat::idle() < m * 60.0 || plat::away() { return }
         let (Some(w), Some((_, t))) = (plat::front_win(), now_playing(false)) else { return };
@@ -159,11 +163,11 @@ fn lists_soon() {
     let busy = windows().iter().any(|w| w.current().is_some_and(|t| { let u = t.url.borrow(); *u == WELCOME || u.starts_with(crate::update::PAGE) }));
     if busy { plat::later(10.0, lists_soon) } else { update_lists() }
 }
-pub fn count(failed: &str) {
+pub fn count(failed: &str, tor: bool) {
     with(|a| {
         let hosts = a.hosts.get_or_init(block::hosts);
         let n = failed.split(' ').filter(|h| block::is_blocked(hosts, h)).count();
-        if n > 0 { a.store.borrow().count_blocked(pages::today(), n as i64).ok(); }
+        if n > 0 { let s = a.store.borrow(); s.count_blocked(pages::today(), n as i64).ok(); if !tor { s.tally("blocked", "", n as i64) } }
     });
 }
 /// Web pages wait for the block lists, so nothing slips through in the first moment after launch.
@@ -257,6 +261,8 @@ pub fn save() {
             a.store.borrow().set("session", &Value::from(wins).to_string()).ok();
         }
     });
+    let all: Vec<(Rc<Win>, Rc<Tab>)> = windows().into_iter().filter(|w| !w.private).flat_map(|w| { let t = w.tabs.borrow().clone(); t.into_iter().map(move |t| (w.clone(), t)) }).collect();
+    crate::wrapped::tabs(&all.iter().map(|(w, t)| (&**w, &**t)).collect::<Vec<_>>());
 }
 /// Aphelion is about to end.
 pub fn leaving() {
@@ -581,6 +587,7 @@ pub fn set_pref(k: &str, v: &str) {
         "notify" | "shield" => scripts_changed(),
         "blocking" => plat::blocking_changed(),
         "keep" => tidy(),
+        "wrapped" => with(|a| drop(a.store.borrow().year_gone())),
         "dock" => for w in windows() { w.place() },
         "update" => crate::update::started(),
         "home_beat" => if v == "1" { crate::listen::again() },
@@ -627,7 +634,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
     let st = |f: &dyn Fn(&Store)| with(|a| f(&a.store.borrow()));
     match a {
         "go" => w.go(&crate::store::resolve(v, &w.engine())),
-        "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads" | "welcome" | "speed" | "new" | "settings#me" | "handle") => w.page(v),
+        "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads" | "welcome" | "speed" | "new" | "settings#me" | "handle" | "wrapped") => w.page(v),
         "policy" => drop(w.new_tab("https://aphelionbrowser.com/privacy", true)),
         "media" => media(w.private, v),
         // A private window changes nothing outside itself.
@@ -652,6 +659,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
             view.run(&format!("pictured({})", kept.unwrap_or(Value::Null)), false);
         }
         "me" => crate::me::act(v),
+        "wrapped" => crate::wrapped::act(w, view, v),
         "weather" => crate::weather::look(),
         "cities" => view.run(&format!("cities({},{})", Value::from(v), Value::from(crate::weather::cities(v))), false),
         "hearing" => { plat::hear::allow(); crate::listen::again() }

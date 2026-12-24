@@ -623,7 +623,7 @@ impl Panel {
         let on = self.on.get();
         if let Some(b) = self.last.get() {
             let by = b.elapsed().as_secs_f64();
-            self.shown.set((self.shown.get() + if on { by / 0.17 } else { -by / 0.12 }).clamp(0.0, 1.0));
+            self.shown.set((self.shown.get() + if on { by / 0.05 } else { -by / 0.07 }).clamp(0.0, 1.0));
             self.last.set(Some(Instant::now()));
         }
         let t = self.shown.get();
@@ -632,10 +632,9 @@ impl Panel {
         if t == 0.0 && !on { unsafe { let _ = ShowWindow(self.hwnd, SW_HIDE); } self.picture.take(); return }
         let pic = self.picture.borrow();
         let Some(c) = &*pic else { return };
-        let k = 1.0 - (1.0 - t).powi(3);
         let (at, scale) = (self.at.get(), self.scale());
-        let mut p = POINT { x: ((at.x - SHADE) * scale).round() as i32, y: ((at.y - SHADE - 6.0 * (1.0 - k)) * scale).round() as i32 };
-        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (k * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
+        let mut p = POINT { x: ((at.x - SHADE) * scale).round() as i32, y: ((at.y - SHADE) * scale).round() as i32 };
+        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (t * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
         unsafe {
             let _ = ClientToScreen(self.owner, &mut p);
             let _ = UpdateLayeredWindow(self.hwnd, None, Some(&p), Some(&SIZE { cx: c.w, cy: c.h }), Some(c.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA);

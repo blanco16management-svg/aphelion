@@ -341,25 +341,21 @@ pub(super) fn build(items: &[Item], target: &Bar) -> Retained<NSMenu> {
     m
 }
 
-/// Panels come down a little as they fade in, and go the same way. One that turns around halfway goes on from there.
+/// Panels are there at once: they stand still, and only fade for a blink. One that turns around halfway goes on from there.
 fn slide(v: &NSView, on: bool) -> f64 {
     let Some(l) = v.layer() else { return 0.0 };
     let to = on as u8 as f64;
     let from = unsafe { l.animationForKey(&s("opacity")).and_then(|_| l.presentationLayer()) }.map_or(1.0 - to, |p| p.opacity() as f64);
     v.setAlphaValue(to);
     if NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() { l.removeAllAnimations(); return 0.0 }
-    let takes = if on { 0.18 } else { 0.13 };
-    let ease = CAMediaTimingFunction::functionWithControlPoints(0.2, 0.8, 0.3, 1.0);
-    for (key, from, to) in [("opacity", from, to), ("transform.translation.y", 6.0 * (1.0 - from), 6.0 * (1.0 - to))] {
-        let a = CABasicAnimation::animationWithKeyPath(Some(&s(key)));
-        unsafe {
-            a.setFromValue(Some(&NSNumber::new_f64(from)));
-            a.setToValue(Some(&NSNumber::new_f64(to)));
-        }
-        a.setDuration(takes);
-        a.setTimingFunction(Some(&ease));
-        l.addAnimation_forKey(&a, Some(&s(key)));
+    let takes = if on { 0.05 } else { 0.07 };
+    let a = CABasicAnimation::animationWithKeyPath(Some(&s("opacity")));
+    unsafe {
+        a.setFromValue(Some(&NSNumber::new_f64(from)));
+        a.setToValue(Some(&NSNumber::new_f64(to)));
     }
+    a.setDuration(takes);
+    l.addAnimation_forKey(&a, Some(&s("opacity")));
     takes
 }
 

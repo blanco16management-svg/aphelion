@@ -28,6 +28,13 @@ fn run(line: &str) {
         "clip" => { if !arg.is_empty() { crate::plat::copy(arg) } return println!("clip {}", crate::plat::clip_full()) }
         "cmd" => return app::command(arg.parse().unwrap(), None),
         "erase" => return app::erase_private(),
+        // cost: how long each thing that Settings asks for takes, in milliseconds.
+        "cost" => {
+            fn t<T>(what: &str, f: impl FnOnce() -> T) { let a = std::time::Instant::now(); let _ = f(); println!("cost {what} {:.1}", a.elapsed().as_secs_f64() * 1000.0) }
+            t("default", crate::plat::is_default); t("browsers", crate::store::others); t("locks", crate::plat::can_unlock); t("extensions", crate::ext::json); t("update", crate::update::look); t("you", || app::with(|a| crate::me::look(&a.store.borrow())));
+            for _ in 0..2 { t("whole page", || app::with(|a| crate::pages::render("settings", &a.store.borrow(), false, false, 0, serde_json::Value::Null))) }
+            return t("home", || app::with(|a| crate::pages::render("newtab", &a.store.borrow(), false, false, 0, serde_json::Value::Null)));
+        }
         _ => {}
     }
     let Some(w) = key_win() else { return println!("no window") };
@@ -41,6 +48,8 @@ fn run(line: &str) {
         "submit" => w.submit(),
         "sleep" => w.sleep_old(-1),
         "invite" => crate::me::invited(arg),
+        // wrapped full, thin, first or empty: a made-up year to look back on.
+        "wrapped" => crate::wrapped::pretend(arg),
         "lock" => w.lock(),
         "front" => hands::front(&w, arg != "off"),
         "id" => println!("window {}", hands::id(&w)),
