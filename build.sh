@@ -18,5 +18,31 @@ cp "$bin" "$app/Contents/MacOS/aphelion"; cp app/Info.plist "$app/Contents/Info.
 plutil -replace CFBundleIdentifier -string $id "$app/Contents/Info.plist"
 stamp=--timestamp
 if [[ "${1:-}" == test ]]; then stamp=--timestamp=none; plutil -insert NSAppTransportSecurity.NSAllowsLocalNetworking -bool true "$app/Contents/Info.plist"; fi
-codesign --force $stamp --options runtime --entitlements app/aphelion.entitlements --sign "Developer ID Application" "$app"
-codesign --verify --strict "$app"; echo "$app"
+sign() { codesign --force $stamp --options runtime --sign "Developer ID Application" "$@"; }
+
+# The widgets for the desktop: a program of its own inside the app, and a folder that only the two of them can open.
+team=$(security find-identity -v -p codesigning | sed -nE 's/.*Developer ID Application: .*\(([A-Z0-9]+)\)"$/\1/p' | head -1); group=$team.$id
+plutil -replace AphelionGroup -string $group "$app/Contents/Info.plist"
+w=$app/Contents/PlugIns/AphelionWidgets.appex; work=build/widgets; mkdir -p $work "$w/Contents/MacOS" "$w/Contents/Resources" "$app/Contents/Frameworks"
+chips=($(uname -m)); [[ "${1:-}" == pack ]] && chips=(arm64 x86_64)
+made=$work/${id}-${(j:-:)chips}
+if [[ ! -f $made.appex || app/widgets/Widgets.swift -nt $made.appex || app/widgets/Reload.swift -nt $made.appex || build.sh -nt $made.appex ]]; then
+  for c in $chips; do
+    (xcrun swiftc -O -parse-as-library -application-extension -module-name AphelionWidgets -file-prefix-map "$PWD=/build" -target $c-apple-macos14.0 app/widgets/Widgets.swift -Xlinker -e -Xlinker _NSExtensionMain -o $work/w-$c) & one=$!
+    (xcrun swiftc -O -parse-as-library -emit-library -module-name AphelionReload -file-prefix-map "$PWD=/build" -target $c-apple-macos14.0 app/widgets/Reload.swift -Xlinker -install_name -Xlinker @rpath/libAphelionReload.dylib -o $work/r-$c) & two=$!
+    wait $one; wait $two
+  done
+  lipo -create $work/r-${^chips} -output $made.dylib; lipo -create $work/w-${^chips} -output $made.appex
+fi
+cp $made.appex "$w/Contents/MacOS/AphelionWidgets"; cp $made.dylib "$app/Contents/Frameworks/libAphelionReload.dylib"
+cp app/widgets/icons/*.svg src/pages/galaxy.webp "$w/Contents/Resources/"; cp fonts/InterVariable.ttf "$w/Contents/Resources/Aphelion.ttf"; cp app/widgets/Info.plist "$w/Contents/Info.plist"
+for k in CFBundleShortVersionString CFBundleVersion; do plutil -replace $k -string "$(plutil -extract $k raw "$app/Contents/Info.plist")" "$w/Contents/Info.plist"; done
+plutil -replace CFBundleIdentifier -string $id.widgets "$w/Contents/Info.plist"; plutil -replace AphelionGroup -string $group "$w/Contents/Info.plist"
+[[ "${1:-}" == test ]] && plutil -replace NSAppTransportSecurity -json '{"NSAllowsLocalNetworking":true}' "$w/Contents/Info.plist"
+cp app/aphelion.entitlements $work/app.entitlements
+print '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.network.client</key><true/></dict></plist>' > $work/widgets.entitlements
+for e in app widgets; do plutil -replace 'com\.apple\.security\.application-groups' -json "[\"$group\"]" $work/$e.entitlements; done
+
+# From the inside out.
+sign "$app/Contents/Frameworks/libAphelionReload.dylib"; sign --entitlements $work/widgets.entitlements "$w"; sign --entitlements $work/app.entitlements "$app"
+codesign --verify --deep --strict "$app"; echo "$app"

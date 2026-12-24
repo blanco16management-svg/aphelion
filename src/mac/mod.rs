@@ -10,6 +10,7 @@ mod tor;
 pub mod update;
 mod ways;
 mod web;
+pub mod widgets;
 
 pub use draw::Icon;
 pub use shell::Shell;
@@ -496,6 +497,8 @@ define_class!(
             load_rules();
             agents::serve();
             if !HIDDEN.get() { start() }
+            // Not in the way of the first window.
+            later(3.0, widgets::tell);
         }
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
         fn reopen(&self, _a: &NSApplication, seen: bool) -> bool {

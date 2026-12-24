@@ -578,6 +578,8 @@ pub fn set_pref(k: &str, v: &str) {
         "dock" => for w in windows() { w.place() },
         "update" => crate::update::started(),
         "home_beat" => if v == "1" { crate::listen::again() },
+        #[cfg(target_os = "macos")]
+        "clock" | "accent" | "home_dates" | "weather_place" | "weather_unit" => plat::widgets::tell(),
         "private_hide" => for w in windows().iter().filter(|w| w.private) { w.shell.unseen(v == "1") },
         k if k.starts_with("x_") => kit::changed(k),
         _ => {}
@@ -597,6 +599,8 @@ fn change_profile(id: u32, name: &str, color: &str, route: Route) {
     };
     if new == old { return }
     profile::save(&new);
+    #[cfg(target_os = "macos")]
+    plat::widgets::tell();
     for w in windows() {
         // Private windows take the same way as Everyday, unless they have Tor for themselves.
         if new.route != old.route && (!w.private || id == 0 && !w.tor.get()) { w.profile_changed(id) }

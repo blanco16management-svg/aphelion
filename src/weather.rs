@@ -39,7 +39,7 @@ pub fn look() {
         // You may have chosen another city meanwhile.
         if app::with(|a| spot(&a.store.borrow())).as_deref() != Some(&*at) { return look() }
         match got {
-            Some(d) => { app::with(|a| a.store.borrow().set("weather", &json!({"spot": at, "at": now(), "d": d}).to_string()).ok()); tell(&d) }
+            Some(d) => { app::with(|a| a.store.borrow().set("weather", &json!({"spot": at, "at": now(), "d": d}).to_string()).ok()); tell(&d); #[cfg(target_os = "macos")] plat::widgets::tell(); }
             None => tell(&app::with(|a| last(&a.store.borrow()))),
         }
         ASKED.set(now());
