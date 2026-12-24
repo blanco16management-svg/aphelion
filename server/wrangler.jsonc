@@ -1,0 +1,19 @@
+{
+  // Put online with: npx wrangler deploy (in this folder). The first time also: d1 create, d1 execute --file schema.sql, secret put PEPPER.
+  "name": "aphelion-names",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "routes": [
+    { "pattern": "api.aphelionbrowser.com", "custom_domain": true },
+    { "pattern": "aphelionbrowser.com/*", "zone_name": "aphelionbrowser.com" }
+  ],
+  "vars": { "API_HOST": "api.aphelionbrowser.com", "AGENT": "" },
+  "d1_databases": [{ "binding": "DB", "database_name": "aphelion-names", "database_id": "" }],
+  "ratelimits": [
+    { "name": "READS", "namespace_id": "1501", "simple": { "limit": 120, "period": 60 } },
+    { "name": "WRITES", "namespace_id": "1502", "simple": { "limit": 12, "period": 60 } }
+  ]
+}
