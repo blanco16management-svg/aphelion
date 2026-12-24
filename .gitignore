@@ -10,3 +10,5 @@ design/*
 !design/mark.svg
 !design/logo.py
 dist
+# What the Cloudflare tool keeps for itself
+.wrangler

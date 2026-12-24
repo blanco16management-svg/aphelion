@@ -124,19 +124,17 @@ h1{font-size:clamp(44px,11vw,104px);font-weight:590;letter-spacing:-.04em;line-h
 const PAGE = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=60', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'strict-transport-security': 'max-age=31536000; includeSubDomains',
   'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" };
 
-async function site(req, env, url) {
-  // The website comes first. Only an address it doesn't have can be a name.
-  const there = await fetch(req);
+/// The website asks here for an address it has no page for. That can only be a name.
+async function person(req, env, url) {
   const name = /^\/@?([A-Za-z0-9_]{2,20})\/?$/.exec(url.pathname)?.[1].toLowerCase();
-  if (there.status !== 404 || !name || !good(name) || !['GET', 'HEAD'].includes(req.method)) return there;
-  const p = await env.DB.prepare('SELECT * FROM people WHERE name = ?').bind(name).first().catch(() => null);
-  return p ? new Response(req.method === 'HEAD' ? null : page(p), { headers: PAGE }) : there;
+  const p = name && good(name) && ['GET', 'HEAD'].includes(req.method) && await env.DB.prepare('SELECT * FROM people WHERE name = ?').bind(name).first();
+  return p ? new Response(req.method === 'HEAD' ? null : page(p), { headers: PAGE }) : new Response(null, { status: 404, headers: HEAD });
 }
 
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
-    if (url.hostname !== env.API_HOST) { ctx.passThroughOnException(); return site(req, env, url) }
+    if (url.hostname !== env.API_HOST) return person(req, env, url).catch(() => new Response(null, { status: 503, headers: HEAD }));
     const path = url.pathname.slice(1).split('/'), [a, b] = path;
     const what = `${req.method} ${a}`, whole = `${what}/${b}`, f = API[whole] || (b === undefined) === (a === 'me') && API[what];
     if (!f || path.length > 2) return no('nothing here', 404);

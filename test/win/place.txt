@@ -1,5 +1,5 @@
 size 1280 800
-wait 3
+wait 9
 js send("set",JSON.stringify(['home_dates','[["2027-12-31","New Year"]]']));0
 js send("set",JSON.stringify(['home_day','1']));0
 js send("set",JSON.stringify(['home_weather','1']));0

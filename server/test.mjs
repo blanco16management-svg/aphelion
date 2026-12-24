@@ -94,18 +94,15 @@ if (process.argv[2] === 'serve') {
     assert.equal((await call(e, 'GET', 'weather/1,2'))[0], 400);
     assert.equal((await call({ ...e, WRITES: { limit: async () => ({ success: false }) } }, 'POST', 'me', {}))[0], 429);
   });
-  test('the website comes first, then the names', async () => {
-    const e = make(); await join(e, 'lowe', 1); await join(e, 'help', 2).catch(() => {});
-    const real = globalThis.fetch; globalThis.fetch = async r => { const p = new URL(r.url).pathname; return ['/', '/help', '/download'].includes(p) ? new Response('the site') : new Response('not found', { status: 404 }) };
-    const get = async (p, method = 'GET') => { const r = await worker.fetch(new Request('https://aphelion.test' + p, { method }), e, ctx); return [r.status, await r.text()] };
-    try {
-      assert.deepEqual(await get('/'), [200, 'the site']); assert.deepEqual(await get('/help'), [200, 'the site']);
-      for (const p of ['/lowe', '/Lowe', '/@lowe', '/lowe/']) assert.match((await get(p))[1], /<h1>lowe<\/h1>/);
-      for (const p of ['/maja', '/lowe/x', '/a.b', '/js/site.js']) assert.deepEqual(await get(p), [404, 'not found'], p);
-      // When the database is down, the website still is what it was.
-      const down = { ...e, DB: { prepare: () => ({ bind: () => ({ first: async () => { throw new Error('down') } }) }) } };
-      assert.equal((await worker.fetch(new Request('https://aphelion.test/lowe'), down, ctx)).status, 404);
-    } finally { globalThis.fetch = real }
+  test('the website asks for a name it has no page for', async () => {
+    const e = make(); await join(e, 'lowe', 1);
+    const get = async (p, method = 'GET', env = e) => { const r = await worker.fetch(new Request('https://aphelion.test' + p, { method }), env, ctx); return [r.status, await r.text()] };
+    for (const p of ['/lowe', '/Lowe', '/@lowe', '/lowe/']) { const r = await get(p); assert.equal(r[0], 200); assert.match(r[1], /<h1>lowe<\/h1>/) }
+    for (const p of ['/', '/maja', '/lowe/x', '/a.b', '/js/site.js', '/me', '/name/lowe']) assert.deepEqual(await get(p), [404, ''], p);
+    assert.equal((await get('/lowe', 'POST'))[0], 404);
+    assert.deepEqual(await get('/lowe', 'HEAD'), [200, '']);
+    // When the database is down it says so, and the website shows its own page.
+    assert.equal((await get('/lowe', 'GET', { ...e, DB: { prepare: () => ({ bind: () => ({ first: async () => { throw new Error('down') } }) }) } }))[0], 503);
   });
   test('the page says what is so', () => {
     assert.match(page({ no: 1234, name: 'ab', invited: 1, joined: '2026-12' }), /No\. 1,234.*1 friend invited\. Joined in December 2026/s);
