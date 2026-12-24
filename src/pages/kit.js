@@ -55,8 +55,9 @@ if(TUBE){for(const e of['yt-navigate-finish','DOMContentLoaded'])D.addEventListe
 const all=()=>[...D.querySelectorAll('video,audio')];let changed=false;
 const pace=m=>{if(m.playbackRate!==S.speed)try{m.playbackRate=S.speed}catch{}};
 const speed=()=>{if(S.speed===1&&!changed)return;changed=S.speed!==1;all().forEach(pace)};
-// Sound from another site can't be made louder: the engine would hand over silence instead.
-const foreign=m=>{if(m.srcObject||m.crossOrigin!=null)return false;const u=m.currentSrc;if(!u||/^(blob|data):/.test(u))return false;try{return new URL(u).origin!==location.origin}catch{return true}};
+// Sound from another site can't be made louder: the engine would hand over silence instead. Apple's does so for everything streamed.
+const APPLE=!/Chrome\//.test(navigator.userAgent);
+const foreign=m=>{const u=m.currentSrc;if(APPLE&&(/^blob:/.test(u)||/\.m3u8?([?#&]|$)/i.test(u)))return true;if(m.srcObject||m.crossOrigin!=null)return false;if(!u||/^(blob|data):/.test(u))return false;try{return new URL(u).origin!==location.origin}catch{return true}};
 const amps=new WeakMap();let ac,busy=false;
 const loud=async()=>{if(busy||S.loud===100&&!ac)return;busy=true;let ok=0,no=0;try{for(const m of all()){if(!m.currentSrc&&!m.srcObject)continue;let g=amps.get(m);
 if(!g){if(S.loud===100)continue;if(foreign(m)){no++;continue}ac??=new AudioContext();

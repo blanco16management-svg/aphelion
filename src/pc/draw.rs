@@ -35,6 +35,9 @@ impl Kit {
         unsafe {
             let d2d: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let write: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+            // The app has done this long before. A test has a thread of its own.
+            #[cfg(test)]
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
             // Small pictures: the processor is quicker than a round trip to the graphics card.
             let target = d2d.CreateDCRenderTarget(&D2D1_RENDER_TARGET_PROPERTIES {

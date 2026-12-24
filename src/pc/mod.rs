@@ -42,6 +42,7 @@ use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::System::Memory::*;
 use windows::Win32::System::Ole::*;
+use windows::Win32::System::Power::*;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::RemoteDesktop::*;
 use windows::Win32::System::SystemInformation::GetTickCount;
@@ -392,6 +393,12 @@ pub fn drop_secret(origin: &str, user: &str) { for id in [APP_ID, OLD_ID] { forg
 static HELLO: AtomicBool = AtomicBool::new(false);
 pub const NO_VOICE: &str = "You can add one in Windows Settings, under Time & language and then Speech.";
 pub const NO_LOCK: &str = "Set up Windows Hello in Windows Settings first. It unlocks the window again.";
+/// The window you see in front, while Aphelion is the app in use.
+pub fn front_win() -> Option<Rc<Win>> { shell::win_of(shell::root(unsafe { GetForegroundWindow() })) }
+/// Windows shows its lock screen: then no window is in front.
+pub fn away() -> bool { unsafe { GetForegroundWindow() }.is_invalid() }
+/// Keeps the screen on, for the journey.
+pub fn awake(on: bool) { unsafe { SetThreadExecutionState(if on { ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }); } }
 /// Seconds since anyone last touched the keyboard or mouse.
 pub fn idle() -> f64 {
     let mut i = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };

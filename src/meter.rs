@@ -250,7 +250,12 @@ fn judge(page: Option<&str>, plain: bool) -> Verdict {
     match page { Some(p) if p.contains(KNOWN.2) => Verdict::Site, Some(_) => Verdict::SignIn, None if plain => Verdict::Names, None => Verdict::Silent }
 }
 /// Whether there is any way out at all. Nothing is sent for this.
-fn routed() -> bool { [("0.0.0.0:0", "1.1.1.1:443"), ("[::]:0", "[2606:4700:4700::1111]:443")].iter().any(|(me, to)| UdpSocket::bind(me).and_then(|s| s.connect(to)).is_ok()) }
+pub fn routed() -> bool {
+    // A test can pull the plug, and put it back in.
+    #[cfg(feature = "drive")]
+    if std::env::var_os("APHELION_UNPLUGGED").is_some_and(|f| std::path::Path::new(&f).exists()) { return false }
+    [("0.0.0.0:0", "1.1.1.1:443"), ("[::]:0", "[2606:4700:4700::1111]:443")].iter().any(|(me, to)| UdpSocket::bind(me).and_then(|s| s.connect(to)).is_ok())
+}
 fn page() -> Option<String> {
     let at = find(KNOWN.0, 80, 5)?;
     let mut c = at.iter().find_map(|a| TcpStream::connect_timeout(a, Duration::from_secs(3)).ok())?;
@@ -272,10 +277,48 @@ pub fn helps(url: &str) -> bool {
     host.contains('.') && !net::is_local(&host) && !host.ends_with(".onion") && host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_err()
 }
 /// Finds out where the problem is, and says so on the error page that is open now. The site isn't asked, and nobody hears which one it was.
-pub fn explain(v: &View, lost: bool) {
-    let v = v.clone();
+pub fn explain(v: &View, url: &str, lost: bool, private: bool) {
+    let (v, url) = (v.clone(), url.to_string());
     // Once the error page is there.
-    later(0.4, move || beside(find_out, move |found| v.run(&format!("(()=>{{const e=document.getElementById('aphelion-why');if(e)e.textContent={}}})()", Value::from(found.words(lost))), true)));
+    later(0.4, move || beside(find_out, move |found| {
+        let me = v.clone();
+        v.js(&format!("(()=>{{const e=document.getElementById('aphelion-why');if(e)e.textContent={};return e?1:0}})()", Value::from(found.words(lost))), true, move |r| {
+            if matches!(found, Verdict::Offline | Verdict::Silent) && r.is_ok_and(|r| r.as_f64() == Some(1.0)) { offline(&me, &url, found.words(lost), private, true) }
+        })
+    }));
+}
+/// No way out at all: the page says so at once.
+pub fn cut_off(v: &View, url: &str, private: bool, plain: bool) -> bool {
+    let real = url::Url::parse(url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
+    if real.is_empty() || net::is_local(&real) || routed() { return false }
+    offline(v, url, Verdict::Offline.words(false), private, plain);
+    true
+}
+/// The page for when there is no internet, with the game. `plain`: not through Tor or your own lookups, so Aphelion may look for itself whether anything comes through.
+fn offline(v: &View, url: &str, why: &str, private: bool, plain: bool) {
+    let mut n = [0; 8];
+    let _ = getrandom::fill(&mut n);
+    let name = format!("a{:016x}", u64::from_le_bytes(n));
+    v.stand_in(url, &crate::pages::offline(url, why, app::pref("best").parse().unwrap_or(0), &name));
+    wait(v.clone(), url.into(), name, private, plain, 8);
+}
+/// Every second: is that page still there, what is the best score, and is the internet back? Then the page you wanted opens at once.
+fn wait(v: View, url: String, name: String, private: bool, plain: bool, patience: u32) {
+    later(1.0, move || {
+        let ask = format!("window['{name}']?window['{name}']():-1");
+        let me = v.clone();
+        v.js(&ask.clone(), false, move |r| {
+            let best = r.ok().and_then(|r| r.as_f64()).filter(|b| *b >= 0.0);
+            // It may still be on its way in.
+            let Some(best) = best else { if patience > 0 { wait(me, url, name, private, plain, patience - 1) } return };
+            if !private && best > app::pref("best").parse().unwrap_or(0.0) { app::set_pref("best", &(best as u32).to_string()) }
+            beside(move || if plain { matches!(find_out(), Verdict::Site | Verdict::SignIn) } else { routed() }, move |back| {
+                if !back { return wait(me, url, name, private, plain, 0) }
+                let v = me.clone();
+                me.js(&ask, false, move |r| if r.is_ok_and(|r| r.as_f64().is_some_and(|b| b >= 0.0)) { v.load(&url) })
+            });
+        });
+    });
 }
 
 #[cfg(test)]

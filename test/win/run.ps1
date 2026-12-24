@@ -25,6 +25,9 @@ foreach ($n in $Names -split ' ') {
   # The pretend extension comes from the test server instead of the Chrome Web Store.
   $env:APHELION_STORE = if ($n -match '^ext') { 'http://127.0.0.1:8931/' } else { $null }
   if ($n -match '^ext') { $env:APHELION_DRIVE = Join-Path $env:RUNNER_TEMP "$n.txt"; (Get-Content "$here\$n.txt" -Raw).Replace('%ID%', (Get-Content "$here\..\ext\hello.id" -Raw).Trim()) | Set-Content -Encoding ascii $env:APHELION_DRIVE }
+  # Pulls the plug, and puts it back in after a while.
+  $env:APHELION_UNPLUGGED = if ($n -eq 'offline') { Join-Path $env:RUNNER_TEMP 'unplugged' } else { $null }
+  if ($n -eq 'offline') { Set-Content $env:APHELION_UNPLUGGED 'x'; Start-Process powershell -ArgumentList "-NoProfile -Command Start-Sleep 38; Remove-Item '$env:APHELION_UNPLUGGED'" -WindowStyle Hidden }
   # Only the song may be heard, by Aphelion itself.
   $env:APHELION_SOUND = if ($n -eq 'beat') { '1' } else { $null }
   $env:APHELION_UPDATE = if ($n -match '^update') { "http://127.0.0.1:8931/up/$n.json" } else { $null }; Remove-Item $ran -ErrorAction SilentlyContinue

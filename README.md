@@ -72,6 +72,18 @@ Cover, song, pause and skip, for any tab that makes a sound.<br>One tab too loud
 
 <br><br>
 
+### A journey through every song
+
+Fly through a galaxy that follows the melody, the beat and every note, over the whole screen.<br>No two journeys are the same.
+
+<br><br>
+
+### A game for when the internet is gone
+
+Click the ads before they reach you, and a black hole swallows them.<br>The page you wanted opens by itself once the internet is back.
+
+<br><br>
+
 ### Its own developer tools
 
 Elements, console, network, sources, storage and a page report, made for Aphelion.<br>Pick an element, edit its styles, try the page as a phone.

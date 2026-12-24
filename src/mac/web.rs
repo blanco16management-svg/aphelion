@@ -50,6 +50,9 @@ struct Info {
     shut: Cell<bool>,
     /// How many alerts this page has put up, and whether you had enough of them.
     says: Cell<(u32, bool)>,
+    /// On its way to full screen, and full screen that broke off on the way.
+    filling: Cell<bool>,
+    broken: Cell<bool>,
     /// It shows an extension's own pages, and nothing else.
     ext: bool,
     /// The scripts Aphelion put in, so the ones of extensions stay when they are renewed.
@@ -69,6 +72,27 @@ impl Info {
 #[derive(Clone)]
 pub struct View { pub web: Retained<WKWebView>, info: Rc<Info> }
 
+/// Lets go of a page. One that still goes into or out of full screen has to finish that first: WebKit stops the whole app otherwise.
+/// Full screen that broke off halfway, behind the lock screen for example, never finishes. Such a page is emptied and kept until you quit.
+fn part(v: View, asked: bool) {
+    if unsafe { v.web.fullscreenState() } == WKFullscreenState::NotInFullscreen && !v.info.filling.get() {
+        v.web.removeFromSuperview();
+        if v.info.broken.get() {
+            unsafe { v.web.loadHTMLString_baseURL(&s(""), None) };
+            std::mem::forget(v.web.clone());
+        }
+        return;
+    }
+    if !asked { unsafe { v.web.evaluateJavaScript_completionHandler(&s("document.exitFullscreen?.().catch(()=>{})"), None) } }
+    super::later(0.3, move || part(v, true));
+}
+/// Looks whether the page got to full screen, for five seconds.
+fn fills(v: View, left: u32) {
+    let there = unsafe { v.web.fullscreenState() } == WKFullscreenState::InFullscreen;
+    if !there && left > 0 { return super::later(0.2, move || fills(v, left - 1)) }
+    v.info.broken.set(!there);
+    v.info.filling.set(false);
+}
 impl View {
     /// There is no secure connection, so without one after all. Only in normal windows: private ones ask first.
     fn go_plain(&self) { if let Some(url) = self.info.plain.take() { app::let_plain(&url, false); self.load(&url) } }
@@ -169,6 +193,21 @@ impl View {
         let (web, Some(u)) = (self.web.clone(), NSURL::URLWithString(&s(url))) else { return };
         self.calm(url, move || unsafe { web.loadRequest(&NSURLRequest::requestWithURL(&u)); });
     }
+    /// The page fills the screen, the way a video does. Only while someone can see it.
+    pub fn fill(&self) {
+        let seen = self.web.window().is_some_and(|w| w.isVisible() && w.occlusionState().contains(NSWindowOcclusionState::Visible));
+        if !seen && !(cfg!(feature = "drive") && std::env::var("APHELION_FILL").is_ok_and(|v| v == "locked")) { return }
+        self.info.filling.set(true);
+        self.run("document.documentElement.requestFullscreen?.().catch(()=>{})", false);
+        fills(self.clone(), 25);
+    }
+    /// A page of Aphelion in the place of the one at this address, which couldn't be opened.
+    pub fn stand_in(&self, url: &str, html: &str) {
+        if let Some(t) = app::windows().into_iter().find_map(|w| w.tab_of(self)) { t.failed.set(true) }
+        unsafe { self.web.loadHTMLString_baseURL(&s(html), NSURL::URLWithString(&s(url)).as_deref()); }
+    }
+    /// Dark behind Aphelion's own pages, so nothing flashes before they have drawn. White is what websites expect.
+    pub fn behind(&self, url: &str) { if self.web.respondsToSelector(sel!(_setDrawsBackground:)) { let _: () = unsafe { msg_send![&self.web, _setDrawsBackground: !url.starts_with("aphelion:")] }; } }
     /// Aphelion's own pages never wait.
     fn calm(&self, url: &str, f: impl FnOnce() + 'static) { if url.starts_with("aphelion:") { f() } else { ways::when_calm(self.tor(), f) } }
     pub fn restore(&self, saved: Saved, url: &str) { let web = self.web.clone(); self.calm(url, move || unsafe { web.setInteractionState(Some(&saved.0)) }) }
@@ -330,7 +369,7 @@ impl View {
             v.pauseAllMediaPlaybackWithCompletionHandler(None);
             self.control().removeAllScriptMessageHandlers();
         }
-        v.removeFromSuperview();
+        part(self.clone(), false);
     }
 
     fn cookie_store(&self) -> Retained<WKHTTPCookieStore> { unsafe { self.web.configuration().websiteDataStore().httpCookieStore() } }
@@ -497,6 +536,7 @@ define_class!(
             me.info.plain.take();
             // What the page before asked for doesn't belong to this one.
             super::forget_seen(v);
+            me.behind(&me.url());
             if let Some(w) = self.win() { w.on_commit(&me) }
         }
         #[unsafe(method(webView:didFinishNavigation:))]
@@ -530,10 +570,11 @@ define_class!(
             if known == Some(lookup::Why::Local) { self.ask_local(v, &host) }
             let why = match me.info.route { Route::Normal => None, Route::Lookups => known.map(|k| k.text()), Route::Tor if crate::net::is_local(&real) => Some("Tor doesn’t reach your own network. Open it in a normal window instead.".into()), Route::Tor => crate::tor::why().map(String::from) }.unwrap_or_else(|| why.into());
             if let Some(t) = self.win().and_then(|w| w.tab_of(&me)) { t.failed.set(true) }
+            if crate::meter::cut_off(&me, &url, me.info.private, me.info.route == Route::Normal) { return }
             let look = me.info.route == Route::Normal && matches!(e.code(), -1009 | -1006..=-1003 | -1001 | -1200) && crate::meter::helps(&url);
             let html = pages::error(&url, &why, look);
             unsafe { v.loadHTMLString_baseURL(&s(&html), NSURL::URLWithString(&s(&url)).as_deref()); }
-            if look { crate::meter::explain(&me, matches!(e.code(), -1003 | -1006)) }
+            if look { crate::meter::explain(&me, &url, matches!(e.code(), -1003 | -1006), me.info.private) }
         }
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         unsafe fn died(&self, v: &WKWebView) { unsafe { v.reload(); } }

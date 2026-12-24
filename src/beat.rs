@@ -8,6 +8,10 @@ const N: usize = 2048;
 const LONG: usize = 8192;
 /// Where the six bars begin and end, in hertz.
 const EDGES: [f32; 7] = [38.0, 110.0, 250.0, 600.0, 1500.0, 4000.0, 12000.0];
+/// The notes it listens for: from the C below middle C, four octaves up.
+const LOW: usize = 48;
+const NOTES: usize = 49;
+const SHORT: usize = 2048;
 /// Eight seconds of beats are remembered.
 const PAST: usize = 800;
 const SLOW: usize = 150;
@@ -31,12 +35,23 @@ pub struct Sound {
     pub clear: f32,
     /// How this part of the song compares to the whole of it: -1 a quiet part, 1 the loudest.
     pub lift: f32,
+    /// The melody: the clearest note right now, 60 is middle C, and how clear. 0 while there is none.
+    pub voice: f32,
+    pub sings: f32,
+    /// Counts the notes that began, and the last eight of them with how strong each was, the newest first.
+    pub struck: u32,
+    pub notes: [(u8, f32); 8],
+    /// Counts the parts of the song, and how the last one began: 1 with a bang, -1 much calmer.
+    pub part: u32,
+    pub jump: f32,
 }
 impl Sound {
     /// For the home screen: a short list instead of names, because it goes over thirty times a second.
     pub fn list(&self) -> String {
         let b = self.bars;
-        format!("[{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{},{:.2},{:.1},{:.3},{:.2},{},{},{:.2},{:.2}]", self.level, b[0], b[1], b[2], b[3], b[4], b[5], self.hits, self.hit, self.bpm, self.next, self.sure, self.key, self.minor as u8, self.clear, self.lift)
+        let base = format!("[{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{:.2},{},{:.2},{:.1},{:.3},{:.2},{},{},{:.2},{:.2}]", self.level, b[0], b[1], b[2], b[3], b[4], b[5], self.hits, self.hit, self.bpm, self.next, self.sure, self.key, self.minor as u8, self.clear, self.lift);
+        let notes: String = self.notes.iter().map(|n| format!(",{},{:.2}", n.0, n.1)).collect();
+        format!("{},{:.1},{:.2},{},{:.2},{}{notes}]", base.trim_end_matches(']'), self.voice, self.sings, self.part, self.jump, self.struck)
     }
 }
 
@@ -108,6 +123,17 @@ pub struct Ear {
     keys: [f32; 24],
     song: f32,
     part: f32,
+    /// How strong each note is and was, and how long ago it last began.
+    tones: [f32; NOTES],
+    ages: [f32; NOTES],
+    peak: f32,
+    brief: Vec<f32>,
+    /// How loud each of the six ranges was, a quarter of a second at a time, and the one being filled.
+    past: Vec<[f32; 6]>,
+    fill: [f32; 6],
+    /// How loud the last moments were, and looks since the last part began.
+    recent: Vec<f32>,
+    turned: f32,
     now: Sound,
 }
 impl Ear {
@@ -124,7 +150,8 @@ impl Ear {
         let lines = (0..24).map(|i| { let a = (edge(i) / bin).round() as usize; (a.max(1), ((edge(i + 1) / bin).round() as usize).max(a + 1).min(N / 2)) }).collect();
         Ear {
             rate, step: rate / RATE, due: 0.0, ring: vec![0.0; N], window: hann(N), low: vec![0.0; LONG], long: hann(LONG), skip, sieve, count: 0, lines, was: vec![-9.0; 24], top: [1e-7; 6], loud: 1e-6,
-            news: vec![], thumps: vec![], tempo: vec![0.0; SLOW + 1], period: 0.0, since: 0.0, frames: 0, rest: 0.0, notes: [0.0; 12], keys: [0.0; 24], song: 0.0, part: 0.0, now: Sound::default(),
+            news: vec![], thumps: vec![], tempo: vec![0.0; SLOW + 1], period: 0.0, since: 0.0, frames: 0, rest: 0.0, notes: [0.0; 12], keys: [0.0; 24], song: 0.0, part: 0.0,
+            tones: [0.0; NOTES], ages: [9.0; NOTES], peak: 1e-6, brief: hann(SHORT), past: vec![], fill: [0.0; 6], recent: vec![], turned: 0.0, now: Sound::default(),
         }
     }
     pub fn now(&self) -> Sound { self.now }
@@ -171,6 +198,7 @@ impl Ear {
         for i in 0..6 {
             let (a, b) = ((EDGES[i] / bin).round().max(1.0) as usize, ((EDGES[i + 1] / bin) as usize).min(N / 2 - 1));
             let v = p[a..=b].iter().sum::<f32>();
+            self.fill[i] += v;
             self.top[i] = (self.top[i] * slow).max(v).max(self.loud * 1e-4);
             let v = full(v, self.top[i], 24.0).powf(1.4);
             let bar = &mut self.now.bars[i];
@@ -193,6 +221,8 @@ impl Ear {
         self.song += (level - self.song) / (RATE * (self.frames as f32 / RATE).clamp(2.0, 28.0));
         self.now.lift = ((self.part - self.song) * 3.2).clamp(-1.0, 1.0);
         if self.frames % 25 == 0 && power >= 1e-7 { self.key() }
+        if self.frames % 3 == 0 { self.tones(power >= 1e-7) }
+        self.parts(power);
     }
     /// Another song: what was known about the one before says nothing about it.
     pub fn fresh(&mut self) {
@@ -200,8 +230,82 @@ impl Ear {
         self.thumps.clear();
         self.tempo.iter_mut().for_each(|t| *t = 0.0);
         (self.period, self.notes, self.keys, self.frames) = (0.0, [0.0; 12], [0.0; 24], 0);
-        self.now = Sound { hits: self.now.hits, ..Default::default() };
+        (self.tones, self.ages, self.fill, self.turned) = ([0.0; NOTES], [9.0; NOTES], [0.0; 6], 0.0);
+        self.past.clear();
+        self.recent.clear();
+        self.now = Sound { hits: self.now.hits, struck: self.now.struck, part: self.now.part, ..Default::default() };
     }
+    /// Which notes sound, thirty-three times a second. A note begins when it is suddenly much stronger than a moment ago.
+    fn tones(&mut self, sound: bool) {
+        self.ages.iter_mut().for_each(|a| *a += 3.0 / RATE);
+        if !sound { self.tones = [0.0; NOTES]; self.now.sings *= 0.8; return }
+        let end = self.low.len();
+        let mut re: Vec<f32> = self.low[end - SHORT..].iter().zip(&self.brief).map(|(a, b)| a * b).collect();
+        let mut im = vec![0.0; SHORT];
+        split(&mut re, &mut im);
+        let bin = self.rate / self.skip as f32 / SHORT as f32;
+        let m: Vec<f32> = (0..SHORT / 2).map(|i| (re[i] * re[i] + im[i] * im[i]).sqrt()).collect();
+        let mut pure = [0.0f32; NOTES + 24];
+        for i in (125.0 / bin) as usize..((4300.0 / bin) as usize).min(m.len() - 9) {
+            if m[i] < m[i - 1] || m[i] < m[i + 1] { continue }
+            // A note is a narrow peak. Drums and hiss are wide.
+            let round = (m[i - 8..i - 3].iter().sum::<f32>() + m[i + 4..i + 9].iter().sum::<f32>()) / 10.0;
+            if m[i] < round * 2.6 { continue }
+            let bend = m[i - 1] - 2.0 * m[i] + m[i + 1];
+            let f = (i as f32 + if bend < 0.0 { 0.5 * (m[i - 1] - m[i + 1]) / bend } else { 0.0 }) * bin;
+            let note = 12.0 * (f / 440.0).log2() + 69.0;
+            let (n, off) = (note.round() - LOW as f32, (note - note.round()).abs());
+            if n < 0.0 || n as usize >= pure.len() { continue }
+            let v = &mut pure[n as usize];
+            *v = v.max((m[i] - round) * (1.0 - off));
+        }
+        // What sounds an octave above is mostly the same note, and makes it clearer.
+        let tone: Vec<f32> = (0..NOTES).map(|n| if pure[n] == 0.0 { 0.0 } else { pure[n] + 0.5 * pure[n + 12] + 0.3 * pure[n + 19] + 0.2 * pure[n + 24] }).collect();
+        // Above a stronger note an octave or a twelfth lower, it is only that note's own ring.
+        let ring = |n: usize| [12, 19, 24].iter().any(|d| n >= *d && pure[n - d] > pure[n] * 1.3);
+        let top = tone.iter().copied().fold(0.0, f32::max);
+        self.peak = (self.peak * 0.5f32.powf(3.0 / (RATE * 5.0))).max(top).max(1e-3);
+        let mut new: Vec<(u8, f32)> = vec![];
+        for n in 0..NOTES {
+            let (v, was) = (tone[n] / self.peak, self.tones[n]);
+            let beside = n > 0 && tone[n - 1] > tone[n] || n + 1 < NOTES && tone[n + 1] > tone[n];
+            if v > 0.16 && v > was * 1.45 + 0.05 && !beside && !ring(n) && self.ages[n] > 0.12 { new.push(((n + LOW) as u8, v.min(1.0))); self.ages[n] = 0.0 }
+            self.tones[n] = was + (v - was) * if v > was { 0.55 } else { 0.4 };
+        }
+        // The strongest four at once. More than that is a noise.
+        new.sort_by(|a, b| a.1.total_cmp(&b.1));
+        for n in new.into_iter().rev().take(4).rev() { self.now.notes.rotate_right(1); self.now.notes[0] = n; self.now.struck = self.now.struck.wrapping_add(1) }
+        // The melody is mostly the highest of the strong ones, and close to where it was.
+        let was = self.now.voice;
+        let score = |n: usize| if tone[n] <= 0.0 || ring(n) { 0.0 } else { let at = (n + LOW) as f32; tone[n] / self.peak * (0.55 + 0.45 * ((at - 52.0) / 24.0).clamp(0.0, 1.0)) * if (at - was).abs() < 5.5 { 1.25 } else { 1.0 } };
+        let best = (0..NOTES).max_by(|a, b| score(*a).total_cmp(&score(*b))).unwrap();
+        let clear = if score(best) > 0.12 { score(best).min(1.0) } else { 0.0 };
+        if clear > 0.0 { self.now.voice = (best + LOW) as f32 }
+        self.now.sings += (clear - self.now.sings) * if clear > self.now.sings { 0.5 } else { 0.15 };
+    }
+    /// Where a new part of the song begins. One that starts with a bang is known at once, any other after a few seconds.
+    fn parts(&mut self, power: f32) {
+        self.turned += 1.0;
+        self.recent.push(power);
+        if self.recent.len() > 400 { self.recent.drain(..self.recent.len() - 370); }
+        let n = self.recent.len();
+        if self.frames % 5 == 0 && n >= 340 && self.turned > RATE * 6.0 {
+            let mean = |a: usize, b: usize| self.recent[a..b].iter().sum::<f32>() / (b - a) as f32;
+            let (now, before) = (mean(n - 35, n), (0..12).map(|k| mean(n - 70 - k * 22, n - 35 - k * 22)).fold(1e-8f32, f32::max));
+            let up = 10.0 * (now / before).log10();
+            if up > 3.2 && now > self.loud * 0.02 { self.turn((up / 9.0).clamp(0.5, 1.0)) }
+        }
+        if self.frames % 25 != 0 { return }
+        self.past.push(self.fill.map(|v| 10.0 * (v / 25.0).max(self.loud * 1e-5).log10()));
+        self.fill = [0.0; 6];
+        if self.past.len() > 48 { self.past.remove(0); }
+        let n = self.past.len();
+        if n < 36 || self.turned < RATE * 10.0 { return }
+        let mean = |i: usize, a: usize, b: usize| self.past[a..b].iter().map(|p| p[i]).sum::<f32>() / (b - a) as f32;
+        let d: Vec<f32> = (0..6).map(|i| mean(i, n - 10, n) - mean(i, n - 34, n - 10)).collect();
+        if d.iter().map(|v| v.abs().min(14.0)).sum::<f32>() / 6.0 > 4.2 { self.turn((d.iter().sum::<f32>() / 6.0 / 12.0).clamp(-1.0, 0.45)) }
+    }
+    fn turn(&mut self, how: f32) { self.turned = 0.0; self.now.part = self.now.part.wrapping_add(1); self.now.jump = how }
     fn beat(&mut self, new: f32, thump: f32) {
         let mean = |v: &[f32], n: usize| { let v = &v[v.len().saturating_sub(n)..]; if v.is_empty() { 0.0 } else { v.iter().sum::<f32>() / v.len() as f32 } };
         let (calm, floor) = (mean(&self.news, 60), mean(&self.thumps, 100));
@@ -319,6 +423,29 @@ pub fn song(rate: f32, seconds: f32, bpm: f32, chords: &[[f32; 3]], drums: bool)
     }).collect()
 }
 
+/// A whole song in five parts, for the journey: calm, building up, the drop, calm again and an end. The melody is `tune`.
+#[cfg(any(test, feature = "drive"))]
+pub const TUNE: [f32; 16] = [69.0, 72.0, 76.0, 74.0, 72.0, 71.0, 72.0, 64.0, 65.0, 69.0, 72.0, 76.0, 77.0, 76.0, 74.0, 71.0];
+#[cfg(any(test, feature = "drive"))]
+pub fn whole(rate: f32, bpm: f32, bars: [usize; 5]) -> Vec<f32> {
+    let beat = 60.0 / bpm;
+    let chords = [[57.0, 60.0, 64.0], [53.0, 57.0, 60.0], [50.0, 53.0, 57.0], [52.0, 56.0, 59.0]];
+    let secs = |b: usize| b as f32 * 4.0 * beat;
+    let all = bars.map(secs);
+    let (calm, full) = (song(rate, secs(bars.iter().sum()), bpm, &chords, false), song(rate, secs(bars.iter().sum()), bpm, &chords, true));
+    let hz = |n: f32| 440.0 * 2f32.powf((n - 69.0) / 12.0);
+    calm.iter().zip(&full).enumerate().map(|(i, (c, f))| {
+        let t = i as f32 / rate;
+        let (mut from, mut part) = (0.0, 0);
+        while part < 4 && t >= from + all[part] { from += all[part]; part += 1 }
+        let (n, into) = ((t / beat) as usize, (t / beat).fract() * beat);
+        let note = hz(TUNE[n % 16]);
+        let ring = (into * 90.0).min(1.0) * (-into * 2.6).exp() * ((beat - into) * 60.0).min(1.0);
+        let lead = ((2.0 * PI * note * t).sin() + 0.3 * (4.0 * PI * note * t).sin()) * ring;
+        match part { 0 => c * 0.35 + lead * 0.09, 1 => c * (0.4 + 0.3 * (t - from) / all[1]) + lead * 0.11, 2 => f * 1.1 + lead * 0.20, 3 => c * 0.3 + lead * 0.07, _ => (f * 0.9 + lead * 0.16) * (1.0 - (t - from) / all[4]).max(0.0).sqrt() }
+    }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -365,6 +492,41 @@ mod tests {
         assert!((28..=36).contains(&hits), "{hits} hits in 32 beats");
         let low = all[600..].iter().map(|s| s.bars[0]);
         assert!(low.clone().fold(0.0, f32::max) > 0.85 && low.fold(1.0, f32::min) < 0.75);
+    }
+    #[test]
+    fn follows_the_melody_and_hears_the_notes_begin() {
+        let bpm = 96.0;
+        let (beat, all) = (60.0 / bpm, whole(48000.0, bpm, [6, 0, 0, 0, 0]));
+        let (mut e, mut right, mut of, mut late, mut was) = (Ear::new(48000.0), 0, 0, vec![], 0);
+        for (i, part) in all.chunks(480).enumerate() {
+            e.hear(part);
+            let (t, s) = (i as f32 / 100.0 + 0.01, e.now());
+            let (n, into) = ((t / beat) as usize, (t / beat).fract() * beat);
+            if t < 2.0 { was = s.struck; continue }
+            if into > 0.16 && into < beat * 0.7 { of += 1; right += (s.voice == TUNE[n % 16]) as i32 }
+            for k in (0..s.struck.wrapping_sub(was).min(8) as usize).rev() { if s.notes[k].0 as f32 == TUNE[n % 16] && into < 0.3 && !late.iter().any(|l: &(usize, f32)| l.0 == n) { late.push((n, into)) } }
+            was = s.struck;
+        }
+        assert!(right * 100 > of * 85, "melody right {right} of {of}");
+        let mean = late.iter().map(|l| l.1).sum::<f32>() / late.len() as f32;
+        assert!(late.len() >= 17 && mean < 0.12, "{} of 20 notes, {mean:.3} s late", late.len());
+    }
+    #[test]
+    fn hears_where_a_new_part_begins() {
+        let bpm = 124.0;
+        let bar = 240.0 / bpm;
+        let (mut e, mut was, mut turns) = (Ear::new(48000.0), 0, vec![]);
+        for (i, part) in whole(48000.0, bpm, [8, 8, 12, 8, 8]).chunks(480).enumerate() {
+            e.hear(part);
+            let s = e.now();
+            if s.part != was { was = s.part; turns.push((i as f32 / 100.0, s.jump)) }
+        }
+        let near = |t: f32, within: f32| turns.iter().find(|x| x.0 >= t - 0.1 && x.0 < t + within);
+        assert!(near(16.0 * bar, 0.6).is_some_and(|x| x.1 >= 0.5), "the drop at {:.1}: {turns:?}", 16.0 * bar);
+        assert!(near(28.0 * bar, 4.0).is_some_and(|x| x.1 < 0.0), "the calm at {:.1}: {turns:?}", 28.0 * bar);
+        assert!(turns.len() <= 7, "{turns:?}");
+        // The same four bars over and over are one part.
+        assert!(heard(48000.0, 120.0, &AM, true).0.now().part == 0);
     }
     #[test]
     fn silence_is_still_and_a_quiet_song_moves_too() {

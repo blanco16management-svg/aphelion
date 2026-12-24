@@ -1,0 +1,20 @@
+size 1280 800
+wait 3
+pref home_beat 1
+new http://127.0.0.1:8931/song
+wait 2
+click 150 130
+wait 2
+hear 124 whole
+journey on
+wait 6
+js [document.title,typeof G,view,G.level].join()
+shot journey-1.png
+wait 8
+js [view,G.level].join()
+shot journey-2.png
+journey off
+wait 2
+tabs
+wait 1.5
+quit

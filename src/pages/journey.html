@@ -1,0 +1,164 @@
+<style>
+html{overflow:hidden}body{overflow:hidden;height:100vh;user-select:none;-webkit-user-select:none}body.alone{cursor:none}
+#g{position:fixed;inset:0;width:100%;height:100%;opacity:0;transition:opacity 1.6s ease-out}#g.on{opacity:1}body.gone #g{opacity:0;transition:opacity .38s ease-in}
+section{position:fixed;left:48px;right:48px;top:64vh;display:flex;flex-direction:column;align-items:center;text-align:center;visibility:hidden;pointer-events:none}section.on{visibility:visible;--late:.5s}
+h1{font-size:clamp(34px,5.2vw,80px);font-weight:590;line-height:1.08;letter-spacing:-.036em;text-wrap:balance;max-width:16em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;padding:.1em .08em .14em}
+section>p{font-size:clamp(16px,1.5vw,22px);color:var(--mid);margin-top:8px;max-width:32em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/*FILMCSS*/
+section.off{animation-duration:.9s}
+#bar,#close{position:fixed;transition:opacity .45s ease-out,transform .45s cubic-bezier(.22,.8,.2,1)}#bar{left:0;right:0;bottom:30px;display:flex;flex-direction:column;align-items:center;gap:18px}#close{top:22px;right:24px;width:36px;height:36px;padding:0;background:none;color:var(--mid)}
+.alone #bar,.gone #bar{opacity:0;transform:translateY(8px);pointer-events:none}.alone #close,.gone #close{opacity:0;pointer-events:none}
+#bar div{display:flex;align-items:center;gap:14px}#bar button{width:36px;height:36px;padding:0;background:none;color:var(--mid)}#bar button:hover,#close:hover{color:#fff}#bar button[hidden]{display:none}#bar #move{width:auto;height:32px;padding:0 16px;border-radius:16px;background:#17181a;font-size:13px}#bar #move:hover{background:#1e1f22}
+#line{display:grid!important;grid-template-columns:52px min(420px,60vw) 52px;gap:12px!important;font-size:12px;color:var(--dim);font-variant-numeric:tabular-nums}#line.empty{visibility:hidden}#line span:first-child{text-align:right}#line .come i,#line .come:after{transition-duration:.5s}
+</style>
+<canvas id=g aria-hidden=true></canvas>
+<section id=name aria-live=polite><h1></h1><p></p></section>
+<button id=close type=button aria-label="Close">{{icon:x 20}}</button>
+<div id=bar><button id=move type=button hidden>Move with the music</button><div><button data-m=prev aria-label="Previous">{{icon:previous 20}}</button><button data-m=toggle aria-label="Play or pause">{{icon:play 24}}{{icon:pause 24}}</button><button data-m=next aria-label="Next">{{icon:next 20}}</button></div><div id=line class=empty><span id=at></span><div class=come aria-hidden=true><i></i></div><span id=long></span></div></div>
+<script>/*GALAXY*/</script><script>/*MUSIC*/</script><script>/*FILM*/</script>
+<script>
+// The journey: one star flies through a galaxy for as long as the song lasts. How high it flies is the melody, and the line behind it is
+// where it has been. Every note stays behind as a star of its own. At the end you see the whole song at once.
+// No journey is ever the same: every song gets a galaxy, colors, a way and a camera of its own, rolled anew each time.
+const $=i=>document.getElementById(i),body=document.body,mix=(a,b,k)=>a+(b-a)*k,held=(v,a,b)=>Math.min(b,Math.max(a,v)),PI=Math.PI,roll=(a,b)=>a+(b-a)*crypto.getRandomValues(new Uint32Array(1))[0]/4294967296,any=l=>l[Math.floor(roll(0,l.length))];
+let song=D.playing,began=performance.now(),gone=false,ready=false,W=1,H=1;
+// ── what is different each time ──
+// The arms, the middle and the clouds. The first is the galaxy you know.
+const INKS={home:[[.16,.38,1],[1,.66,.34],[1,.13,.30]],emerald:[[.07,.72,.60],[1,.80,.48],[1,.36,.20]],ember:[[1,.27,.11],[1,.74,.40],[1,.07,.36]],ice:[[.27,.70,1],[.84,.91,1],[.22,.40,1]],violet:[[.46,.20,1],[1,.62,.70],[1,.15,.70]],
+gold:[[1,.58,.16],[1,.86,.62],[.24,.52,1]],rose:[[1,.26,.46],[1,.80,.68],[.44,.28,1]],sea:[[.05,.40,.92],[.56,.96,.90],[.10,1,.74]],silver:[[.52,.60,.76],[1,.90,.80],[.92,.22,.28]],dusk:[[.24,.26,1],[1,.54,.30],[1,.42,.12]]};
+const WAYS=['in','out','rose','through'];
+/// Not one of the last few again, also not the next time you open it.
+let had={};try{had=JSON.parse(D.was)||{}}catch{}
+const other=(what,l,n)=>{const old=Array.isArray(had[what])?had[what]:[],v=any(l.filter(x=>!old.includes(x)));had[what]=[v,...old].slice(0,n);send('set',JSON.stringify(['journey_was',JSON.stringify(had)]));return v};
+function plan(){const ink=other('ink',Object.keys(INKS),6),arms=any([2,3,4,4,5]);return{shape:{arms,wind:roll(1.35,2.25),at:[Math.floor(roll(-90,90))+.5,Math.floor(roll(-90,90))+.5],ink:INKS[ink].map((c,i)=>{const v=c.map(x=>held(x*roll(.88,1.12),.03,1)),l=v[0]*.21+v[1]*.72+v[2]*.07,most=[.46,.72,.42][i];return l>most?v.map(x=>x*most/l):v})},
+way:other('way',WAYS,2),dir:any([1,-1]),tilt:roll(0,.20),lean:roll(0,2*PI),turns:any([1.5,2,2.5]),shift:roll(0,2*PI),a:roll(0,2*PI)}}
+let trip=plan(),after=null;
+// ── where in the song it is ──
+const where=()=>{if(!song)return 0;const t=song.at+(song.playing?(performance.now()-began)/1000:0);return song.long?Math.min(t,song.long):t},lasts=()=>song?.long>20?song.long:0;
+/// 0 at the start, 1 at the end. A radio never ends, so there it goes in and out again.
+let flown=0;const along=()=>{const L=lasts();if(L)return held(where()/L,0,1);const x=flown/240%2;return x<1?x*.86:(2-x)*.86};
+/// How far from the middle it is at each moment of the song.
+const out=p=>{const w=trip.way,q=w==='in'?80*(1-p)**.82:w==='out'?78*p**.9:w==='rose'?62*(.5+.5*Math.cos(2*PI*trip.turns*p+trip.shift)):74*Math.sqrt((1-2*p)**2+.012);return(11+q)*(1+.07*Math.sin(flown*.11+trip.shift))};
+// ── the star ──
+const S={R:80,a:0,y:4,vy:0,m:4,vm:0,v:4,e:.3,lo:58,hi:76,burst:0,flash:0,at:[0,0,0]};
+const high=n=>1.4+9.5*held((n-S.lo)/Math.max(14,S.hi-S.lo),-.1,1.15),xyz=(R,a,y)=>[R*Math.cos(a),y+R*trip.tilt*Math.sin(a+trip.lean),R*Math.sin(a)],pace=()=>trip.dir*Math.min(.62,S.v/S.R);
+let all=0,shows=1,dim=.12,clock=0;
+// ── the line and the notes, on the graphics chip ──
+const MAX=6000,MANY=3000,line=new Float32Array((MAX+1)*4),dots=new Float32Array((MANY+1)*8);let points=0,notes=0;const fresh=[1e9,0],lit=[1e9,0];
+const touch=(r,i)=>{r[0]=Math.min(r[0],i);r[1]=Math.max(r[1],i+1)};
+function put(to,i,p,rest){to[i]=p[0];to[i+1]=p[1];to[i+2]=p[2];to[i+3]=clock;if(rest)for(let k=0;k<4;k++)to[i+4+k]=rest[k]||0}
+function point(p){if(points>=MAX){for(let i=0;i<MAX/2;i++)line.copyWithin(i*4,i*8,i*8+4);points=MAX/2;touch(fresh,0)}put(line,points*4,p);touch(fresh,points);points++}
+/// `kind`: 1 belongs to the melody, 2 is a star that explodes.
+function note(p,strong,hue,kind){if(notes>=MANY){dots.copyWithin(8,8+MANY*4,8+MANY*8);notes=MANY/2;touch(lit,1)}notes++;put(dots,notes*8,p,[strong,hue,kind]);touch(lit,notes)}
+const LINE=GALAXY.HEAD+`layout(location=0)in vec4 a;layout(location=1)in vec4 b;uniform vec4 N;out vec2 p;out vec3 color;out vec2 half_;
+vec3 seen(vec3 w){return vec3(dot(w,RIGHT),dot(w,UP),dot(w,FRONT));}
+void main(){gl_Position=vec4(9,9,0,1);p=vec2(0);color=vec3(0);half_=vec2(1);vec3 v=seen(a.xyz-EYE),z=seen(b.xyz-EYE);if(v.z<.5||z.z<.5)return;
+vec2 c=v.xy/v.z*VIEW.z,e=z.xy/z.z*VIEW.z,m=e-c;float len=max(length(m),.001);vec2 way=m/len,side=vec2(-way.y,way.x),k=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
+float old=N.x-b.w,W=clamp(VIEW.z*(.045+.08*exp(-old*.9))/v.z,1.1*VIEW.w,4.5*VIEW.w),light=(N.y+(1.-N.y)*(.5*exp(-old/7.)+.5*exp(-old*1.1)))*N.z*smoothstep(1.,7.,v.z);
+vec2 s=vec2(len/2.+.25,W/2.+1.),px=c+m/2.+way*k.x*s.x+side*k.y*s.y+AT.xy;light*=quiet(px);
+gl_Position=vec4(px*2./VIEW.xy,0,1);p=k*s;half_=vec2(9999,W/2.);color=mix(vec3(1),TINT.rgb,.55)*min(light,1.)*.92;}`,
+NOTE=GALAXY.HEAD+`layout(location=0)in vec4 a;layout(location=1)in vec4 b;uniform vec4 N;uniform vec3 INK[7];out vec3 color,tone;out float wide;out float soft;
+// The colors of this galaxy: its arms, its clouds and its middle, all the way around.
+vec3 hue(float h){h=fract(h)*3.;vec3 a=INK[3],b=INK[5],c=INK[4];return h<1.?mix(a,b,h):h<2.?mix(b,c,h-1.):mix(c,a,h-2.);}
+void main(){gl_Position=vec4(9,9,0,1);gl_PointSize=1.;color=tone=vec3(0);wide=1.;soft=0.;vec3 w=a.xyz-EYE,v=vec3(dot(w,RIGHT),dot(w,UP),dot(w,FRONT));if(v.z<.6)return;
+vec2 c=v.xy/v.z*VIEW.z+AT.xy;if(abs(c.x)>VIEW.x*.62||abs(c.y)>VIEW.y*.62)return;
+bool me=gl_VertexID==0,nova=b.z>1.5;float old=max(N.x-a.w,0.),pop=me?.55+N.w*.6:nova?exp(-old*.85)*min(1.,old*9.):exp(-old*3.6)*min(1.,old*28.+.35),glint=1.+.16*sin(AT.w*(.8+b.y*2.)+a.x*3.);
+float stay=N.y*1.5+(1.-N.y)*(.85*exp(-old/9.)),light=(me?1.2:(.30+.70*min(b.x,1.))*(stay+1.5*pop))*N.z*glint*smoothstep(.8,5.,v.z);
+float W=clamp(VIEW.z*(me?.26:nova?.12+.75*pop:.07+.11*b.x)*(1.+1.1*pop)/v.z,(me?3.2:1.6+b.x)*VIEW.w,(me?22.:nova?42.:13.)*VIEW.w);
+gl_Position=vec4(c*2./VIEW.xy,0,1);wide=W*9.+2.;gl_PointSize=wide;soft=.22+.5*pop;tone=mix(mix(vec3(1),hue(b.y),me?.35:.9),TINT.rgb,.15);color=mix(vec3(1),tone,me?0.:.35);color*=light*quiet(c);tone*=light*quiet(c);}`,
+STAR=GALAXY.HEAD+`in vec3 color,tone;in float wide;in float soft;out vec4 o;void main(){float r=length(gl_PointCoord-.5)*wide,R=(wide-2.)/18.,q=r/R,h=max(0.,1.-q/9.);o=vec4(min(color*(1.-smoothstep(.55,1.15+.6/R,q))+tone*soft*h*h*(.10+.55*exp(-q*q*.16)+.35*exp(-q*.55)),1.),1);}`;
+/// Drawn by the galaxy itself, after its stars and through the same camera.
+let dye=()=>{};function begin(g){const make=(v,f)=>{const p=g.createProgram();for(const[t,s]of[[g.VERTEX_SHADER,v],[g.FRAGMENT_SHADER,f]]){const o=g.createShader(t);g.shaderSource(o,s);g.compileShader(o);if(!g.getShaderParameter(o,g.COMPILE_STATUS))console.error('journey',g.getShaderInfoLog(o));g.attachShader(p,o)}g.linkProgram(p);return{p,U:g.getUniformLocation(p,'U'),N:g.getUniformLocation(p,'N')}};
+const A=make(LINE,GALAXY.SPECK),B=make(NOTE,STAR),ink=g.getUniformLocation(B.p,'INK'),buffer=d=>{const b=g.createBuffer();g.bindBuffer(g.ARRAY_BUFFER,b);g.bufferData(g.ARRAY_BUFFER,d.byteLength,g.DYNAMIC_DRAW);return b},array=(b,step,to,each)=>{const v=g.createVertexArray();g.bindVertexArray(v);g.bindBuffer(g.ARRAY_BUFFER,b);for(const[i,at]of to){g.enableVertexAttribArray(i);g.vertexAttribPointer(i,4,g.FLOAT,false,step,at);g.vertexAttribDivisor(i,each)}g.bindVertexArray(null);return v};
+const lb=buffer(line),nb=buffer(dots),lv=array(lb,16,[[0,0],[1,16]],1),nv=array(nb,32,[[0,0],[1,16]],0);dye=k=>{g.useProgram(B.p);g.uniform3fv(ink,inks(k).gas)};
+// Only what is new goes over: the star itself, and what it left behind since the picture before.
+const up=(b,d,r,n)=>{if(r[1]>r[0]){g.bindBuffer(g.ARRAY_BUFFER,b);g.bufferSubData(g.ARRAY_BUFFER,r[0]*n*4,d,r[0]*n,(r[1]-r[0])*n)}r[0]=1e9;r[1]=0},me=[0,1];
+return U=>{up(lb,line,fresh,4);up(nb,dots,lit,8);me[0]=0;me[1]=1;up(nb,dots,me,8);const beat=held(music.pulse+S.burst,0,1.4);g.enable(g.BLEND);
+if(points>0){g.useProgram(A.p);g.uniform4fv(A.U,U);g.uniform4f(A.N,clock,dim,shows,beat);g.bindVertexArray(lv);g.drawArraysInstanced(g.TRIANGLE_STRIP,0,4,points)}
+g.useProgram(B.p);g.uniform4fv(B.U,U);g.uniform4f(B.N,clock,dim,shows,beat);g.bindVertexArray(nv);g.drawArrays(g.POINTS,0,notes+1);g.bindVertexArray(null)}}
+// ── the camera ──
+// Each view looks at the star from another side. `side`: from where, 0 is ahead of it, PI is behind it. Without a side, it only turns slowly.
+// `give`: how much its side, height, distance and tilt may be different each time.
+const VIEWS={chase:{side:PI-.42,above:.19,far:25,ahead:5,give:[.4,.07,.22,.16],lens:.3},ride:{side:PI-.05,above:.16,far:19,ahead:5,give:[.12,.05,.15,.22],lens:.22},beside:{side:PI/2+.3,above:.13,far:31,ahead:2,give:[.35,.06,.25,.10],lens:.22},inside:{side:-PI/2-.3,above:.20,far:30,ahead:2,give:[.4,.10,.2,.12],lens:.22},
+ahead:{side:.5,above:.24,far:27,ahead:-4,give:[.4,.10,.2,.14],lens:.26},over:{side:PI-.8,above:.66,far:56,ahead:3,give:[.6,.14,.2,.12]},under:{side:PI*.78,above:-.19,far:33,ahead:4,give:[.5,.07,.2,.16],lens:.2},edge:{side:PI/2-.35,above:.085,far:70,near:.62,give:[.4,.03,.2,.08]},
+heart:{above:.24,far:52,near:.12,give:[0,.12,.2,.14]},top:{above:1.18,far:146,near:.16,give:[0,.12,.1,.3]},wide:{above:.47,far:160,near:.10,give:[0,.10,.06,.18]},whole:{above:.98,far:166,near:0,give:[0,.08,.02,.2]}};
+const CALM=['beside','inside','edge','over','heart','wide'],LOUD=['chase','ride','ahead','under','top','beside','heart'];
+/// The camera rides along with the star exactly, so the star never slips out of the picture. Only the side, the distance and the lens
+/// move softly, through two springs, so every new view begins and ends without a jolt.
+const SOFT=2.3;let cam=null,cam1,cam2,push1,push2;
+let view='wide',V={...VIEWS.wide,roll:0},since=0,beats=0,A=roll(0,6),past=[],G=null;
+const sided=()=>trip.dir>0?V.side:PI-V.side;
+function cut(to){if(to===view)return;const v=VIEWS[to],[s,h,f,r]=v.give;V={...v,above:v.above+roll(-h,h),far:v.far*roll(1-f,1+f),roll:roll(-r,r),sway:roll(.14,.3),phase:roll(0,6),push:roll(-.10,.20)};
+if(v.side!=null)V.side=v.side+roll(-s,s);else if(cam)A=cam2[0]-S.a;view=to;since=0;beats=music.count;past=[to,...past].slice(0,3)}
+const another=loud=>cut(any((loud?LOUD:CALM).filter(v=>!past.includes(v))));
+/// What the camera wants: its angle next to the star, height, distance, how far ahead it looks, how much it stays with the star, tilt, lens.
+function wish(dt){const d=trip.dir,own=V.near??1,q=since*V.sway+V.phase;if(V.side==null)A+=dt*.05*d*(1+S.e);
+// However far away it looks from, the star stays well inside the picture.
+const near=view==='whole'||own===1?own:Math.max(own,1-.42*V.far/S.R);let a=V.side==null?A+S.a:sided()+.10*Math.sin(q);if(cam)a-=Math.round((a-cam2[0])/(2*PI))*2*PI;
+// The faster it goes, the wider you see.
+const lens=(view==='whole'?.90:1.04-.13*S.e-.10*S.burst)*(titled?.94:1);
+return[a,V.above+.03*Math.sin(q*1.3),Math.log(V.far*(1-V.push*(1-Math.exp(-since/9)))*(1-(own===1?.12*S.burst:0))),V.ahead||0,near,V.roll+.025*Math.sin(q*.8),lens,titled?.42:.5,titled?.86:0,V.lens||0,own===1?(V.far<40?.92:.7):0]}
+function spring(x,v,to,w,dt){const e=Math.exp(-w*dt);for(let i=0;i<x.length;i++){const d=x[i]-to[i],t=(v[i]+w*d)*dt;x[i]=to[i]+(d+t)*e;v[i]=(v[i]-w*t)*e}}
+/// Moves the camera on by one picture. `start`: it is there at once, from this much farther away, higher and more tilted.
+let follow=4;function film(dt,start){const to=wish(dt);if(start||!cam){cam=1;cam1=to.slice();cam1[2]+=start?.[0]||0;cam1[1]+=start?.[1]||0;cam1[5]+=start?.[2]||0;cam2=cam1.slice();push1=to.map(()=>0);push2=to.map(()=>0);follow=S.y}
+spring(cam1,push1,to,SOFT,dt);spring(cam2,push2,cam1,SOFT*1.6,dt);follow+=(S.y-follow)*(1-Math.exp(-dt*4));
+const[a,above,l,ahead,near,roll_,lens,sy,calm,blur,high_]=cam2,d=trip.dir,far=Math.exp(l),c=xyz(S.R,S.a,follow),x=c[0]*near-Math.sin(S.a)*ahead*d,z=c[2]*near+Math.cos(S.a)*ahead*d,y=mix(3*near,c[1],high_),around=a-S.a;
+// Like the opening of a lens: close to the bright middle it lets in less light.
+const flat=Math.cos(above)*far,ex=x+Math.sin(around)*flat,ez=z+Math.cos(around)*flat,ey=y+Math.sin(above)*far,open_=held((Math.hypot(ex,ey*1.4,ez)-14)/96,0,1),wide=.26+.74*open_*open_*(3-2*open_);
+return{...SEAT,x,y,z,around,above,far,roll:roll_,zoom:Math.min(H,W*.72)*lens/far,sx:W/2,sy:H*sy,gas:.92*wide,stars:wide**.75,wx:W/2,wy:H*.77,ww:Math.min(W,1100),wh:H*.34,calm,blur:G.level<2?Math.max(0,blur):0}}
+// ── the name of the song ──
+let titled=false,naming=0;function announce(){clearTimeout(naming);const s=$('name');s.classList.remove('on','off');if(!song)return;spell(s.children[0],song.title.length>90?song.title.slice(0,88)+'…':song.title);s.children[1].textContent=song.artist;s.offsetWidth;s.classList.add('on');titled=true;if(SERENE||!G?.gl)return;
+naming=setTimeout(()=>{s.classList.remove('on');s.classList.add('off');titled=false;setTimeout(()=>s.classList.remove('off'),900);if(view==='wide')cut(any(['chase','over','ahead','inside']))},6000)}
+// ── from one song to the next ──
+// It dives, the light goes out, and out of the dark comes another galaxy, which was made while the last song played.
+let leaving=0;function anew(){if(!G?.gl||SERENE)return announce();leaving=1;titled=false;clearTimeout(naming);$('name').classList.remove('on');S.burst=1;cut(view==='ride'?'chase':'ride')}
+function arrive(){leaving=0;if(after&&G.swap()){trip=after;after=null}else trip={...plan(),shape:trip.shape};dye(trip.shape);points=notes=0;shows=1;dim=.12;flown=0;all=0;S.R=Math.max(6,out(along()));S.a=trip.a;S.y=S.m=4;S.vy=S.vm=0;S.lo=58;S.hi=76;S.burst=0;point(xyz(S.R,S.a,S.y));past=[];view='';cut('wide');
+G.light=0;titled=true;G.sit(film(0,[.95,any([.45,-.7]),any([.5,-.5])]));announce();setTimeout(prepare,7000)}
+function prepare(){if(gone||after||!G?.gl)return;after=plan();G.next(after.shape)}
+// ── what the music does ──
+music.note=(n,f)=>{if(!song?.playing||leaving||!ready)return;S.lo+=(Math.min(S.lo+4,n)-S.lo)*(n<S.lo?.5:.015);S.hi+=(Math.max(S.hi-4,n)-S.hi)*(n>S.hi?.5:.015);
+// The melody lies on the line, where the star is about to be at that height. The other notes come up around it, for you to fly through.
+const m=Math.abs(n-music.voice)<.6,a=S.a+pace()*(m?.30:roll(.1,.9)),R=S.R+(m?0:roll(-2.6,2.6));note(xyz(R,a,high(n)),m?mix(.55,1,f):f*.6,(n*7%12)/12+trip.shift,m?1:0)};
+music.turn=j=>{if(!song?.playing||leaving||!ready||SERENE)return;if(j>=.5){S.burst=Math.max(S.burst,j);S.flash=j;G.ring(1.6);note(xyz(S.R*roll(.55,.85),S.a+pace()*2.2+roll(-.12,.12),roll(-2,9)),1,roll(0,1),2)}if(titled||view==='whole')return;another(j>0||j>-.25&&S.e>.55)};
+/// Right before each picture, so the star and the camera always take the same step.
+let halted=0;function fly(dt,t){if(gone)return;music.step(t);const on=song?.playing;halted=on?0:halted+dt;if(halted>12)return;
+const hears=music.on&&music.level>.02;clock+=dt;since+=dt;if(on)flown+=dt;const left=lasts()?lasts()-where():1e9,ease=k=>1-Math.exp(-dt*k);
+// How much is going on, from 0 to 1. Without hearing anything it flies on calmly.
+const e=!on?0:hears?held(.12+.55*music.level+.42*music.lift,0,1):.34;S.e+=(e-S.e)*ease(e>S.e?1.8:.9);S.burst*=Math.exp(-dt*.75);S.flash*=Math.exp(-dt*1.9);
+S.v+=((on?3.2+8.5*S.e**1.3+11*S.burst+1.8*music.pulse:.4)-S.v)*ease(3);S.R+=(Math.max(6,out(along()))-S.R)*ease(.7);S.a+=pace()*dt;
+// Two springs, one after the other, take it to the height of the melody, so its line has no corners.
+const to=!on?S.y:hears&&music.sings>.12?high(music.voice):hears?S.y+(4-S.y)*.02:4+1.8*Math.sin(clock*.6),w=11,f=Math.exp(-w*dt),pull=(x,v,to)=>{const d=x-to,q=(v+w*d)*dt;return[to+(d+q)*f,(v-w*q)*f]};[S.m,S.vm]=pull(S.m,S.vm,to);[S.y,S.vy]=pull(S.y,S.vy,S.m);
+const c=xyz(S.R,S.a,S.y),i=Math.max(0,points-1)*4,gap=points?Math.hypot(c[0]-line[i],c[1]-line[i+1],c[2]-line[i+2]):9;if(gap>.4)point(c);
+// The end of the line is always at the star.
+put(line,points*4,c);touch(fresh,points);put(dots,0,c,[1,0,1]);
+if(leaving){leaving-=dt/1.15;shows=held(leaving,0,1);G.light=held(leaving*1.15-.1,0,1)**1.5;if(leaving<=0)return arrive();return G.place(film(dt))}
+// The last seconds: it rises, and everything that was played lights up at once.
+const end=on&&left<11&&lasts()>45;if(end&&view!=='whole'&&!titled)cut('whole');dim+=((view==='whole'?.85:view==='wide'||view==='top'?.30:.13)-dim)*ease(.7);if(end&&left<.5&&!all){all=1;G.ring(1.8)}if(!end&&view==='whole'){all=0;cut('wide')}
+// Otherwise another view every eight bars or so, on the beat, or every sixteen seconds.
+const steady=music.bpm>0&&hears;if(!titled&&view!=='whole'&&since>9&&(steady?music.count-beats>=(S.e>.5?24:32)&&music.count%4===0:since>16))another(S.e>.5);
+G.light=mix(G.light,on?.62+.48*S.e+.5*S.flash:.42,ease(on?titled&&since<3?1.1:5:1.4));G.place(film(dt))}
+// ── the page ──
+function size(){W=innerWidth;H=innerHeight;if(!G)return;G.size(W,H,Math.min(devicePixelRatio||1,2,Math.sqrt(3.6e6/(W*H))));if(SERENE||G.gl==null)G.sit({...seats(W,H).home,calm:.86,wy:H*.77,sy:H*.36})}
+const say=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`,swap=on=>document.querySelectorAll('[data-m=toggle] svg').forEach((v,i)=>v.toggleAttribute('hidden',!!i!==!!on));
+function tell(){const L=lasts(),t=where();$('line').classList.toggle('empty',!L);if(L){$('at').textContent=say(t);$('long').textContent=say(L);document.querySelector('.come').style.setProperty('--at',t/L*100+'%')}}setInterval(tell,500);
+let asks=D.beat==='',still_=0;
+function playing(p){const old=song;song=p;began=performance.now();clearTimeout(still_);if(p){swap(p.playing);document.querySelector('[data-m=next]').hidden=!p.next;document.querySelector('[data-m=prev]').hidden=!p.prev;if((p.art||'')!==art0){art0=p.art||'';music.cover(p.art)}}
+$('move').hidden=!(p&&asks);send('journey',p?.playing?'awake':'rest');tell();if(ready)G?.wake();
+// The end of the music is the end of the journey. After a pause the screen may go dark as always.
+if(!p?.playing)still_=setTimeout(depart,p&&!(p.long&&p.at>p.long-2)?3e5:9000);if(p&&ready&&(!old||old.title!==p.title||old.artist!==p.artist))anew()}let art0=null;
+window.deaf=()=>{const b=$('move');b.textContent='Aphelion can’t hear the music. Check System Settings';b.hidden=false;asks=true;deaf_=true;wake()};let deaf_=false;
+$('move').onclick=()=>{if(deaf_)return send('hearing','');asks=false;$('move').hidden=true;send('set',JSON.stringify(['home_beat','1']))};
+/// The buttons are there while you move the mouse, and gone a moment later.
+let quiet_=0;function wake(){body.classList.remove('alone');clearTimeout(quiet_);quiet_=setTimeout(()=>{if(!$('bar').matches(':hover')&&!asks)body.classList.add('alone')},2600)}
+async function depart(){if(gone)return;gone=true;clearTimeout(still_);body.classList.add('gone');$('name').classList.replace('on','off');await new Promise(r=>setTimeout(r,SERENE?0:390));const over=new Promise(r=>{if(!document.fullscreenElement)return r();document.addEventListener('fullscreenchange',r,{once:true});setTimeout(r,1500)});document.exitFullscreen?.().catch?.(()=>{});await over;send('journey','leave')}
+let from=null,opened=performance.now();addEventListener('pointermove',e=>{if(performance.now()-opened<1500){from=null;return}from??=[e.clientX,e.clientY];if(Math.hypot(e.clientX-from[0],e.clientY-from[1])<8)return;if(D.self)return depart();from=[e.clientX,e.clientY];wake()},{passive:true});
+addEventListener('pointerdown',()=>D.self?depart():wake());for(const b of document.querySelectorAll('[data-m]'))b.onclick=()=>send('media',b.dataset.m);$('close').onclick=depart;
+addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.key==='Escape'||D.self)return depart();if(e.key===' '&&!e.target.closest('button')){e.preventDefault();send('media','toggle')}else if(e.key==='ArrowRight'&&song?.next)send('media','next');else if(e.key==='ArrowLeft'&&song?.prev)send('media','prev');else if(e.key==='Tab')wake()});
+// Nobody sees it, behind the lock screen for example: then the screen may go dark.
+document.addEventListener('visibilitychange',()=>send('journey',!document.hidden&&song?.playing?'awake':'rest'));
+// Out of full screen, by the Escape key too, is out of the journey.
+let filled=false;document.addEventListener('fullscreenchange',()=>{opened=performance.now();if(document.fullscreenElement)filled=true;else if(filled)depart()});
+G=galaxy($('g'),{part:.09,gasAt:5,shape:trip.shape,least:5,key:'galaxy-journey',ready(){ready=true;$('g').classList.add('on');if(G.gl)G.over=begin(G.gl);opened=performance.now();if(G.gl&&!SERENE){arrive();G.before=fly}else{if(G.gl)dye(trip.shape);announce()}send('journey','ready')}});
+if(G){G.music=music;G.spin=-.012*trip.dir}size();addEventListener('resize',size);if(!G){announce();send('journey','ready')}
+playing(D.playing);if(D.self)body.classList.add('alone');else wake();
+</script>

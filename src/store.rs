@@ -156,6 +156,10 @@ pub const PREFS: &[(&str, &str)] = &[
     ("x_focus_sites", "youtube.com instagram.com tiktok.com facebook.com x.com reddit.com twitch.tv netflix.com"),
     // New versions of extensions from the Chrome Web Store.
     ("ext_update", "1"),
+    // After so many minutes without you, while music plays, the journey begins by itself. 0: only when you start it.
+    ("journey", "0"), ("journey_was", ""),
+    // The best score in the game for when there is no internet.
+    ("best", "0"),
     // Offers a strong password when you make an account.
     ("strong", "1"),
     // Older history goes by itself after so many days. 0: never.

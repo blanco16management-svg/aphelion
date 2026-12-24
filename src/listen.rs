@@ -3,7 +3,7 @@
 use crate::app;
 use crate::beat::{Ear, Sound};
 use crate::plat::{self, View, later};
-use crate::win::{HOME, Win};
+use crate::win::{HOME, JOURNEY, Win};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Mutex;
@@ -70,7 +70,8 @@ fn on() -> bool { app::pref_on("home_beat") }
 fn seen(w: &Win) -> bool {
     #[cfg(feature = "drive")]
     if FAKE.load(Ordering::Relaxed) || std::env::var_os("APHELION_SEEN").is_some() { return true }
-    w.shell.seen()
+    // The journey has the whole screen, and on a Mac that is a window of its own.
+    w.shell.seen() || w.on_journey()
 }
 fn plays(private: bool) -> bool {
     #[cfg(feature = "drive")]
@@ -85,7 +86,7 @@ fn shows() -> (Vec<View>, Vec<Rc<Win>>) {
         if w.player.get() { wins.push(w.clone()) }
         if w.private { continue }
         let front = [Some(w.active.get()), w.split.get()];
-        homes.extend(w.tabs.borrow().iter().filter(|t| front.contains(&Some(t.id)) && *t.url.borrow() == HOME).filter_map(|t| t.view.borrow().clone()));
+        homes.extend(w.tabs.borrow().iter().filter(|t| front.contains(&Some(t.id)) && [HOME, JOURNEY].contains(&t.url.borrow().as_str())).filter_map(|t| t.view.borrow().clone()));
     }
     (homes, wins)
 }
@@ -155,12 +156,15 @@ pub fn fake(what: &str) {
     let Some(bpm) = what.split(' ').next().and_then(|b| b.parse::<f32>().ok()) else { return FAKE.store(false, Ordering::Relaxed) };
     let minor = [[57.0, 60.0, 64.0], [53.0, 57.0, 60.0], [50.0, 53.0, 57.0], [52.0, 56.0, 59.0]];
     let major = [[53.0, 57.0, 60.0], [58.0, 62.0, 65.0], [60.0, 64.0, 67.0], [53.0, 57.0, 60.0]];
-    let song = crate::beat::song(48000.0, 60.0, bpm, if what.contains("major") { &major } else { &minor }, !what.contains("calm"));
     FAKE.store(true, Ordering::Relaxed);
     NEW.store(true, Ordering::Relaxed);
+    let what = what.to_string();
+    // Composing takes a while, and nothing should stand still for it.
     std::thread::spawn(move || {
+        // "124 whole" is a song with parts and a melody.
+        let song = if what.contains("whole") { crate::beat::whole(48000.0, bpm, [8, 8, 16, 8, 12]) } else { crate::beat::song(48000.0, 60.0, bpm, if what.contains("major") { &major } else { &minor }, !what.contains("calm")) };
         let began = Instant::now();
-        for (i, part) in song.chunks(480).enumerate().cycle() {
+        for (i, part) in song.chunks(480).cycle().enumerate() {
             if SONG.load(Ordering::Relaxed) != me { return }
             push(48000.0, part.iter().copied());
             if let Some(d) = Duration::from_millis(10 * i as u64).checked_sub(began.elapsed()) { std::thread::sleep(d) }

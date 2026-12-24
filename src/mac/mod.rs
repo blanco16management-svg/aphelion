@@ -186,6 +186,23 @@ pub fn drop_secret(origin: &str, user: &str) { let _ = security_framework::passw
 pub fn can_unlock() -> bool { cfg!(feature = "drive") || unsafe { LAContext::new().canEvaluatePolicy_error(LAPolicy::DeviceOwnerAuthentication) }.is_ok() }
 pub const NO_VOICE: &str = "You can add one in System Settings, under Accessibility.";
 pub const NO_LOCK: &str = "This Mac account has no password, so nothing could unlock it again.";
+/// The window you see in front, while Aphelion is the app in use.
+pub fn front_win() -> Option<Rc<Win>> { app::windows().into_iter().find(|w| w.shell.window.isKeyWindow()) }
+/// The Mac shows its lock screen, or another account is in use.
+pub fn away() -> bool {
+    let Some(d) = objc2_core_graphics::CGSessionCopyCurrentDictionary() else { return true };
+    let d: &NSDictionary<NSString, objc2::runtime::AnyObject> = unsafe { &*(&*d as *const _ as *const _) };
+    d.objectForKey(ns_string!("CGSSessionScreenIsLocked")).and_then(|v| v.downcast_ref::<NSNumber>().map(|n| n.boolValue())).unwrap_or(false)
+}
+/// Keeps the screen on, for the journey.
+pub fn awake(on: bool) {
+    thread_local!(static HELD: RefCell<Option<Retained<ProtocolObject<dyn NSObjectProtocol>>>> = const { RefCell::new(None) });
+    let info = NSProcessInfo::processInfo();
+    HELD.with_borrow_mut(|h| if on != h.is_some() { match h.take() {
+        Some(a) => unsafe { info.endActivity(&a) },
+        None => *h = Some(info.beginActivityWithOptions_reason(NSActivityOptions::IdleDisplaySleepDisabled, ns_string!("Music journey"))),
+    } })
+}
 /// Seconds since anyone last touched the keyboard, mouse or trackpad.
 pub fn idle() -> f64 { objc2_core_graphics::CGEventSource::seconds_since_last_event_type(objc2_core_graphics::CGEventSourceStateID::CombinedSessionState, objc2_core_graphics::CGEventType(u32::MAX)) }
 /// The clipboard. Test builds have one of their own, so yours stays as it is.

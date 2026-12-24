@@ -29,7 +29,7 @@ When you search, your words go to the search engine you chose.
 | Icons and covers | The sites you visit or save as favorites | When they are shown |
 | The Tor network | Tor's own servers | When you choose Tor |
 | The addresses of sites | Quad9, Mullvad or Cloudflare | Only in profiles with encrypted lookups |
-| Does the internet work? | A page at Apple (captive.apple.com) on Mac or at Microsoft (www.msftconnecttest.com) on Windows, and an address at Cloudflare (1.1.1.1) | When a page doesn't load, but never through Tor or in profiles with encrypted lookups. They aren't told which site you wanted |
+| Does the internet work? | A page at Apple (captive.apple.com) on Mac or at Microsoft (www.msftconnecttest.com) on Windows, and an address at Cloudflare (1.1.1.1) | When a page doesn't load, and every second or two while the page "You're offline" is open, so the site you wanted can open by itself. Never through Tor or in profiles with encrypted lookups. They aren't told which site you wanted |
 | The speed test | Apple (mensura.cdn-apple.com) and Cloudflare (speed.cloudflare.com) | Only when you start it. It gets and sends test files, and never goes through Tor. The results are kept on your computer |
 | Optimize in the speed test | Quad9, Mullvad and Cloudflare | Only when you press it. It asks them for the addresses of a few well-known sites to see who is fastest. They aren't told which sites you visit |
 | Extensions you added | Google (clients2.google.com) | When you add one, and once a day for new versions. Google sees which ones you have. You can turn the daily check off |
@@ -56,7 +56,7 @@ A site can only use them if you allow it. Aphelion itself doesn't use them. On M
 
 ## Music on the home screen
 
-On Mac and Windows, the home screen and the player can move with the music in your tabs. To do that, Aphelion listens to the sound its own pages play, and only while you can see one of the two. It works out how loud it is, the beat, the tempo and the key. The sound itself is never saved or sent. It doesn't use the microphone and doesn't hear other apps.
+On Mac and Windows, the home screen, the player and the music journey can move with the music in your tabs. To do that, Aphelion listens to the sound its own pages play, and only while you can see one of the three. It works out how loud it is, the beat, the tempo, the key and the notes. The sound itself is never saved or sent. It doesn't use the microphone and doesn't hear other apps.
 
 - Mac: off until you turn it on. macOS then asks for permission.
 - Windows: on. You can turn it off in Settings, under Home screen.

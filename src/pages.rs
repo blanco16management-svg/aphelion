@@ -65,6 +65,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
             "logins": store.all_accounts().ok()?, "allowed": store.all_allowed().ok()?, "open": store.open_sites().ok()?, "menus": app::MENUS,
             "browsers": crate::store::others().iter().map(|o| json!([o.key, o.name])).collect::<Vec<_>>(), "version": VERSION, "home": HOMEPAGE, "mac": cfg!(target_os = "macos"), "locks": plat::can_unlock(), "vault": plat::VAULT, "update": crate::update::look(), "default": plat::is_default(), "show": plat::SHOW_FILE,
         })),
+        "journey" => ("Journey", include_str!("pages/journey.html"), json!({"playing": playing, "was": store.pref("journey_was"), "beat": store.pref("home_beat"), "self": app::windows().iter().any(|w| w.on_journey() && w.alone.get())})),
         "speed" => ("Speed test", include_str!("pages/speed.html"), json!({"now": crate::meter::look(), "tor": crate::profile::get(0).route == crate::profile::Route::Tor})),
         // It opens the logo itself.
         "welcome" => ("Welcome", include_str!("pages/welcome.html"), json!({ "first": !OPENED.swap(true, Ordering::Relaxed),
@@ -106,8 +107,14 @@ pub fn plain(url: &str) -> String {
 pub fn shut(url: &str, left: i64) -> String { said("Closed for now", url, &format!("Focus is on for {} more.", crate::kit::minutes(left)), "Try again", "btn", "") }
 /// `look`: Aphelion is finding out where the problem is, and says so here in a moment.
 pub fn error(url: &str, reason: &str, look: bool) -> String { said("Can’t open this page", url, reason, "Try again", "btn primary", if look { "<p id=aphelion-why role=status>Finding out where the problem is…</p>" } else { "" }) }
+/// There is no internet: the page says so, opens by itself once it is back, and has a game to pass the time. `name`: what Aphelion asks it for the best score by.
+pub fn offline(url: &str, why: &str, best: u32, name: &str) -> String { without_net(url, why, best, name, &hex(app::accent())) }
+fn without_net(url: &str, why: &str, best: u32, name: &str, accent: &str) -> String {
+    include_str!("pages/offline.html").replace("/*GALAXY*/", galaxy()).replace("/*DIAL*/", include_str!("pages/dial.js")).replace("%CSP%", CSP).replace("%FONT%", &own_font()).replace("%CSS%", CSS)
+        .replace("%ACCENT%", accent).replace("%BEST%", &best.to_string()).replace("%NAME%", name).replace("%WHY%", &esc(why)).replace("%HOST%", &esc(&crate::store::host_of(url))).replace("%URL%", &esc(url))
+}
+fn esc(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;") }
 fn said(title: &str, url: &str, reason: &str, act: &str, look: &str, more: &str) -> String {
-    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;");
     format!(include_str!("pages/error.html"), CSP = CSP, CSS = CSS, accent = hex(app::accent()), font = own_font(), host = esc(&crate::store::host_of(url)), reason = esc(reason), url = esc(url), title = title, act = act, look = look, more = more)
 }
 
@@ -194,6 +201,13 @@ pub fn icon_links(html: &str, base: &url::Url) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_offline_page_is_whole_and_safe() {
+        let p = super::without_net("https://a.com/?q=\"><script>x()</script>", "No <b>internet</b>.", 12, "abc", "#5e6ad2");
+        for left in ["%CSP%", "%FONT%", "%CSS%", "%ACCENT%", "%BEST%", "%NAME%", "%WHY%", "%HOST%", "%URL%", "/*GALAXY*/", "/*DIAL*/"] { assert!(!p.contains(left), "{left}") }
+        assert!(p.contains("let best=12") && p.contains("window['abc']") && p.contains("<b>a.com</b>") && p.contains("No &lt;b>internet"));
+        assert!(!p.contains("<script>x()") && !p.contains("\"><script>"));
+    }
     #[test]
     fn finds_the_sharpest_icon() {
         let u = url::Url::parse("https://a.com/").unwrap();

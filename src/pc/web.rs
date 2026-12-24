@@ -789,7 +789,7 @@ impl View {
         let why = match self.0.env.route { Route::Normal => None, Route::Lookups => known.map(|k| k.text()), Route::Tor => crate::tor::why().map(String::from) }.unwrap_or_else(|| why.into());
         // Going somewhere else cuts off the page before it. That isn't an error, and its message would land on the new page.
         let (id, to, v) = (unsafe { num::<u64>(|p| a.NavigationId(p)) }, to, self.clone());
-        later(0.12, move || if v.0.nav.get() == id && !v.0.closed.get() { v.failed(&to, &why, look); if look { crate::meter::explain(&v, lost) } });
+        later(0.12, move || if v.0.nav.get() == id && !v.0.closed.get() { if crate::meter::cut_off(&v, &to, v.0.private, v.0.env.route == Route::Normal) { return } v.failed(&to, &why, look); if look { crate::meter::explain(&v, &to, lost, v.0.private) } });
     }
     /// A site without a secure connection: opened after all in a normal window. A private one says so and leaves it to you.
     fn no_secure(&self, url: String) {
@@ -800,6 +800,8 @@ impl View {
         *self.0.warn.borrow_mut() = url.clone();
         self.load(&url);
     }
+    /// A page of Aphelion in the place of the one at this address, which couldn't be opened.
+    pub fn stand_in(&self, _url: &str, html: &str) { self.run(&format!("document.open();document.write({});document.close()", Value::from(html)), false) }
     fn failed(&self, url: &str, why: &str, look: bool) {
         self.run(&format!("document.open();document.write({});document.close()", Value::from(pages::error(url, why, look))), false);
     }

@@ -877,7 +877,7 @@ pub fn finder(p: &dyn Paint, count: Option<(usize, usize)>, over: At) -> Vec<Spo
     }).collect()
 }
 
-pub struct Song<'a> { pub title: &'a str, pub artist: &'a str, pub art: Option<&'a crate::plat::Icon>, pub playing: bool, pub muted: bool, pub next: bool, pub prev: bool, pub video: bool, pub bars: Option<[f32; 6]> }
+pub struct Song<'a> { pub title: &'a str, pub artist: &'a str, pub art: Option<&'a crate::plat::Icon>, pub playing: bool, pub muted: bool, pub next: bool, pub prev: bool, pub video: bool, pub journey: bool, pub bars: Option<[f32; 6]> }
 pub const PLAYER: (f64, f64) = (328.0, 138.0);
 /// Six bars that stand as high as the music is loud, from the lowest sounds to the highest.
 fn wave(p: &dyn Paint, at: R, bars: &[f32; 6]) {
@@ -907,7 +907,7 @@ pub fn player(p: &dyn Paint, s: &Song, over: At) -> Vec<Spot> {
     p.fill(main, 21.0, white(0.08 * glow(over, &main)));
     p.sign(if s.playing { "pause" } else { "play" }, main, 24.0, INK);
     hits.push((main, 0, "toggle"));
-    for (live, show, name, sign, x) in [(s.prev, true, "prev", "previous", w / 2.0 - 71.0), (s.next, true, "next", "next", w / 2.0 + 35.0), (true, true, "mute", if s.muted { "mute" } else { "sound" }, w - 43.0), (true, s.video, "pop", "pop", 7.0)] {
+    for (live, show, name, sign, x) in [(s.prev, true, "prev", "previous", w / 2.0 - 71.0), (s.next, true, "next", "next", w / 2.0 + 35.0), (true, true, "mute", if s.muted { "mute" } else { "sound" }, w - 43.0), (true, s.journey, "journey", "journey", 7.0), (true, s.video, "pop", "pop", 45.0)] {
         if !show { continue }
         let at = r(x, y + 3.0, 36.0, 36.0);
         let k = if live { glow(over, &at) } else { 0.0 };

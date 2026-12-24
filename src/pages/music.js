@@ -1,13 +1,16 @@
 // Moves with the music. Aphelion listens to its own pages, works out what they sound like, and tells it here thirty times a
 // second: beat([level, six bars from low to high, hits, how hard, beats a minute, seconds to the next beat, how sure, key, minor,
-// how clear, louder or softer than the rest of the song]). In between, this keeps time by itself.
-const music=(()=>{let at=0,hits=-1,phase=0,period=.5,sure=0,aim=[0,0,0,0,0,0],loud=0,key=0,minor=0,clear=0,part=0,last=0,hue=null;
-const m={on:false,level:0,bars:[0,0,0,0,0,0],low:0,mid:0,high:0,pulse:0,lift:0,bpm:0,count:0,waves:[],radius:new Float32Array(4),force:new Float32Array(4),tint:[1,1,1],color:null,
+// how clear, louder or softer than the rest of the song, the melody, how clear it is, parts of the song, how the last one began, notes,
+// and the last eight notes with how strong each was]). In between, this keeps time by itself. music.note and music.turn are told of every
+// note and every new part as it begins.
+const music=(()=>{let at=0,hits=-1,phase=0,period=.5,sure=0,aim=[0,0,0,0,0,0],loud=0,key=0,minor=0,clear=0,part=0,last=0,hue=null,struck=0,parts=0;
+const m={on:false,level:0,bars:[0,0,0,0,0,0],low:0,mid:0,high:0,pulse:0,lift:0,bpm:0,count:0,waves:[],voice:60,sings:0,note:null,turn:null,radius:new Float32Array(4),force:new Float32Array(4),tint:[1,1,1],color:null,
 beat(p){const now=performance.now(),first=now-at>600;at=now;loud=p[0];aim=p.slice(1,7);m.bpm=p[9];sure=p[11];key=p[12];minor=p[13];clear=p[14];part=p[15];
 if(p[9]>0){period=60/p[9];let off=1-p[10]/period-phase;off-=Math.round(off);phase+=first||Math.abs(off)>.25?off:off*.16}
-if(hits>=0&&p[7]!==hits&&!first){m.pulse=Math.max(m.pulse,p[8]*.8);if(!steady())send_(p[8])}hits=p[7]},
+if(hits>=0&&p[7]!==hits&&!first){m.pulse=Math.max(m.pulse,p[8]*.8);if(!steady())send_(p[8])}hits=p[7];
+m.voice=p[16];m.sings=p[17];if(!first){for(let i=Math.min(8,p[20]-struck)-1;i>=0;i--)m.note?.(p[21+i*2],p[22+i*2]);if(p[18]!==parts)m.turn?.(p[19])}struck=p[20];parts=p[18]},
 // One picture further. Everything that jumps in the music arrives quickly here and leaves slowly.
-step(t){const dt=Math.min(.1,(t-last)/1000||.016);last=t;const live=performance.now()-at<450;if(!live){loud=0;aim=[0,0,0,0,0,0];part=0;clear=0}
+step(t){const dt=Math.min(.1,(t-last)/1000||.016);last=t;const live=performance.now()-at<450;if(!live){loud=0;aim=[0,0,0,0,0,0];part=0;clear=0;m.sings=0}
 const ease=(a,b,up,down)=>a+(b-a)*(1-Math.exp(-dt*(b>a?up:down)));m.level=ease(m.level,loud,14,3);for(let i=0;i<6;i++)m.bars[i]=ease(m.bars[i],aim[i],34,11);
 const b=m.bars;m.low=ease(m.low,b[0]*.65+b[1]*.35,26,7);m.mid=ease(m.mid,(b[2]+b[3])/2,16,5);m.high=ease(m.high,b[4]*.4+b[5]*.6,30,8);m.lift=ease(m.lift,part,.8,.8);m.pulse*=Math.exp(-dt*5.5);
 if(live&&steady()){phase+=dt/period;if(phase>=1){phase-=Math.floor(phase);m.count++;const s=(.42+.58*m.low)*Math.min(1,.4+sure)*Math.min(1,m.level*1.6)*(m.count%4?.86:1.15);m.pulse=Math.max(m.pulse,s);send_(s)}}

@@ -16,6 +16,7 @@ use std::rc::{Rc, Weak};
 pub const HOME: &str = "aphelion://newtab";
 /// The introduction. Alone in a window, it has the whole window to itself.
 pub const WELCOME: &str = "aphelion://welcome";
+pub const JOURNEY: &str = "aphelion://journey";
 
 #[derive(Clone, Default, serde::Deserialize)]
 #[serde(default)]
@@ -26,6 +27,11 @@ pub struct Media {
     pub art: String,
     pub next: bool,
     pub prev: bool,
+    /// How far it is and how long it lasts, in seconds, and when the page said so. 0 long: it doesn't end, or nobody knows.
+    pub at: f64,
+    pub long: f64,
+    #[serde(skip)]
+    pub when: Option<std::time::Instant>,
 }
 
 pub struct Tab {
@@ -105,7 +111,7 @@ impl Tab {
 
 const TYPE: &str = "Search or type a site";
 /// Aphelion's own pages that a private window doesn't have.
-const PAGES: [&str; 6] = ["downloads", "history", "bookmarks", "settings", "speed", "new"];
+const PAGES: [&str; 7] = ["downloads", "history", "bookmarks", "settings", "speed", "new", "journey"];
 const FIND_TAB: &str = "Search tabs";
 /// How it is going with Tor, in words. `on`: also when all is well.
 fn tor_says(on: bool) -> Option<&'static str> {
@@ -191,6 +197,11 @@ pub struct Win {
     asks: RefCell<Vec<Ask>>,
     /// The little player is open.
     pub player: Cell<bool>,
+    /// The tab you were on before the journey, and whether the journey made this window fill the screen.
+    pub before: Cell<u32>,
+    pub filled: Cell<bool>,
+    /// The journey began by itself.
+    pub alone: Cell<bool>,
     /// What the music sounds like at this moment, while the player is open.
     pub sound: Cell<Option<crate::beat::Sound>>,
     /// The downloads panel is open. `peek`: it opened by itself and goes away by itself.
@@ -232,7 +243,7 @@ impl Win {
         Rc::new_cyclic(|me| Win {
             me: me.clone(), shell, private, tor: Cell::new(false), tabs: RefCell::default(), active: Cell::new(0), split: Cell::new(None), right: Cell::new(false), ratio: Cell::new(0.5),
             sorted: Cell::new(0), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
-            asks: RefCell::default(), player: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), open: RefCell::default(), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
+            asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), open: RefCell::default(), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
         })
     }
     fn rc(&self) -> Rc<Win> { self.me.upgrade().expect("window alive") }
@@ -315,6 +326,8 @@ impl Win {
         let at = tab.url.borrow().clone();
         let v = self.shell.view_for(&at, self.tor.get(), &profile::get(tab.profile.get()));
         *tab.view.borrow_mut() = Some(v.clone());
+        #[cfg(target_os = "macos")]
+        v.behind(&at);
         if tab.muted.get() { v.set_muted(true) }
         if tab.web() {
             tab.bare.set(true);
@@ -371,6 +384,8 @@ impl Win {
         if id != self.active.get() { self.show_site(false); self.show_kit(false) }
         crate::plat::later(0.2, crate::listen::look);
         if let Some(old) = self.current() {
+            // Whoever goes to another tab has left the journey.
+            if old.id != id && *old.url.borrow() == JOURNEY { let (me, gone) = (self.me.clone(), old.id); crate::plat::later(0.0, move || if let Some(w) = me.upgrade() { w.close_tab(gone) }) }
             old.used.set(now());
             // The video you were watching comes along, and goes back when you do.
             if app::pref_on("pop") && old.id != id && self.split.get().is_none() {
@@ -403,6 +418,7 @@ impl Win {
         self.remember(vec![tab.clone()], false);
         let was_split = self.split.get();
         if was_split == Some(id) { self.split.set(None) }
+        if *tab.url.borrow() == JOURNEY { crate::plat::awake(false); self.fill_screen(false) }
         self.detach(&tab);
         self.tabs.borrow_mut().retain(|t| t.id != id);
         let gone: Vec<Ask> = { let mut a = self.asks.borrow_mut(); let (g, k) = a.drain(..).partition(|x| x.tab == Some(id)); *a = k; g };
@@ -1339,7 +1355,7 @@ impl Win {
                 let m = t.media.borrow().clone().unwrap_or_default();
                 let art = t.art.borrow().as_ref().and_then(|a| plat::Icon::new(&a.1));
                 let (title, artist) = (if m.title.is_empty() { t.name() } else { m.title }, if m.artist.is_empty() { t.host() } else { m.artist });
-                ui::player(p, &ui::Song { title: &title, artist: &artist, art: art.as_ref(), playing: t.loud(), muted: t.muted.get(), next: m.next, prev: m.prev, video: t.video.get(), bars: self.sound.get().map(|s| s.bars) }, over)
+                ui::player(p, &ui::Song { title: &title, artist: &artist, art: art.as_ref(), playing: t.loud(), muted: t.muted.get(), next: m.next, prev: m.prev, video: t.video.get(), journey: !self.private, bars: self.sound.get().map(|s| s.bars) }, over)
             }).unwrap_or_default(),
             Float::Site => self.about(|s| ui::site(p, s, app::accent(), over)).unwrap_or_default(),
             Float::Vpn => {
@@ -1384,6 +1400,7 @@ impl Win {
             (Float::Find, Some((_, _, what))) => match what { "back" => self.find(true), "next" => self.find(false), _ => { self.find_bar(false); self.end_typing() } },
             (Float::Shelf, Some((_, i, what))) => app::shelf_press(&self.rc(), i, what),
             (Float::Player, Some((_, _, "pop"))) => if let Some((w, t)) = app::now_playing(self.private) { w.pop_video(t.id) },
+            (Float::Player, Some((_, _, "journey"))) => self.journey(false),
             (Float::Player, Some((_, _, n))) => app::media(self.private, n),
             (Float::Site, Some((_, _, what))) => match what {
                 "all" => { self.whole.set(!self.whole.get()); self.down.set(0.0); self.show(Float::Site) }
@@ -1980,6 +1997,7 @@ impl Win {
         let Some(t) = self.tab_of(v) else { return };
         let mut new: Option<Media> = serde_json::from_str(x).ok();
         if let Some(m) = &mut new {
+            m.when = Some(std::time::Instant::now());
             for s in [&mut m.title, &mut m.artist] { *s = s.chars().take(140).collect() }
             if m.playing && !t.media.borrow().as_ref().is_some_and(|o| o.playing) { t.heard.set(app::tick()) }
             let same = t.art.borrow().as_ref().is_some_and(|a| a.0 == m.art);
@@ -2005,10 +2023,42 @@ impl Win {
                 if app::now_playing(w.private).is_none() { w.show_player(false) } else { w.show(Float::Player) }
             }
             let js = format!("playing({})", app::playing_json(w.private));
-            let homes: Vec<View> = w.tabs.borrow().iter().filter(|t| *t.url.borrow() == HOME).filter_map(|t| t.view.borrow().clone()).collect();
+            let homes: Vec<View> = w.tabs.borrow().iter().filter(|t| [HOME, JOURNEY].contains(&t.url.borrow().as_str())).filter_map(|t| t.view.borrow().clone()).collect();
             for v in homes { v.run(&js, false) }
         }
         crate::listen::look();
+    }
+    /// The journey through the song that plays, over the whole screen. `alone`: it begins by itself, and ends when you touch anything.
+    pub fn journey(&self, alone: bool) {
+        if self.private || self.locked.get() || app::now_playing(false).is_none() { return }
+        self.close_panels(None);
+        self.show_player(false);
+        let old = self.tabs.borrow().iter().find(|t| *t.url.borrow() == JOURNEY).map(|t| t.id);
+        if let Some(id) = old { return self.select(id) }
+        self.alone.set(alone);
+        self.before.set(self.active.get());
+        self.new_tab(JOURNEY, true);
+    }
+    pub fn on_journey(&self) -> bool { self.current().is_some_and(|t| *t.url.borrow() == JOURNEY) }
+    /// Back to where you were.
+    pub fn end_journey(&self) {
+        let Some(id) = self.tabs.borrow().iter().find(|t| *t.url.borrow() == JOURNEY).map(|t| t.id) else { return };
+        if self.active.get() == id && self.tab(self.before.get()).is_some() { self.select(self.before.get()) }
+        self.close_tab(id);
+    }
+    /// The journey's page fills the screen. On a Mac the page does so itself, the way a video does.
+    pub fn fill_screen(&self, on: bool) {
+        // A test stays in its own window, unless it is about this.
+        #[cfg(feature = "drive")]
+        if on && std::env::var_os("APHELION_FILL").is_none() { return }
+        // Behind the lock screen nothing can fill it.
+        if on && plat::away() && !(cfg!(feature = "drive") && std::env::var("APHELION_FILL").is_ok_and(|v| v == "locked")) { return }
+        #[cfg(windows)]
+        if on != self.filled.get() && (!on || !self.shell.is_full()) { self.filled.set(on); self.shell.fullscreen(on) }
+        #[cfg(target_os = "macos")]
+        if on && !self.filled.get() && self.on_journey() { if let Some(v) = self.web() { v.fill() } }
+        #[cfg(target_os = "macos")]
+        self.filled.set(on);
     }
     pub fn show_player(&self, on: bool) {
         if self.player.replace(on) == on { return }

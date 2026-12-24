@@ -29,7 +29,7 @@ dialog{margin:auto;width:min(380px,92vw);padding:24px;border:0;border-radius:10p
 <form id=f role=search><input id=q autocomplete=off spellcheck=false autocapitalize=off></form>
 <div id=favs></div>
 <div id=now hidden><div id=art></div><div id=say role=button tabindex=0><b></b><span></span></div>
-<canvas id=wave width=30 height=26 aria-hidden=true></canvas><button data-m=prev aria-label="Previous">{{icon:previous 20}}</button><button data-m=toggle aria-label="Play or pause">{{icon:play 22}}{{icon:pause 22}}</button><button data-m=next aria-label="Next">{{icon:next 20}}</button><button data-m=mute aria-label="Mute">{{icon:sound 20}}{{icon:mute 20}}</button><button id=move type=button hidden>Move with the music</button></div>
+<canvas id=wave width=30 height=26 aria-hidden=true></canvas><button data-m=prev aria-label="Previous">{{icon:previous 20}}</button><button data-m=toggle aria-label="Play or pause">{{icon:play 22}}{{icon:pause 22}}</button><button data-m=next aria-label="Next">{{icon:next 20}}</button><button data-m=mute aria-label="Mute">{{icon:sound 20}}{{icon:mute 20}}</button><button id=fly type=button aria-label="Music journey" title="Music journey">{{icon:journey 20}}</button><button id=move type=button hidden>Move with the music</button></div>
 </div>
 <div id=count class=corner></div>
 <button id=gear class=corner aria-label="Home screen settings">{{icon:sliders 20}}</button>
@@ -115,7 +115,7 @@ const hark=()=>{if(!ear)ear=requestAnimationFrame(follow)};document.addEventList
 let deaf_=false;window.deaf=()=>{deaf_=true;const b=$('move');b.textContent='Aphelion can’t hear the music. Check System Settings';b.hidden=false};
 $('move').onclick=()=>{if(deaf_)return send('hearing','');P.beat='1';$('move').hidden=true;send('set',JSON.stringify(['home_beat','1']))};
 function playing(p){now=p;if((p?.art||'')!==art0){art0=p?.art||'';music.cover(art0,hark)}$('move').hidden=!(p&&p.playing&&(P.beat===''||deaf_&&P.beat==='1')&&!still());$('wave').hidden=!p||still();hark();energy=p&&p.playing&&!p.muted?1:0;const N=$('now');N.hidden=!p||!P.music;if(p){N.querySelector('b').textContent=p.title;N.querySelector('span').textContent=p.artist;const A=$('art');A.style.backgroundImage=p.art?`url("${p.art}")`:'';A.innerHTML=p.art?'':'{{icon:note 22}}';swap('toggle',p.playing);swap('mute',p.muted);N.querySelector('[data-m=next]').hidden=!p.next;N.querySelector('[data-m=prev]').hidden=!p.prev}const was=lift;fit();if(was!==lift&&ready){size();ink()}if(G)place(true);wake()}
-for(const b of document.querySelectorAll('[data-m]'))b.onclick=()=>send('media',b.dataset.m);$('say').onclick=()=>send('media','show');$('say').onkeydown=e=>{if(e.key=='Enter')send('media','show')};
+for(const b of document.querySelectorAll('[data-m]'))b.onclick=()=>send('media',b.dataset.m);$('fly').onclick=()=>send('journey','open');$('say').onclick=()=>send('media','show');$('say').onkeydown=e=>{if(e.key=='Enter')send('media','show')};
 // ── choosing a scene, right here ──
 let stop=null,bye=0;const sheet=$('sheet'),isOpen=()=>!sheet.hidden&&!sheet.classList.contains('bye');
 function choose(on){clearTimeout(bye);if(!on){stop?.();stop=null;sheet.classList.add('bye');bye=setTimeout(()=>{sheet.hidden=true},130);return}

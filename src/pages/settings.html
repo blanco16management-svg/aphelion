@@ -111,6 +111,7 @@ const S=[
  ...others.length?[part('Import','',...others)]:[]]],
 ['home','Home screen','{{icon:home 16}}','',[
  part('Background','You can turn the galaxy with the mouse.',scenes,sw('home_motion','Animate the background','Turn this off to save battery.'),sw('home_beat','Move with the music','The background follows the beat, tempo and key. Aphelion only listens to its own tabs while you see it, and saves nothing.'+(D.mac?' macOS asks for permission the first time.':''))),
+ part('Music journey','A flight through a galaxy that follows the song, over the whole screen. It is different every time. Open it from the music player.',pick('journey','Start by itself','When music plays and you don’t use the computer. Any key or a move of the mouse ends it.',[['0','Never'],['2','After 2 minutes'],['5','After 5 minutes'],['10','After 10 minutes'],['20','After 20 minutes']])),
  part('Show on the home screen','',pick('clock','Clock','',[['24','24-hour (19:30)'],['12','12-hour (7:30)']]),sw('home_favs','Favorites','Drag them on the home screen to change the order.'),sw('home_music','Music player'),sw('home_count','Number of blocked trackers'))]],
 ['look','Appearance','{{icon:look 16}}','',[
  part('Color','',row('Accent color','Used for switches and selected items.',colors),sw('tint','Tint the top bar','The bar takes a little color from the page you are on.'))]],

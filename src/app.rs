@@ -4,7 +4,7 @@ use crate::plat::{self, View};
 use crate::profile::{self, Profile, Route};
 use crate::store::{Store, data_dir, now};
 use crate::ui::{self, Hit, State};
-use crate::win::{HOME, Shut, Tab, WELCOME, Win};
+use crate::win::{HOME, JOURNEY, Shut, Tab, WELCOME, Win};
 use crate::{block, ext, kit, pages, vault};
 use serde_json::{Value, json};
 use std::cell::{Cell, OnceCell, RefCell};
@@ -100,6 +100,7 @@ pub fn started() {
     minute();
     kit::wait();
     watch_idle();
+    watch_music();
 }
 /// Nobody has used Aphelion on this computer before. True once.
 fn new_here() -> bool {
@@ -121,6 +122,18 @@ fn minute() {
         let m = if m > 0 && plat::cramped() { m.min(2) } else { m };
         if m > 0 { for w in windows() { w.sleep_old(m) } }
         minute();
+    });
+}
+
+/// Music plays and nobody has touched the computer for a while: the journey begins, if you chose that. Not over a video you are watching.
+fn watch_music() {
+    plat::later(10.0, || {
+        watch_music();
+        let m: f64 = pref("journey").parse().unwrap_or(0.0);
+        if m <= 0.0 || plat::idle() < m * 60.0 || plat::away() { return }
+        let (Some(w), Some((_, t))) = (plat::front_win(), now_playing(false)) else { return };
+        let watching = w.current().is_some_and(|c| c.id == t.id && c.video.get());
+        if !w.private && !w.locked.get() && !w.on_journey() && !watching && !w.shell.bare() && t.loud() && !t.muted.get() { w.journey(true) }
     });
 }
 
@@ -223,7 +236,7 @@ pub fn save_soon() {
 pub fn save() {
     with(|a| {
         let wins: Vec<Value> = a.wins.borrow().iter().filter(|w| !w.private).map(|w| {
-            let tabs: Vec<Value> = w.tabs.borrow().iter().map(|t| json!({"u": *t.url.borrow(), "t": *t.title.borrow(), "g": *t.group.borrow(), "f": *t.fixed.borrow(), "p": t.pinned.get(), "o": t.profile.get()})).collect();
+            let tabs: Vec<Value> = w.tabs.borrow().iter().filter(|t| *t.url.borrow() != JOURNEY).map(|t| json!({"u": *t.url.borrow(), "t": *t.title.borrow(), "g": *t.group.borrow(), "f": *t.fixed.borrow(), "p": t.pinned.get(), "o": t.profile.get()})).collect();
             json!({"tabs": tabs, "at": w.tabs.borrow().iter().position(|t| t.id == w.active.get())})
         }).collect();
         // Closing the last window keeps its tabs for next time.
@@ -358,7 +371,7 @@ pub fn playing_json(private: bool) -> Value {
     let Some((_, t)) = now_playing(private) else { return Value::Null };
     let m = t.media.borrow().clone().unwrap_or_default();
     let art = t.art.borrow().as_ref().map(|a| pages::data_url(&a.1));
-    json!({"title": if m.title.is_empty() { t.name() } else { m.title }, "artist": if m.artist.is_empty() { t.host() } else { m.artist }, "art": art, "playing": t.loud(), "muted": t.muted.get(), "next": m.next, "prev": m.prev})
+    json!({"title": if m.title.is_empty() { t.name() } else { m.title }, "artist": if m.artist.is_empty() { t.host() } else { m.artist }, "art": art, "playing": t.loud(), "muted": t.muted.get(), "next": m.next, "prev": m.prev, "long": m.long, "at": m.at + if m.playing { m.when.map_or(0.0, |w| w.elapsed().as_secs_f64()) } else { 0.0 }})
 }
 pub fn media(private: bool, what: &str) {
     let Some((w, t)) = now_playing(private) else { return };
@@ -611,6 +624,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
             st(&|s| drop(s.set("favs", v)));
             favorite_icons(w, view);
         },
+        "journey" => match v { "open" => w.journey(false), "ready" => w.fill_screen(true), "leave" => { let w = w.clone(); plat::later(0.0, move || w.end_journey()) } "awake" | "rest" => plat::awake(v == "awake"), _ => {} },
         "hearing" => { plat::hear::allow(); crate::listen::again() }
         "faviconless" => favorite_icons(w, view),
         "forget" => { st(&|s| drop(s.forget(v))); with(|a| { let mut l = a.shut.borrow_mut(); l.iter_mut().for_each(|s| s.tabs.retain(|t| t.url != v)); l.retain(|s| !s.tabs.is_empty()) }) }
