@@ -180,7 +180,7 @@ const S=[
 ['about','About','{{icon:info 16}}','Version '+D.version+(D.mac?' for Mac':' for Windows'),[
  part('Updates','',say,...D.update.is==='store'?[]:[sw('update','Update automatically','Checks GitHub once a day and installs new versions when you restart.')],row('What’s new','What the last large update brought.',btn('Show',()=>send('open','new')))),
  part('Introduction','',row('Show the introduction again','The steps from the first time you opened Aphelion.',btn('Show',()=>send('open','welcome')))),
- part('Open source','',row('Source code','Aphelion is free and open source (GPL-3.0).',link('GitHub',D.home)),row('Block lists','From EasyList and uBlock Origin.',link('EasyList','https://easylist.to')),row('Tor','Private windows can use the Tor network, through Arti.',link('Tor Project','https://www.torproject.org')))]]
+ part('Open source','',row('Source code','Aphelion is free and open source (GPL-3.0).',link('GitHub',D.home)),row('Block lists','From EasyList and uBlock Origin.',link('EasyList','https://easylist.to')),row('Tor','Private windows can use the Tor network, through Arti.',link('Tor Project','https://www.torproject.org')),row('Weather','Data from MET Norway, under CC BY 4.0.',link('MET Norway','https://www.met.no/en')),row('Cities','From GeoNames, under CC BY 4.0.',link('GeoNames','https://www.geonames.org')))]]
 ];
 const HEADS={general:'Aphelion',privacy:'Your data',keys:'More'};
 const nav=document.querySelector('nav');

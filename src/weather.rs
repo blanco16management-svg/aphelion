@@ -8,7 +8,7 @@ use std::cell::Cell;
 /// How long a forecast is good for, and how old the last one may be before nothing is better than it.
 const FRESH: i64 = 40 * 60;
 const STALE: i64 = 8 * 3600;
-/// Every city with more than 15,000 people, the largest first: name, other names, country, where, and its time zone.
+/// Every city with more than 15,000 people, the largest first. From GeoNames (CC BY 4.0), made with `server/places.py`.
 const PLACES: &str = include_str!("places.txt");
 
 /// Where it is, to about a kilometer. More isn't asked for, and isn't told.
@@ -60,20 +60,23 @@ fn plain(s: &str) -> String {
         '-' | '\u{2019}' | '\'' | '.' => ' ', '\u{300}'..='\u{36f}' => return None, c => c,
     })).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
 }
-/// The largest cities that begin with these letters, then those with a word that does.
+/// The largest cities that begin with these letters, then those that do so in another language, then those with a word that does.
 pub fn cities(q: &str) -> Vec<Value> {
     // "Paris, France" is Paris.
     let q = plain(&q.split(',').next().unwrap_or("").chars().take(60).collect::<String>());
     if q.is_empty() { return vec![] }
-    let (mut first, mut then) = (vec![], vec![]);
+    let (mut first, mut second, mut then) = (vec![], vec![], vec![]);
+    let word = format!(" {q}");
     for l in PLACES.lines() {
         let mut p = l.split('|');
         let (Some(name), Some(also), Some(land), Some(lat), Some(lon), Some(tz)) = (p.next(), p.next(), p.next(), p.next(), p.next(), p.next()) else { continue };
-        let names = || std::iter::once(name).chain(also.split(',')).filter(|n| !n.is_empty()).map(plain);
-        let to = if names().any(|n| n.starts_with(&q)) { &mut first } else if names().any(|n| n.contains(&format!(" {q}"))) { &mut then } else { continue };
+        // The other names are written the way you type them already.
+        let own = plain(name);
+        let to = if own.starts_with(&q) { &mut first } else if also.split(',').any(|n| n.starts_with(&q)) { &mut second } else if own.contains(&word) || also.contains(&word) { &mut then } else { continue };
         to.push(json!({"name": name, "land": land, "lat": lat.parse::<f64>().unwrap_or(0.0), "lon": lon.parse::<f64>().unwrap_or(0.0), "tz": tz}));
         if first.len() == 6 { break }
     }
+    first.extend(second);
     first.extend(then);
     first.truncate(6);
     first
@@ -86,10 +89,11 @@ mod tests {
     fn a_city_is_found_the_way_you_type_it() {
         let first = |q: &str| cities(q).first().map(|c| c["name"].as_str().unwrap().to_string());
         assert_eq!(first("stockh").as_deref(), Some("Stockholm"));
-        assert_eq!(first("goteborg").as_deref(), Some("Göteborg"));
-        assert_eq!(first("Gothenburg").as_deref(), Some("Göteborg"));
+        for q in ["goteborg", "Göteborg", "Gothenburg"] { assert_eq!(first(q).as_deref(), Some("Gothenburg"), "{q}") }
+        for (q, n) in [("münchen", "Munich"), ("koeln", "Köln"), ("cologne", "Köln"), ("københavn", "Copenhagen"), ("lon", "London"), ("malmo", "Malmö"), ("são p", "São Paulo"), ("łódź", "Łódź"), ("st. louis", "St. Louis")] { assert_eq!(first(q).as_deref(), Some(n), "{q}") }
         assert_eq!(first("Paris, France").as_deref(), Some("Paris"));
-        assert_eq!(first("york").as_deref(), Some("New York"));
+        assert_eq!(first("new york").as_deref(), Some("New York City"));
+        assert_eq!(first("NYC").as_deref(), Some("New York City"));
         assert_eq!(first("  "), None);
         assert!(cities("a").len() <= 6);
         assert!(PLACES.lines().all(|l| l.split('|').count() == 6), "every line has its six parts");

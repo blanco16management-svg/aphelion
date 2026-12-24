@@ -2,12 +2,48 @@
 
 This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: December 24, 2026.
 
-**Nothing is collected.** Aphelion has no account, no server and no statistics. The people who make it receive nothing about you or what you do.
+**What you do in Aphelion is not collected.** You need no account, and there are no statistics. Aphelion for Mac and Windows has a small server for two things you can choose to use: a username, and the weather. If you use neither, it hears nothing from you. This page says exactly what it keeps.
+
+## Usernames and invites, on Mac and Windows
+
+You can make a username in the setup or in Settings. You never have to. It takes no email, no password and no real name.
+
+If you make one, the server keeps this:
+
+| What | Why |
+| --- | --- |
+| Your username | So that nobody else can have it |
+| Your member number | It is shown with your name |
+| How many friends you invited | It unlocks short names. The server doesn't keep who they are, or who invited you |
+| The month you joined | It is shown on your page |
+| A hash of your recovery code, and a hash of a secret key for each computer you use the name on, with the time it was added | To know that the name is yours. The code and the keys themselves can't be read from it |
+| A hash made from your computer's own number | So that one computer counts as one invited friend. It is kept apart from your name, and doesn't say whose it is |
+
+**Anyone can see** your username, your member number, how many friends you invited and the month you joined, at aphelionbrowser.com/ followed by your name. The page asks search engines not to list it.
+
+The key and the recovery code are kept in the Mac keychain or in Windows Credential Manager.
+
+Aphelion contacts the server when you make, change or look up a username, when you open its page in Settings, and at most once a day from the home screen to see how many friends have come. That happens only if you have a username.
+
+When you delete your username in Settings, your name, number, invites and keys are erased from the server at once. The hash from your computer's number stays, because it isn't tied to your name, and without it one computer could count again and again.
+
+The server runs at Cloudflare. It sees your IP address when Aphelion contacts it, uses it for a minute to stop floods of requests, and doesn't keep it. If the Everyday profile uses Tor, the server sees Tor instead.
+
+## Weather, on Mac and Windows
+
+The weather is off until you turn it on. You type your city, and Aphelion finds it in a list on your computer. It never asks where you are.
+
+Aphelion then asks its server for the forecast at that place, to within about a kilometer, when the home screen or a widget shows it. The server gets the forecast from the Norwegian weather service (MET Norway), which sees the place but not who asks. The server keeps the forecast for up to two hours, and not who wanted it.
+
+## Widgets on the Mac desktop
+
+They show the city, the forecast and the countdowns you chose in Aphelion. Aphelion leaves those in a folder on your Mac that only it and its widgets use. The weather widget asks Aphelion's server for the forecast itself, but not when the Everyday profile uses Tor or encrypted lookups. Then it shows the last one Aphelion got.
 
 ## What stays on your device
 
 - History, tabs, bookmarks or favorites, downloads and settings are kept on your device. If you back it up, the backup may include them.
 - On Mac, saved logins go in the keychain. On Windows, they go in Credential Manager, and stay there if you remove Aphelion. Delete them in Settings first if you don't want that. On iPhone, Aphelion doesn't save passwords.
+- If you choose your own background picture or a countdown for the home screen, they are kept on your computer too.
 - Private windows and private tabs don't save history or logins. Everything is deleted when you close them. Files you download stay.
 - On Mac and Windows, Aphelion can delete old history by itself, after a day, a week or a month. That is off until you choose it in Settings.
 - In Settings you can delete your history and what sites have saved. On Mac and Windows, the shield can also delete what one site has saved.
@@ -36,9 +72,10 @@ On the pages where you sign in to Google, Microsoft or Apple, Aphelion for Mac a
 | Does the internet work? | A page at Apple (captive.apple.com) on Mac or at Microsoft (www.msftconnecttest.com) on Windows, and an address at Cloudflare (1.1.1.1) | When a page doesn't load, and every second or two while the page "You're offline" is open, so the site you wanted can open by itself. Never through Tor or in profiles with encrypted lookups. They aren't told which site you wanted |
 | The speed test | Apple (mensura.cdn-apple.com) and Cloudflare (speed.cloudflare.com) | Only when you start it. It gets and sends test files, and never goes through Tor. The results are kept on your computer |
 | Optimize in the speed test | Quad9, Mullvad and Cloudflare | Only when you press it. It asks them for the addresses of a few well-known sites to see who is fastest. They aren't told which sites you visit |
+| Usernames and weather | Aphelion's own server (api.aphelionbrowser.com) | Only if you use them, as it says above |
 | Extensions you added | Google (clients2.google.com) | When you add one, and once a day for new versions. Google sees which ones you have. You can turn the daily check off |
 
-They see your IP address, like any site does. Aphelion doesn't tell them who you are.
+They see your IP address, like any site does. Except for your username on Aphelion's own server, Aphelion doesn't tell them who you are.
 
 ## Extensions
 
@@ -46,7 +83,7 @@ The extensions that come with Aphelion on Mac and Windows work on your computer 
 
 You can also add extensions from the Chrome Web Store. Others make those, and Aphelion can't promise what they do with what they see. Before one is added, you see what it may do. In private windows they are off until you allow them, and they stay out of pages that go through Tor.
 
-## AI agents on Windows
+## AI agents on Mac and Windows
 
 If you connect an AI agent to Aphelion, it can search the web and read public pages. Nothing happens until you connect one yourself.
 
