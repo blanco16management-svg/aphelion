@@ -56,6 +56,8 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
             "blocked": store.blocked(today()), "engine": store.pref("engine"), "playing": playing, "first": !OPENED.swap(true, Ordering::Relaxed),
             "prefs": {"scene": store.pref("scene"), "h24": store.pref("clock") != "12", "motion": store.on("home_motion"), "beat": store.pref("home_beat"), "count": store.on("home_count"), "music": store.on("home_music"), "favs": store.on("home_favs")},
         })),
+        // The window tells it about its own tabs.
+        "groups" => ("Groups", include_str!("pages/groups.html"), json!({})),
         // Private windows see none of what normal ones keep.
         _ if private => return None,
         "history" => ("History", include_str!("pages/list.html"), rows("history", store.history("", 1500).ok()?)),

@@ -16,6 +16,8 @@ pub struct Page {
     pub was: Option<String>,
     /// You put it there yourself, so there it stays.
     pub fixed: Option<String>,
+    /// It was open already when you moved others like it, so that says nothing about this one.
+    pub before: bool,
 }
 /// A page you moved by hand: the next one like it goes to the same group.
 #[derive(Clone, Default, Hash)]
@@ -206,7 +208,7 @@ fn taught(p: &Page, a: &About, all: &[Taught]) -> Option<String> {
 pub fn sort(pages: &[Page], learned: &[Taught]) -> Vec<Option<String>> {
     let n = pages.len();
     let all: Vec<About> = pages.iter().map(about).collect();
-    let mut out: Vec<Option<String>> = pages.iter().zip(&all).map(|(p, a)| p.fixed.clone().or_else(|| taught(p, a, learned))).collect();
+    let mut out: Vec<Option<String>> = pages.iter().zip(&all).map(|(p, a)| p.fixed.clone().or_else(|| if p.before { None } else { taught(p, a, learned) })).collect();
     let placed: Vec<bool> = out.iter().map(Option::is_some).collect();
     // A word most tabs have tells them apart less.
     let mut df: HashMap<&str, f32> = HashMap::new();

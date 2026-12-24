@@ -202,3 +202,5 @@ pub fn panel(press: &str) {
 pub fn dark() { unsafe { NSWorkspace::sharedWorkspace().notificationCenter().postNotificationName_object(NSWorkspaceScreensDidSleepNotification, None) } }
 /// macOS says that a window came to the front, or went. Test windows often stay behind yours.
 pub fn front(w: &Win, on: bool) { unsafe { NSNotificationCenter::defaultCenter().postNotificationName_object(if on { NSWindowDidBecomeKeyNotification } else { NSWindowDidResignKeyNotification }, Some(&w.shell.window)) } }
+/// Draws the bar right away, whatever the system would like.
+pub fn now(w: &Win) { let b = &w.shell.bar; if let Some(r) = b.bitmapImageRepForCachingDisplayInRect(b.bounds()) { b.cacheDisplayInRect_toBitmapImageRep(b.bounds(), &r) } }

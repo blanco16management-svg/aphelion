@@ -84,6 +84,8 @@ fn run(line: &str) {
         "group" => match arg.split_once(' ') { Some((k, n)) => { w.show_group(Some(k), true); hands::write_find(&w, n); w.wrote() } None => w.show_group(Some(arg).filter(|a| *a != "off"), false) },
         "newgroup" => drop(w.new_group(w.active.get())),
         "groups" => println!("groups {:?}", w.order().iter().map(|t| (t.id, t.group.borrow().as_deref().map(|g| crate::groups::look(g, w.private).name))).collect::<Vec<_>>()),
+        // Where the bar says everything is, and whether that is what a drag counted on.
+        "laid" => { let was = w.motion.places.borrow().clone(); w.shell.redraw(); hands::now(&w); let now = w.motion.places.borrow().clone(); let off = was.iter().map(|q| now.iter().find(|n| n.0 == q.0).map_or(999.0, |n| (n.1.x - q.1.x).abs())).fold(0.0, f64::max); println!("laid {} off by {off:.1}", was.len() == now.len()) }
         "places" => println!("places {:?}", w.motion.places.borrow().iter().map(|(s, r)| format!("{s:?}@{:.0}+{:.0}", r.x, r.w)).collect::<Vec<_>>()),
         "read" => w.read(),
         // profile Bank Green tor swedbank.se: a new one, with a site in it.

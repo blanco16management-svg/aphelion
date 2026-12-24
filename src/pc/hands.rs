@@ -149,3 +149,5 @@ pub fn panel(_press: &str) { println!("panel: only on the Mac") }
 pub fn dark() { unsafe { let _ = PostMessageW(Some(super::hub()), WM_WTSSESSION_CHANGE, WPARAM(WTS_SESSION_LOCK as usize), LPARAM(0)); } }
 /// Windows are really in front in these tests.
 pub fn front(_w: &Win, _on: bool) {}
+/// Draws the bar right away.
+pub fn now(w: &Win) { w.shell.draw_now() }

@@ -43,6 +43,8 @@ pub struct Tab {
     pub about: RefCell<String>,
     /// The group you put it in yourself. Empty: in none.
     pub fixed: RefCell<Option<String>>,
+    /// Where it was when you moved another tab: on this site, in this group or in none. There it stays until it goes to another site.
+    pub rests: RefCell<Option<(String, Option<String>)>>,
     pub group: RefCell<Option<String>>,
     /// The tab it was opened from.
     pub from: u32,
@@ -263,7 +265,7 @@ impl Win {
         let cur = self.current();
         let tab = Rc::new(Tab {
             id: app::next_id(), view: RefCell::default(), url: RefCell::new(url.into()), title: RefCell::new(title.into()),
-            about: RefCell::default(), fixed: RefCell::default(), group: RefCell::default(), from: cur.as_ref().filter(|t| near && t.web()).map_or(0, |t| t.id),
+            about: RefCell::default(), fixed: RefCell::default(), rests: RefCell::default(), group: RefCell::default(), from: cur.as_ref().filter(|t| near && t.web()).map_or(0, |t| t.id),
             used: Cell::new(now()), saved: RefCell::default(), asleep: Cell::new(false), tint: Cell::new(None), icon: RefCell::default(), loading: Cell::new(false), progress: Cell::new(0.0), login: RefCell::default(),
             noise: Cell::new(false), muted: Cell::new(false), media: RefCell::default(), art: RefCell::default(), heard: Cell::new(0), pinned: Cell::new(false), reader: Cell::new(None), video: Cell::new(false), empty: Cell::new(true), failed: Cell::new(false), plain: RefCell::default(), bare: Cell::new(false), dots: RefCell::default(), at: Cell::default(), fixing: Cell::new(false), made: RefCell::default(), tuned: Default::default(), profile: Cell::new(0), report: RefCell::default(), dev: RefCell::default(), device: Cell::new(None),
         });
@@ -570,7 +572,8 @@ impl Win {
         });
     }
     fn page_of(&self, t: &Tab) -> group::Page {
-        group::Page { id: t.id, host: t.host(), url: t.url.borrow().clone(), title: t.title.borrow().clone(), about: t.about.borrow().clone(), from: t.from, was: t.group.borrow().clone(), fixed: t.fixed.borrow().clone() }
+        let rests = t.rests.borrow().clone().filter(|r| r.0 == t.host());
+        group::Page { before: rests.is_some(), id: t.id, host: t.host(), url: t.url.borrow().clone(), title: t.title.borrow().clone(), about: t.about.borrow().clone(), from: t.from, was: t.group.borrow().clone(), fixed: t.fixed.borrow().clone().or(rests.and_then(|r| r.1)) }
     }
 
     pub fn regroup(&self) {
@@ -595,9 +598,14 @@ impl Win {
         plat::ext::sync();
     }
 
+    /// You move this tab, and only this one: whatever else is open stays where it is.
+    pub fn keep_others(&self, id: u32) {
+        for t in self.tabs.borrow().iter().filter(|t| t.id != id && t.web() && t.fixed.borrow().is_none()) { *t.rests.borrow_mut() = Some((t.host(), t.group.borrow().clone())) }
+    }
     /// Moving a tab by hand: it stays there, and pages like it go there from now on. An empty name takes it out of its group.
     pub fn teach(&self, id: u32, name: &str) {
         let Some(tab) = self.tab(id) else { return };
+        self.keep_others(id);
         *tab.fixed.borrow_mut() = Some(name.into());
         let p = self.page_of(&tab);
         if !self.private && !p.host.is_empty() { app::with(|a| a.store.borrow().teach(&group::Taught { words: group::words(&p), host: p.host, name: name.into() }).ok()); }
@@ -1078,7 +1086,7 @@ impl Win {
 
     pub fn page(&self, name: &str) {
         // A private window has no settings or lists of its own.
-        if self.private { let w = app::normal(); w.page(name); return w.shell.front() }
+        if self.private && name != "groups" { let w = app::normal(); w.page(name); return w.shell.front() }
         let url = format!("aphelion://{name}");
         if name == "downloads" { self.show_shelf(false) }
         // Settings and lists open once; asking again goes to the open one, freshly loaded.

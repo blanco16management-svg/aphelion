@@ -667,7 +667,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         }
         "dropprofile" => if let Ok(id) = v.parse() { drop_profile(id) },
         "putsite" => if let Ok((h, id)) = serde_json::from_str::<(String, Option<u32>)>(v) { if h.contains('.') && h.len() < 254 { profile::put(&h, id) } },
-        "unlearn" => { st(&|s| drop(s.unlearn())); for w in windows() { for t in w.tabs.borrow().iter() { t.fixed.take(); } w.regroup() } }
+        "unlearn" => { st(&|s| drop(s.unlearn())); for w in windows() { for t in w.tabs.borrow().iter() { t.fixed.take(); t.rests.take(); } w.regroup() } }
         // Only files Aphelion downloaded.
         "reveal" | "openfile" | "undownload" | "redownload" => if let Some(d) = with(|a| a.store.borrow().downloads()).unwrap_or_default().into_iter().find(|d| d.title == v) {
             match a {

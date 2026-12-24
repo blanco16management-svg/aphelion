@@ -86,9 +86,11 @@ impl Win {
         let (k, to) = landing(&all, me, x, w, mine.as_deref(), joins);
         if k == me && to == mine { return }
         let before = all[k..].iter().find_map(|q| q.id);
-        if to != mine { *t.fixed.borrow_mut() = Some(to.clone().unwrap_or_default()); *t.group.borrow_mut() = to; }
+        // First to its place. A group is where the first of its tabs is, so the other way around it would come over here.
         self.move_tab(id, before.filter(|b| *b != id));
+        if to != mine { self.keep_others(id); *t.fixed.borrow_mut() = Some(to.clone().unwrap_or_default()); *t.group.borrow_mut() = to; }
         self.regroup();
+        self.lay();
         self.shell.draw_now();
     }
     /// The same for a whole group, held by its name.
@@ -99,7 +101,29 @@ impl Win {
         let (k, _) = landing(&all, me, x, w, None, false);
         if k == me { return }
         self.move_group(key, all[k..].iter().find_map(|q| q.id));
+        self.lay();
         self.shell.draw_now();
+    }
+    /// Where everything will be the next time the bar is drawn. The mouse may be further by then, and counts from there.
+    fn lay(&self) {
+        let mut places = self.motion.places.borrow_mut();
+        let gap = self.motion.width.get().2;
+        for pinned in [true, false] {
+            let old: Vec<(Slot, R)> = places.iter().filter(|q| match &q.0 { Slot::Tab(id) => self.tab(*id).is_some_and(|t| t.pinned.get() == pinned), _ => !pinned }).cloned().collect();
+            let Some(mut x) = old.iter().map(|q| q.1.x).reduce(f64::min) else { continue };
+            let mut put = |s: Slot, more: f64| if let Some(q) = places.iter_mut().find(|q| q.0 == s) { x += more; q.1.x = x; x += q.1.w + if pinned { 4.0 } else { gap } };
+            let mut was: Option<Option<String>> = None;
+            for t in self.order().iter().filter(|t| t.pinned.get() == pinned) {
+                let g = t.group.borrow().clone();
+                let new = was.as_ref() != Some(&g);
+                // A little more room around a group than in it.
+                let more = if new && was.is_some() { gap } else { 0.0 };
+                if let Some(g) = g.clone().filter(|_| new) { put(Slot::Group(g), more); put(Slot::Tab(t.id), 0.0) } else { put(Slot::Tab(t.id), more) }
+                was = Some(g);
+            }
+        }
+        let gone: Vec<Slot> = places.iter().filter(|q| matches!(&q.0, Slot::Group(g) if !self.tabs.borrow().iter().any(|t| t.group.borrow().as_ref() == Some(g)))).map(|q| q.0.clone()).collect();
+        places.retain(|q| !gone.contains(&q.0));
     }
     /// What is in the row, from left to right. `whole`: a group is one thing, with the first of its tabs as its number.
     fn things(&self, pinned: bool, whole: bool) -> Vec<Thing> {
@@ -162,6 +186,7 @@ impl Win {
     }
     /// Its tabs stay open, each on its own.
     pub fn ungroup(&self, key: &str) {
+        self.keep_others(0);
         for t in self.members(key) { *t.fixed.borrow_mut() = Some(String::new()); }
         self.regroup();
     }
@@ -173,8 +198,8 @@ impl Win {
         // Behind the last one of the group, wherever that is.
         let next = before.or_else(|| { let all = self.order(); let i = all.iter().rposition(|x| x.id != id && group.is_some() && *x.group.borrow() == group)?; all[i + 1..].iter().find(|x| x.id != id).map(|x| x.id) });
         let new = *t.group.borrow() != group;
-        *t.group.borrow_mut() = group;
         self.move_tab(id, next);
+        *t.group.borrow_mut() = group;
         if new { self.teach(id, to) } else { self.tell_groups(); app::save_soon() }
     }
 
