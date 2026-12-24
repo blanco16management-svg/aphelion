@@ -153,14 +153,18 @@ pub struct TabLook {
     pub profile: Option<Rgb>,
 }
 
+/// What a group is called and its color. `key`: what Aphelion knows it by, also when you call it something else.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct GroupLook { pub key: String, pub name: String, pub color: Rgb, pub open: bool }
+
 #[derive(Default)]
 pub struct BarLook {
     /// Nothing but the window's own buttons: the page takes the whole window.
     pub alone: bool,
     pub tabs: Vec<TabLook>,
     pub active: u32,
-    /// The group that is open.
-    pub open: Option<String>,
+    /// The groups you gave a name or a color, and the one whose panel is open.
+    pub groups: Vec<GroupLook>,
     pub half: Option<u32>,
     pub back_drop: Backdrop,
     pub private: bool,
@@ -210,32 +214,27 @@ pub struct BarLook {
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
-enum Slot { Tab(u32), Group(String), New }
+pub enum Slot { Tab(u32), Group(String), New }
 /// How the tabs are moving right now. The bar is drawn from scratch every time; this is what it remembers.
 #[derive(Default)]
 pub struct Motion {
-    /// How far the tabs are scrolled, and how far they can be.
-    pub scroll: Cell<f64>,
-    pub most: Cell<f64>,
-    /// Bring the active tab into view. Also when the window has another width than `full`.
-    pub reveal: Cell<bool>,
-    full: Cell<f64>,
     /// Tabs keep this width while the mouse is still up there closing them.
-    pub hold: Cell<Option<f64>>,
-    pub width: Cell<f64>,
+    pub hold: Cell<Option<Width>>,
+    pub width: Cell<Width>,
+    /// Where everything in the row of tabs is, or is going.
+    pub places: RefCell<Vec<(Slot, R)>>,
+    /// A group being dragged by its name, and where that is.
+    pub group: RefCell<Option<(String, f64)>>,
     /// A tab being dragged, and where its left edge is.
     pub drag: Cell<Option<(u32, f64)>>,
     /// Just let go of. It stays on top until it lies in its place.
     pub landing: Cell<Option<u32>>,
     /// Jump instead of glide.
     pub still: Cell<bool>,
-    at: Cell<f64>,
     seen: RefCell<HashMap<Slot, Card>>,
-    /// How many tabs each group had, how many it has, and how far the number has turned.
-    count: RefCell<HashMap<String, (usize, usize, f64)>>,
     /// What was in the row the last time, in order. Whatever left since then folds up in its old place.
     order: RefCell<Vec<(Slot, Option<TabLook>)>>,
-    /// How far each tab is on its way to being the active one, and each group to being open.
+    /// How far each tab is on its way to being the active one, .
     front: RefCell<HashMap<Slot, f64>>,
     /// The island: how wide it is and how fast that changes, and how near the mouse is.
     wide: Cell<(f64, f64)>,
@@ -259,9 +258,9 @@ pub struct Motion {
 struct Run { tab: u32, /// How far it has come, 0 to 1. 0: there is none.
     part: f64, /// Since the page began, and since the line closed.
     since: f64, over: Option<f64>, flash: f64 }
-/// Where a tab is in the row, how wide, how fast both change, and how long it still waits before it sets off.
+/// Where a tab is in the row, how wide, and how fast both change.
 #[derive(Clone, Copy, Default)]
-struct Card { x: f64, w: f64, vx: f64, vw: f64, wait: f64, to: f64 }
+struct Card { x: f64, w: f64, vx: f64, vw: f64 }
 /// A spring that never swings past its goal: it leaves softly and lands softly.
 fn spring(x: &mut f64, v: &mut f64, to: f64, speed: f64, dt: f64) {
     let (d, e) = (*x - to, (-speed * dt).exp());
@@ -279,17 +278,11 @@ fn soft(k: f64) -> f64 { let k = k.clamp(0.0, 1.0); k * k * (3.0 - 2.0 * k) }
 impl Motion {
     /// What `BarLook` needs to know about the island before it is drawn.
     pub fn island(&self) -> (f64, f64) { (self.wide.get().0, self.near.get()) }
-    pub fn slide(&self, by: f64) {
-        let to = (self.scroll.get() + by).clamp(0.0, self.most.get());
-        self.scroll.set(to);
-        self.at.set(to);
-    }
-    fn begin(&self) -> f64 {
+    fn begin(&self) {
         let now = Instant::now();
         let dt = self.last.replace(Some(now)).map_or(1.0, |t| (now - t).as_secs_f64());
         let was = self.moving.replace(false);
         self.dt.set((if was { dt } else { 1.0 / 60.0 }).min(0.05));
-        if self.still.get() { 1.0 } else { 1.0 - (-self.dt.get() * 24.0).exp() }
     }
     /// How lit a button is: up to 1 under the mouse, brighter while it is pressed. It lights up fast and goes out a little slower.
     fn lit(&self, h: &Hit, over: Option<&Hit>) -> f64 {
@@ -352,18 +345,6 @@ impl Motion {
         self.near.set(n);
         (x, n)
     }
-    /// The number of a group turns over when it changes: what it was, and how far it has come.
-    fn turned(&self, g: &str, n: usize, first: bool) -> (usize, f64) {
-        let mut all = self.count.borrow_mut();
-        let c = all.entry(g.into()).or_insert(if first || self.still.get() { (n, n, 1.0) } else { (0, n, 0.0) });
-        if c.1 != n { *c = (c.1, n, 0.0) }
-        if c.2 < 1.0 { c.2 = if self.still.get() { 1.0 } else { c.2 + (1.0 - c.2) * (1.0 - (-self.dt.get() * 11.0).exp()) }; if c.2 > 0.985 { c.2 = 1.0 } else { self.moving.set(true) } }
-        (c.0, c.2)
-    }
-    fn go(&self, from: f64, to: f64, k: f64) -> f64 {
-        let v = from + (to - from) * k;
-        if (v - to).abs() < 0.4 { to } else { self.moving.set(true); v }
-    }
 }
 
 /// How much brighter a pressed button is than one that is only pointed at.
@@ -376,10 +357,11 @@ pub const ACCENTS: [(&str, Rgb); 6] = [("Blue", BLUE), ("Violet", (0.545, 0.42, 
 pub fn accent(name: &str) -> Rgb {
     ACCENTS.iter().find(|a| a.0 == name).map_or(BLUE, |a| a.1)
 }
+/// The colors a group can have.
+pub const COLORS: [Rgb; 8] = [(1.0, 0.35, 0.52), (0.35, 0.68, 1.0), (0.45, 0.83, 0.5), (1.0, 0.67, 0.27), (0.7, 0.53, 1.0), (0.27, 0.82, 0.83), (1.0, 0.86, 0.36), (1.0, 0.48, 0.35)];
 pub fn group_color(name: &str) -> Rgb {
-    const C: [Rgb; 8] = [(1.0, 0.35, 0.52), (0.35, 0.68, 1.0), (0.45, 0.83, 0.5), (1.0, 0.67, 0.27), (0.7, 0.53, 1.0), (0.27, 0.82, 0.83), (1.0, 0.86, 0.36), (1.0, 0.48, 0.35)];
     let known = ["Music", "Code", "School", "Shopping", "AI", "Social", "Money", "Watch"];
-    C[known.iter().position(|k| *k == name).unwrap_or_else(|| name.bytes().map(usize::from).sum::<usize>() % C.len())]
+    COLORS[known.iter().position(|k| *k == name).unwrap_or_else(|| name.bytes().map(usize::from).sum::<usize>() % COLORS.len())]
 }
 
 const TOOL: f64 = 32.0;
@@ -484,6 +466,40 @@ fn light(p: &dyn Paint, b: &R, part: f64, lit: f64, flash: f64, run: f64) {
     shine((run * 0.6).fract() * part, 6.0, 0.55);
 }
 
+impl BarLook {
+    fn group(&self, key: &str) -> GroupLook { self.groups.iter().find(|g| g.key == key).cloned().unwrap_or_else(|| GroupLook { key: key.into(), name: key.into(), color: group_color(key), open: false }) }
+}
+/// How wide everything in the row of tabs is. Everything always fits: tabs get narrower the more there are, the names of
+/// groups give way down to their dots first, and the active tab stays wide enough to read and close.
+/// Most tabs, the active one, and what lies between them.
+type Width = (f64, f64, f64);
+struct Fit { tab: f64, active: f64, gap: f64, dot: f64, names: f64 }
+impl Fit {
+    const WIDEST: f64 = 212.0;
+    /// `n`: how many tabs, `any`: the active one is among them. `names`: how wide the names of the groups would like to be.
+    /// `hold`: no wider than this.
+    fn new(room: f64, n: usize, any: bool, names: &[f64], hold: Option<Width>) -> Fit {
+        let (count, g) = (n.max(1) as f64, names.len() as f64);
+        let dot = 20.0_f64.min(room * 0.3 / g.max(1.0));
+        let spread: f64 = names.iter().map(|w| w - dot).sum();
+        let free = |gap: f64| room - gap * (count + g * 3.0);
+        let part = if spread > 0.0 { ((free(4.0) - count * 40.0 - g * dot) / spread).clamp(0.0, 1.0) } else { 1.0 };
+        let taken = g * dot + spread * part;
+        // With many tabs there is less room between them, too.
+        let gap = hold.map_or(4.0, |h| h.2).min(1.0 + ((free(4.0) - taken) / count - 12.0).max(0.0) / 10.0).min(room * 0.2 / (count + g * 3.0));
+        let left = (free(gap) - taken).max(1.0);
+        let each = (left / count).min(Self::WIDEST);
+        let (mut tab, mut active) = (each, each);
+        if any && n > 1 && each < 132.0 {
+            active = (left - (count - 1.0) * 14.0).clamp(92.0_f64.min(room * 0.35), 132.0).max(each);
+            tab = (left - active) / (count - 1.0);
+        }
+        if let Some(h) = hold { (tab, active) = (tab.min(h.0), active.min(h.1)) }
+        Fit { tab, active, gap, dot, names: part }
+    }
+    fn name(&self, wide: f64) -> f64 { self.dot + (wide - self.dot) * self.names }
+}
+
 /// Draws the bar and returns what can be clicked. Later entries lie on top.
 pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion) -> Vec<(R, Hit)> {
     let lit = |h: &Hit| m.lit(h, over);
@@ -491,35 +507,22 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     backdrop(p, full, BAR, 0.0, &l.back_drop);
     if l.alone { return if l.caption { caption(p, full, l.zoomed, over, m.down.borrow().as_ref()) } else { hits } }
     let blue = tone(l.accent, 1.0);
-    let ease = m.begin();
-    if m.full.replace(full) != full { m.reveal.set(true) }
+    m.begin();
 
-    // Row 1: pinned tabs, then groups and tabs. Those scroll when they don't fit.
+    // Row 1: pinned tabs, then groups and tabs. Every one of them is always there.
     const Y: f64 = 8.0;
     const H: f64 = 28.0;
     const PILL: f64 = H / 2.0;
-    const GAP: f64 = 4.0;
     const PIN: f64 = 38.0;
-    let open = l.open.clone();
-    let mut pills: Vec<(&str, usize, bool)> = vec![];
+    let mut names: Vec<&str> = vec![];
     let mut row: Vec<(Option<usize>, Option<&TabLook>)> = vec![];
     for t in l.tabs.iter().filter(|t| !t.pinned) {
-        if let Some(g) = &t.group {
-            match pills.iter_mut().find(|p| p.0 == g) {
-                Some(p) => { p.1 += 1; p.2 |= t.loud && !t.muted }
-                None => {
-                    pills.push((g, 1, t.loud && !t.muted));
-                    row.push((Some(pills.len() - 1), None));
-                }
-            }
-        }
-        if t.group.is_none() || t.group == open { row.push((None, Some(t))) }
+        if let Some(g) = &t.group && !names.contains(&&**g) { names.push(g); row.push((Some(names.len() - 1), None)) }
+        row.push((None, Some(t)));
     }
+    let looks: Vec<GroupLook> = names.iter().map(|g| l.group(g)).collect();
     let pins: Vec<&TabLook> = l.tabs.iter().filter(|t| t.pinned).collect();
-    let pinned = if pins.is_empty() { 0.0 } else { pins.len() as f64 * (PIN + GAP) + 6.0 };
-    let pill_w = |q: &(&str, usize, bool)| (p.width(q.0, 12.5, Medium) + p.width(&q.1.to_string(), 12.5, Medium) + 44.0).min(170.0);
-    let fixed: f64 = pills.iter().map(|q| pill_w(q) + GAP).sum();
-    let n = row.iter().filter(|x| x.1.is_some()).count().max(1) as f64;
+    let pinned = if pins.is_empty() { 0.0 } else { pins.len() as f64 * (PIN + 4.0) + 6.0 };
     let end = if l.caption { 138.0 + 10.0 } else { 10.0 };
     // Private windows say so, before anything else.
     let word = if l.private { p.width("Private", 12.5, Medium) + 18.0 } else { 0.0 };
@@ -527,100 +530,85 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     let start = l.start + word;
     let left = start + pinned;
     let room = (full - left - end - TOOL * 2.0 - 4.0).max(60.0);
-    let natural = ((room - fixed) / n - GAP).clamp(124.0, 212.0);
-    let tab_w = m.hold.get().map_or(natural, |h| natural.min(h));
-    m.width.set(tab_w);
+    let wide: Vec<f64> = looks.iter().map(|g| (p.width(&g.name, 12.5, Medium) + 37.0).min(170.0)).collect();
+    let fit = Fit::new(room, l.tabs.len() - pins.len(), row.iter().any(|q| q.1.is_some_and(|t| t.id == l.active)), &wide, m.hold.get());
+    m.width.set((fit.tab, fit.active, fit.gap));
     // Where everything belongs, counted from the first tab.
     let mut x = 0.0;
     let mut spots: Vec<(f64, f64)> = Vec::with_capacity(row.len());
-    for (pill, _) in &row {
-        let w = pill.map_or(tab_w, |i| pill_w(&pills[i]));
+    for (i, (name, t)) in row.iter().enumerate() {
+        let w = match (name, t) { (Some(g), _) => fit.name(wide[*g]), (_, Some(t)) if t.id == l.active => fit.active, _ => fit.tab };
+        // A little more room around a group than in it.
+        let of = |i: usize| row[i].1.and_then(|t| t.group.as_deref()).or(row[i].0.map(|g| names[g]));
+        if i > 0 && of(i) != of(i - 1) { x += fit.gap }
         spots.push((x, w));
-        x += w + GAP;
+        x += w + fit.gap;
     }
-    m.most.set((x - GAP - room).max(0.0));
-    if m.reveal.take() {
-        if let Some(i) = row.iter().position(|q| q.1.is_some_and(|t| t.id == l.active)) {
-            let (a, w) = spots[i];
-            let s = m.scroll.get();
-            m.scroll.set(if a - 24.0 < s { a - 24.0 } else if a + w + 24.0 > s + room { a + w + 24.0 - room } else { s });
-        }
-    }
-    m.scroll.set(m.scroll.get().clamp(0.0, m.most.get()));
-    m.at.set(m.go(m.at.get(), m.scroll.get(), ease));
-    let from = left - m.at.get();
+    let from = left;
     // Each one glides from where it was last drawn. Hits are where it is going.
     let first = m.seen.borrow().is_empty();
     let seen: RefCell<HashMap<Slot, Card>> = RefCell::default();
     let was = m.seen.borrow().clone();
     let still = m.still.get();
-    // `new`: where one starts that wasn't there before. `slow`: on its way into a group or out of one, which may be watched.
-    let glide = |s: Slot, to: (f64, f64), new: Option<(f64, f64)>, slow: Option<f64>| {
-        let mut c = was.get(&s).copied().unwrap_or_else(|| { let (x, w) = if first { to } else { new.unwrap_or((to.0, 0.0)) }; Card { x, w, to: to.0, wait: slow.unwrap_or(0.0), ..Card::default() } });
-        if (c.to - to.0).abs() > 0.5 { if let Some(d) = slow && c.wait <= 0.0 && c.vx.abs() < 1.0 { c.wait = d } c.to = to.0 }
-        if still { c = Card { x: to.0, w: to.1, to: to.0, ..Card::default() } } else if c.wait > 0.0 { c.wait -= m.dt.get(); m.moving.set(true) } else {
-            let speed = if slow.is_some() { 15.0 } else { 23.0 };
-            spring(&mut c.x, &mut c.vx, to.0, speed, m.dt.get());
-            spring(&mut c.w, &mut c.vw, to.1, speed, m.dt.get());
-            if (c.x - to.0).abs() < 0.3 && (c.w - to.1).abs() < 0.3 && c.vx.abs() < 6.0 && c.vw.abs() < 6.0 { c = Card { x: to.0, w: to.1, to: to.0, ..Card::default() } } else { m.moving.set(true) }
+    // `new`: where one starts that wasn't there before.
+    let glide = |s: Slot, to: (f64, f64), new: Option<(f64, f64)>| {
+        let mut c = was.get(&s).copied().unwrap_or_else(|| { let (x, w) = if first { to } else { new.unwrap_or((to.0, 0.0)) }; Card { x, w, ..Card::default() } });
+        if still { c = Card { x: to.0, w: to.1, ..Card::default() } } else {
+            spring(&mut c.x, &mut c.vx, to.0, 23.0, m.dt.get());
+            spring(&mut c.w, &mut c.vw, to.1, 23.0, m.dt.get());
+            if (c.x - to.0).abs() < 0.3 && (c.w - to.1).abs() < 0.3 && c.vx.abs() < 6.0 && c.vw.abs() < 6.0 { c = Card { x: to.0, w: to.1, ..Card::default() } } else { m.moving.set(true) }
         }
         seen.borrow_mut().insert(s, c);
         (c.x, c.w)
     };
-    // Groups with a place in the row, to slide into and out of.
-    let place = |g: &str| row.iter().position(|q| q.0.is_some_and(|i| pills[i].0 == g)).map(|i| spots[i]);
-    let group_of = |id: u32| l.tabs.iter().find(|t| t.id == id).and_then(|t| t.group.as_deref());
     let strip = r(left - 3.0, 0.0, room + 6.0, ROW1);
-    let slots: Vec<Slot> = row.iter().map(|(pill, tab)| match (pill, tab) { (Some(i), _) => Slot::Group(pills[*i].0.into()), (_, Some(t)) => Slot::Tab(t.id), _ => Slot::New }).collect();
-    let mut nth: HashMap<&str, f64> = HashMap::new();
+    let slots: Vec<Slot> = row.iter().map(|(name, tab)| match (name, tab) { (Some(i), _) => Slot::Group(names[*i].into()), (_, Some(t)) => Slot::Tab(t.id), _ => Slot::New }).collect();
+    // What is in your hand is where your hand is, and lands from there. A group brings its tabs.
+    let carried = m.group.borrow().clone();
+    let hand = |i: usize| -> Option<f64> {
+        let inside = |x: f64, w: f64| x.clamp(left, (left + room - w).max(left));
+        if let (Slot::Tab(id), Some((held, x))) = (&slots[i], m.drag.get()) && *id == held { return Some(inside(x, spots[i].1)) }
+        let (g, x) = carried.as_ref()?;
+        let head = slots.iter().position(|s| matches!(s, Slot::Group(n) if n == g))?;
+        let mine = i == head || row[i].1.is_some_and(|t| t.group.as_ref() == Some(g));
+        let last = (0..row.len()).rfind(|j| row[*j].1.is_some_and(|t| t.group.as_ref() == Some(g))).unwrap_or(head);
+        mine.then(|| inside(*x, spots[last].0 + spots[last].1 - spots[head].0) + spots[i].0 - spots[head].0)
+    };
     let shown: Vec<R> = slots.iter().zip(&spots).enumerate().map(|(i, (s, to))| {
-        let (new, slow) = match (&row[i].0, row[i].1) {
-            // A group grows out of its first tab.
-            (Some(g), _) => (l.tabs.iter().find(|t| t.group.as_deref() == Some(pills[*g].0) && was.contains_key(&Slot::Tab(t.id))).map(|t| { let c = was[&Slot::Tab(t.id)]; (c.x, c.w) }), Some(0.0)),
-            // Its tabs come out from under it, one after the other.
-            (_, Some(t)) => match t.group.as_deref() {
-                Some(g) => { let k = nth.entry(g).or_default(); *k += 1.0; (was.get(&Slot::Group(g.into())).map(|c| (c.x, c.w)), Some((*k - 1.0) * 0.022)) }
-                None => (None, None),
-            },
-            _ => (None, None),
-        };
-        // The one in your hand is where your hand is, and lands from there.
-        if let (Slot::Tab(id), Some((held, x))) = (s, m.drag.get()) && *id == held { let c = Card { x: x - from, w: to.1, to: x - from, ..Card::default() }; seen.borrow_mut().insert(s.clone(), c); return r(x, Y, to.1, H) }
-        let (x, w) = glide(s.clone(), *to, new, slow);
+        if let Some(x) = hand(i) { let c = Card { x: x - from, w: to.1, ..Card::default() }; seen.borrow_mut().insert(s.clone(), c); return r(x, Y, to.1, H) }
+        // A group grows out of its first tab.
+        let new = row[i].0.and_then(|g| l.tabs.iter().find(|t| t.group.as_deref() == Some(names[g]) && was.contains_key(&Slot::Tab(t.id)))).map(|t| (was[&Slot::Tab(t.id)].x, 0.0));
+        let (x, w) = glide(s.clone(), *to, new);
         r(from + x, Y, w, H)
     }).collect();
-    // Tabs that were closed, or whose group was, fold up between their neighbors.
+    *m.places.borrow_mut() = slots.iter().cloned().zip(spots.iter().map(|s| r(left + s.0, Y, s.1, H))).collect();
+    // Tabs that were closed fold up between their neighbors.
     let mut order: Vec<(Slot, Option<TabLook>)> = slots.iter().cloned().zip(row.iter().map(|q| q.1.cloned())).collect();
-    // The last number is how far one still is from its group. 0: it was closed.
-    let mut gone: Vec<(TabLook, R, f64)> = vec![];
+    let mut gone: Vec<(TabLook, R)> = vec![];
     let (mut next, mut after) = (0.0, 0);
     for (s, t) in m.order.take() {
         if let Some(i) = slots.iter().position(|q| *q == s) {
-            next = spots[i].0 + spots[i].1 + GAP;
+            next = spots[i].0 + spots[i].1 + fit.gap;
             after = order.iter().position(|q| q.0 == s).map_or(0, |i| i + 1);
         } else if let Some(t) = t.filter(|t| !pins.iter().any(|p| p.id == t.id)) {
-            // Into its group, like a card under the others. Closed ones just make room.
-            if let Some((g, to)) = group_of(t.id).and_then(|g| place(g).map(|p| (g, p))) {
-                let k = nth.entry(g).or_default();
-                *k += 1.0;
-                let (x, w) = glide(s.clone(), to, None, Some((*k - 1.0) * 0.03));
-                if (x - to.0).abs() < 0.5 && (w - to.1).abs() < 0.5 { continue }
-                gone.push((t.clone(), r(from + x, Y, w, H), ((x - to.0).abs() + (w - to.1).abs()).min(46.0) / 46.0));
-            } else {
-                let (x, w) = glide(s.clone(), (next, 0.0), None, None);
-                if w < 1.0 { continue }
-                gone.push((t.clone(), r(from + x, Y, w, H), 0.0));
-            }
+            let (x, w) = glide(s.clone(), (next, 0.0), None);
+            if w < 1.0 { continue }
+            gone.push((t.clone(), r(from + x, Y, w, H)));
             order.insert(after, (s, Some(t)));
             after += 1;
         }
     }
     *m.order.borrow_mut() = order;
-    let plus = glide(Slot::New, (x.min(room + GAP), 30.0), None, None).0;
+    let plus = glide(Slot::New, (x.min(room + fit.gap), 30.0), None).0;
+    // Pressing between two tabs is pressing one of them. Only what is really empty moves the window.
+    let reach = |i: usize| {
+        let a = if i > 0 { (spots[i - 1].0 + spots[i - 1].1 + spots[i].0) / 2.0 } else { spots[i].0 - 2.0 };
+        let b = spots.get(i + 1).map_or(spots[i].0 + spots[i].1 + fit.gap, |n| (spots[i].0 + spots[i].1 + n.0) / 2.0);
+        r(left + a, 3.0, b - a, ROW1 - 3.0).cut(&strip)
+    };
 
-    // How much of what is written on a tab shows. On its way under a name it goes first, so no two titles cross.
-    let ink = Cell::new(1.0);
-    let tab = |t: &TabLook, at: R, lifted: f64, hits: &mut Vec<(R, Hit)>, to: R| {
+    // `whole`: where a press belongs to it.
+    let tab = |t: &TabLook, at: R, lifted: f64, hits: &mut Vec<(R, Hit)>, to: R, whole: R| {
         let front = m.ease(&m.front, &Slot::Tab(t.id), (t.id == l.active) as u8 as f64, if first { 1.0 } else { 0.0 }, 28.0);
         let half = Some(t.id) == l.half;
         let (own, closing, sound) = (lit(&Hit::Tab(t.id)), lit(&Hit::Close(t.id)), lit(&Hit::Sound(t.id)));
@@ -628,44 +616,64 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         // In your hand, or passing over others: solid, so nothing shines through.
         if lifted > 0.0 { p.fill(at.inset(-0.5 * lifted), PILL + 0.5, (0.1 + 0.03 * lifted, 0.102 + 0.031 * lifted, 0.108 + 0.032 * lifted, lifted.min(1.0))) }
         let rest = (if half { 0.08_f64 } else { 0.0 }).max(0.055 * hover);
-        // While it opens or closes, what is in it keeps its size and only shows as far as there is room.
-        let (grows, wide) = ((at.w - to.w).abs() > 0.5, at.w.max(to.w));
-        p.dim((at.w / 60.0).min(1.0));
-        if rest + front > 0.0 { p.fill(at, PILL, white(rest + (0.14 - rest) * front)) }
-        hits.push((to.cut(&strip), Hit::Tab(t.id)));
-        if grows { p.dim(((at.w - 40.0) / (wide - 40.0)).clamp(0.0, 1.0) * ink.get()); p.clip(at) } else if ink.get() < 1.0 { p.dim(ink.get()) }
-        let (edge, at) = (at.x + at.w, r(at.x, at.y, wide, at.h));
-        let pic = if t.pinned { at.mid(17.0, 17.0) } else { r(at.x + 12.0, Y + 6.0, 16.0, 16.0) };
+        // It comes and goes softly. Only getting narrower changes nothing about that.
+        let life = (at.w / to.w.min(fit.tab).clamp(1.0, 60.0)).clamp(0.0, 1.0);
+        let round = PILL.min(at.w / 2.0);
+        p.dim(life);
+        if rest + front > 0.0 { p.fill(at, round, white(rest + (0.14 - rest) * front)) }
+        hits.push((whole, Hit::Tab(t.id)));
+        // The picture stays as long as there is any room, and gets smaller at the very end.
+        let size = (at.w - 4.0).clamp(4.0, 16.0);
+        let pad = ((at.w - size) / 2.0).min(12.0);
+        let pic = if t.pinned { at.mid(17.0, 17.0) } else { r(at.x + pad, Y + (H - size) / 2.0, size, size) };
+        let tight = at.w < 34.0;
+        if tight { p.clip(at) }
         if t.home {
-            p.sign("aphelion", pic, 14.5, blend(GREY, INK, front));
+            p.sign("aphelion", pic, size.min(14.5), blend(GREY, INK, front));
         } else if let Some(i) = &t.icon {
             // Black marks without a background of their own would vanish on the dark bar.
             if i.dark() { p.fill(pic.inset(-1.5), 5.0, white(0.93)) }
-            p.picture(i, pic, 4.0);
+            p.picture(i, pic, size / 4.0);
         } else {
             p.letter(&t.name, pic);
         }
-        if let Some(c) = t.profile { mark(p, pic, c) }
+        if let Some(c) = t.profile && size > 12.0 { mark(p, pic, c) }
+        if tight { p.unclip() }
         let loud = t.loud || t.muted;
-        if t.pinned && loud {
-            let dot = r(at.x + at.w - 16.0, Y + 1.0, 15.0, 15.0);
-            p.fill(dot, 7.5, NIGHT);
-            p.sign(if t.muted { "mute" } else { "sound" }, dot, 11.0, if t.muted { RED } else { INK });
+        // Room for buttons and words: none in a narrow tab, which has its sound on its picture instead.
+        let broad = !t.pinned && at.w >= 92.0;
+        if loud && !broad && at.w > 18.0 {
+            let dot = if t.pinned { r(at.x + at.w - 16.0, Y + 1.0, 15.0, 15.0) } else { r(pic.x + size - 7.0, Y + 1.0, 14.0, 14.0) };
+            p.fill(dot, dot.w / 2.0, NIGHT);
+            p.sign(if t.muted { "mute" } else { "sound" }, dot, 10.5, if t.muted { RED } else { INK });
         }
         if !t.pinned {
-            // Buttons in a tab: as high as the tab for the mouse, a smaller circle for the eye. The title keeps clear of
-            // them all the time, so nothing in it moves when they show.
-            let place = |n: f64| r(edge - 2.0 - 28.0 * n, Y, 28.0, H);
+            // Buttons in a tab: as high as the tab for the mouse, a smaller circle for the eye.
+            let place = |n: f64| r(at.x + at.w - 2.0 - 28.0 * n, Y, 28.0, H);
             let there = |n: f64| r(to.x + to.w - 2.0 - 28.0 * n, Y, 28.0, H).cut(&strip);
-            if loud {
+            if loud && broad {
                 let s = place(2.0);
                 if sound > 0.0 { p.fill(s.mid(20.0, 20.0), 10.0, white(0.1 * sound)) }
                 p.sign(if t.muted { "mute" } else { "sound" }, s, 14.0, if t.muted { RED } else { blend(GREY, INK, sound.max(front * 0.6)) });
                 hits.push((there(2.0), Hit::Sound(t.id)));
             }
+            // Too narrow for a button of its own: closing it takes a click in the middle, or being the active one.
+            let close = if to.w >= 64.0 { front.max(hover) } else { 0.0 };
+            // In a wide tab the title keeps clear of the buttons all the time, so nothing in it moves when they show.
+            let clear = close.max(((at.w - 92.0) / 40.0).clamp(0.0, 1.0));
             let quiet = if t.asleep { tone((GREY.0, GREY.1, GREY.2), 0.7) } else { GREY };
-            p.text(&t.name, r(at.x + 35.0, Y, wide - 35.0 - 30.0 - if loud { 26.0 } else { 0.0 }, H), 12.5, Medium, blend(blend(quiet, SOFT, hover), INK, front), Left);
-            let close = front.max(hover);
+            // While it moves, the words keep their length and only show as far as there is room.
+            let words = |w: f64| w - 35.0 - 9.0 - 21.0 * clear - if loud && w >= 92.0 { 26.0 } else { 0.0 };
+            let (now, most) = (words(at.w), words(at.w.max(to.w)));
+            // A title of one letter says nothing.
+            if now > 20.0 {
+                p.dim(life * ((now - 20.0) / 12.0).min(1.0));
+                let cut = most - now > 0.5;
+                if cut { p.clip(r(at.x + 35.0, Y, now, H)) }
+                p.text(&t.name, r(at.x + 35.0, Y, most, H), 12.5, Medium, blend(blend(quiet, SOFT, hover), INK, front), Left);
+                if cut { p.unclip() }
+                p.dim(life);
+            }
             if close > 0.0 {
                 let c = place(1.0);
                 if closing > 0.0 { p.fill(c.mid(20.0, 20.0), 10.0, white(0.1 * closing)) }
@@ -674,89 +682,77 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
                 hits.push((there(1.0), Hit::Close(t.id)));
             }
         }
-        if grows { p.unclip() }
         p.dim(1.0);
     };
 
-    let (mut seen_pin, mut held_pin): (Option<(&TabLook, R, usize)>, Option<(u32, f64)>) = (None, None);
+    let (mut seen_pin, mut held_pin): (Option<(&TabLook, R)>, Option<(u32, f64)>) = (None, None);
     for (i, t) in pins.iter().enumerate() {
-        let to = (i as f64 * (PIN + GAP), PIN);
-        if let Some((_, x)) = m.drag.get().filter(|d| d.0 == t.id) { seen_pin = Some((*t, r(x, Y, PIN, H), i)); held_pin = Some((t.id, x - start)); hits.push((r(start + to.0, Y, PIN, H), Hit::Tab(t.id))); continue }
-        let (x, w) = glide(Slot::Tab(t.id), to, None, None);
+        let to = (i as f64 * (PIN + 4.0), PIN);
+        let there = r(start + to.0, Y, PIN, H);
+        m.places.borrow_mut().push((Slot::Tab(t.id), there));
+        if let Some((_, x)) = m.drag.get().filter(|d| d.0 == t.id) { seen_pin = Some((*t, r(x, Y, PIN, H))); held_pin = Some((t.id, x - start)); hits.push((there, Hit::Tab(t.id))); continue }
+        let (x, w) = glide(Slot::Tab(t.id), to, None);
         let at = r(start + x, Y, w, H);
-        let mut own = vec![];
-        tab(t, at, 0.0, &mut own, at);
-        hits.push((r(start + to.0, Y, PIN, H), Hit::Tab(t.id)));
+        tab(t, at, 0.0, &mut vec![], at, at);
+        hits.push((there, Hit::Tab(t.id)));
     }
-    if let Some((t, at, _)) = seen_pin { tab(t, at, 1.0, &mut vec![], at) }
+    if let Some((t, at)) = seen_pin { tab(t, at, 1.0, &mut vec![], at, at) }
     p.clip(strip);
-    // An open group lies in a tray, which comes and goes with it.
-    let opened = |g: &str| m.ease(&m.front, &Slot::Group(g.into()), (open.as_deref() == Some(g)) as u8 as f64, if first { 1.0 } else { 0.0 }, 28.0);
-    let trays: Vec<f64> = pills.iter().map(|q| opened(q.0)).collect();
-    for (q, k) in pills.iter().zip(&trays).filter(|t| *t.1 > 0.0) {
-        let mine = (0..row.len()).filter(|i| row[*i].0.is_some_and(|i| pills[i].0 == q.0) || row[*i].1.is_some_and(|t| t.group.as_deref() == Some(q.0))).map(|i| shown[i]);
-        let mine: Vec<R> = mine.chain(gone.iter().filter(|g| g.0.group.as_deref() == Some(q.0)).map(|g| g.1)).collect();
-        let (a, b) = mine.iter().fold((f64::MAX, f64::MIN), |(a, b), r| (a.min(r.x), b.max(r.x + r.w)));
-        p.fill(r(a - 2.0, Y - 2.0, b - a + 4.0, H + 4.0), PILL + 2.0, white(0.05 * k));
-    }
-    // The last one lies lowest, so they slide in under each other.
-    for (t, at, far) in gone.iter().rev() {
-        let mut look = t.clone();
-        // Under the name of its group there is no room for its own.
-        if *far > 0.0 { look.loud = false; look.muted = false }
-        let name = if *far > 0.0 { (0..row.len()).find(|i| row[*i].1.is_none() && row[*i].0.is_some_and(|i| look.group.as_deref() == Some(pills[i].0))).map(|i| shown[i]) } else { None };
-        ink.set(name.map_or(1.0, |n| ((at.x - n.x - n.w) / (tab_w * 0.9) - 0.25).clamp(0.0, 1.0) * 0.8));
-        tab(&look, *at, *far, &mut vec![], r(at.x, at.y, if *far > 0.0 { at.w } else { tab_w }, at.h));
-    }
-    ink.set(1.0);
-    let folding = gone.iter().any(|g| g.2 > 0.0);
-    let mut last = None;
-    // The tabs first and then the names of the groups, so what goes in or comes out does so underneath.
-    let turns = (0..row.len()).filter(|i| row[*i].1.is_some()).chain((0..row.len()).filter(|i| row[*i].1.is_none()));
-    for i in turns {
-        let (pill, t) = &row[i];
-        let (at, to) = (shown[i], r(left - m.scroll.get() + spots[i].0, Y, spots[i].1, H));
-        let away = (at.x - (from + spots[i].0)).abs();
-        if let Some(q) = pill.map(|i| &pills[i]) {
-            let h = Hit::Group(q.0.into());
-            let (on, k) = (open.as_deref() == Some(q.0), pill.map_or(0.0, |i| trays[i]));
-            let glow = lit(&h);
-            // Solid while cards slide in under it, and a little brighter for each one that lands.
-            let under = gone.iter().filter(|g| g.2 > 0.0 && g.0.id != 0 && group_of(g.0.id) == Some(q.0)).map(|g| g.2)
-                .chain((0..row.len()).filter(|j| row[*j].1.is_some_and(|t| t.group.as_deref() == Some(q.0)) && m.drag.get().is_none_or(|d| Slot::Tab(d.0) != slots[*j]) && shown[*j].x < at.x + at.w + GAP - 1.0).map(|_| 1.0)).fold(0.0, f64::max);
-            let (before, turn) = m.turned(q.0, q.1, first);
-            if under > 0.0 { p.fill(at, PILL, (0.075, 0.077, 0.083, 1.0)) }
-            p.fill(at, PILL, white(0.05 * (1.0 - k) + 0.04 * glow + 0.05 * (1.0 - turn)));
-            let grows = (at.w - to.w).abs() > 0.5;
-            if grows { p.clip(at) }
-            p.fill(r(at.x + 12.0, Y + 10.5, 7.0, 7.0), 3.5, tone(group_color(q.0), 1.0));
-            let nw = p.width(&q.1.to_string(), 12.5, Medium);
-            p.text(q.0, r(at.x + 24.0, Y, at.w - nw - 41.0, H), 12.5, Medium, blend(SOFT, INK, glow.max(k)), Left);
-            if q.2 && !on { p.sign("sound", r(at.x + at.w - 25.0, Y, 18.0, H), 13.0, SOFT) } else if turn < 1.0 {
-                // The number rolls over to the next.
-                let (box_, up) = (r(at.x + at.w - nw - 13.0, Y + 5.0, nw + 6.0, H - 10.0), if q.1 >= before { -1.0 } else { 1.0 });
-                p.clip(box_);
-                p.text(&before.to_string(), r(at.x + at.w - nw - 11.0, Y + up * 15.0 * turn, nw + 8.0, H), 12.5, Medium, (GREY.0, GREY.1, GREY.2, GREY.3 * (1.0 - turn)), Left);
-                p.text(&q.1.to_string(), r(at.x + at.w - nw - 11.0, Y - up * 15.0 * (1.0 - turn), nw + 2.0, H), 12.5, Medium, blend(INK, GREY, turn), Left);
-                p.unclip();
-            } else { p.text(&q.1.to_string(), r(at.x + at.w - nw - 11.0, Y, nw + 2.0, H), 12.5, Medium, GREY, Left) }
-            if grows { p.unclip() }
-            hits.push((to.cut(&strip), h));
+    // Every group lies in a tray of its color, from its name to its last tab.
+    let tray = |g: usize, solid: bool| {
+        let mine = (0..row.len()).filter(|i| row[*i].0 == Some(g) || row[*i].1.is_some_and(|t| t.group.as_deref() == Some(names[g]) && m.drag.get().is_none_or(|d| d.0 != t.id))).map(|i| shown[i]);
+        let mine = mine.chain(gone.iter().filter(|q| q.0.group.as_deref() == Some(names[g])).map(|q| q.1));
+        let (a, b) = mine.fold((f64::MAX, f64::MIN), |(a, b), r| (a.min(r.x), b.max(r.x + r.w)));
+        let d = (fit.gap / 2.0).min(2.0);
+        let at = r(a - d, Y - 2.0, b - a + 2.0 * d, H + 4.0);
+        let round = (PILL + 2.0).min(at.w / 2.0);
+        if solid { p.fill(at, round, (0.085, 0.087, 0.093, 1.0)) }
+        p.fill(at, round, tone(looks[g].color, 0.13));
+    };
+    let last_group = carried.as_ref().and_then(|c| names.iter().position(|n| *n == c.0));
+    for g in (0..names.len()).filter(|g| Some(*g) != last_group) { tray(g, false) }
+    for (t, at) in gone.iter().rev() { tab(t, *at, 0.0, &mut vec![], r(at.x, at.y, fit.tab, at.h), *at) }
+    let name = |g: usize, i: usize, hits: &mut Vec<(R, Hit)>| {
+        let (at, q) = (shown[i], &looks[g]);
+        let h = Hit::Group(q.key.clone());
+        let glow = lit(&h).max(q.open as u8 as f64);
+        if glow > 0.0 { p.fill(at, PILL.min(at.w / 2.0), tone(q.color, 0.16 * glow)) }
+        // Its dot opens up to an arrow when you are near: there is more under it.
+        let dot = r(at.x + (at.w / 2.0 - 3.5).min(11.0), Y + 10.5, 7.0, 7.0);
+        if glow < 1.0 { p.fill(dot.inset(glow * 2.0), 3.5, tone(q.color, 1.0 - glow.min(1.0))) }
+        if glow > 0.0 { p.sign("down", dot.mid(20.0, 20.0), 11.0, tone(q.color, glow.min(1.0))) }
+        let words = at.w - 24.0 - 8.0;
+        if words > 5.0 {
+            p.dim(((words - 5.0) / 14.0).min(1.0));
+            let ink = |v: f64| 0.45 + 0.55 * v;
+            p.text(&q.name, r(at.x + 24.0, Y, words, H), 12.5, Medium, tone((ink(q.color.0), ink(q.color.1), ink(q.color.2)), 1.0), Left);
+            p.dim(1.0);
         }
+        hits.push((reach(i), h));
+    };
+    let mut last = None;
+    for (i, (g, t)) in row.iter().enumerate() {
+        // The group in your hand comes last, on top of the others.
+        if last_group.is_some_and(|c| *g == Some(c) || t.is_some_and(|t| t.group.as_deref() == Some(names[c]))) { continue }
+        if let Some(g) = g { name(*g, i, &mut hits) }
         let Some(t) = t else { continue };
-        if let Some((_, x)) = m.drag.get().filter(|d| d.0 == t.id) { last = Some((*t, r(x, Y, at.w, H), to)); continue }
-        if m.landing.get() == Some(t.id) { if away > 0.5 { last = Some((*t, at, to)); continue } m.landing.set(None) }
+        let (at, to) = (shown[i], r(left + spots[i].0, Y, spots[i].1, H));
+        if m.drag.get().is_some_and(|d| d.0 == t.id) { last = Some((*t, at, to, i)); continue }
+        let away = (at.x - to.x).abs();
+        if m.landing.get() == Some(t.id) { if away > 0.5 { last = Some((*t, at, to, i)); continue } m.landing.set(None) }
         // One that goes a long way passes over the others instead of through them.
-        tab(t, at, (if folding { away / 10.0 } else { away / (tab_w * 0.6) - 0.6 }).clamp(0.0, 1.0), &mut hits, to);
+        tab(t, at, (away / (fit.active * 0.6) - 0.6).clamp(0.0, 1.0), &mut hits, to, reach(i));
     }
-    if let Some((t, at, to)) = last { tab(t, at, 1.0, &mut hits, to) }
-    // More tabs this way.
-    let dark = |a: f64| (NIGHT.0, NIGHT.1, NIGHT.2, a);
-    if m.at.get() > 1.0 { p.fade(r(strip.x, 0.0, 22.0, ROW1), dark(0.95), dark(0.0), true) }
-    if m.at.get() < m.most.get() - 1.0 { p.fade(r(strip.x + strip.w - 22.0, 0.0, 22.0, ROW1), dark(0.0), dark(0.95), true) }
+    if let Some(c) = last_group {
+        tray(c, true);
+        for (i, (g, t)) in row.iter().enumerate() {
+            if *g == Some(c) { name(c, i, &mut hits) }
+            if let Some(t) = t.filter(|t| t.group.as_deref() == Some(names[c])) { tab(t, shown[i], 0.0, &mut hits, r(left + spots[i].0, Y, spots[i].1, H), reach(i)) }
+        }
+    }
+    if let Some((t, at, to, i)) = last { tab(t, at, 1.0, &mut hits, to, reach(i)) }
     p.unclip();
-    if let Some((id, x)) = held_pin { seen.borrow_mut().insert(Slot::Tab(id), Card { x, w: PIN, to: x, ..Card::default() }); }
-    m.count.borrow_mut().retain(|g, _| pills.iter().any(|q| q.0 == g));
+    if let Some((id, x)) = held_pin { seen.borrow_mut().insert(Slot::Tab(id), Card { x, w: PIN, ..Card::default() }); }
     *m.seen.borrow_mut() = seen.into_inner();
 
     let mut button = |name: &str, at: R, h: Hit, size: f64, c: C| {
@@ -766,8 +762,8 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         hits.push((at, h));
     };
     // Right behind the last tab, also while that one still grows or folds up.
-    let last = shown.iter().chain(gone.iter().map(|g| &g.1)).map(|r| r.x + r.w + GAP - left).fold(0.0, f64::max);
-    let plus = plus.max(last.min(room + GAP));
+    let last = shown.iter().chain(gone.iter().map(|g| &g.1)).map(|r| r.x + r.w + fit.gap - left).fold(0.0, f64::max);
+    let plus = plus.max(last.min(room + fit.gap));
     button("plus", r(left + plus, Y, 30.0, H), Hit::New, 16.0, GREY);
     button("down", r(full - end - 30.0, Y, 30.0, H), Hit::Tabs, 15.0, if l.listing { INK } else { GREY });
 
@@ -883,7 +879,7 @@ fn glow(over: At, at: &R) -> f64 { match over { Some((x, y, held)) if at.has(x, 
 pub fn focus(p: &dyn Paint, s: &Spot, accent: Rgb) {
     let (at, name) = (s.0, s.2);
     let (at, round) = match name {
-        "all" | "open" | "place" | "shield" | "dark" | "copy" | "calm" => (at, 6.0),
+        "all" | "open" | "place" | "shield" | "dark" | "copy" | "calm" | "tab" => (at, 6.0),
         "settings" if at.w > 200.0 => (at, 6.0),
         "show" if at.w > 100.0 => (at.inset(6.0), 6.0),
         "clear" => (at.mid(at.w + 8.0, 26.0), 6.0),
@@ -1027,6 +1023,72 @@ pub fn finder(p: &dyn Paint, count: Option<(usize, usize)>, over: At) -> Vec<Spo
         small_button(p, sign, at, over.filter(|_| live), if live { GREY } else { FAINT });
         live.then_some((at, 0, what))
     }).collect()
+}
+
+/// The panel under the name of a group. Its name is a text field that lies on top, at `GROUP_TEXT`.
+pub const GROUP: f64 = 304.0;
+pub const GROUP_TEXT: R = R { x: 38.0, y: 14.0, w: 248.0, h: 20.0 };
+pub const GROUP_TOP: f64 = 92.0;
+pub const GROUP_ROW: f64 = 34.0;
+pub const GROUP_END: f64 = 50.0;
+/// One tab in it. `y`: where it is in the list right now. `held`: it is in your hand, `away`: far enough out to leave the group.
+pub struct GroupRow { pub title: String, pub icon: Option<crate::plat::Icon>, pub y: f64, pub held: bool, pub away: bool, pub here: bool }
+pub fn group(p: &dyn Paint, g: &GroupLook, rows: &[GroupRow], fits: usize, more: (bool, bool), over: At) -> Vec<Spot> {
+    let w = GROUP;
+    let list = r(0.0, GROUP_TOP, w, fits as f64 * GROUP_ROW);
+    let mut hits: Vec<Spot> = vec![];
+    sheet(p, r(0.0, 0.0, w, list.y + list.h + GROUP_END));
+    p.fill(r(18.0, 19.0, 10.0, 10.0), 5.0, tone(g.color, 1.0));
+    let step = (w - 36.0 - 22.0) / (COLORS.len() - 1) as f64;
+    for (i, c) in COLORS.iter().enumerate() {
+        let at = r(18.0 + step * i as f64 - 4.0, 48.0, 30.0, 34.0);
+        let dot = at.mid(18.0, 18.0);
+        let k = glow(over, &at);
+        if *c == g.color { p.line(dot.inset(-3.5), 12.5, 1.6, tone(*c, 1.0)) } else if k > 0.0 { p.fill(dot.inset(-3.0), 12.0, tone(*c, 0.25 * k)) }
+        p.fill(dot, 9.0, tone(*c, 1.0));
+        hits.push((at, i, "color"));
+    }
+    p.clip(list);
+    let one = |i: usize, t: &GroupRow, hits: &mut Vec<Spot>| {
+        let at = r(8.0, list.y + t.y + 1.0, w - 16.0, GROUP_ROW - 2.0);
+        if at.y + at.h <= list.y || at.y >= list.y + list.h { return }
+        let hover = !t.held && !rows.iter().any(|t| t.held) && on(over, &at) && over.is_some_and(|o| list.has(o.0, o.1));
+        if t.held { p.fill(at, 8.0, (0.15, 0.153, 0.162, 1.0)) } else if t.here || hover { p.fill(at, 8.0, white(if t.here { 0.09 } else { 0.05 })) }
+        if t.away { p.dim(0.45) }
+        let icon = r(at.x + 10.0, at.y + (at.h - 16.0) / 2.0, 16.0, 16.0);
+        match &t.icon { Some(i) => { if i.dark() { p.fill(icon.inset(-1.5), 5.0, white(0.93)) } p.picture(i, icon, 4.0) } None => p.letter(&t.title, icon) }
+        let end = if hover { 68.0 } else { 12.0 };
+        p.text(&t.title, r(at.x + 36.0, at.y, at.w - 36.0 - end, at.h), 13.0, Regular, if t.here || hover || t.held { INK } else { SOFT }, Left);
+        if t.away { p.dim(1.0) }
+        hits.push((at, i, "tab"));
+        if hover {
+            for (n, sign, what) in [(2.0, "out", "out"), (1.0, "x", "close")] {
+                let b = r(at.x + at.w - 4.0 - 30.0 * n, at.y + 1.0, 30.0, 30.0);
+                small_button(p, sign, b, over, GREY);
+                hits.push((b, i, what));
+            }
+        }
+    };
+    for (i, t) in rows.iter().enumerate().filter(|t| !t.1.held) { one(i, t, &mut hits) }
+    for (i, t) in rows.iter().enumerate().filter(|t| t.1.held) { one(i, t, &mut hits) }
+    // More of them that way.
+    let edge = |a: f64| (PANEL.0, PANEL.1, PANEL.2, a);
+    if more.0 { p.fade(r(0.0, list.y, w, 18.0), edge(PANEL.3), edge(0.0), false) }
+    if more.1 { p.fade(r(0.0, list.y + list.h - 18.0, w, 18.0), edge(0.0), edge(PANEL.3), false) }
+    p.unclip();
+    let mut say = |s: &str, x: f64, right: bool, what: &'static str| {
+        let sw = p.width(s, 13.0, Regular);
+        let at = r(if right { x - sw - 20.0 } else { x }, list.y + list.h + 9.0, sw + 20.0, 32.0);
+        let k = glow(over, &at);
+        if k > 0.0 { p.fill(at, 16.0, white(0.06 * k)) }
+        p.text(s, r(at.x + 10.0, at.y, sw + 2.0, at.h), 13.0, Regular, if k > 0.0 { INK } else { GREY }, Left);
+        hits.push((at, 0, what));
+        at.x
+    };
+    say("All groups", 8.0, false, "groups");
+    let x = say("Close all", w - 8.0, true, "shut");
+    say("Ungroup", x - 2.0, true, "ungroup");
+    hits
 }
 
 pub struct Song<'a> { pub title: &'a str, pub artist: &'a str, pub art: Option<&'a crate::plat::Icon>, pub playing: bool, pub muted: bool, pub next: bool, pub prev: bool, pub video: bool, pub journey: bool, pub bars: Option<[f32; 6]> }
@@ -1488,38 +1550,54 @@ mod tests {
     }
     fn spot(hits: &[(R, Hit)], h: Hit) -> R { hits.iter().find(|x| x.1 == h).unwrap_or_else(|| panic!("{h:?}")).0 }
     #[test]
-    fn tabs_scroll_instead_of_shrinking_away() {
+    fn every_tab_is_always_in_the_bar() {
+        for full in [600.0, 900.0, 1320.0, 2560.0] {
+            for n in [1, 2, 5, 12, 30, 60, 100, 200] {
+                let m = Motion::default();
+                m.still.set(true);
+                let mut l = look(n, 0, n / 2 + 1);
+                // Every third tab stands alone, the others are in groups of up to eight.
+                for (i, t) in l.tabs.iter_mut().enumerate() { if i % 9 != 0 { t.group = Some(format!("Group {}", i / 9)) } }
+                let hits = bar(&Blank, &l, full, None, &m);
+                let new = spot(&hits, Hit::New);
+                let places = m.places.borrow().clone();
+                assert_eq!(places.iter().filter(|q| matches!(q.0, Slot::Tab(_))).count(), n as usize);
+                for w in places.windows(2) { assert!(w[0].1.x + w[0].1.w < w[1].1.x, "{full} {n}: {:?} {:?}", w[0], w[1]) }
+                let last = places.last().unwrap().1;
+                assert!(last.x + last.w <= new.x + 0.01 && places[0].1.x >= 88.0, "{full} {n}: {last:?} {new:?}");
+                // The active one can be read and closed, the others can at least be clicked.
+                let a = places.iter().find(|q| q.0 == Slot::Tab(l.active)).unwrap().1;
+                assert!(a.w >= 92.0 && hits.iter().any(|h| h.1 == Hit::Close(l.active)), "{full} {n}: {a:?}");
+                assert!(places.iter().all(|q| q.1.w > 0.5), "{full} {n}");
+                assert!(places.iter().all(|q| q.1.w <= Fit::WIDEST));
+            }
+        }
+    }
+    #[test]
+    fn the_window_only_moves_where_the_bar_is_empty() {
         let m = Motion::default();
         m.still.set(true);
-        let l = look(40, 2, 40);
-        m.reveal.set(true);
+        let mut l = look(9, 0, 2);
+        for t in l.tabs.iter_mut().skip(4) { t.group = Some("Code".into()) }
         let hits = bar(&Blank, &l, 1200.0, None, &m);
-        assert!(m.width.get() >= 112.0 && m.most.get() > 2000.0);
-        // The active tab came into view, whole, and left of the plus button.
-        let t = spot(&hits, Hit::Tab(40));
-        assert!(t.w >= 112.0 && t.x + t.w <= spot(&hits, Hit::New).x, "{t:?}");
-        // Pinned ones stay where they are and don't scroll.
-        assert_eq!(spot(&hits, Hit::Tab(1)).x, 88.0);
-        assert_eq!(spot(&hits, Hit::Tab(1)).w, 38.0);
-        // What is scrolled out of sight can't be clicked.
-        assert_eq!(spot(&hits, Hit::Tab(3)).w, 0.0);
-        m.slide(-1e9);
-        assert_eq!(m.scroll.get(), 0.0);
-        let hits = bar(&Blank, &l, 1200.0, None, &m);
-        assert!(spot(&hits, Hit::Tab(3)).w >= 112.0 && spot(&hits, Hit::Tab(40)).w == 0.0);
+        let (a, b) = (spot(&hits, Hit::Tab(1)), spot(&hits, Hit::New));
+        let mut x = a.x;
+        while x < b.x { assert!(hits.iter().any(|h| h.0.has(x, 20.0)), "nothing at {x}"); x += 0.5 }
     }
     #[test]
     fn closing_tabs_keeps_the_next_close_button_under_the_mouse() {
         let m = Motion::default();
         m.still.set(true);
-        bar(&Blank, &look(8, 0, 1), 1200.0, None, &m);
-        let w = m.width.get();
+        let hits = bar(&Blank, &look(30, 0, 5), 1200.0, None, &m);
+        let (w, x) = (m.width.get(), spot(&hits, Hit::Close(5)).x);
         m.hold.set(Some(w));
-        bar(&Blank, &look(5, 0, 1), 1200.0, None, &m);
+        let mut l = look(30, 0, 6);
+        l.tabs.remove(4);
+        assert_eq!(spot(&bar(&Blank, &l, 1200.0, None, &m), Hit::Close(6)).x, x);
         assert_eq!(m.width.get(), w);
         m.hold.set(None);
-        bar(&Blank, &look(5, 0, 1), 1200.0, None, &m);
-        assert!(m.width.get() > w);
+        bar(&Blank, &l, 1200.0, None, &m);
+        assert!(m.width.get().0 > w.0);
     }
     #[test]
     fn the_bar_fits_every_window_width() {

@@ -308,6 +308,7 @@ pub fn private_gone(w: &Win) {
     let old: Vec<u32> = with(|a| {
         a.loose.borrow_mut().clear();
         kit::private_gone();
+        crate::groups::private_gone();
         a.plain.borrow_mut().retain(|p| !p.0);
         crate::net::rules_changed(&a.store.borrow());
         a.downloads.borrow().iter().filter(|d| d.private && d.state != State::Running).map(|d| d.id).collect()
@@ -626,6 +627,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         }
         "toragain" => crate::tor::again(),
         "startover" => { let w = w.clone(); plat::later(0.0, move || w.start_over()) }
+        "groups" => w.groups_act(v),
         "torstate" => view.run(&format!("tor({})", crate::tor::state()), false),
         _ if w.private => {}
         "favs" => if serde_json::from_str::<Vec<(String, String)>>(v).is_ok_and(|f| f.len() <= 12 && f.iter().all(|f| f.0.starts_with("http"))) {
@@ -742,7 +744,7 @@ pub const MENUS: &[(&str, &[(&str, &str, u8, i32)])] = &[
     ("View", &[("Reload", "r", 0, 10), #[cfg(target_os = "macos")] ("About This Site", "i", 0, 27), ("Find on Page", "f", 0, 11), ("Find Next", "g", 0, 12), ("Find Previous", "g", 1, 13), ("Zoom In", "+", 0, 14), ("Zoom Out", "-", 0, 15), ("Actual Size", "0", 0, 16), ("Split View", "s", 1, 17), ("Fill Saved Password", "l", 1, 18), ("Reader", "r", 1, 24), ("Pop Out Video", "p", 2, 25), ("Speed Test", "", 0, 29)]),
     ("History", &[("Back", "[", 0, 20), ("Forward", "]", 0, 21), ("Show History", "y", 0, 22), ("Downloads", "j", 0, 23), ("Delete Data", "\u{8}", 1, 80)]),
     ("Bookmarks", &[("Bookmark This Page", "d", 0, 30), ("Show Bookmarks", "b", 1, 31)]),
-    ("Tabs", &[("Search Tabs", "a", 1, 42), ("Pin Tab", "", 0, 43), ("Mute Tab", "m", 1, 19), ("Next Tab", "]", 1, 40), ("Previous Tab", "[", 1, 41), ("Tab 1", "1", 0, 51), ("Tab 2", "2", 0, 52), ("Tab 3", "3", 0, 53), ("Tab 4", "4", 0, 54), ("Tab 5", "5", 0, 55), ("Tab 6", "6", 0, 56), ("Tab 7", "7", 0, 57), ("Tab 8", "8", 0, 58), ("Last Tab", "9", 0, 59)]),
+    ("Tabs", &[("Search Tabs", "a", 1, 42), ("All Groups", "", 0, 44), ("Pin Tab", "", 0, 43), ("Mute Tab", "m", 1, 19), ("Next Tab", "]", 1, 40), ("Previous Tab", "[", 1, 41), ("Tab 1", "1", 0, 51), ("Tab 2", "2", 0, 52), ("Tab 3", "3", 0, 53), ("Tab 4", "4", 0, 54), ("Tab 5", "5", 0, 55), ("Tab 6", "6", 0, 56), ("Tab 7", "7", 0, 57), ("Tab 8", "8", 0, 58), ("Last Tab", "9", 0, 59)]),
     ("Extensions", &[("Show Extensions", "e", 1, 28), ("Dark", "d", 1, 90), ("Faster Video", ".", 1, 91), ("Slower Video", ",", 1, 92), ("Normal Video Speed", "", 0, 93), ("Read Aloud", "u", 1, 94), ("Write Like a Human", "", 0, 95), ("Get Extensions…", "", 0, 96)]),
     ("Developer", &[("Developer Tools", "i", 2, 70), ("Console", "j", 2, 71), ("Pick an Element", "c", 2, 72), ("Network", "k", 2, 73)]),
 ];
@@ -805,6 +807,7 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
         40 => w.step(1),
         41 => w.step(-1),
         42 => w.list_tabs(""),
+        44 => w.page("groups"),
         43 => if let Some(t) = w.current() { w.pin(t.id, !t.pinned.get()) },
         51..=59 => {
             let o = w.order();

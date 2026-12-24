@@ -692,7 +692,7 @@ define_class!(
         #[unsafe(method(controlTextDidChange:))]
         fn typing(&self, n: &NSNotification) {
             let Some(w) = self.win() else { return };
-            if self.is(n, &w.shell.find) { w.find(false) } else { w.typed() }
+            if self.is(n, &w.shell.find) { w.wrote() } else { w.typed() }
         }
         #[unsafe(method(controlTextDidBeginEditing:))]
         fn began(&self, _n: &NSNotification) { if let Some(w) = self.win() { w.shell.redraw(); } }
@@ -744,13 +744,12 @@ impl Delegate {
         let Some(w) = self.win() else { return false };
         let finding = std::ptr::eq(c as *const _ as *const u8, &*w.shell.find as *const _ as *const u8);
         if k == sel!(cancelOperation:) {
-            if finding { w.find_bar(false) }
-            w.end_typing();
+            if finding { w.leave_field() } else { w.end_typing() }
         } else if k == sel!(insertNewline:) {
-            if finding { w.find(NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Shift)) } else { w.submit() }
+            if finding { w.entered(NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Shift)) } else { w.submit() }
         } else if k == sel!(moveDown:) && !finding { w.pick_step(1) }
         else if k == sel!(moveUp:) && !finding { w.pick_step(-1) }
-        else if k == sel!(moveDown:) { w.find(false) } else if k == sel!(moveUp:) { w.find(true) }
+        else if k == sel!(moveDown:) && w.group_open().is_none() { w.find(false) } else if k == sel!(moveUp:) && w.group_open().is_none() { w.find(true) }
         else { return false }
         true
     }

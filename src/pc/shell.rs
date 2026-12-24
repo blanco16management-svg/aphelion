@@ -4,7 +4,7 @@ use super::web::{Env, View};
 use super::{hstr, later};
 use crate::app::{self, Item};
 use crate::ui::{self, BAR, Hit, Paint, R, ROW1, Spot, r};
-use crate::win::{FLOATS, Float, Grip, Win};
+use crate::win::{FLOATS, Float, Grip, Win, field_in};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
@@ -39,6 +39,8 @@ pub struct Shell {
     /// Only holds the text box. The panel around it is a picture, and those can't have anything inside.
     find: HWND,
     find_edit: HWND,
+    /// What you looked for on a page, while the name of a group is in the field.
+    kept: RefCell<Option<String>>,
     cover: HWND,
     tips: HWND,
     floats: [Panel; FLOATS.len()],
@@ -125,7 +127,7 @@ impl Shell {
         dwm(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
         dwm(find, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0 as u32);
         let s = Shell {
-            hwnd, bar, stage, edit, find, find_edit, cover, tips, floats: FLOATS.map(|f| Panel::new(f, hwnd)), private,
+            hwnd, bar, stage, edit, find, find_edit, kept: RefCell::default(), cover, tips, floats: FLOATS.map(|f| Panel::new(f, hwnd)), private,
             env: RefCell::new(private.then(|| super::ways::private(false))), win: OnceCell::new(), text: RefCell::default(), typing: Cell::new(false), quiet: Cell::new(false),
             pulled: Cell::new(false), placing: Cell::new(false), field: Cell::new(COLORREF(0xffffffff)), brush: Cell::default(), font: Cell::default(), line: Cell::new(19), grips: Default::default(), dragging: Cell::new(None), hot: Cell::new(None), hint: RefCell::default(), full: Cell::new(None), zoomed: Cell::new(false), leaving: Cell::new(false),
             caption: RefCell::default(), escapes: Cell::new((0, None)), middle: Cell::new(None), keeping: Cell::new(false),
@@ -255,7 +257,8 @@ impl Shell {
         self.place_find();
     }
     fn place_find(&self) {
-        let (at, t) = (self.at(Float::Find).at.get(), ui::FIND_TEXT);
+        // It lies in whichever panel with a field is open.
+        let Some((at, t)) = [Float::Find, Float::Group].into_iter().find_map(|f| Some((self.at(f), field_in(f)?)).filter(|q| q.0.on.get())).map(|q| (q.0.at.get(), q.1)) else { return };
         let mut p = POINT { x: self.px(at.x + t.x), y: self.px(at.y + t.y) };
         unsafe {
             let _ = ClientToScreen(self.hwnd, &mut p);
@@ -358,6 +361,12 @@ impl Shell {
         }
     }
     pub fn finding(&self) -> String { self.read(self.find_edit) }
+    /// The name of a group goes in the field, and what was there comes back when you are done.
+    pub fn write_name(&self, t: &str) {
+        self.kept.borrow_mut().get_or_insert(self.finding());
+        self.write(self.find_edit, t);
+    }
+    pub fn stop_naming(&self) { if let Some(t) = self.kept.take() { self.write(self.find_edit, &t) } }
 
     // ── panels ──
 
@@ -367,11 +376,12 @@ impl Shell {
         let was = p.on.get();
         if on { p.at.set(w.float_at(f)) }
         p.show(&w, on);
-        if f != Float::Find { return }
+        if field_in(f).is_none() { return }
         unsafe {
             if on {
                 self.place_find();
                 if !was && !w.locked.get() {
+                    SendMessageW(self.find_edit, EM_SETCUEBANNER, Some(WPARAM(1)), Some(LPARAM((if f == Float::Group { w!("Name") } else { w!("Find on this page") }).0 as isize)));
                     let _ = ShowWindow(self.find, SW_SHOWNOACTIVATE);
                     let _ = SetWindowPos(self.find, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 }
@@ -438,7 +448,7 @@ impl Shell {
                 let _ = SetFocus(Some(self.cover));
             } else {
                 for p in self.floats.iter().filter(|p| p.on.get()) { let _ = ShowWindow(p.hwnd, SW_SHOWNOACTIVATE); }
-                if self.at(Float::Find).on.get() { let _ = ShowWindow(self.find, SW_SHOWNOACTIVATE); }
+                if self.at(Float::Find).on.get() || self.at(Float::Group).on.get() { let _ = ShowWindow(self.find, SW_SHOWNOACTIVATE); }
                 let _ = SetFocus(Some(self.hwnd));
             }
         }
@@ -581,7 +591,7 @@ impl Panel {
                 self.over.set(None);
                 self.held.set(None);
                 // The find panel is there at once, because its text box can't fade along.
-                if self.kind == Float::Find || !moves() { self.shown.set(on as u8 as f64) } else { self.last.set(Some(Instant::now())); }
+                if field_in(self.kind).is_some() || !moves() { self.shown.set(on as u8 as f64) } else { self.last.set(Some(Instant::now())); }
             }
             if on { self.draw(w) } else if was { self.push() }
             if on && !was && !w.locked.get() { let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE); }
@@ -640,7 +650,7 @@ impl Panel {
 fn moves() -> bool { let mut on = BOOL(1); unsafe { let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&mut on as *mut BOOL).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); } on.as_bool() }
 
 /// How far to go for a turn of the wheel: three lines a notch. Wheels that tilt count to the right.
-fn turned(wp: WPARAM, tilt: bool) -> f64 { let n = (wp.0 >> 16) as i16 as f64 / WHEEL_DELTA as f64 * 72.0; if tilt { n } else { -n } }
+fn turned(wp: WPARAM) -> f64 { -((wp.0 >> 16) as i16 as f64) / WHEEL_DELTA as f64 * 72.0 }
 fn watch_leave(h: HWND) { unsafe { let _ = TrackMouseEvent(&mut TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 }); } }
 /// One page covers nearly the whole area, so only the strips around it are worth painting.
 fn around(cards: &[(R, bool)], w: f64, h: f64) -> Vec<R> {
@@ -801,12 +811,6 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 }
             }
             WM_LBUTTONUP => { let _ = ReleaseCapture(); w.release(x, y) }
-            WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
-                // Wheel messages say where the mouse is on the screen, not in the window.
-                let mut p = POINT { x: point(lp).0, y: point(lp).1 };
-                let _ = ScreenToClient(h, &mut p);
-                w.wheel(p.y as f64 / k, turned(wp, m == WM_MOUSEHWHEEL));
-            }
             WM_MBUTTONUP => w.middle(x, y),
             WM_RBUTTONUP => w.context(x, y),
             _ => return DefWindowProcW(h, m, wp, lp),
@@ -876,6 +880,7 @@ unsafe extern "system" fn panel_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                 let (x, y) = at();
                 p.over.set(Some((x, y)));
                 p.held.set(Some(w.float_under(p.kind, &p.hits.borrow(), x, y)));
+                if p.kind == Float::Group { w.group_hold(x, y) }
                 SetCapture(h);
                 p.draw(&w);
             }
@@ -883,6 +888,7 @@ unsafe extern "system" fn panel_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                 let (x, y) = at();
                 let Some(held) = p.held.take() else { return DONE };
                 let _ = ReleaseCapture();
+                if p.kind == Float::Group && w.group_drop(x) { return DONE }
                 let same = w.float_under(p.kind, &p.hits.borrow(), x, y) == held;
                 p.draw(&w);
                 if same { p.press(&w, x, y) }
@@ -890,12 +896,13 @@ unsafe extern "system" fn panel_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
             WM_CAPTURECHANGED => p.held.set(None),
             WM_MOUSEMOVE => {
                 let (x, y) = at();
+                if p.kind == Float::Group && p.held.get().is_some() && w.group_pull(x, y) { return DONE }
                 watch_leave(h);
                 // The shadow around it isn't the panel.
                 p.hover(&w, Some((x, y)).filter(|_| x >= 0.0 && y >= 0.0 && x < p.at.get().w && y < p.at.get().h));
             }
             WM_MOUSELEAVE => p.hover(&w, None),
-            WM_MOUSEWHEEL => w.float_wheel(p.kind, turned(wp, false)),
+            WM_MOUSEWHEEL => w.float_wheel(p.kind, turned(wp)),
             _ => return DefWindowProcW(h, m, wp, lp),
         }
         DONE
@@ -912,7 +919,7 @@ unsafe extern "system" fn find_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
                 thread_local!(static B: HBRUSH = unsafe { CreateSolidBrush(rgb(SHEET)) });
                 return text_colors(&w, HDC(wp.0 as _), B.with(|b| *b), rgb(SHEET));
             }
-            WM_COMMAND if (wp.0 >> 16) as u32 == EN_CHANGE && !w.shell.quiet.get() => w.find(false),
+            WM_COMMAND if (wp.0 >> 16) as u32 == EN_CHANGE && !w.shell.quiet.get() => w.wrote(),
             WM_CLOSE => w.find_bar(false),
             _ => return DefWindowProcW(h, m, wp, lp),
         }
@@ -973,9 +980,9 @@ unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id
             WM_KEYDOWN => {
                 let ctrl = GetKeyState(VK_CONTROL.0 as i32) < 0;
                 match VIRTUAL_KEY(wp.0 as u16) {
-                    VK_RETURN if finding => w.find(GetKeyState(VK_SHIFT.0 as i32) < 0),
+                    VK_RETURN if finding => w.entered(GetKeyState(VK_SHIFT.0 as i32) < 0),
                     VK_RETURN => w.submit(),
-                    VK_ESCAPE => { if finding { w.find_bar(false) } w.end_typing() }
+                    VK_ESCAPE => if finding { w.leave_field() } else { w.end_typing() },
                     VK_DOWN if !finding => w.pick_step(1),
                     VK_UP if !finding => w.pick_step(-1),
                     // Removes the word before the cursor. The field itself would type a strange character.
@@ -997,7 +1004,7 @@ unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id
                 return DONE;
             }
             // Older mice and settings send the wheel here instead of to the list under the mouse.
-            WM_MOUSEWHEEL if !finding => { w.float_wheel(Float::Drop, turned(wp, false)); return DONE }
+            WM_MOUSEWHEEL if !finding => { w.float_wheel(Float::Drop, turned(wp)); return DONE }
             // Handled above; the field would beep at them.
             WM_CHAR if matches!(wp.0, 1 | 13 | 27 | 127) => return DONE,
             WM_KILLFOCUS if !finding && s.typing.replace(false) => {

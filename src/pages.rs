@@ -92,7 +92,7 @@ pub fn profile_json(store: &Store, p: &crate::profile::Profile) -> Value {
     json!({"id": p.id, "name": p.name, "color": p.color, "route": p.route.key(), "sites": sites})
 }
 
-fn hex(c: ui::Rgb) -> String {
+pub fn hex(c: ui::Rgb) -> String {
     let b = |v: f64| (v * 255.0).round() as u8;
     format!("#{:02x}{:02x}{:02x}", b(c.0), b(c.1), b(c.2))
 }

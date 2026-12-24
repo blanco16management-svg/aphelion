@@ -1,0 +1,387 @@
+//! What you decide about groups of tabs yourself: their names and colors, what is in them and where they are. The panel under a
+//! group's name and the page with all groups work on this. Which tabs belong together by themselves is in `group.rs`.
+use crate::app;
+use crate::plat;
+use crate::ui::{self, GroupLook, R, Slot, r};
+use crate::win::{Float, Tab, Win};
+use serde_json::{Value, json};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
+
+/// Its name, when it has another one than Aphelion gave it, and which of the colors.
+type Looks = BTreeMap<String, (Option<String>, Option<usize>)>;
+thread_local! {
+    static LOOKS: RefCell<Option<Looks>> = const { RefCell::new(None) };
+    /// What you call them in private windows. Gone with the last of those.
+    static LOOSE: RefCell<Looks> = const { RefCell::new(BTreeMap::new()) };
+}
+pub fn private_gone() { LOOSE.with(|l| l.borrow_mut().clear()) }
+fn looks<R>(f: impl FnOnce(&mut Looks) -> R) -> R {
+    LOOKS.with(|l| f(l.borrow_mut().get_or_insert_with(|| app::with(|a| a.store.borrow().get("group_looks")).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default())))
+}
+pub fn look(key: &str, private: bool) -> GroupLook {
+    let mine = if private { LOOSE.with(|l| l.borrow().get(key).cloned()) } else { None }.or_else(|| looks(|l| l.get(key).cloned())).unwrap_or_default();
+    GroupLook { name: mine.0.unwrap_or_else(|| key.into()), color: mine.1.and_then(|i| ui::COLORS.get(i).copied()).unwrap_or_else(|| ui::group_color(key)), key: key.into(), open: false }
+}
+fn change(key: &str, private: bool, f: impl FnOnce(&mut (Option<String>, Option<usize>))) {
+    if private {
+        let was = looks(|l| l.get(key).cloned()).unwrap_or_default();
+        return LOOSE.with(|l| f(l.borrow_mut().entry(key.into()).or_insert(was)));
+    }
+    let all = looks(|l| {
+        f(l.entry(key.into()).or_default());
+        l.retain(|_, v| *v != (None, None));
+        serde_json::to_string(l).unwrap_or_default()
+    });
+    app::with(|a| a.store.borrow().set("group_looks", &all).ok());
+    for w in app::windows() { w.shell.redraw(); w.tell_groups() }
+}
+
+/// The panel under the name of a group.
+#[derive(Default)]
+pub struct Fold {
+    pub key: String,
+    /// How far its list is scrolled, in rows.
+    first: f64,
+    /// The row in your hand: which tab, where you hold it, where the mouse is, and whether it went anywhere yet.
+    hand: Option<(u32, f64, (f64, f64), bool)>,
+    /// Where each row is drawn right now.
+    at: HashMap<u32, f64>,
+    moving: bool,
+}
+
+/// One thing in the row of tabs, as far as moving another past it is concerned.
+struct Thing { id: Option<u32>, group: Option<String>, name: bool, at: R }
+/// Where something lands that is `w` wide and whose left edge is at `x`: before which of the things, and in what group.
+/// `me`: where it is among them now, `mine`: its group. Without `joins` it only goes between groups.
+fn landing(rest: &[Thing], me: usize, x: f64, w: f64, mine: Option<&str>, joins: bool) -> (usize, Option<String>) {
+    let mid = |i: usize, t: &Thing| {
+        let m = t.at.x + t.at.w / 2.0;
+        // The name of a group is small. In or out takes a clear movement all the same.
+        let far = if t.name && joins { (w * 0.35).min(40.0) } else { 0.0 };
+        if i < me { m - if t.group.as_deref() == mine { far } else { 0.0 } } else { m + far }
+    };
+    let k = rest.iter().enumerate().filter(|(i, t)| if *i < me { x >= mid(*i, t) } else { x + w > mid(*i, t) }).count();
+    if !joins { return (k, None) }
+    let Some((prev, g)) = k.checked_sub(1).and_then(|i| rest.get(i)).and_then(|t| Some((t, t.group.clone()?))) else { return (k, None) };
+    let inside = rest.get(k).is_some_and(|t| !t.name && t.group.as_ref() == Some(&g));
+    // At the end of a group it is a question of how far you pull it away, or push it in.
+    let end = prev.at.x + prev.at.w;
+    let near = if mine == Some(&*g) { x < end + w * 0.5 } else { x < end - prev.at.w.min(w) * 0.2 };
+    (k, (inside || near).then_some(g))
+}
+
+impl Win {
+    // ── in the bar ──
+
+    /// The tab you hold is at `x` now. Whatever it passed makes room.
+    pub fn carry_tab(&self, id: u32, x: f64) {
+        let Some(t) = self.tab(id) else { return };
+        let mine = t.group.borrow().clone();
+        let (pinned, joins) = (t.pinned.get(), t.web() && !t.pinned.get());
+        let mut all = self.things(pinned, !joins && !pinned);
+        let Some(me) = all.iter().position(|q| q.id == Some(id) && !q.name && (q.group.is_none() || joins)) else { return };
+        let w = all.remove(me).at.w;
+        let (k, to) = landing(&all, me, x, w, mine.as_deref(), joins);
+        if k == me && to == mine { return }
+        let before = all[k..].iter().find_map(|q| q.id);
+        if to != mine { *t.fixed.borrow_mut() = Some(to.clone().unwrap_or_default()); *t.group.borrow_mut() = to; }
+        self.move_tab(id, before.filter(|b| *b != id));
+        self.regroup();
+        self.shell.draw_now();
+    }
+    /// The same for a whole group, held by its name.
+    pub fn carry_group(&self, key: &str, x: f64) {
+        let mut all = self.things(false, true);
+        let Some(me) = all.iter().position(|q| q.group.as_deref() == Some(key)) else { return };
+        let w = all.remove(me).at.w;
+        let (k, _) = landing(&all, me, x, w, None, false);
+        if k == me { return }
+        self.move_group(key, all[k..].iter().find_map(|q| q.id));
+        self.shell.draw_now();
+    }
+    /// What is in the row, from left to right. `whole`: a group is one thing, with the first of its tabs as its number.
+    fn things(&self, pinned: bool, whole: bool) -> Vec<Thing> {
+        let mut all: Vec<Thing> = vec![];
+        let mut places = self.motion.places.borrow().clone();
+        places.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
+        let firsts: Vec<(Option<String>, u32)> = self.order().iter().map(|t| (t.group.borrow().clone(), t.id)).collect();
+        let first = |g: &str| firsts.iter().find(|f| f.0.as_deref() == Some(g)).map(|f| f.1);
+        for (s, at) in places {
+            match s {
+                Slot::Group(g) => if !pinned { all.push(Thing { id: first(&g), group: Some(g), name: true, at }) },
+                Slot::Tab(id) => {
+                    let Some(t) = self.tab(id).filter(|t| t.pinned.get() == pinned) else { continue };
+                    let group = t.group.borrow().clone();
+                    match all.iter_mut().find(|q| whole && q.name && q.group == group) {
+                        Some(q) => q.at.w = at.x + at.w - q.at.x,
+                        None => all.push(Thing { id: Some(id), group, name: false, at }),
+                    }
+                }
+                Slot::New => {}
+            }
+        }
+        all
+    }
+    fn move_group(&self, key: &str, before: Option<u32>) {
+        let (mine, mut rest): (Vec<Rc<Tab>>, Vec<Rc<Tab>>) = self.order().into_iter().partition(|t| t.group.borrow().as_deref() == Some(key));
+        let at = before.and_then(|b| rest.iter().position(|t| t.id == b)).unwrap_or(rest.len());
+        rest.splice(at..at, mine);
+        *self.tabs.borrow_mut() = rest;
+        self.shell.redraw();
+        self.tell_groups();
+        app::save_soon();
+    }
+
+    // ── what you can do with one ──
+
+    fn members(&self, key: &str) -> Vec<Rc<Tab>> { self.order().into_iter().filter(|t| t.group.borrow().as_deref() == Some(key)).collect() }
+    /// A group nobody had before, with this tab in it. Its name is yours to choose.
+    pub fn new_group(&self, id: u32) -> Option<String> {
+        let t = self.tab(id).filter(|t| t.web() && !t.pinned.get())?;
+        let taught: Vec<String> = app::with(|a| a.store.borrow().taught()).unwrap_or_default().into_iter().map(|t| t.name).collect();
+        let used = |n: &String| taught.contains(n) || looks(|l| l.contains_key(n)) || LOOSE.with(|l| l.borrow().contains_key(n)) || app::windows().iter().any(|w| w.tabs.borrow().iter().any(|t| t.group.borrow().as_ref() == Some(n)));
+        let key = (1..).map(|i| if i == 1 { "New group".into() } else { format!("New group {i}") }).find(|n| !used(n))?;
+        self.teach(t.id, &key);
+        // The first color no other group here has.
+        let taken: Vec<ui::Rgb> = self.order().iter().filter_map(|t| t.group.borrow().clone()).filter(|g| *g != key).map(|g| look(&g, self.private).color).collect();
+        if let Some(i) = ui::COLORS.iter().position(|c| !taken.contains(c)) { change(&key, self.private, |l| l.1 = Some(i)) }
+        Some(key)
+    }
+    pub fn name_group(&self, key: &str, name: &str) {
+        let name: String = name.trim().chars().take(40).collect();
+        change(key, self.private, |l| l.0 = Some(name).filter(|n| !n.is_empty() && n != key));
+        self.shell.redraw();
+        self.tell_groups();
+    }
+    pub fn color_group(&self, key: &str, i: usize) {
+        if i < ui::COLORS.len() { change(key, self.private, |l| l.1 = Some(i)) }
+        self.shell.redraw();
+        self.tell_groups();
+    }
+    /// Its tabs stay open, each on its own.
+    pub fn ungroup(&self, key: &str) {
+        for t in self.members(key) { *t.fixed.borrow_mut() = Some(String::new()); }
+        self.regroup();
+    }
+    pub fn close_group(&self, key: &str) { for t in self.members(key) { self.leave_tab(t.id) } }
+    /// Puts a tab in a group, or in none, before another one.
+    fn put(&self, id: u32, to: &str, before: Option<u32>) {
+        let Some(t) = self.tab(id).filter(|t| t.web() && !t.pinned.get()) else { return };
+        let group = Some(to.to_string()).filter(|g| !g.is_empty());
+        // Behind the last one of the group, wherever that is.
+        let next = before.or_else(|| { let all = self.order(); let i = all.iter().rposition(|x| x.id != id && group.is_some() && *x.group.borrow() == group)?; all[i + 1..].iter().find(|x| x.id != id).map(|x| x.id) });
+        let new = *t.group.borrow() != group;
+        *t.group.borrow_mut() = group;
+        self.move_tab(id, next);
+        if new { self.teach(id, to) } else { self.tell_groups(); app::save_soon() }
+    }
+
+    // ── the panel ──
+
+    /// Opens under the name of a group, or closes. `name`: you want to give it a name right away.
+    pub fn show_group(&self, key: Option<&str>, name: bool) {
+        let was = self.fold.borrow().as_ref().map(|f| f.key.clone());
+        if was.as_deref() == key { return }
+        if key.is_some() { self.find_bar(false); self.close_panels(Some(Float::Group)); }
+        *self.fold.borrow_mut() = key.map(|k| Fold { key: k.into(), ..Fold::default() });
+        if let Some(k) = key { self.shell.write_name(&look(k, self.private).name) }
+        self.show(Float::Group);
+        if key.is_some() { if name { self.shell.focus_find() } else { self.shell.take_keys() } } else { self.shell.stop_naming() }
+        self.shell.redraw();
+    }
+    pub fn group_open(&self) -> Option<String> { self.fold.borrow().as_ref().map(|f| f.key.clone()) }
+    /// You typed in its name.
+    pub fn named(&self) { if let Some(k) = self.group_open() { self.name_group(&k, &self.shell.finding()) } }
+    /// Whatever happened to its tabs, the panel shows it. It closes with the last of them.
+    pub fn group_changed(&self) {
+        let Some(k) = self.group_open() else { return };
+        if self.members(&k).is_empty() { self.show_group(None, false) } else { self.show(Float::Group) }
+    }
+    fn rows_fit(&self, n: usize) -> usize { (((self.shell.stage().1 - ui::GROUP_TOP - ui::GROUP_END - 24.0) / ui::GROUP_ROW) as usize).clamp(2, 12).min(n) }
+    pub fn group_at(&self) -> R {
+        let Some(k) = self.group_open() else { return r(0.0, 0.0, 1.0, 1.0) };
+        let n = self.members(&k).len();
+        let x = self.motion.places.borrow().iter().find(|q| q.0 == Slot::Group(k.clone())).map_or(8.0, |q| q.1.x);
+        r(x.min(self.shell.stage().0 - ui::GROUP - 8.0).max(8.0), ui::ROW1 + 4.0, ui::GROUP, ui::GROUP_TOP + self.rows_fit(n) as f64 * ui::GROUP_ROW + ui::GROUP_END)
+    }
+    pub fn group_draw(&self, p: &dyn ui::Paint, over: ui::At) -> Vec<ui::Spot> {
+        let mut open = self.fold.borrow_mut();
+        let Some(f) = open.as_mut() else { return vec![] };
+        let all = self.members(&f.key);
+        let fits = self.rows_fit(all.len());
+        f.first = f.first.clamp(0.0, (all.len() - fits) as f64);
+        f.moving = false;
+        f.at.retain(|id, _| all.iter().any(|t| t.id == *id));
+        let still = self.shell.calm();
+        let rows: Vec<ui::GroupRow> = all.iter().enumerate().map(|(i, t)| {
+            let to = (i as f64 - f.first) * ui::GROUP_ROW;
+            let y = f.at.entry(t.id).or_insert(to);
+            let held = f.hand.filter(|h| h.0 == t.id && h.3);
+            if let Some(h) = held { *y = h.2.1 - h.1 - ui::GROUP_TOP } else if still || (*y - to).abs() < 0.4 { *y = to } else { *y += (to - *y) * 0.28; f.moving = true }
+            ui::GroupRow { title: t.name(), icon: t.icon.borrow().clone(), y: *y, held: held.is_some(), away: held.is_some_and(|h| h.2.0 < -20.0 || h.2.0 > ui::GROUP + 20.0), here: t.id == self.active.get() }
+        }).collect();
+        if f.moving { let me = self.me.clone(); plat::frame(0.008, move || if let Some(w) = me.upgrade() { if w.group_open().is_some() { w.show(Float::Group) } }) }
+        let look = look(&f.key, self.private);
+        ui::group(p, &look, &rows, fits, (f.first > 0.0, f.first < (all.len() - fits) as f64), over)
+    }
+    pub fn group_press(&self, i: usize, what: &str) {
+        let Some(k) = self.group_open() else { return };
+        let tab = self.members(&k).get(i).map(|t| t.id);
+        match (what, tab) {
+            ("color", _) => { self.color_group(&k, i); self.show(Float::Group) }
+            ("tab", Some(id)) => { self.select(id); self.group_changed() }
+            ("close", Some(id)) => self.leave_tab(id),
+            ("out", Some(id)) => self.teach(id, ""),
+            ("groups", _) => { self.show_group(None, false); self.page("groups") }
+            ("ungroup", _) => { self.show_group(None, false); self.ungroup(&k) }
+            ("shut", _) => { self.show_group(None, false); self.close_group(&k) }
+            _ => {}
+        }
+    }
+    pub fn group_wheel(&self, by: f64) { if let Some(f) = self.fold.borrow_mut().as_mut() { f.first += by / ui::GROUP_ROW; f.at.clear() } self.show(Float::Group) }
+    /// The mouse was pressed on a row, moves with it, or lets go of it. True: it took something along, so this is no click.
+    pub fn group_hold(&self, x: f64, y: f64) {
+        let Some(k) = self.group_open().filter(|_| y >= ui::GROUP_TOP && x < ui::GROUP - 74.0) else { return };
+        let all = self.members(&k);
+        if let Some(f) = self.fold.borrow_mut().as_mut() {
+            let i = ((y - ui::GROUP_TOP) / ui::GROUP_ROW + f.first).floor();
+            f.hand = all.get(i as usize).filter(|_| i < f.first + self.rows_fit(all.len()) as f64).map(|t| (t.id, y - ui::GROUP_TOP - (i - f.first) * ui::GROUP_ROW, (x, y), false));
+        }
+    }
+    pub fn group_pull(&self, x: f64, y: f64) -> bool {
+        let Some(k) = self.group_open() else { return false };
+        let (id, first, y0) = {
+            let mut open = self.fold.borrow_mut();
+            let Some(f) = open.as_mut() else { return false };
+            let Some(h) = f.hand.as_mut() else { return false };
+            if !h.3 && (h.2.0 - x).abs().max((h.2.1 - y).abs()) < 5.0 { return false }
+            (h.2, h.3) = ((x, y), true);
+            (h.0, f.first, h.1)
+        };
+        let all = self.members(&k);
+        if let Some(i) = all.iter().position(|t| t.id == id) {
+            // Its middle decides, against the middle of the ones beside it.
+            let at = (((y - y0 - ui::GROUP_TOP) / ui::GROUP_ROW + first).round().max(0.0) as usize).min(all.len() - 1);
+            if at != i { let next = if at > i { all.get(at + 1).map(|t| t.id).or_else(|| self.after(all[at].id)) } else { Some(all[at].id) }; self.move_tab(id, next); self.tell_groups(); app::save_soon() }
+        }
+        self.show(Float::Group);
+        true
+    }
+    pub fn group_drop(&self, x: f64) -> bool {
+        let Some(h) = self.fold.borrow_mut().as_mut().and_then(|f| f.hand.take()).filter(|h| h.3) else { return false };
+        if x < -20.0 || x > ui::GROUP + 20.0 { self.teach(h.0, "") } else { self.show(Float::Group) }
+        true
+    }
+    fn after(&self, id: u32) -> Option<u32> { let all = self.order(); let i = all.iter().position(|t| t.id == id)?; all.get(i + 1).map(|t| t.id) }
+
+    // ── the page ──
+
+    /// The page with all groups shows them as they are now, wherever it is open in this window.
+    pub fn tell_groups(&self) {
+        let open: Vec<_> = self.tabs.borrow().iter().filter(|t| *t.url.borrow() == PAGE).filter_map(|t| t.view.borrow().clone()).collect();
+        if open.is_empty() || self.telling.replace(true) { return }
+        let me = self.me.clone();
+        plat::later(0.03, move || if let Some(w) = me.upgrade() {
+            w.telling.set(false);
+            let js = format!("groups({})", w.groups_json().to_string().replace('<', "\\u003c"));
+            for v in open { v.run(&js, false) }
+        });
+    }
+    fn groups_json(&self) -> Value {
+        let icon = |h: &str| app::with(|a| a.store.borrow().icon(h)).map(|d| crate::pages::data_url(&d));
+        let mut all: Vec<(Option<String>, Vec<Value>)> = vec![];
+        for t in self.order().iter().filter(|t| t.web() && !t.pinned.get()) {
+            let g = t.group.borrow().clone();
+            let row = json!({"id": t.id, "title": t.name(), "host": t.host(), "icon": icon(&t.host()), "here": t.id == self.active.get()});
+            match all.iter_mut().find(|q| q.0 == g) { Some(q) => q.1.push(row), None => all.push((g, vec![row])) }
+        }
+        // Tabs without a group stand last, in one place.
+        all.sort_by_key(|q| q.0.is_none());
+        json!({"colors": ui::COLORS.iter().map(|c| crate::pages::hex(*c)).collect::<Vec<_>>(), "groups": all.into_iter().map(|(g, tabs)| {
+            let l = look(g.as_deref().unwrap_or(""), self.private);
+            json!({"key": g, "name": if g.is_some() { &*l.name } else { "" }, "color": ui::COLORS.iter().position(|c| *c == l.color), "tabs": tabs})
+        }).collect::<Vec<_>>()})
+    }
+    /// A button on that page.
+    pub fn groups_act(&self, v: &str) {
+        let Ok(v) = serde_json::from_str::<Value>(v) else { return };
+        let (key, id) = (v["key"].as_str().unwrap_or(""), v["id"].as_u64().map(|i| i as u32));
+        match (v["do"].as_str().unwrap_or(""), id) {
+            ("look", _) => {}
+            ("move", Some(id)) => self.put(id, key, v["before"].as_u64().map(|b| b as u32)),
+            ("new", Some(id)) => drop(self.new_group(id)),
+            ("go", Some(id)) => self.select(id),
+            ("close", Some(id)) => self.leave_tab(id),
+            ("name", _) if !key.is_empty() => self.name_group(key, v["name"].as_str().unwrap_or("")),
+            ("color", _) if !key.is_empty() => self.color_group(key, v["color"].as_u64().unwrap_or(99) as usize),
+            ("ungroup", _) if !key.is_empty() => self.ungroup(key),
+            ("shut", _) if !key.is_empty() => self.close_group(key),
+            ("order", _) if !key.is_empty() => { let next = v["before"].as_str().and_then(|b| self.members(b).first().map(|t| t.id)); self.move_group(key, next) }
+            _ => {}
+        }
+        self.tell_groups();
+    }
+}
+pub const PAGE: &str = "aphelion://groups";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// "a", "[Code]" for the name of a group, "b*Code" for a tab in it. Names are 40 wide, tabs 100, and 4 lie between.
+    fn row(s: &str) -> Vec<Thing> {
+        let mut x = 0.0;
+        s.split(' ').enumerate().map(|(i, t)| {
+            let name = t.starts_with('[');
+            let group = if name { Some(t.trim_matches(['[', ']']).to_string()) } else { t.split_once('*').map(|q| q.1.into()) };
+            let w = if name { 40.0 } else { 100.0 };
+            let at = r(x, 0.0, w, 28.0);
+            x += w + 4.0;
+            Thing { id: Some(i as u32), group, name, at }
+        }).collect()
+    }
+    /// Moves the tab at `me` by `by` points: its new place, and its group there.
+    fn pull(s: &str, me: usize, by: f64) -> (usize, Option<String>) {
+        let mut all = row(s);
+        let t = all.remove(me);
+        landing(&all, me, t.at.x + by, t.at.w, t.group.as_deref(), true)
+    }
+    #[test]
+    fn a_tab_changes_place_when_it_is_halfway_over_the_next() {
+        assert_eq!(pull("a b c", 0, 40.0), (0, None));
+        assert_eq!(pull("a b c", 0, 60.0), (1, None));
+        assert_eq!(pull("a b c", 0, 900.0), (2, None));
+        assert_eq!(pull("a b c", 2, -60.0), (1, None));
+        assert_eq!(pull("a b c", 2, -900.0), (0, None));
+    }
+    #[test]
+    fn a_tab_goes_into_a_group_and_out_of_it() {
+        let code = || Some("Code".to_string());
+        // In from the left, past the name, and in from the right.
+        assert_eq!(pull("a [Code] b*Code c*Code d", 0, 20.0), (0, None));
+        assert_eq!(pull("a [Code] b*Code c*Code d", 0, 70.0), (1, code()));
+        assert_eq!(pull("a [Code] b*Code c*Code d", 4, -10.0), (4, None));
+        assert_eq!(pull("a [Code] b*Code c*Code d", 4, -40.0), (4, code()));
+        assert_eq!(pull("a [Code] b*Code c*Code d", 4, -70.0), (3, code()));
+        // Within it, and out at either end.
+        assert_eq!(pull("a [Code] b*Code c*Code d", 2, 60.0), (3, code()));
+        assert_eq!(pull("a [Code] b*Code c*Code d", 3, 30.0), (3, code()));
+        assert_eq!(pull("a [Code] b*Code c*Code d", 3, 53.0), (3, None));
+        assert_eq!(pull("a [Code] b*Code c*Code d", 2, -20.0), (2, code()));
+        assert_eq!(pull("a [Code] b*Code c*Code d", 2, -64.0), (1, None));
+        // The only one of its group can leave, too.
+        assert_eq!(pull("[Code] b*Code c", 1, 20.0), (1, code()));
+        assert_eq!(pull("[Code] b*Code c", 1, 53.0), (1, None));
+    }
+    #[test]
+    fn what_has_no_group_goes_around_them() {
+        let mut all = row("a [Code] b*Code d");
+        // As one thing, like for a new tab or another group.
+        all[1].at.w = 144.0;
+        all.remove(2);
+        let t = all.remove(0);
+        assert_eq!(landing(&all, 0, t.at.x + 70.0, 100.0, None, false), (0, None));
+        assert_eq!(landing(&all, 0, t.at.x + 80.0, 100.0, None, false), (1, None));
+    }
+}

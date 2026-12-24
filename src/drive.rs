@@ -81,7 +81,10 @@ fn run(line: &str) {
         "tabs" => { w.list_tabs(arg); println!("picks {:?}", w.picks.borrow().iter().map(|p| (&p.to, &p.row.title)).collect::<Vec<_>>()) }
         "pin" => w.pin(w.active.get(), arg != "off"),
         "find" => { w.find_bar(true); hands::write_find(&w, arg); w.find(false) }
-        "wheel" => w.wheel(10.0, arg.parse().unwrap()),
+        "group" => match arg.split_once(' ') { Some((k, n)) => { w.show_group(Some(k), true); hands::write_find(&w, n); w.wrote() } None => w.show_group(Some(arg).filter(|a| *a != "off"), false) },
+        "newgroup" => drop(w.new_group(w.active.get())),
+        "groups" => println!("groups {:?}", w.order().iter().map(|t| (t.id, t.group.borrow().as_deref().map(|g| crate::groups::look(g, w.private).name))).collect::<Vec<_>>()),
+        "places" => println!("places {:?}", w.motion.places.borrow().iter().map(|(s, r)| format!("{s:?}@{:.0}+{:.0}", r.x, r.w)).collect::<Vec<_>>()),
         "read" => w.read(),
         // profile Bank Green tor swedbank.se: a new one, with a site in it.
         "profile" => { let p: Vec<&str> = arg.split(' ').collect(); let new = crate::profile::add(p[0], p[1], crate::profile::Route::from_key(p[2])); for h in &p[3..] { crate::profile::put(h, Some(new.id)) } println!("profile {} {}", new.id, new.name) }

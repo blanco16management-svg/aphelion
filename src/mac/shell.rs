@@ -2,8 +2,8 @@
 use super::draw::{Brush, attrs, color, ns, rect};
 use super::web::{Delegate, View, store_for};
 use crate::app::{self, Item};
-use crate::ui::{self, BAR, FIND_TEXT, R, Spot, r};
-use crate::win::{FLOATS, Float, Grip, Win};
+use crate::ui::{self, BAR, R, Spot, r};
+use crate::win::{FLOATS, Float, Grip, Win, field_in};
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
@@ -23,7 +23,9 @@ pub struct Shell {
     pub bar: Retained<Bar>,
     pub stage: Retained<Panel>,
     pub address: Retained<NSTextField>,
+    /// The text field for panels. `kept`: what you looked for on a page, while the name of a group is in it.
     pub find: Retained<NSTextField>,
+    kept: RefCell<Option<String>>,
     pub delegate: Retained<Delegate>,
     pub data: RefCell<Retained<WKWebsiteDataStore>>,
     pub private: bool,
@@ -66,8 +68,6 @@ impl Shell {
         let cover = panel(Kind::Cover);
         let floats = FLOATS.map(|f| Floating::new(mtm, f));
         let find = field(mtm, "Find on this page");
-        find.setFrame(ns(R { y: FIND_TEXT.y + 2.0, ..FIND_TEXT }));
-        floats[Float::Find as usize].panel.addSubview(&find);
         root.addSubview(&stage);
         root.addSubview(&bar);
         for f in &floats { root.addSubview(&f.base) }
@@ -83,7 +83,7 @@ impl Shell {
         }
         window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         let grips = [GripView::new(mtm, Grip::Split), GripView::new(mtm, Grip::Dev)];
-        Shell { window, bar, stage, address, find, delegate, data: RefCell::new(store_for(private, mtm)), private, floats, cover, grips, escapes: Cell::new((0, 0.0)) }
+        Shell { window, bar, stage, address, find, kept: RefCell::default(), delegate, data: RefCell::new(store_for(private, mtm)), private, floats, cover, grips, escapes: Cell::new((0, 0.0)) }
     }
     pub fn bind(&self, w: &Rc<Win>) {
         let me = || Rc::downgrade(w);
@@ -171,6 +171,15 @@ impl Shell {
     pub fn stop_typing(&self) { if self.typing() { self.window.makeFirstResponder(None); } }
     pub fn focus_find(&self) { self.window.makeFirstResponder(Some(&self.find)); }
     pub fn finding(&self) -> String { self.find.stringValue().to_string() }
+    /// The name of a group goes in the field, and what was there comes back when you are done.
+    pub fn write_name(&self, t: &str) {
+        self.kept.borrow_mut().get_or_insert(self.finding());
+        self.find.setStringValue(&s(t));
+    }
+    pub fn stop_naming(&self) {
+        if self.find.currentEditor().is_some() { self.window.makeFirstResponder(None); }
+        if let Some(t) = self.kept.take() { self.find.setStringValue(&s(&t)) }
+    }
 
     // ── panels ──
 
@@ -181,7 +190,15 @@ impl Shell {
         let a = w.float_at(f);
         let h = self.bar.frame().origin.y + self.bar.frame().size.height;
         v.place(rect(a.x, h - a.y - a.h, a.w, a.h));
-        if !v.on() { v.panel.ivars().over.set(None); v.panel.ivars().held.set(None) }
+        if !v.on() {
+            v.panel.ivars().over.set(None);
+            v.panel.ivars().held.set(None);
+            if let Some(at) = field_in(f) {
+                self.find.setFrame(ns(R { y: at.y + 2.0, ..at }));
+                invite(&self.find, if f == Float::Group { "Name" } else { "Find on this page" });
+                v.panel.addSubview(&self.find);
+            }
+        }
         v.show(true);
         v.panel.setNeedsDisplay(true);
     }
@@ -431,8 +448,6 @@ define_class!(
         fn dragged(&self, e: &NSEvent) { self.each(e, |w, x, y| w.pull(x, y)); }
         #[unsafe(method(mouseUp:))]
         fn up(&self, e: &NSEvent) { self.each(e, |w, x, y| w.release(x, y)); }
-        #[unsafe(method(scrollWheel:))]
-        fn wheel(&self, e: &NSEvent) { self.each(e, |w, _, y| w.wheel(y, scrolled(e, true))); }
         #[unsafe(method(otherMouseUp:))]
         fn middle(&self, e: &NSEvent) { self.each(e, |w, x, y| w.middle(x, y)); }
         #[unsafe(method(rightMouseDown:))]
@@ -461,11 +476,9 @@ impl Bar {
 pub enum Kind { Stage, Float(Float), Cover }
 pub struct PanelState { kind: Kind, win: Link, hits: RefCell<Vec<Spot>>, over: Cell<Option<(f64, f64)>>, held: Cell<Option<(usize, usize)>> }
 
-/// How far to go for one turn of the wheel or one move on the trackpad. `any`: sideways counts as well.
-fn scrolled(e: &NSEvent, any: bool) -> f64 {
-    let (x, y) = (e.scrollingDeltaX(), e.scrollingDeltaY());
-    let by = if any && x.abs() > y.abs() { x } else { y };
-    -by * if e.hasPreciseScrollingDeltas() { 1.0 } else { 24.0 }
+/// How far to go for one turn of the wheel or one move on the trackpad.
+fn scrolled(e: &NSEvent) -> f64 {
+    -e.scrollingDeltaY() * if e.hasPreciseScrollingDeltas() { 1.0 } else { 24.0 }
 }
 
 define_class!(
@@ -548,22 +561,28 @@ define_class!(
             if let (Kind::Float(f), Some(w)) = (self.ivars().kind, self.win()) { if f != Float::Drop {
                 self.ivars().over.set(Some((p.x, p.y)));
                 self.ivars().held.set(Some(w.float_under(f, &self.ivars().hits.borrow(), p.x, p.y)));
+                if f == Float::Group { w.group_hold(p.x, p.y) }
                 return self.setNeedsDisplay(true);
             } }
             self.press(p);
         }
         #[unsafe(method(mouseDragged:))]
-        fn dragged(&self, e: &NSEvent) { let p = self.convertPoint_fromView(e.locationInWindow(), None); self.hover(Some((p.x, p.y))); }
+        fn dragged(&self, e: &NSEvent) {
+            let p = self.convertPoint_fromView(e.locationInWindow(), None);
+            if let (Kind::Float(Float::Group), Some(w)) = (self.ivars().kind, self.win()) { if w.group_pull(p.x, p.y) { return } }
+            self.hover(Some((p.x, p.y)));
+        }
         #[unsafe(method(mouseUp:))]
         fn up(&self, e: &NSEvent) {
             let (Kind::Float(f), Some(w), Some(held)) = (self.ivars().kind, self.win(), self.ivars().held.take()) else { return };
             let p = self.convertPoint_fromView(e.locationInWindow(), None);
+            if f == Float::Group && w.group_drop(p.x) { return self.hover(Some((p.x, p.y))) }
             let same = w.float_under(f, &self.ivars().hits.borrow(), p.x, p.y) == held;
             self.setNeedsDisplay(true);
             if same { self.press(p) }
         }
         #[unsafe(method(scrollWheel:))]
-        fn wheel(&self, e: &NSEvent) { if let (Kind::Float(f), Some(w)) = (self.ivars().kind, self.win()) { w.float_wheel(f, scrolled(e, false)) } }
+        fn wheel(&self, e: &NSEvent) { if let (Kind::Float(f), Some(w)) = (self.ivars().kind, self.win()) { w.float_wheel(f, scrolled(e)) } }
         #[unsafe(method(updateTrackingAreas))]
         fn track(&self) {
             unsafe { let _: () = msg_send![super(self), updateTrackingAreas]; }

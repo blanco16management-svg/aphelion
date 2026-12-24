@@ -7,6 +7,7 @@ mod block;
 mod drive;
 mod ext;
 mod group;
+mod groups;
 mod icons;
 mod kit;
 mod faster;
