@@ -55,7 +55,7 @@ rise(scale,y){up=scale;liftTo=y;wake()},fade(){R.style.transition='opacity .7s';
 /// The galaxy lies behind the letters, large and a little dark where they stand. A step to the side when the next screen comes.
 function handleSeat(phase){const w=innerWidth,h=innerHeight,u=Math.min(w*.62,h*.72),low=h<620;return{...seats(w,h).home,above:phase==='code'?.50:.40,around:phase==='code'?3.2:4.5,roll:phase==='code'?.12:-.14,far:150,zoom:u*.0074,sx:w/2,sy:h*(low?.12:.165),wx:w/2,wy:h*.66,ww:Math.min(w,1500),wh:h*.68,calm:.92,gas:.85}}
 const CALM_=matchMedia('(prefers-reduced-motion:reduce)').matches;
-function handle(box,G,{by='',name:had='',invited=0,rare=false,seat,over,last='Start browsing'}){
+function handle(box,G,{by='',name:had='',invited=0,rare=false,seat,over,grains=null,last='Start browsing'}){
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e},nap=s=>new Promise(r=>setTimeout(r,s*1000));
 box.className='hs';const h=el('h1'),p=el('p'),line=el('div','letters'),i=el('input'),says=el('div','says'),ideas=el('div','ideas'),act=el('div','do'),hold=el('button','hold'),go=el('button','primary go','Continue'),no=el('button','quiet','Not now'),deal=el('div','deal'),yes=el('button','tick'),paper=el('dialog','paper'),nr=el('div','no'),nrs=el('div'),dig=el('div'),keep=el('div','keep');
 hold.append(el('span','','Hold to claim'),el('span','','Hold to claim'));hold.lastChild.setAttribute('aria-hidden','true');for(const b of[hold,go,no])b.type='button';i.autocomplete='off';i.autocapitalize='off';i.spellcheck=false;says.setAttribute('role','status');
@@ -118,7 +118,7 @@ if(r.code){const row=el('div'),c=el('b','',r.code),b=el('button','','Copy');b.ty
 await nap(.35);finish(last)}
 function finish(text){deal.hidden=true;hold.hidden=true;go.hidden=false;go.disabled=false;go.textContent=text;no.hidden=true;act.classList.remove('away');busy=false;go.onclick=()=>leave('mine');go.focus({preventScroll:true,focusVisible:false})}
 /// A rare name is made of stardust in the end. The letters give way to it where they stand.
-let dust=null;function stardust(text){dust=typeof words==='function'&&!CALM_?words():null;if(!dust)return;const e=el('h1','dusted',text),r=W.el.getBoundingClientRect(),k=r.height/HIGH_;e.style.fontSize=k+'px';e.style.left=r.left+'px';e.style.right='auto';e.style.top=r.top+'px';box.append(e);const w=e.getBoundingClientRect().width;e.style.left=r.left+(r.width-w)/2+'px';const mid=()=>{const v=view();return[v.sx,v.sy]};dust.show(e,true,mid,mid,1);setTimeout(()=>W.fade(),420)}
+let dust=null;function stardust(text){dust=grains||(typeof words==='function'&&!CALM_?words():null);if(!dust)return;const e=el('h1','dusted',text),r=W.el.getBoundingClientRect(),k=r.height/HIGH_;e.style.fontSize=k+'px';e.style.left=r.left+'px';e.style.right='auto';e.style.top=r.top+'px';box.append(e);const w=e.getBoundingClientRect().width;e.style.left=r.left+(r.width-w)/2+'px';const mid=()=>{const v=view();return[v.sx,v.sy]};dust.show(e,true,mid,mid,1);setTimeout(()=>W.fade(),420)}
 const later=()=>{if(busy||gone)return;if(phase==='code'){by='';return toName()}leave('later')};go.onclick=enter;no.onclick=later;
 function leave(how){if(gone)return;gone=true;box.style.transition='opacity .35s';box.style.opacity=0;const d=box.ownerDocument.getElementById('dust');if(d){d.style.transition='opacity .35s';d.style.opacity=0}setTimeout(()=>{box.classList.remove('on');W.stop();over(how)},300)}
 size();addEventListener('resize',()=>{size()});

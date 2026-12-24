@@ -70,3 +70,9 @@ canvas.addEventListener('webglcontextlost',()=>{for(const h of made.keys()){h.cl
 return{show(h,ahead,into,stay=false,gold=0){if(!start()||g.isContextLost()||document.hidden)return h.classList.add('solid');h.classList.remove('solid');live.set(h,{t:0,out:false,way:ahead?1:-1,into,stay,gold});touch()},
 hide(h,ahead,into){const was=live.get(h),there=h.classList.contains('solid')||h.classList.contains('dusty');h.classList.remove('solid','dusty');if(!there&&!(was&&!was.out&&was.t>.5))return live.delete(h);if(!g||g.isContextLost()||document.hidden)return;live.set(h,{t:0,out:true,way:ahead?1:-1,into,was:was?.stay,gold:was?.gold});touch()},
 ready(h,stay){of(h,stay)},forget(h){for(const[e,m]of h?[[h,made.get(h)]]:[...made])if(m){g.deleteBuffer(m.b);g.deleteVertexArray(m.v)}h?made.delete(h):made.clear()}}}})();
+/// The headings of pages that come one after the other: each gathers from stardust and becomes sharp letters. With `stay` it remains dust.
+/// Without a graphics chip, or with reduced motion, the words come in as plain text.
+const starry=G=>{const D=!G?.next||SERENE?null:words();if(!D)return null;document.body.classList.add('starry');addEventListener('resize',()=>D.forget());const mid=()=>[innerWidth/2,innerHeight*.26],of=s=>s?.querySelector('h1');
+return{D,show(s,ahead,stay){const h=of(s);if(h)D.show(h,ahead,null,stay&&mid)},hide(s,ahead){const h=of(s);if(h)D.hide(h,ahead)},
+/// The next one is made while nothing else happens, so it is there at once.
+soon(s,stay){setTimeout(()=>{const h=of(s);if(h)D.ready(h,stay&&mid)},1300)},again(s){const h=of(s);D.forget(h);h.classList.remove('solid','dusty');D.show(h,true,null)}}};

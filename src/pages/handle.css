@@ -1,4 +1,8 @@
 /* Choosing your @handle: the whole screen, and one row of large letters. */
+/* Dark behind the words, so they can be read wherever the galaxy is. */
+section:not(.hs):before{content:'';position:absolute;z-index:-1;left:50%;top:-76px;bottom:-60px;width:min(1040px,124vw);margin-left:calc(min(1040px,124vw)/-2);pointer-events:none;background:radial-gradient(closest-side,#08090af2,#08090ae0 46%,#08090a8c 72%,#08090a00);opacity:0;transition:opacity .45s}section.on:before{opacity:1!important}
+.hs:after{content:'';position:absolute;z-index:-1;left:0;right:0;bottom:0;top:calc(var(--y) - var(--f)*.5 - 150px);pointer-events:none;background:linear-gradient(#08090a00,#08090ab8 90px,#08090ad9)}
+.starry section:not(.hs) h1{opacity:0!important;animation:none!important;transform:none!important;filter:none!important;transition:opacity .12s!important}.starry section:not(.hs) .word{animation:none!important;opacity:1;transform:none;filter:none}.starry section.on h1.solid{opacity:1!important;transition:opacity .34s ease-out!important}
 section.hs{inset:0;display:block}section.hs.on>*{animation:none}
 .hs{position:fixed;inset:0;visibility:hidden;text-align:center;--y:49vh;--f:170px}.hs.on{visibility:visible}.hs:before{content:'';position:absolute;inset:0 0 auto;height:110px;background:linear-gradient(#08090a,#08090a00)}.hs>*{position:absolute;left:24px;right:24px}
 .hs h1{bottom:calc(100vh - var(--y) + var(--f)*.5 + 50px);font-size:clamp(26px,2.9vw,36px);font-weight:590;line-height:1.12;letter-spacing:-.028em}.hs h1+p{bottom:calc(100vh - var(--y) + var(--f)*.5 + 16px);max-width:none;margin:0;font-size:15px;line-height:1.5;color:var(--dim)}

@@ -95,7 +95,7 @@ pub fn started() {
     }
     // Never leave someone staring at an empty page if a list can't be read.
     plat::later(10.0, ready);
-    plat::later(15.0, update_lists);
+    plat::later(15.0, lists_soon);
     crate::update::started();
     minute();
     kit::wait();
@@ -154,6 +154,11 @@ pub fn away() { if pref_on("lock") || pref("lock_idle") != "0" { for w in window
 
 // ── blocking ──
 
+/// New lists take a moment to go in, and nothing may stutter while someone goes through the setup or What's new.
+fn lists_soon() {
+    let busy = windows().iter().any(|w| w.current().is_some_and(|t| { let u = t.url.borrow(); *u == WELCOME || u.starts_with(crate::update::PAGE) }));
+    if busy { plat::later(10.0, lists_soon) } else { update_lists() }
+}
 pub fn count(failed: &str) {
     with(|a| {
         let hosts = a.hosts.get_or_init(block::hosts);

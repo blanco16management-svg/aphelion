@@ -57,16 +57,17 @@ const r=from.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,[u,v]
 s.animate([{transform:`translate(${x}px,${y}px) scale(1.4)`,opacity:0},{transform:`translate(${x+(u-x)*.35+60*(i%2?1:-1)}px,${y+(v-y)*.55}px) scale(1.2)`,opacity:1,offset:.5},{transform:`translate(${u}px,${v}px) scale(.5)`,opacity:1}],{duration:560,easing:'cubic-bezier(.5,0,.6,1)'}).onfinish=()=>{s.remove();land()}}
 // First you see all of it. When you begin, its light goes out and you fly in: from there every step lights a part, and at the end everything.
 for(const h of document.querySelectorAll('h1'))spell(h,h.textContent);
-function show(i){const old=$(STEPS[at]),now=$(STEPS[i]);if(!now||i===at)return;const first=at<0;document.body.classList.toggle('back',i<at);at=i;
-if(old){old.classList.remove('on');old.classList.add('off');setTimeout(()=>old.classList.remove('off'),360)}
-setTimeout(()=>{if(STEPS[at]===now.id){if(now.id==='hs')return;now.classList.add('on');(now.id==='bank'&&!$('site').hidden?$('site'):main())?.focus({preventScroll:true,focusVisible:false})}},old?190:0);
+const DUST=starry(G);
+function show(i){const old=$(STEPS[at]),ahead=i>at,now=$(STEPS[i]);if(!now||i===at)return;const first=at<0;document.body.classList.toggle('back',i<at);at=i;
+if(old){DUST?.hide(old,ahead);old.classList.remove('on');old.classList.add('off');setTimeout(()=>old.classList.remove('off'),360)}
+setTimeout(()=>{if(STEPS[at]===now.id){if(now.id==='hs')return;now.classList.add('on');DUST?.show(now,ahead,now.id==='hello'||now.id==='done');const then=STEPS[i+1];if(then&&then!=='hs')DUST?.soon($(then),then==='done');(now.id==='bank'&&!$('site').hidden?$('site'):main())?.focus({preventScroll:true,focusVisible:false})}},old?190:0);
 const step=i>0&&i<=N&&now.id!=='hs';document.body.classList.toggle('busy',step);$('at').classList.toggle('on',step);$('at').inert=!step;if(step){const c=$('at').lastElementChild;c.style.setProperty('--at',i/N*100+'%');c.setAttribute('aria-valuemax',N);c.setAttribute('aria-valuenow',i);c.setAttribute('aria-valuetext',i+' of '+N)}$('back').hidden=i<2;
 const id=now.id;B.core=i<1?0:id==='engine'?Math.max(B.core,.45):1;B.all=i>N?1:id==='hs'?.8:id==='bank'||id==='default'?.45:0;if(G){if(i>0&&!G.build){B.core=0;B.all=1;G.build=B;setTimeout(()=>{B.all=at>N?1:0;B.core=at>N?1:Math.max(B.core,.45);G.wake()},120)}else if(i<1)G.build=null;G.spin=i<1||i>N?-.03:-.016}
 if(!first)place(true);if(i>N){B.all=.45;setTimeout(()=>{B.all=1;G?.ring(1.6)},620)}if(id==='favorites'&&!sown){sown=true;setTimeout(()=>{for(const i of chosen)fly(null,i)},700)}
 if(now.id==='default')watch();if(now.id==='hs')setTimeout(()=>H.open(),old?420:0)}
 const next=()=>{if(STEPS[at]==='favorites')keepFavorites();show(at+1)};for(const b of document.querySelectorAll('[data-go]'))b.onclick=next;$('back').onclick=()=>{keepFavorites();show(at-1)};
 // What a step did is said in its own words, and the way on becomes the only button.
-function said(id,title,text){const s=$(id);spell(s.querySelector('h1'),title);s.style.setProperty('--late','0s');s.querySelector('p').textContent=text;for(const e of s.querySelectorAll('p,.act')){e.style.animation='none';e.offsetWidth;e.style.animation=''}for(const e of s.querySelectorAll('.what,.act .quiet'))e.hidden=true;const b=s.querySelector('.primary');b.disabled=false;b.style.minWidth='';b.textContent='Continue';b.onclick=next;b.focus({preventScroll:true,focusVisible:false})}
+function said(id,title,text){const s=$(id);spell(s.querySelector('h1'),title);DUST?.again(s);s.style.setProperty('--late','0s');s.querySelector('p').textContent=text;for(const e of s.querySelectorAll('p,.act')){e.style.animation='none';e.offsetWidth;e.style.animation=''}for(const e of s.querySelectorAll('.what,.act .quiet'))e.hidden=true;const b=s.querySelector('.primary');b.disabled=false;b.style.minWidth='';b.textContent='Continue';b.onclick=next;b.focus({preventScroll:true,focusVisible:false})}
 const list=a=>a.length>1?a.slice(0,-1).join(', ')+' and '+a.at(-1):a[0],many=(n,one,more)=>n.toLocaleString('en').replace(/,/g,' ')+' '+(n===1?one:more);
 // ── search engine and favorites ──
 const tick='{{icon:check 18}}',choice=(name,role,on)=>{const b=document.createElement('button');b.type='button';b.setAttribute('role',role);b.setAttribute('aria-checked',on);b.innerHTML='<span></span>'+tick;b.firstChild.textContent=name;return b};
@@ -83,7 +84,7 @@ let wait=[],sum=[0,0],bad='';const ask=()=>wait.length?setTimeout(()=>send('impo
 $('take').onclick=()=>{wait=[...from];if(!wait.length)return;$('take').style.minWidth=$('take').offsetWidth+'px';$('take').disabled=true;$('take').textContent='Importing…';ask()};
 function imported(text,key,marks,pages){sum[0]+=marks||0;sum[1]+=pages||0;if(!marks&&!pages)bad=text;wait.shift();ask()}
 // ── your @handle: the last thing, and from there straight into Aphelion ──
-const H=D.you.me?null:handle($('hs'),G,{by:D.you.by,seat:handleSeat,over(how){how==='mine'?off():show(at+1)}});window.me=(d,what,r)=>H?.me(d,what,r);window.named=(n,r)=>H?.named(n,r);
+const H=D.you.me?null:handle($('hs'),G,{by:D.you.by,grains:DUST?.D,seat:handleSeat,over(how){how==='mine'?off():show(at+1)}});window.me=(d,what,r)=>H?.me(d,what,r);window.named=(n,r)=>H?.named(n,r);
 // ── bank ──
 const host=t=>{t=t.trim();if(!t)return'';try{const h=new URL(/^https?:\/\//i.test(t)?t:'https://'+t).hostname.replace(/^www\./,'');return/^[^.]+(\.[^.]+)+$/.test(h)?h:null}catch{return null}};
 $('site').oninput=()=>$('make').disabled=host($('site').value)===null;

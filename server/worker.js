@@ -167,12 +167,17 @@ h1{font-size:clamp(44px,11vw,104px);font-weight:590;letter-spacing:-.04em;line-h
 const PAGE = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=60', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'strict-transport-security': 'max-age=31536000; includeSubDomains',
   'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" };
 
-/// The website asks here for an address it has no page for. That can only be a name.
+/// The website asks here for an address it has no page for. That can only be a name. On its front page you can also look whether one is free.
 async function person(req, env, url) {
+  const ask = /^\/free\/([a-z0-9_]{1,20})$/.exec(url.pathname)?.[1];
+  if (ask) return req.method !== 'GET' ? no('nothing here', 404) : await flood(req, env.READS) ? no('slow', 429) : API['GET name'](req, env, ask);
   const name = /^\/@?([A-Za-z0-9_]{1,20})\/?$/.exec(url.pathname)?.[1].toLowerCase();
   const p = name && good(name) && ['GET', 'HEAD'].includes(req.method) && await env.DB.prepare('SELECT * FROM people WHERE name = ?').bind(name).first();
   return p ? new Response(req.method === 'HEAD' ? null : page(p), { headers: PAGE }) : new Response(null, { status: 404, headers: HEAD });
 }
+
+// Nobody needs more than this. Cloudflare counts for a minute and forgets.
+const flood = async (req, slow) => slow && !(await slow.limit({ key: req.headers.get('cf-connecting-ip') || '' })).success;
 
 export default {
   async fetch(req, env, ctx) {
@@ -181,9 +186,7 @@ export default {
     const path = url.pathname.slice(1).split('/'), [a, b] = path;
     const what = `${req.method} ${a}`, whole = `${what}/${b}`, f = API[whole] || (b === undefined) === (a === 'me' || a === 'enter') && API[what];
     if (!f || path.length > 2) return no('nothing here', 404);
-    // Nobody needs more than this. Cloudflare counts for a minute and forgets.
-    const slow = req.method === 'GET' ? env.READS : env.WRITES;
-    if (slow && !(await slow.limit({ key: req.headers.get('cf-connecting-ip') || '' })).success) return no('slow', 429);
+    if (await flood(req, req.method === 'GET' ? env.READS : env.WRITES)) return no('slow', 429);
     if (+req.headers.get('content-length') > 2000) return no('broken', 413);
     try { return await f(req, env, b ?? '', ctx) } catch { return no('server', 500) }
   },

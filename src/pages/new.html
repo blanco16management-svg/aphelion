@@ -48,15 +48,16 @@ const G=galaxy($('g'),{ready(){if(G&&!SERENE)G.pour(view(),true)}});if(G)G.spin=
 function place(){if(!G)return;G.size(innerWidth,innerHeight,Math.min(devicePixelRatio||1,2));G.sit(view())}
 addEventListener('resize',()=>{place();if(naming)G?.sit(handleSeat('name'))});addEventListener('pointermove',e=>G?.lean(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),{passive:true});
 $('g').onpointerdown=e=>{$('g').setPointerCapture(e.pointerId);G?.touch(e.clientX,e.clientY);$('g').onpointermove=e=>G?.touch(e.clientX,e.clientY)};$('g').onpointerup=$('g').onpointercancel=()=>{$('g').onpointermove=null;G?.release()};
-function show(i){if(i<0||i>LAST||i===at)return;const old=SHOW[at],now=SHOW[i],first=at<0;document.body.classList.toggle('back',i<at);at=i;const mine=++turn;
-if(old){old.classList.remove('on');old.classList.add('off');setTimeout(()=>old.classList.remove('off'),360)}
-setTimeout(()=>{if(mine!==turn)return;now.classList.add('on');ITEMS[i].play?.(()=>mine===turn)},old?190:0);
+const DUST=starry(G);
+function show(i){if(i<0||i>LAST||i===at)return;const ahead=i>at;const old=SHOW[at],now=SHOW[i],first=at<0;document.body.classList.toggle('back',i<at);at=i;const mine=++turn;
+if(old){DUST?.hide(old,ahead);old.classList.remove('on');old.classList.add('off');setTimeout(()=>old.classList.remove('off'),360)}
+setTimeout(()=>{if(mine!==turn)return;now.classList.add('on');DUST?.show(now,ahead,!i);if(i<LAST)DUST?.soon(SHOW[i+1]);ITEMS[i].play?.(()=>mine===turn)},old?190:0);
 if(!first){swoop(G,view(),document.body.classList.contains('back'));if(i===LAST)setTimeout(()=>G?.ring(1.4),700)}
 $('at').classList.toggle('none',i<1);$('at').inert=i<1;$('at').querySelector('.come').style.setProperty('--at',i/LAST*100+'%');$('skip').style.visibility=i===LAST?'hidden':'';$('go').textContent=i<LAST?'Continue':H?'Choose your @handle':'Start browsing'}
 let gone=false;function depart(){if(gone)return;gone=true;turn++;const d=SHOW[at];d?.classList.remove('on');d?.classList.add('off');$('foot').style.cssText='opacity:0;transition:opacity .3s';if(!G||SERENE)return send('start');clearTimeout(bend);G.go(seats(innerWidth,innerHeight).home,2.3);setTimeout(()=>{try{sessionStorage.angle=G.angle}catch{}document.body.classList.add('gone');setTimeout(()=>send('start'),320)},900)}
 // The last page goes straight over into choosing it. Skipped once, it doesn't come back by itself.
-let naming=false;const H=D.you.me?null:handle($('hs'),G,{by:D.you.by,seat:handleSeat,over:()=>depart()});window.me=(d,what,r)=>H?.me(d,what,r);window.named=(n,r)=>H?.named(n,r);
-function choose(){if(naming)return;naming=true;turn++;const d=SHOW[at];d.classList.remove('on');d.classList.add('off');$('foot').style.cssText='opacity:0;pointer-events:none;transition:opacity .3s';$('foot').inert=true;setTimeout(()=>H.open(),380)}
+let naming=false;const H=D.you.me?null:handle($('hs'),G,{by:D.you.by,grains:DUST?.D,seat:handleSeat,over:()=>depart()});window.me=(d,what,r)=>H?.me(d,what,r);window.named=(n,r)=>H?.named(n,r);
+function choose(){if(naming)return;naming=true;turn++;const d=SHOW[at];DUST?.hide(d,true);d.classList.remove('on');d.classList.add('off');$('foot').style.cssText='opacity:0;pointer-events:none;transition:opacity .3s';$('foot').inert=true;setTimeout(()=>H.open(),380)}
 $('go').onclick=()=>at<0?show(0):at<LAST?show(at+1):H?choose():depart();$('back').onclick=()=>show(at-1);$('skip').onclick=depart;
 addEventListener('keydown',e=>{if(at<0)return show(0);if(naming)return;if(e.key==='Escape')depart();else if(['ArrowRight','ArrowDown','PageDown'].includes(e.key))show(at+1);else if(['ArrowLeft','ArrowUp','PageUp'].includes(e.key))show(at-1);else if(e.key==='Enter'&&!e.target.closest('button')&&!e.repeat)$('go').click()});
 // A turn of the wheel is one step.
