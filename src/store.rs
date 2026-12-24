@@ -161,7 +161,7 @@ pub const PREFS: &[(&str, &str)] = &[
     // Your own galaxy and picture, and where everything stands. The galaxy: its colors, arms, how tightly it winds, and where in the noise it lies.
     ("home_galaxy", ""), ("home_picture", ""), ("home_place", ""), ("home_clock", "normal"), ("home_say", "jokes"), ("home_words", ""),
     // What else you want to see there: the day, what you count down to, and the weather in the city you chose.
-    ("home_day", "0"), ("home_dates", "[]"), ("home_weather", "0"), ("weather_place", ""), ("weather_unit", ""),
+    ("home_nums", "0"), ("home_sizes", "{}"), ("home_day", "0"), ("home_dates", "[]"), ("home_weather", "0"), ("weather_place", ""), ("weather_unit", ""),
     // A Mac asks for permission first, so there it waits until you turn it on.
     ("home_beat", if cfg!(windows) { "1" } else { "" }),
     ("groups", "1"), ("sleep", if cfg!(windows) { "10" } else { "30" }), ("shield", "1"), ("blocking", "standard"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
@@ -364,6 +364,11 @@ impl Store {
 
     pub fn blocked(&self, day: i64) -> i64 {
         self.db.query_row("SELECT n FROM blocked WHERE day=?1", [day], |r| r.get(0)).unwrap_or(0)
+    }
+
+    /// Everything that was ever stopped, and the first day of it.
+    pub fn blocked_all(&self) -> Option<(i64, i64)> {
+        self.db.query_row("SELECT sum(n), min(day) FROM blocked", [], |r| Ok((r.get(0)?, r.get(1)?))).ok()
     }
 
     pub fn add_download(&self, path: &str, url: &str) -> rusqlite::Result<()> {

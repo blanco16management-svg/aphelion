@@ -9,6 +9,7 @@
 //   G.next(shape,then), G.swap()   makes another galaxy a little at a time, and puts it in the place of this one
 //   G.before=f(dt)   right before each picture. G.place(seat) from in there is a camera you move yourself
 //   G.sink=[x,y,ring,black]   a black hole there, that bends the light around it. G.busy: every picture counts
+//   G.motes=.2   fine dust close by, that shows how deep it all is when you look around
 //   G.over=draw   draws something of its own on top, with G.gl and the numbers of the camera
 //   G.size(w,h,scale), G.energy, G.light, G.spin, G.wake(), G.stop(), G.still
 const SEAT={x:0,y:0,z:0,around:0,above:.127,far:173,roll:0,zoom:2.4,sx:0,sy:0,gas:.9,stars:1,sky:1,color:1,wx:0,wy:0,ww:1,wh:1,calm:0,blur:0},SEATS=Object.keys(SEAT);
@@ -221,14 +222,14 @@ g.activeTexture(g.TEXTURE2);g.pixelStorei(g.UNPACK_ALIGNMENT,1);g.texSubImage2D(
 // ── drawing ──
 // With fewer dots on the screen every star covers more of it, so each gets a little less light.
 function sky(w,h,k){const s=now(),e=eyes(s),put=(i,...v)=>U.set(v,i*4);put(0,...e.eye);put(1,...e.right);put(2,...e.up);put(3,...e.front);put(4,w,h,s.zoom*s.far*k,k);put(5,s.sx*k-w/2,h/2-s.sy*k,.40,time);put(6,turn,1,3,wave*96);
-put(7,s.gas*1.9*(1+E*.12),s.stars*1.5*(1+E*.25)*Math.min(1,.66+.17*k),me.light*deep,s.color);put(8,s.wx*k-w/2,h/2-s.wy*k,s.ww/2*k,s.wh/2*k);put(9,hush(s.calm+(.94-s.calm)*Math.min(1,rush*1.6)*Math.min(1,s.calm*4)),Math.min(1,rush*2.2)*me.light*dusty,Math.min(90,Math.max(14,s.far*.55)),s.sky*me.light*Math.sqrt(deep));
+put(7,s.gas*1.9*(1+E*.12),s.stars*1.5*(1+E*.25)*Math.min(1,.66+.17*k),me.light*deep,s.color);put(8,s.wx*k-w/2,h/2-s.wy*k,s.ww/2*k,s.wh/2*k);put(9,hush(s.calm+(.94-s.calm)*Math.min(1,rush*1.6)*Math.min(1,s.calm*4)),Math.max(Math.min(1,rush*2.2),me.motes*Math.min(1,s.stars))*me.light*dusty,Math.min(90,Math.max(14,s.far*.55)),s.sky*me.light*Math.sqrt(deep));
 put(10,s.blur,s.far,strong*Math.exp(-wave*1.1),me.small);put(11,...drift);put(12,form,logo,held,me.build||form>=0?1:0);put(13,X.RING.hole[0]*logo,X.RING.hole[1]*logo);const M=me.music;if(M&&M.on){put(14,...M.radius);put(15,...M.force);put(16,M.low,M.mid,M.high,M.lift);put(17,...M.tint,M.pulse)}else{put(14,-99,-99,-99,-99);put(15,0,0,0,0);put(16,0,0,0,0);put(17,1,1,1,0)}const K=me.sink;K?put(18,K[0]*k-w/2,h/2-K[1]*k,K[2]*k,K[3]*k):put(18,0,0,0,0);return s}
 function draw(){if(!up||dead||g.isContextLost())return;const w=canvas.width,h=canvas.height,q=gasAt*(level>1?1.5:1),a=Math.max(1,Math.round(w/q)),b=Math.max(1,Math.round(h/q));g.bindVertexArray(none);
 if(a!==sw||b!==sh){sw=a;sh=b;g.deleteTexture(small);small=tex(3,T,()=>g.texStorage2D(T,1,g.RGBA16F,a,b))}
 const s=sky(a,b,scale*a/w);if(s.gas>.002){g.bindFramebuffer(g.FRAMEBUFFER,frame);g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,T,small,0);g.viewport(0,0,a,b);g.disable(g.BLEND);use(P.gas);g.drawArrays(g.TRIANGLES,0,3)}
 g.bindFramebuffer(g.FRAMEBUFFER,null);g.viewport(0,0,w,h);g.clearColor(8/255,9/255,10/255,1);g.clear(g.COLOR_BUFFER_BIT);g.enable(g.BLEND);g.blendFunc(g.ONE,g.ONE_MINUS_SRC_COLOR);sky(w,h,scale);
 if(s.gas>.002){use(P.show);g.drawArrays(g.TRIANGLES,0,3)}g.bindVertexArray(all);use(P.suns);g.drawArrays(g.POINTS,0,Math.round(count*[1,.75,.5,.35,.22,.14][level]));g.bindVertexArray(none);
-if(s.sky>.002){use(P.far);g.drawArrays(g.POINTS,0,2600)}if(me.over){me.over(U);g.bindVertexArray(none)}if(rush>.01){use(P.dust);g.drawArraysInstanced(g.TRIANGLE_STRIP,0,4,1400)}}
+if(s.sky>.002){use(P.far);g.drawArrays(g.POINTS,0,2600)}if(me.over){me.over(U);g.bindVertexArray(none)}if(rush>.01||me.motes&&level<2){use(P.dust);g.drawArraysInstanced(g.TRIANGLE_STRIP,0,4,1400)}}
 function loop(t){raf=0;if(dead||document.hidden||!up||me.still||weak)return;const quiet=resting();
 // Sixty a second is enough, also on a screen that could show twice as many.
 gap+=(Math.min(40,t-tick)-gap)*.1;tick=t;if(gap<12&&t-last<15.8-gap/2){raf=requestAnimationFrame(loop);return}
@@ -241,12 +242,14 @@ if(pace>.01||!resting())raf=requestAnimationFrame(loop)}
 function wake(){seen=performance.now();if(!up||dead)return;if(me.still||calm||weak){first=goal;second=goal;v1=goal.map(()=>0);v2=v1;form=-1;was=null;shine(9);draw();return}if(!raf&&!document.hidden){last=performance.now();raf=requestAnimationFrame(loop)}}
 document.addEventListener('visibilitychange',wake);
 const under=(x,y)=>{const s=now(),e=eyes(s),k=1/(s.zoom*s.far),d=e.front.map((v,i)=>v+e.right[i]*(x-s.sx)*k+e.up[i]*(s.sy-y)*k);if(d[1]*e.eye[1]>=-1e-6)return null;const t=e.eye[1]/d[1];return[e.eye[0]-d[0]*t,e.eye[2]-d[2]*t]};
-const me={energy:0,light:1,spin:-.012,sink:null,busy:false,build:null,still:false,music:null,over:null,gl:g,small:1,wake,draw,
+const me={motes:0,energy:0,light:1,spin:-.012,sink:null,busy:false,build:null,still:false,music:null,over:null,gl:g,small:1,wake,draw,
 size(w,h,r){dims=[w,h,r];r*=[1,1,.8,.66,.5,.4][level];W=w;H=h;scale=r;canvas.width=Math.max(1,Math.round(w*r));canvas.height=Math.max(1,Math.round(h*r));if(up&&!raf)draw()},
 sit(s){goal=seat(s);first=goal;second=goal;v1=goal.map(()=>0);v2=v1;was=null;wake()},go(s,v=3.2){goal=seat(s);speed=v;wake()},
 pour(to,slow=false,px=96){const s={...to,above:Math.PI/2,around:0,roll:0,gas:0,sky:0,calm:0};me.sit(s);goal=seat(to);form=0;formed=slow?.72:1;held=turn;dusty=0;logo=px/s.zoom;speed=slow?1.9:2.7;wake()},
 next,swap,get level(){return level},place(s){goal=first=second=seat(s);v1=v2=goal.map(()=>0);seen=performance.now()},
-ring(p=1){wave=0;strong=p;wake()},lean(x,y){mx=x;my=y;wake()},turn(a){turn=a},get angle(){return turn},at(t){time=t},
+ring(p=1){const s=seen,rest=THRIFT?20000:75000;wave=0;strong=p;wake();
+// A wave doesn't mean that somebody came back: it wakes up for it, and rests again.
+if(performance.now()-s>rest-5000)seen=performance.now()-rest+5000},lean(x,y){mx=x;my=y;wake()},turn(a){turn=a},get angle(){return turn},at(t){time=t},
 touch(x,y){const q=under(x,y);if(!q)return;const a=Math.atan2(q[1],q[0]),t=performance.now();if(!grip){grip={a,t};flick=0;return wake()}let d=a-grip.a;d-=Math.round(d/6.2831853)*6.2831853;d*=Math.min(1,Math.hypot(...q)/22);d=Math.max(-.5,Math.min(.5,d));turn+=d;flick+=(Math.max(-7,Math.min(7,d/Math.max(.004,(t-grip.t)/1000)))-flick)*.35;grip={a,t};wake()},
 release(){if(grip&&performance.now()-grip.t>90)flick=0;grip=null},
 spot(p){const s=now(),e=eyes(s),c=Math.cos(turn),n=Math.sin(turn),w=[p[0]*c-p[1]*n-e.eye[0],-e.eye[1],p[0]*n+p[1]*c-e.eye[2]],dot=a=>w[0]*a[0]+w[1]*a[1]+w[2]*a[2],k=s.zoom*s.far/Math.max(.5,dot(e.front));return[s.sx+dot(e.right)*k,s.sy-dot(e.up)*k]},

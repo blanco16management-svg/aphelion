@@ -1183,6 +1183,14 @@ impl Win {
         }
         picks
     }
+    /// The same for the field on the home screen.
+    pub fn page_guesses(&self, t: &str) -> Value {
+        let icon = |host: &str| if self.private { None } else { app::with(|a| a.store.borrow().icon(host)).map(|d| pages::data_url(&d)) };
+        self.guesses(t).into_iter().map(|p| match p.to {
+            To::Tab(id) => json!({"tab": id, "title": p.row.title, "side": p.row.side, "sign": p.row.sign, "icon": self.tab(id).and_then(|t| icon(&t.host()))}),
+            To::Url(u) => json!({"title": p.row.title, "side": p.row.side, "sign": p.row.sign, "icon": (p.row.sign == "clock").then(|| icon(&host_of(&u))).flatten(), "url": u}),
+        }).collect::<Vec<_>>().into()
+    }
     /// This tab's pages come through Tor, so nothing about it may be fetched any other way.
     pub fn via_tor(&self, t: &Tab) -> bool { self.tor.get() || (t.profile.get() != 0 || !self.private) && profile::get(t.profile.get()).route == Route::Tor }
     /// Google turns most Tor visitors away, so there the search is DuckDuckGo.

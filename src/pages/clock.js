@@ -25,3 +25,12 @@ if(Math.abs(w.at-w.to)<.0015&&Math.abs(w.v)<.02){w.at=w.to;w.v=0}put(w)}raf=movi
 return text=>{if(text===shown)return;const first=text.length!==shown.length;if(first){box.replaceChildren();all=[...text].map(make)}else{let n=0;for(let i=text.length-1;i>=0;i--){const w=all[i],c=text[i];if(c===shown[i])continue;const by=(+c-+shown[i]+10)%10;w.s.shape=NUMBERS[+c];w.to+=by;w.wait=.07*n++;w.firm=Math.min(.86,.62+.05*by);if(still())w.at=w.to}
 if(!still())for(const w of all)if(w.to<0)w.s.firstChild.animate([{transform:'none'},{transform:'scaleY(.8)',offset:.3},{transform:'none'}],{duration:760,easing:'cubic-bezier(.3,.1,.2,1)'})}
 shown=text;for(const w of all)if(w.to>=0)put(w);if(!raf){then=performance.now();raf=requestAnimationFrame(go)}}}
+
+// The same clock made of stardust, for in front of the galaxy: with every minute the dust of the old number flows over into the new one.
+// `D` comes from words.js, `mid` is the light they lie in, `burst` throws them out of it the first time.
+function grains(box,D,mid,burst){let all=[],shown='',light=1;const NS='http://www.w3.org/2000/svg',
+make=()=>{const s=document.createElement('span'),i=document.createElement('i'),v=document.createElementNS(NS,'svg'),p=document.createElementNS(NS,'path');s.className='num';v.setAttribute('viewBox','0 0 600 1160');v.append(p);i.append(v);s.append(i);box.append(s);return{s,i,p,c:''}},
+put=(w,c)=>{const dots=c===':',[wide,d]=dots?COLON:NUMBERS[+c],nib=dots?160:NIB,far=300-wide/2;w.c=c;w.s.style.width=(wide-14)/1000+'em';w.p.setAttribute('transform',`translate(${far} 944)`);w.p.setAttribute('stroke-width',nib);w.p.setAttribute('d',d);w.i.dataset.line=[nib,far,d].join('|')};
+return{say(text){if(text===shown)return;const all_=text.length!==shown.length;shown=text;if(all_){for(const w of all)D.drop(w.i);box.replaceChildren();all=[...text].map(c=>{const w=make();put(w,c);return w});for(const w of all)D.show(w.i,true,burst,mid,0,light,burst?0:innerHeight*.09);burst=null}
+else[...text].forEach((c,i)=>{if(all[i].c!==c){put(all[i],c);D.turn(all[i].i)}})},
+fit(){for(const w of all)D.forget(w.i);D.look()},dim(v){light=v;for(const w of all)D.dim(w.i,v)},end(){for(const w of all)D.drop(w.i);box.replaceChildren();all=[];shown=''}}}

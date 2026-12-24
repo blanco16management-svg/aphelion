@@ -19,6 +19,13 @@ pub const HOMEPAGE: &str = concat!("https://github.com/", repo!());
 
 pub fn today() -> i64 { crate::store::now() / 86400 }
 
+/// What was stopped: each of the last seven days, everything together, and since when.
+pub fn nums(store: &Store) -> Value {
+    let t = today();
+    let (all, since) = store.blocked_all().unwrap_or((0, t));
+    json!({"days": (t - 6..=t).map(|d| store.blocked(d)).collect::<Vec<_>>(), "all": all, "since": since})
+}
+
 pub fn data_url(d: &[u8]) -> String {
     let kind = match d { [0x89, b'P', ..] => "png", [0xff, 0xd8, ..] => "jpeg", [b'G', b'I', b'F', ..] => "gif", [b'R', b'I', b'F', b'F', ..] => "webp", [0, 0, 1, 0, ..] => "x-icon", _ => "png" };
     format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(d))
@@ -71,8 +78,8 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
             "blocked": store.blocked(today()), "engine": store.pref("engine"), "playing": playing, "first": !OPENED.swap(true, Ordering::Relaxed),
             "prefs": {"scene": store.pref("scene"), "h24": store.pref("clock") != "12", "motion": store.on("home_motion"), "beat": store.pref("home_beat"), "count": store.on("home_count"), "me": store.on("home_me"), "music": store.on("home_music"), "favs": store.on("home_favs"),
                 "galaxy": store.pref("home_galaxy"), "picture": picture(store), "place": store.pref("home_place"), "size": store.pref("home_clock"), "say": store.pref("home_say"), "words": store.pref("home_words"),
-                "day": store.on("home_day"), "dates": store.pref("home_dates"), "weather": store.on("home_weather"), "city": store.pref("weather_place"), "unit": store.pref("weather_unit")},
-            "weather": crate::weather::last(store), "week": plat::week_starts(), "you": crate::me::look(store),
+                "day": store.on("home_day"), "dates": store.pref("home_dates"), "weather": store.on("home_weather"), "city": store.pref("weather_place"), "unit": store.pref("weather_unit"), "nums": store.on("home_nums"), "sizes": store.pref("home_sizes")},
+            "nums": nums(store), "weather": crate::weather::last(store), "week": plat::week_starts(), "you": crate::me::look(store),
         })),
         // The window tells it about its own tabs.
         "groups" => ("Groups", include_str!("pages/groups.html"), json!({})),
