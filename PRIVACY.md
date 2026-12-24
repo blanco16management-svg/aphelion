@@ -16,6 +16,8 @@ This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: Decemb
 
 The sites you open, and the companies they work with, see your request the way they do in any browser. That includes your IP address, unless you use Tor. Aphelion stops many requests to ads and trackers, but not all of them.
 
+Aphelion doesn't tell websites that it is Aphelion. The only exception is its own website, aphelionbrowser.com: there it says hello, so the page can say it back. That is one word, with nothing about you, and it never happens in private windows or through Tor.
+
 When you search, your words go to the search engine you chose.
 
 On the pages where you sign in to Google, Microsoft or Apple, Aphelion for Mac and Windows blocks nothing and changes nothing, because they turn away browsers that do. It only offers to save the password. The Global Privacy Control signal isn't sent there either.

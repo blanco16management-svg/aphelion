@@ -149,7 +149,15 @@ pub fn own_js(private: bool) -> String {
     let login = login_js(private);
     fill_in(&format!("(()=>{{'use strict';%MEET%{}\n{}\n;{login}\n;{}\n;{}\n}})()", include_str!("pages/own.js"), include_str!("pages/hide.js"), crate::kit::start(private), include_str!("pages/store.js"))).replace("%HIDE%", "'__aphelionlook'").replace("%PERMS%", &Value::from(perms).to_string().replace('<', "\\u003c")).replace("%WATCH%", if private { "false" } else { "true" })
 }
-pub fn page_js(tor: bool, private: bool) -> String {
+/// Aphelion says hello to its own website, and to no other. Never in a private window or through Tor.
+fn hello_js(tor: bool, private: bool) -> String {
+    if tor || private { return String::new() }
+    // Test builds say it to the test server instead.
+    let home = if cfg!(feature = "drive") { std::env::var("APHELION_HOME").ok() } else { None };
+    include_str!("pages/hello.js").replace("%HOME%", home.as_deref().unwrap_or("https://aphelionbrowser.com"))
+}
+pub fn page_js(tor: bool, private: bool) -> String { format!("{}\n;{}", scripts_js(tor, private), hello_js(tor, private)) }
+fn scripts_js(tor: bool, private: bool) -> String {
     // copy.js before page.js: the other half stops listening when it has met page.js.
     format!("{}\n;if(!{}){{{}\n{}\n{}\n;{}\n}}", if tor { tor::GUARD_JS } else { "" }, crate::net::door_js(), app::fixes_js(), include_str!("pages/youtube.js"), crate::kit::copy(private).unwrap_or_default(), fill_in(include_str!("pages/page.js")).replace("%NOTIFY%", if plat::NOTIFY_SHIM { "true" } else { "false" }))
 }
@@ -222,6 +230,11 @@ mod tests {
         for left in ["%CSP%", "%FONT%", "%CSS%", "%ACCENT%", "%BEST%", "%NAME%", "%WHY%", "%HOST%", "%URL%", "/*GALAXY*/", "/*DIAL*/"] { assert!(!p.contains(left), "{left}") }
         assert!(p.contains("let best=12") && p.contains("window['abc']") && p.contains("<b>a.com</b>") && p.contains("No &lt;b>internet"));
         assert!(!p.contains("<script>x()") && !p.contains("\"><script>"));
+    }
+    #[test]
+    fn says_hello_to_its_own_website_only() {
+        assert!(super::hello_js(false, false).contains("location.origin==='https://aphelionbrowser.com'"));
+        for (tor, private) in [(true, false), (false, true), (true, true)] { assert_eq!(super::hello_js(tor, private), "") }
     }
     #[test]
     fn finds_the_sharpest_icon() {
