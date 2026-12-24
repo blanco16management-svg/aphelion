@@ -38,7 +38,13 @@ use std::sync::{Arc, OnceLock};
 pub const POST_JS: &str = "((c,a,v)=>webkit.messageHandlers[c].postMessage({a,v}))";
 /// WebKit views have no notifications of their own.
 pub const NOTIFY_SHIM: bool = true;
+/// The address stays as wide as it can be: the system's own text field lies in it all the time.
+pub const ISLE: bool = false;
 pub const VAULT: &str = "your Mac’s keychain";
+/// What an AI agent has to start. Not here yet.
+pub fn agents() -> Option<String> { None }
+/// WebKit reads the lists when Aphelion starts.
+pub fn lists_changed() {}
 pub const SHOW_FILE: &str = "Show in Finder";
 /// Windows doesn't have profiles and what belongs to them yet, so nothing about them shows there.
 #[allow(dead_code)]

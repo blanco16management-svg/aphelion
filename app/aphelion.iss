@@ -37,6 +37,10 @@ Type: files; Name: "{localappdata}\Programs\Hush\unins000.*"
 Type: dirifempty; Name: "{localappdata}\Programs\Hush"
 Type: files; Name: "{autoprograms}\Hush.lnk"
 Type: files; Name: "{autodesktop}\Hush.lnk"
+; What an AI agent went on using during an update.
+Type: files; Name: "{app}\Aphelion-*.old.exe"
+[UninstallDelete]
+Type: files; Name: "{app}\Aphelion-*.old.exe"
 [Files]
 Source: "..\target\release\aphelion.exe"; DestDir: "{app}"; DestName: "Aphelion.exe"; Flags: ignoreversion
 Source: "aphelion.png"; DestDir: "{app}"; Flags: ignoreversion

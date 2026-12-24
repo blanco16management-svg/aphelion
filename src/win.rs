@@ -772,23 +772,26 @@ impl Win {
         // A new tab may turn out to belong to the group that is open, so that waits for its page.
         if let Some(t) = &t { if t.group.borrow().is_some() || !(t.web() && t.loading.get()) { *self.open.borrow_mut() = t.group.borrow().clone() } }
         let host = host_of(&url);
-        let (starred, open_shield) = (!self.private && app::with(|a| a.store.borrow().is_bookmarked(&url)), app::site_open(&host));
+        let (starred, open_shield) = (!self.private && app::with(|a| a.store.borrow().is_bookmarked(&url)), app::site_open(&host) && !net::signs_in(&host));
         // A tab in a Tor profile only speaks up while it can't load anything yet.
         let tor = if self.tor.get() { tor_says(true) } else { t.as_ref().filter(|t| t.web() && self.via_tor(t)).and_then(|_| tor_says(false)) };
         let vpn = if net::vpn::offered() && !self.private { match net::vpn::link() { Link::On => Some(true), Link::Connecting => Some(false), _ => None } } else { None };
         let (start, caption, zoomed) = self.shell.frame();
+        let (isle, near) = self.motion.island();
         ui::BarLook {
             alone: url == WELCOME && self.tabs.borrow().len() == 1 && !self.shell.typing(), tabs, active: self.active.get(), open: self.open.borrow().clone(), half: self.split.get(), back_drop: self.backdrop(), private: self.private, accent: app::accent(), start, caption, zoomed,
-            back: v.as_ref().is_some_and(|v| v.can_back()), forward: v.as_ref().is_some_and(|v| v.can_forward()), loading: t.as_ref().is_some_and(|t| t.loading.get()), progress: t.as_ref().map_or(0.0, |t| t.progress.get()),
+            back: v.as_ref().is_some_and(|v| v.can_back()), forward: v.as_ref().is_some_and(|v| v.can_forward()), loading: t.as_ref().is_some_and(|t| t.loading.get()), progress: t.as_ref().map_or(0.0, |t| t.progress.get()), light: app::pref_on("light"),
             web, empty: url.is_empty() || url == HOME, insecure: url.starts_with("http:") && !matches!(host.as_str(), "localhost" | "127.0.0.1"), starred, open_shield,
             login: web && !self.private && vault::origin(&url).is_some_and(|o| !vault::accounts(&o).is_empty()),
             reader: t.as_ref().and_then(|t| t.reader.get()), video: web && t.as_ref().is_some_and(|t| t.video.get()),
+            compact: plat::ISLE, words: self.words(), held: self.site.get(), isle, near,
             typing: self.shell.typing(), listing: self.listing.get(), tor, vpn,
             music: app::now_playing(self.private).map(|(_, t)| t.loud() && !t.muted.get()), download: app::download_look(self.private), kit: t.as_ref().is_some_and(|t| t.tuned.on()), update: crate::update::ready().is_some(),
         }
     }
 
-    pub fn paint(&self, p: &dyn ui::Paint, width: f64) {
+    /// Draws the bar, and says what it showed.
+    pub fn paint(&self, p: &dyn ui::Paint, width: f64) -> ui::BarLook {
         let look = self.look();
         self.motion.still.set(self.shell.calm());
         let hits = ui::bar(p, &look, width, self.over.borrow().as_ref(), &self.motion);
@@ -797,8 +800,9 @@ impl Win {
         if self.back.replace(Some(look.back_drop)) != Some(look.back_drop) { self.shell.redraw_stage() }
         if self.motion.moving.get() && !self.ticking.replace(true) {
             let me = self.me.clone();
-            plat::frame(0.008, move || if let Some(w) = me.upgrade() { w.ticking.set(false); w.shell.redraw() });
+            plat::frame(0.008, move || if let Some(w) = me.upgrade() { w.ticking.set(false); match w.motion.lamp.get() { Some(at) => w.shell.redraw_in(at), None => w.shell.redraw() } });
         }
+        look
     }
     pub fn hit(&self, x: f64, y: f64) -> Option<Hit> {
         self.hits.borrow().iter().rev().find(|(r, _)| r.has(x, y)).map(|(_, h)| h.clone())
@@ -1115,9 +1119,13 @@ impl Win {
 
     pub fn show_address(&self) {
         if self.shell.typing() { return }
-        let url = self.current().map(|t| t.url.borrow().clone()).unwrap_or_default();
-        self.shell.set_address(&if url == HOME { String::new() } else if url.starts_with(crate::meter::PAGE) { "Speed test".into() } else if url.starts_with(crate::update::PAGE) { "What’s new".into() } else if url.starts_with("http") { host_of(&url) } else { url.strip_prefix("aphelion://").map(|n| { let mut c = n.split(['#', '?']).next().unwrap_or("").chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }).unwrap_or(url) });
+        self.shell.set_address(&self.words());
         self.shell.redraw();
+    }
+    /// What the address says while you don't type.
+    fn words(&self) -> String {
+        let url = self.current().map(|t| t.url.borrow().clone()).unwrap_or_default();
+        if url == HOME { String::new() } else if url.starts_with(crate::meter::PAGE) { "Speed test".into() } else if url.starts_with(crate::update::PAGE) { "What’s new".into() } else if url.starts_with("http") { host_of(&url) } else { url.strip_prefix("aphelion://").map(|n| { let mut c = n.split(['#', '?']).next().unwrap_or("").chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }).unwrap_or(url) }
     }
     pub fn focus_address(&self) {
         let url = self.current().map(|t| t.url.borrow().clone()).unwrap_or_default();
@@ -1317,15 +1325,15 @@ impl Win {
         let below = |all: &[(Float, f64)]| all.iter().filter(|q| self.is_on(q.0)).map(|q| q.1 + 10.0).sum::<f64>();
         match f {
             Float::Drop => {
-                let a = ui::address_box(&self.look(), w);
+                let a = ui::address_most(&self.look(), w);
                 let wide = a.w.max(460.0).min(w - 16.0);
                 r((a.x + (a.w - wide) / 2.0).clamp(8.0, (w - wide - 8.0).max(8.0)), top, wide, ui::drop_height(self.shown().len(), self.listing.get()))
             }
             Float::Find => r((w - ui::FIND.0 - 18.0).max(8.0), top, ui::FIND.0, ui::FIND.1),
             Float::Shelf => { let h = ui::shelf_height(app::shelf(self.private).len()); r(under(Hit::Downloads, ui::SHELF), top + below(&[(Float::Find, ui::FIND.1)]), ui::SHELF, h) }
             Float::Player => r(under(Hit::Music, ui::PLAYER.0), top + below(&[(Float::Find, ui::FIND.1)]), ui::PLAYER.0, ui::PLAYER.1),
-            // Under the shield, at the left end of the address.
-            Float::Site => { let a = ui::address_box(&self.look(), w); r(a.x.min(w - ui::SITE - 8.0).max(8.0), top, ui::SITE, self.about(|s| ui::site_height(s)).unwrap_or(0.0)) }
+            // Under the shield, at the left end of the address. Under the middle of an island, as if it had opened.
+            Float::Site => { let a = ui::address_most(&self.look(), w); r((if plat::ISLE { a.x + (a.w - ui::SITE) / 2.0 } else { a.x }).min(w - ui::SITE - 8.0).max(8.0), top, ui::SITE, self.about(|s| ui::site_height(s)).unwrap_or(0.0)) }
             Float::Vpn => r(under(Hit::Menu, ui::VPN), top, ui::VPN, ui::vpn_height(net::vpn::places().len())),
             Float::Kit => { let n = ext::here(self.private).len(); let fits = self.kit_fits(n); r(under(Hit::Kit, ui::KIT), top, ui::KIT, ui::kit_height(fits, n - fits)) }
             // In the middle, below whatever is open there.
@@ -1461,6 +1469,8 @@ impl Win {
         self.down.set(0.0);
         if on { self.close_panels(Some(Float::Site)); self.shell.take_keys(); self.knob.set(self.shielded()) }
         self.show(Float::Site);
+        // The address stays wide over it.
+        self.shell.redraw();
     }
     pub fn show_vpn(&self, on: bool) {
         let on = on && net::vpn::offered() && !self.private;
@@ -1484,7 +1494,7 @@ impl Win {
         let fix = app::fix(&host);
         Some(f(&ui::Site {
             host: &host, line: &line, stopped: report.stopped(), parties: &all[from..from + most], all: all.len(), open: self.whole.get(),
-            shield: app::pref_on("shield").then(|| self.knob.get()), fix, further: fix < net::FIX_MAX && !self.private, erased: self.erased.get(),
+            door: net::signs_in(&host), shield: app::pref_on("shield").then(|| self.knob.get()), fix, further: fix < net::FIX_MAX && !self.private, erased: self.erased.get(),
         }))
     }
     /// Opens by itself when something happens, and leaves again unless you are looking at it.

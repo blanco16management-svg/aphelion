@@ -133,6 +133,24 @@ pub fn local_filters() -> Vec<String> {
     hosts.into_iter().map(|h| format!("^[a-z]+://([^/@]*@)?{h}[:/]")).collect()
 }
 
+// ── pages where you sign in ──
+
+/// One account for many sites. These pages look closely at the browser, and say it isn't safe when anything in them was
+/// changed. So Aphelion changes nothing there: nothing is stopped, hidden, added or sent along.
+pub const DOORS: &[&str] = &[
+    "accounts.google.com", "accounts.youtube.com",
+    "login.microsoftonline.com", "login.microsoft.com", "login.live.com", "account.live.com",
+    "appleid.apple.com", "idmsa.apple.com", "account.apple.com",
+];
+pub fn signs_in(host: &str) -> bool {
+    // Google has one for every country as well: accounts.google.se.
+    DOORS.contains(&host) || host.strip_prefix("accounts.").is_some_and(|s| s.starts_with("google.") && site(host) == s)
+}
+/// The same for scripts: the page around everything, or this frame itself, is one of them.
+pub fn door_js() -> String {
+    format!("(()=>{{const l={},is=h=>!!l[h]||/^accounts\\.google\\.[a-z]{{2,3}}(\\.[a-z]{{2}})?$/.test(h),a=location.ancestorOrigins;let t='';try{{t=a&&a.length?new URL(a[a.length-1]).hostname:''}}catch{{}}return is(location.hostname)||is(t)}})()", crate::pages::sites(&DOORS.iter().map(|d| d.to_string()).collect::<Vec<_>>()))
+}
+
 // ── codes that only follow you around ──
 
 /// Only names that never do anything but count: a site must work the same without them.
@@ -193,6 +211,11 @@ mod tests {
         r.note("stats.news.se", true);
         assert_eq!((r.stopped(), &r.parties("news.se")[0]), (3, &Party { name: "This site".into(), count: 3, stopped: 1 }));
         assert!(!same_site("badnews.se", "news.se"));
+    }
+    #[test]
+    fn sign_in_pages_are_known_by_their_whole_name() {
+        for h in ["accounts.google.com", "accounts.google.se", "accounts.google.co.uk", "login.live.com", "appleid.apple.com"] { assert!(signs_in(h), "{h}") }
+        for h in ["google.com", "mail.google.com", "accounts.google.com.evil.example", "accounts.google.evil.example", "accounts.googled.com", "myaccounts.google.com", "accounts.spotify.com", ""] { assert!(!signs_in(h), "{h}") }
     }
     #[test]
     fn companies() {

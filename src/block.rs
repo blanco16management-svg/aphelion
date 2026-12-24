@@ -38,7 +38,7 @@ fn sane(new: &str, bundled: &str) -> bool {
     !head.contains("<html") && (new.starts_with('[') || new.starts_with('!')) && new.len() > bundled.len() / 3 && new.len() < 30_000_000
 }
 
-/// Used from the next launch.
+/// `texts` finds it from now on.
 pub fn keep(name: &str, data: &[u8]) -> bool {
     let bundled = LISTS.iter().find(|l| l.0 == name).map_or("", |l| l.1);
     let Ok(new) = std::str::from_utf8(data) else { return false };
@@ -112,7 +112,8 @@ pub fn load(texts: &[String], all: bool) -> Engine {
         e = read(texts, all);
         let _ = std::fs::create_dir_all(&dir);
         for old in std::fs::read_dir(&dir).into_iter().flatten().flatten().filter(|f| f.file_name().to_string_lossy().starts_with("ready-")) { let _ = std::fs::remove_file(old.path()); }
-        let tmp = dir.join("ready.new");
+        // An agent's Aphelion may do the same at this moment.
+        let tmp = dir.join(format!("new-{}.bin", std::process::id()));
         if std::fs::write(&tmp, e.serialize()).is_ok() { let _ = std::fs::rename(tmp, dir.join(name)); }
     }
     #[cfg(any(windows, test))]

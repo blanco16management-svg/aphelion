@@ -105,6 +105,8 @@ impl Shell {
     pub fn minimize(&self) { self.window.performMiniaturize(None); }
     pub fn zoom(&self) { self.window.performZoom(None); }
     pub fn redraw(&self) { self.bar.setNeedsDisplay(true); }
+    /// Only this part of the bar has changed. The Mac draws all of it anyway.
+    pub fn redraw_in(&self, _at: R) { self.redraw() }
     pub fn redraw_stage(&self) { self.stage.setNeedsDisplay(true); }
     pub fn redraw_stage_in(&self, at: R) { self.stage.setNeedsDisplayInRect(ns(at)); }
     /// You asked the system for less movement.

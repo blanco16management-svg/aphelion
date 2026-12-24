@@ -65,7 +65,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
             let size = std::fs::metadata(&d.title).ok().map(|m| m.len());
             json!({"path": d.title, "name": name, "url": d.url, "last": d.last, "size": size.map(|s| ui::bytes(s as f64))})
         }).collect::<Vec<_>>()})),
-        "settings" => ("Settings", include_str!("pages/settings.html"), json!({ "more": plat::PROFILES, "except": crate::kit::excepted(), "exts": crate::ext::json(), "extable": if plat::ext::works() { "" } else { plat::ext::NEEDS }, "extprivate": plat::ext::PRIVATE,
+        "settings" => ("Settings", include_str!("pages/settings.html"), json!({ "more": plat::PROFILES, "except": crate::kit::excepted(), "exts": crate::ext::json(), "extable": if plat::ext::works() { "" } else { plat::ext::NEEDS }, "extprivate": plat::ext::PRIVATE, "agents": plat::agents(),
             "prefs": PREFS.iter().map(|p| (p.0.to_string(), Value::from(store.pref(p.0)))).collect::<serde_json::Map<_, _>>(),
             "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "accents": ui::ACCENTS.iter().map(|a| json!([a.0, hex(a.1)])).collect::<Vec<_>>(),
             "profiles": store.profiles().iter().map(|p| profile_json(store, p)).collect::<Vec<_>>(), "fixes": store.fixes().ok()?,
@@ -77,7 +77,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
         // It opens the logo itself.
         "welcome" => ("Welcome", include_str!("pages/welcome.html"), json!({ "first": !OPENED.swap(true, Ordering::Relaxed),
             "browsers": crate::store::others().iter().map(|o| json!([o.key, o.name])).collect::<Vec<_>>(), "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "engine": store.pref("engine"), "favs": store.favorites(), "bank": !plat::PROFILES || store.profiles().iter().any(|p| p.name == "Bank"),
-            "default": plat::is_default(), "mac": cfg!(target_os = "macos"),
+            "default": plat::is_default(), "mac": cfg!(target_os = "macos"), "light": store.on("light"),
         })),
         "new" => ("What’s new", include_str!("pages/new.html"), json!({"version": VERSION, "mac": cfg!(target_os = "macos"), "groups": store.pref("groups") == "1"})),
         "dev" => ("Developer Tools", include_str!("pages/dev.html"), json!({"right": app::is_right(store), "mac": cfg!(target_os = "macos")})),
@@ -139,17 +139,19 @@ fn fill_in(js: &str) -> String { js.replace("%MEET%", MEET).replace("%POST%", pl
 pub fn sites(l: &[String]) -> String {
     format!("({{__proto__:null{}}})", l.iter().map(|s| format!(",{}:1", Value::from(s.as_str()))).collect::<String>()).replace('<', "\\u003c")
 }
+/// Offers to save a password you type. Part of own_js, and all there is on a page where you sign in.
+pub fn login_js(private: bool) -> String { if private { String::new() } else { fill_in(&format!("{}\n;{}", crate::vault::CATCH_JS, crate::vault::NEW_JS)) } }
 /// Runs in Aphelion's own isolated world where the system has one: websites can't see it.
 pub fn own_js(private: bool) -> String {
     let perms: serde_json::Map<String, Value> = if private || !app::pref_on("notify") { Default::default() } else {
         app::with(|a| a.store.borrow().all_allowed()).unwrap_or_default().into_iter().filter(|p| p.1 == "notifications").map(|p| (p.0, p.2.into())).collect()
     };
-    let login = if private { String::new() } else { format!("{}\n;{}", crate::vault::CATCH_JS, crate::vault::NEW_JS) };
+    let login = login_js(private);
     fill_in(&format!("(()=>{{'use strict';%MEET%{}\n{}\n;{login}\n;{}\n;{}\n}})()", include_str!("pages/own.js"), include_str!("pages/hide.js"), crate::kit::start(private), include_str!("pages/store.js"))).replace("%HIDE%", "'__aphelionlook'").replace("%PERMS%", &Value::from(perms).to_string().replace('<', "\\u003c")).replace("%WATCH%", if private { "false" } else { "true" })
 }
 pub fn page_js(tor: bool, private: bool) -> String {
     // copy.js before page.js: the other half stops listening when it has met page.js.
-    format!("{}\n{}\n{}\n{}\n;{}", if tor { tor::GUARD_JS } else { "" }, app::fixes_js(), include_str!("pages/youtube.js"), crate::kit::copy(private).unwrap_or_default(), fill_in(include_str!("pages/page.js")).replace("%NOTIFY%", if plat::NOTIFY_SHIM { "true" } else { "false" }))
+    format!("{}\n;if(!{}){{{}\n{}\n{}\n;{}\n}}", if tor { tor::GUARD_JS } else { "" }, crate::net::door_js(), app::fixes_js(), include_str!("pages/youtube.js"), crate::kit::copy(private).unwrap_or_default(), fill_in(include_str!("pages/page.js")).replace("%NOTIFY%", if plat::NOTIFY_SHIM { "true" } else { "false" }))
 }
 /// Makes this computer harder to recognize, where the engine doesn't do that itself.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -174,6 +176,12 @@ pub const ABOUT_JS: &str = "(()=>{const m=(...n)=>{for(const k of n){const c=doc
 pub const IDLE_JS: &str = "(()=>{if([...document.querySelectorAll('video,audio')].some(m=>!m.paused&&!m.ended))return false;if([...document.querySelectorAll('input,textarea')].some(i=>!['hidden','checkbox','radio','submit','button'].includes(i.type)&&i.value!==i.defaultValue))return false;return ![...document.querySelectorAll('[contenteditable=true],[contenteditable=\"\"]')].some(e=>e.innerText.trim())})()";
 pub const ICON_JS: &str = "(()=>{const l=[...document.querySelectorAll('link[rel~=icon],link[rel=apple-touch-icon]')].filter(l=>!/svg/.test(l.type+l.href));const s=l=>parseInt(l.sizes?.value)||16;l.sort((a,b)=>Math.abs(s(a)-64)-Math.abs(s(b)-64));return l[0]?.href||location.origin+'/favicon.ico'})()";
 
+/// What a search page found, for an AI agent.
+#[cfg(windows)]
+pub const FOUND_JS: &str = include_str!("pages/found.js");
+/// A page as text for an AI agent.
+#[cfg(windows)]
+pub fn markdown_js(links: bool) -> String { format!("(()=>{{{}\n{}\nreturn markdown()}})()", include_str!("pages/article.js"), include_str!("pages/markdown.js").replace("%LINKS%", &links.to_string())) }
 /// Is this page an article? Read by the reader itself as well, so both always agree.
 pub const ARTICLE_JS: &str = concat!("(()=>{", include_str!("pages/article.js"), "\nreturn !!pick()})()");
 pub fn reader_js() -> String {

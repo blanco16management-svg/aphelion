@@ -171,15 +171,20 @@ pub fn ready() {
     with(|a| a.ready.set(true));
     for f in with(|a| a.waiting.take()) { f() }
 }
-/// Once a day, straight from the lists' own sites. New rules apply from the next launch.
+/// Once a day, straight from the lists' own sites.
 pub fn update_lists() {
     let t = now();
     if with(|a| a.store.borrow().get("lists_at")).and_then(|t| t.parse::<i64>().ok()).is_some_and(|o| t - o < 86400) { return }
     with(|a| a.store.borrow().set("lists_at", &t.to_string()).ok());
+    let left = Rc::new(Cell::new((block::LISTS.len(), false)));
     for (name, _, url) in block::LISTS {
+        let left = left.clone();
         plat::fetch(url, move |d| {
             let kept = d.is_some_and(|d| block::keep(name, &d));
             if !kept || cfg!(feature = "drive") { eprintln!("aphelion: list {name} updated: {kept}") }
+            let (n, any) = left.get();
+            left.set((n - 1, any || kept));
+            if n == 1 && (any || kept) { plat::lists_changed() }
         });
     }
 }
@@ -201,7 +206,7 @@ pub fn fixes_js() -> String {
 /// Ads and trackers get through on this site.
 pub fn site_open(host: &str) -> bool {
     let host = host.trim_start_matches("www.");
-    with(|a| { let s = a.store.borrow(); !s.on("shield") || a.loose.borrow().get(host).copied().unwrap_or_else(|| s.is_open(host) || s.fix(host) >= FIX_MAX) })
+    crate::net::signs_in(host) || with(|a| { let s = a.store.borrow(); !s.on("shield") || a.loose.borrow().get(host).copied().unwrap_or_else(|| s.is_open(host) || s.fix(host) >= FIX_MAX) })
 }
 /// The site panel's switch.
 pub fn toggle_shield(w: &Win) {
@@ -218,6 +223,9 @@ pub fn toggle_shield(w: &Win) {
     if let Some(v) = w.web() { v.load(&t.url.borrow().clone()) }
     w.shell.redraw();
 }
+/// Aphelion leaves this site's pages exactly as they are: you asked for it, or it is where you sign in.
+#[cfg(windows)]
+pub fn hands_off(host: &str) -> bool { crate::net::signs_in(host) || fix(host) > 0 }
 /// How far "Fix this page" went on a site.
 pub fn fix(host: &str) -> u8 { with(|a| if a.loose.borrow().get(host) == Some(&true) { FIX_MAX } else { a.store.borrow().fix(host) }) }
 pub fn set_fix(private: bool, host: &str, level: u8) {
@@ -378,7 +386,7 @@ pub fn media(private: bool, what: &str) {
     match what {
         "mute" => w.mute(t.id),
         "show" => { w.show_player(false); w.select(t.id); w.shell.front() }
-        "toggle" | "next" | "prev" => if let Some(v) = t.view.borrow().clone() { v.run(&format!("__aphelion.media('{what}')"), true) },
+        "toggle" | "next" | "prev" => if let Some(v) = t.view.borrow().clone() { v.run(&format!("globalThis.__aphelion?.media('{what}')"), true) },
         _ => {}
     }
 }

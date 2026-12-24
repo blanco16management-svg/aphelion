@@ -33,7 +33,7 @@ pub fn root(h: HWND) -> HWND { unsafe { GetAncestor(h, GA_ROOTOWNER) } }
 
 pub struct Shell {
     pub hwnd: HWND,
-    bar: HWND,
+    pub bar: HWND,
     pub stage: HWND,
     edit: HWND,
     /// Only holds the text box. The panel around it is a picture, and those can't have anything inside.
@@ -53,6 +53,8 @@ pub struct Shell {
     field: Cell<COLORREF>,
     brush: Cell<HBRUSH>,
     font: Cell<HFONT>,
+    /// How high a line of it is.
+    line: Cell<i32>,
     grips: [Cell<Option<R>>; 2],
     dragging: Cell<Option<Grip>>,
     hot: Cell<Option<Grip>>,
@@ -98,9 +100,11 @@ fn point(l: LPARAM) -> (i32, i32) { (l.0 as i16 as i32, (l.0 >> 16) as i16 as i3
 fn low(w: WPARAM) -> u32 { (w.0 & 0xffff) as u32 }
 fn rgb(c: ui::C) -> COLORREF { let b = |v: f64| (v * 255.0).round() as u32; COLORREF(b(c.0) | b(c.1) << 8 | b(c.2) << 16) }
 fn client(h: HWND) -> (i32, i32) { let mut c = RECT::default(); unsafe { let _ = GetClientRect(h, &mut c); } (c.right, c.bottom) }
-fn paint(h: HWND, f: impl FnOnce(HDC)) {
+fn paint(h: HWND, f: impl FnOnce(HDC)) { paint_in(h, |dc, _| f(dc)) }
+/// With the part that has to be drawn.
+fn paint_in(h: HWND, f: impl FnOnce(HDC, RECT)) {
     let mut p = PAINTSTRUCT::default();
-    unsafe { let dc = BeginPaint(h, &mut p); f(dc); let _ = EndPaint(h, &p); }
+    unsafe { let dc = BeginPaint(h, &mut p); f(dc, p.rcPaint); let _ = EndPaint(h, &p); }
 }
 fn flat(dc: HDC, w: i32, h: i32, c: ui::C) { unsafe { let b = CreateSolidBrush(rgb(c)); FillRect(dc, &RECT { left: 0, top: 0, right: w, bottom: h }, b); let _ = DeleteObject(b.into()); } }
 fn edge(h: HWND) -> i32 { unsafe { let d = GetDpiForWindow(h); GetSystemMetricsForDpi(SM_CYSIZEFRAME, d) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, d) } }
@@ -123,7 +127,7 @@ impl Shell {
         let s = Shell {
             hwnd, bar, stage, edit, find, find_edit, cover, tips, floats: FLOATS.map(|f| Panel::new(f, hwnd)), private,
             env: RefCell::new(private.then(|| super::ways::private(false))), win: OnceCell::new(), text: RefCell::default(), typing: Cell::new(false), quiet: Cell::new(false),
-            pulled: Cell::new(false), placing: Cell::new(false), field: Cell::new(COLORREF(0xffffffff)), brush: Cell::default(), font: Cell::default(), grips: Default::default(), dragging: Cell::new(None), hot: Cell::new(None), hint: RefCell::default(), full: Cell::new(None), zoomed: Cell::new(false), leaving: Cell::new(false),
+            pulled: Cell::new(false), placing: Cell::new(false), field: Cell::new(COLORREF(0xffffffff)), brush: Cell::default(), font: Cell::default(), line: Cell::new(19), grips: Default::default(), dragging: Cell::new(None), hot: Cell::new(None), hint: RefCell::default(), full: Cell::new(None), zoomed: Cell::new(false), leaving: Cell::new(false),
             caption: RefCell::default(), escapes: Cell::new((0, None)), middle: Cell::new(None), keeping: Cell::new(false),
         };
         unsafe {
@@ -148,6 +152,9 @@ impl Shell {
         self.layout();
     }
     fn all(&self) -> Vec<HWND> { [self.hwnd, self.bar, self.stage, self.edit, self.find, self.find_edit, self.cover].into_iter().chain(self.floats.iter().map(|p| p.hwnd)).collect() }
+    /// What every open panel looks like, and where it is.
+    #[cfg(feature = "drive")]
+    pub fn panels(&self, mut f: impl FnMut(usize, R, &Canvas)) { for p in self.floats.iter().filter(|p| p.on.get()) { if let Some(c) = &*p.picture.borrow() { f(p.kind as usize, p.at.get(), c) } } }
     fn at(&self, f: Float) -> &Panel { &self.floats[f as usize] }
     fn win(&self) -> Option<Rc<Win>> { self.win.get()?.upgrade() }
     pub fn scale(&self) -> f64 { unsafe { GetDpiForWindow(self.hwnd) as f64 / 96.0 } }
@@ -207,6 +214,9 @@ impl Shell {
     pub fn minimize(&self) { unsafe { let _ = ShowWindow(self.hwnd, SW_MINIMIZE); } }
     pub fn zoom(&self) { unsafe { let _ = ShowWindow(self.hwnd, if IsZoomed(self.hwnd).as_bool() { SW_RESTORE } else { SW_MAXIMIZE }); } }
     pub fn redraw(&self) { unsafe { let _ = InvalidateRect(Some(self.bar), None, false); } }
+    /// Only this part of the bar has changed.
+    pub fn redraw_in(&self, at: R) { unsafe { let _ = InvalidateRect(Some(self.bar), Some(&self.around(at)), false); } }
+    fn around(&self, at: R) -> RECT { let k = self.scale(); RECT { left: (at.x * k).floor() as i32, top: (at.y * k).floor() as i32, right: ((at.x + at.w) * k).ceil() as i32, bottom: ((at.y + at.h) * k).ceil() as i32 } }
     pub fn redraw_stage(&self) { unsafe { let _ = InvalidateRect(Some(self.stage), None, false); } }
     pub fn redraw_stage_in(&self, at: R) {
         let at = RECT { left: self.px(at.x), top: self.px(at.y), right: self.px(at.x + at.w), bottom: self.px(at.y + at.h) };
@@ -283,6 +293,11 @@ impl Shell {
         unsafe {
             let f = CreateFontW(-self.px(13.0), 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, &font_name());
             for e in [self.edit, self.find_edit] { SendMessageW(e, WM_SETFONT, Some(WPARAM(f.0 as usize)), Some(LPARAM(1))); }
+            let (dc, mut m) = (GetDC(None), TEXTMETRICW::default());
+            let was = SelectObject(dc, f.into());
+            if GetTextMetricsW(dc, &mut m).as_bool() { self.line.set(m.tmHeight) }
+            SelectObject(dc, was);
+            ReleaseDC(None, dc);
             let old = self.font.replace(f);
             if !old.is_invalid() { let _ = DeleteObject(old.into()); }
         }
@@ -290,7 +305,8 @@ impl Shell {
     fn place_edit(&self) {
         let Some(w) = self.win().filter(|_| self.typing.get()) else { return };
         let a = ui::address_text(&w.look(), self.width());
-        let h = self.px(19.0);
+        // As high as its words, so they stand where the others do.
+        let h = self.line.get().clamp(1, self.px(a.h));
         unsafe { let _ = SetWindowPos(self.edit, None, self.px(a.x), self.px(a.y) + (self.px(a.h) - h) / 2, self.px(a.w), h, SWP_NOZORDER | SWP_NOACTIVATE); }
     }
     fn read(&self, e: HWND) -> String {
@@ -504,29 +520,30 @@ impl Shell {
         Ok(())
     }
 
-    fn paint_bar(&self, w: &Rc<Win>, dc: HDC) {
+    fn paint_bar(&self, w: &Rc<Win>, dc: HDC, dirty: RECT) {
         let (pw, ph) = client(self.bar);
+        // All else stood still the last time, and whatever changed since then has asked for all of it.
+        let part = (w.motion.lamp.get().is_some() && (dirty.left > 0 || dirty.right < pw) && dirty.right > dirty.left && dirty.bottom > dirty.top).then_some(dirty);
         let (scale, width) = (self.scale(), self.width());
-        let look = w.look();
-        let (a, at) = (ui::address_box(&look, width), ui::address_text(&look, width));
-        let made = Canvas::paint(pw, ph, scale, |b| {
-            w.paint(b, width);
-            if !self.typing.get() && !look.alone {
-                let t = self.text.borrow();
-                if t.is_empty() { b.text("Search or type a site", at, 13.0, ui::Weight::Regular, ui::GREY, ui::Align::Left) } else { b.text(&t, at, 13.0, ui::Weight::Regular, ui::INK, ui::Align::Left) }
-            }
+        let mut look = ui::BarLook::default();
+        let made = Canvas::paint_in(pw, ph, scale, part, |b| {
+            look = w.paint(b, width);
+            // The island may have grown just now, and the words go along.
+            (look.isle, look.near) = w.motion.island();
+            if !self.typing.get() && !look.alone { ui::address_words(b, &look, width) }
         });
         let Some(c) = made else { return };
+        let a = ui::address_box(&look, width);
         // The text box can't be see-through, so it takes the exact color behind it.
         let under = c.pixel(self.px(a.x + a.w / 2.0), self.px(a.y + 4.0));
-        if self.typing.get() && self.field.replace(under) != under {
+        if part.is_none() && self.typing.get() && self.field.replace(under) != under {
             unsafe {
                 let old = self.brush.replace(CreateSolidBrush(under));
                 if !old.is_invalid() { let _ = DeleteObject(old.into()); }
                 let _ = InvalidateRect(Some(self.edit), None, true);
             }
         }
-        c.copy_to(dc);
+        match part { Some(p) => c.copy_part(dc, p), None => c.copy_to(dc) }
     }
     fn forget(&self) {
         for h in self.all() { WINS.with(|m| m.borrow_mut().remove(&(h.0 as isize))); }
@@ -768,7 +785,7 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             WM_NCHITTEST => return through(h, &w, lp),
             WM_ERASEBKGND => return LRESULT(1),
             // Buttons come and go beside the address while you type in it.
-            WM_PAINT => { s.place_edit(); paint(h, |dc| s.paint_bar(&w, dc)) }
+            WM_PAINT => { paint_in(h, |dc, at| s.paint_bar(&w, dc, at)); s.place_edit() }
             WM_CTLCOLOREDIT => return text_colors(&w, HDC(wp.0 as _), s.brush.get(), s.field.get()),
             WM_COMMAND if (wp.0 >> 16) as u32 == EN_CHANGE && !s.quiet.get() && s.typing.get() => w.typed(),
             WM_MOUSEMOVE => {
@@ -807,16 +824,18 @@ unsafe extern "system" fn stage_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
         let (x, y) = (point(lp).0 as f64 / k, point(lp).1 as f64 / k);
         match m {
             WM_ERASEBKGND => return LRESULT(1),
-            WM_PAINT => paint(h, |dc| {
+            WM_PAINT => paint_in(h, |dc, dirty| {
                 let (pw, ph) = client(h);
                 if s.is_full() { return flat(dc, pw, ph, DARK) }
+                if dirty.right <= dirty.left || dirty.bottom <= dirty.top { return }
                 let (sw, sh) = (pw as f64 / k, ph as f64 / k);
                 let parts = if w.waiting().is_empty() { around(&w.cards.borrow(), sw, sh) } else { vec![r(0.0, 0.0, sw, sh)] };
-                let made = Canvas::paint(pw, ph, k, |p| {
+                // Often it is only the small galaxy of a page that takes long, many times a second. The rest is there already.
+                let made = Canvas::paint_in(pw, ph, k, Some(dirty), |p| {
                     for at in parts { p.clip(at); w.paint_stage(p, sw, sh); p.unclip() }
                     for g in [Grip::Split, Grip::Dev] { if let Some(at) = s.grips[g as usize].get() { ui::grip(p, at, s.hot.get() == Some(g)) } }
                 });
-                if let Some(c) = made { c.copy_to(dc) }
+                if let Some(c) = made { c.copy_part(dc, dirty) }
             }),
             WM_SETCURSOR => {
                 let mut p = POINT::default();

@@ -362,10 +362,11 @@ impl View {
         let n = self.0.round.get() + 1;
         self.0.round.set(n);
         let signal = signal_js();
-        let mut js = format!("{}\n;{}\n;{}\n;{}\n;{signal}", pages::own_js(self.0.private), pages::page_js(self.tor(), self.0.private), if self.0.env.route == Route::Lookups { lookup::GUARD_JS } else { "" }, EXTRA_JS.replace("%POST%", super::POST_JS));
-        *self.0.signal.borrow_mut() = signal;
         // Another one for every private window. Its engine leaves with it, so the number does too.
-        if self.0.private && app::pref_on("private_prints") { js += &format!("\n;{}", pages::prints_js(&format!("{}{:p}", crate::tor::token(), Rc::as_ptr(&self.0.env)))) }
+        let prints = if self.0.private && app::pref_on("private_prints") { pages::prints_js(&format!("{}{:p}", crate::tor::token(), Rc::as_ptr(&self.0.env))) } else { String::new() };
+        // Where you sign in nothing is added but the offer to save the password.
+        let mut js = format!("if({door}){{{}\n}}else{{{}\n}}\n;{}\n;{}\n;if(!{door}){{{}\n;{signal}\n;{prints}\n}}", pages::login_js(self.0.private), pages::own_js(self.0.private), pages::page_js(self.tor(), self.0.private), if self.0.env.route == Route::Lookups { lookup::GUARD_JS } else { "" }, EXTRA_JS.replace("%POST%", super::POST_JS), door = net::door_js());
+        *self.0.signal.borrow_mut() = signal;
         if self.0.agent.get() { js += &format!("\n;if(top===window){{{}}}", pages::agent_js()) }
         // An extension's own pages are left as they are.
         let js = format!("if(location.protocol!=='chrome-extension:'){{{js}\n}}");
@@ -685,7 +686,7 @@ impl View {
                     return;
                 }
                 // Codes that only follow you around are taken out before anything is sent.
-                if app::pref_on("clean") && app::fix(&host(&url)) == 0 && let Some(plain) = net::clean(&url) && *self.0.cleaned.borrow() != plain {
+                if app::pref_on("clean") && !app::hands_off(&host(&url)) && let Some(plain) = net::clean(&url) && *self.0.cleaned.borrow() != plain {
                     *self.0.cleaned.borrow_mut() = plain.clone();
                     let _ = a.SetCancel(true);
                     let v = self.clone();
@@ -730,7 +731,7 @@ impl View {
             if *self.0.warn.borrow() != url { self.0.warn.borrow_mut().clear() }
             if url.starts_with("http") { net::opened(&url::Url::parse(&url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default()) }
             self.0.wants_home.set(false);
-            self.0.send.set(app::pref_on("signal") && app::fix(&host(&url)) == 0);
+            self.0.send.set(app::pref_on("signal") && !app::hands_off(&host(&url)));
             self.0.stopped.borrow_mut().clear();
             self.0.nav.set(num(|p| a.NavigationId(p)));
             self.0.asked.borrow_mut().clear();
@@ -1021,7 +1022,7 @@ impl View {
 
     /// A page, or a frame in it, asks what is left of ads there.
     fn hide(&self, frame: Option<ICoreWebView2Frame2>, what: &str, v: &str) {
-        if self.0.open.get() || app::fix(&host(&self.0.heading.borrow())) > 0 { return }
+        if self.0.open.get() || app::hands_off(&host(&self.0.heading.borrow())) { return }
         let Some((url, names)) = (if what == "look" { serde_json::from_str::<String>(v).ok().map(|u| (u, String::new())) } else { serde_json::from_str::<(String, Value)>(v).ok().map(|(u, n)| (u, n.to_string())) }) else { return };
         if what == "look" && frame.is_none() { self.0.spared.borrow_mut().clear() }
         let answer = super::engine(|e| {

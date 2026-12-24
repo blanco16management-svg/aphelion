@@ -22,7 +22,26 @@ pub fn hardened() -> String { "-".into() }
 pub fn rules() -> usize { super::engine(|_| 1).unwrap_or(0) }
 
 /// A photo of the window as it is on screen, with everything floating over it.
-pub fn film(_w: &Rc<Win>, _name: String, _left: u32, _n: u32) {}
+/// Asks the bar for its picture instead of the screen, so it also works where nobody can see it.
+pub fn film(w: &Rc<Win>, name: String, left: u32, n: u32) {
+    if left == 0 { return println!("film {name} {n}") }
+    unsafe {
+        let mut r = RECT::default();
+        let _ = GetClientRect(w.shell.bar, &mut r);
+        let screen = GetDC(None);
+        let dc = CreateCompatibleDC(Some(screen));
+        let bmp = CreateCompatibleBitmap(screen, r.right, r.bottom);
+        let old = SelectObject(dc, bmp.into());
+        let _ = windows::Win32::Storage::Xps::PrintWindow(w.shell.bar, dc, windows::Win32::Storage::Xps::PRINT_WINDOW_FLAGS(1));
+        SelectObject(dc, old);
+        let _ = save(bmp, r.right as u32, r.bottom as u32, &format!("{name}-{n:03}.png"));
+        let _ = DeleteObject(bmp.into());
+        let _ = DeleteDC(dc);
+        ReleaseDC(None, screen);
+    }
+    let w = w.clone();
+    super::frame(1.0 / 60.0, move || film(&w, name, left - 1, n + 1));
+}
 pub fn shot(w: &Rc<Win>, path: String) {
     let r = unsafe {
         let mut r = RECT::default();
@@ -41,6 +60,34 @@ pub fn shot(w: &Rc<Win>, path: String) {
         done
     };
     println!("shot {path} {r:?}");
+}
+/// The same without the screen: the bar, the page and every open panel, each in its own file. sheet.py puts them together.
+pub fn parts(w: &Rc<Win>, name: String) {
+    film(w, format!("{name}-bar"), 1, 0);
+    println!("island {:?}", w.motion.island());
+    w.shell.panels(|i, at, c| unsafe {
+        let screen = GetDC(None);
+        let dc = CreateCompatibleDC(Some(screen));
+        let (cw, ch) = c.size();
+        let bmp = CreateCompatibleBitmap(screen, cw, ch);
+        let old = SelectObject(dc, bmp.into());
+        c.copy_to(dc);
+        SelectObject(dc, old);
+        println!("part {name}-panel{i}.png {:.0} {:.0} {:?}", at.x, at.y, save(bmp, cw as u32, ch as u32, &format!("{name}-panel{i}.png")));
+        let _ = DeleteObject(bmp.into());
+        let _ = DeleteDC(dc);
+        ReleaseDC(None, screen);
+    });
+    let Some(v) = w.current().and_then(|t| t.view.borrow().clone()) else { return };
+    let at = v.spot().unwrap_or_default();
+    v.with_web(move |web| unsafe {
+        let Ok(s) = windows::Win32::UI::Shell::SHCreateStreamOnFileEx(&HSTRING::from(format!("{name}-page.png")), (STGM_CREATE | STGM_WRITE).0, 0, true, None) else { return };
+        let _ = web.CapturePreview(webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, &s.clone(), &webview2_com::CapturePreviewCompletedHandler::create(Box::new(move |r| {
+            let _ = s.Commit(STGC_DEFAULT);
+            println!("part {name}-page.png {:.0} {:.0} {r:?}", at.x, at.y);
+            Ok(())
+        })));
+    });
 }
 unsafe fn save(bmp: HBITMAP, w: u32, h: u32, path: &str) -> windows::core::Result<()> {
     unsafe {

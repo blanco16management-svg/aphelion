@@ -63,6 +63,9 @@ pub trait Paint {
     fn shape(&self, ops: &[Op], stroke: Option<f64>, c: C);
     fn picture(&self, img: &crate::plat::Icon, at: R, radius: f64);
 
+    /// Light around a point, brightest in the middle.
+    fn glow(&self, x: f64, y: f64, size: f64, c: C) { for k in [1.0, 0.8, 0.62, 0.46, 0.32, 0.2] { self.fill(r(x - size * k, y - size * k, size * k * 2.0, size * k * 2.0), size * k, (c.0, c.1, c.2, c.3 * 0.2)) } }
+
     /// One of Aphelion's own icons, `size` points wide.
     fn sign(&self, name: &str, at: R, size: f64, c: C) {
         let k = size / 20.0;
@@ -170,6 +173,8 @@ pub struct BarLook {
     pub forward: bool,
     pub loading: bool,
     pub progress: f64,
+    /// Whether a line of light shows that. You may turn it off.
+    pub light: bool,
     pub web: bool,
     /// Nothing is open yet, so the field invites you to type.
     pub empty: bool,
@@ -184,6 +189,15 @@ pub struct BarLook {
     pub typing: bool,
     /// The address field is searching open tabs.
     pub listing: bool,
+    /// The address is an island: only as wide as what is in it, until you come near. Otherwise it always takes all its room.
+    pub compact: bool,
+    /// What it says while you don't type.
+    pub words: String,
+    /// What hangs from it is open, so it stays wide.
+    pub held: bool,
+    /// How wide it is at this moment, and how near you are, 0 to 1. Both come from `Motion`.
+    pub isle: f64,
+    pub near: f64,
     /// What the address field says about Tor, when it says anything.
     pub tor: Option<&'static str>,
     /// Whether the VPN is on, when there is one and it isn't off.
@@ -225,11 +239,16 @@ pub struct Motion {
     order: RefCell<Vec<(Slot, Option<TabLook>)>>,
     /// How far each tab is on its way to being the active one, and each group to being open.
     front: RefCell<HashMap<Slot, f64>>,
-    /// The light in the address while a page loads: of which tab, how far, and how bright.
-    load: Cell<(u32, f64, f64)>,
+    /// The island: how wide it is and how fast that changes, and how near the mouse is.
+    wide: Cell<(f64, f64)>,
+    near: Cell<f64>,
+    /// The line of light around it while a page loads.
+    run: Cell<Run>,
     last: Cell<Option<Instant>>,
     /// Something hasn't arrived yet: draw again soon.
     pub moving: Cell<bool>,
+    /// Nothing moves but the light, and it stays in here. The rest of the bar needn't be drawn again.
+    pub lamp: Cell<Option<R>>,
     /// The button that is held down, and one whose keyboard shortcut was just used.
     pub down: RefCell<Option<Hit>>,
     pub tapped: RefCell<Option<Hit>>,
@@ -237,6 +256,11 @@ pub struct Motion {
     lit: RefCell<HashMap<Hit, f64>>,
     dt: Cell<f64>,
 }
+/// A line of light that runs around the address while a page loads. It closes when the page is there, flashes and goes out.
+#[derive(Clone, Copy, Default)]
+struct Run { tab: u32, /// How far it has come, 0 to 1. 0: there is none.
+    part: f64, /// Since the page began, and since the line closed.
+    since: f64, over: Option<f64>, flash: f64 }
 /// Where a tab is in the row, how wide, how fast both change, and how long it still waits before it sets off.
 #[derive(Clone, Copy, Default)]
 struct Card { x: f64, w: f64, vx: f64, vw: f64, wait: f64, to: f64 }
@@ -247,7 +271,16 @@ fn spring(x: &mut f64, v: &mut f64, to: f64, speed: f64, dt: f64) {
     *x = to + (d + t) * e;
     *v = (*v - speed * t) * e;
 }
+/// One that does, a little, like the island on an iPhone.
+fn bounce(x: &mut f64, v: &mut f64, to: f64, dt: f64) {
+    let mut left = dt;
+    while left > 0.0 { let h = left.min(0.004); *v += ((to - *x) * 420.0 - *v * 31.0) * h; *x += *v * h; left -= h }
+}
+/// Leaves softly and lands softly, from 0 to 1.
+fn soft(k: f64) -> f64 { let k = k.clamp(0.0, 1.0); k * k * (3.0 - 2.0 * k) }
 impl Motion {
+    /// What `BarLook` needs to know about the island before it is drawn.
+    pub fn island(&self) -> (f64, f64) { (self.wide.get().0, self.near.get()) }
     pub fn slide(&self, by: f64) {
         let to = (self.scroll.get() + by).clamp(0.0, self.most.get());
         self.scroll.set(to);
@@ -276,22 +309,50 @@ impl Motion {
         if v == 0.0 { all.remove(key); } else { all.insert(key.clone(), v); }
         v
     }
-    /// How much of the address is lit, and how brightly. It never runs backwards, and fills up before it goes out.
-    fn loading(&self, id: u32, on: bool, to: f64) -> (f64, f64) {
-        let (was, mut at, mut see) = self.load.get();
-        let k = |speed: f64| if self.still.get() { 1.0 } else { 1.0 - (-self.dt.get() * speed).exp() };
-        if was != id { (at, see) = (to, on as u8 as f64) } else if on {
-            if see == 0.0 || to < at - 0.3 { at = 0.0 }
-            at += (to.max(at) - at) * k(10.0);
-            see += (1.0 - see) * k(24.0);
-        } else {
-            at += (1.0 - at) * k(24.0);
-            see += (0.0 - see) * k(10.0);
+    /// How far the line of light has come, how bright it is, and how much of its flash is left. It never runs backwards.
+    /// `slow`: a page of Aphelion's own, which is there at once. Only one that takes its time gets a line.
+    fn loading(&self, id: u32, on: bool, to: f64, slow: bool) -> (f64, f64, f64) {
+        let mut s = self.run.get();
+        let dt = self.dt.get();
+        if self.still.get() {
+            // No running about: just how far it is.
+            self.run.set(Run { tab: id, ..Default::default() });
+            return if on { (to.max(0.06), 1.0, 0.0) } else { (0.0, 0.0, 0.0) };
         }
-        let to = if on { to.max(at) } else { 1.0 };
-        if see > 0.02 && ((to - at).abs() > 0.002 || !on || see < 0.98) { self.moving.set(true) } else { see = see.round() }
-        self.load.set((id, at, see));
-        (at, see)
+        // Another tab: its line is where that page is.
+        if s.tab != id { s = Run { tab: id, part: if on { to.max(0.06) } else { 0.0 }, since: 1.0, ..Default::default() } }
+        if on {
+            if s.over.is_some() || s.part == 0.0 && s.since >= 1.0 { s = Run { tab: id, ..Default::default() } }
+            s.since += dt;
+            if !slow || s.since > 0.16 { s.part += (to.max(0.06) - s.part).max(0.0) * (1.0 - (-dt * 5.0).exp()) + dt * 0.012 * (1.0 - s.part) }
+            // A page that never ends has a line that stands still. Nothing has to be drawn for that.
+            if s.since < 20.0 { self.moving.set(true) }
+        } else if s.part > 0.0 {
+            match s.over {
+                None => {
+                    s.part += (1.0 - s.part) * (1.0 - (-dt * 16.0).exp()) + dt * 0.4;
+                    if s.part >= 0.997 { (s.part, s.over, s.flash) = (1.0, Some(0.0), 1.0) }
+                }
+                Some(t) => { s.over = Some(t + dt); s.flash *= (-dt * 6.0).exp(); if t > 0.5 { s = Run { tab: id, ..Default::default() } } }
+            }
+            self.moving.set(true);
+        } else { s = Run { tab: id, since: 1.0, ..Default::default() } }
+        self.run.set(s);
+        (s.part, 1.0 - soft((s.over.unwrap_or(0.0) - 0.1) / 0.4), s.flash)
+    }
+    /// The island on its way to `to` points wide, and its buttons coming out when you are near. `room`: how much of the room
+    /// for those there is at some width, 0 to 1. They never come sooner than that, so nothing covers the words.
+    fn morph(&self, to: f64, near: bool, room: impl Fn(f64) -> f64) -> (f64, f64) {
+        let (mut x, mut v) = self.wide.get();
+        if x <= 0.0 || self.still.get() { (x, v) = (to, 0.0) } else { bounce(&mut x, &mut v, to, self.dt.get()) }
+        if (x - to).abs() < 0.3 && v.abs() < 6.0 { (x, v) = (to, 0.0) } else { self.moving.set(true) }
+        self.wide.set((x, v));
+        let (n, to) = (self.near.get(), near as u8 as f64);
+        let mut n = if self.still.get() { to } else { n + (to - n) * (1.0 - (-self.dt.get() * 20.0).exp()) };
+        n = n.min(room(x));
+        if (n - to).abs() < 0.02 { n = to } else { self.moving.set(true) }
+        self.near.set(n);
+        (x, n)
     }
     /// The number of a group turns over when it changes: what it was, and how far it has come.
     fn turned(&self, g: &str, n: usize, first: bool) -> (usize, f64) {
@@ -325,25 +386,106 @@ pub fn group_color(name: &str) -> Rgb {
 
 const TOOL: f64 = 32.0;
 const ROW2: f64 = ROW1 + 1.0;
-/// The address, in the middle of the window when there is room for that. Matches `bar`.
-pub fn address_box(l: &BarLook, full: f64) -> R {
+/// Where the address is right now. Matches `bar`.
+pub fn address_box(l: &BarLook, full: f64) -> R { let m = address_most(l, full); if l.compact && l.isle > 0.0 { m.mid(l.isle.min(m.w), m.h) } else { m } }
+/// All the room it can take, in the middle of the window when there is enough for that.
+pub fn address_most(l: &BarLook, full: f64) -> R {
     let tools = 3.0 + [l.music.is_some(), l.download.is_some(), l.vpn.is_some()].iter().filter(|b| **b).count() as f64;
     let (left, right) = (10.0 + TOOL * 3.0 + 8.0, full - 10.0 - TOOL * tools - 8.0);
     let half = (full / 2.0 - left).min(right - full / 2.0).min(330.0);
     if half < 210.0 { r(left, ROW2, right - left, 32.0) } else { r(full / 2.0 - half, ROW2, half * 2.0, 32.0) }
 }
-/// How many buttons the address has at its right end.
-fn keys(l: &BarLook) -> f64 { if l.web { [!l.private, l.reader.is_some(), l.video, l.login].iter().filter(|b| **b).count() as f64 } else { 0.0 } }
+/// How many buttons the address has at its right end. The star of an island comes out when you are near.
+fn keys(l: &BarLook, near: f64) -> f64 { if l.web { star(l, near) + [l.reader.is_some(), l.video, l.login].iter().filter(|b| **b).count() as f64 } else { 0.0 } }
+fn star(l: &BarLook, near: f64) -> f64 { if l.private { 0.0 } else if l.compact && !l.starred { near } else { 1.0 } }
 /// Room for what it says about Tor, and the words, unless they would leave nothing for the address.
 const TOR: f64 = 146.0;
-fn on_tor(l: &BarLook, a: &R) -> Option<&'static str> { l.tor.filter(|_| a.w - 50.0 - 29.0 * keys(l) - TOR > 90.0) }
+fn on_tor(l: &BarLook, full: f64) -> Option<&'static str> { l.tor.filter(|_| address_most(l, full).w - 50.0 - 29.0 * keys(l, 1.0) - TOR > 90.0) }
+/// What there is beside its words, left and right.
+fn sides(l: &BarLook, full: f64, near: f64) -> (f64, f64) { (if l.insecure { 116.0 } else { 38.0 }, (if l.compact && l.web { 16.0 } else { 12.0 }) + 29.0 * keys(l, near) + if on_tor(l, full).is_some() { TOR } else { 0.0 }) }
+pub const INVITE: &str = "Search or type a site";
+/// How wide the island wants to be.
+fn isle(p: &dyn Paint, l: &BarLook, full: f64, near: bool) -> f64 {
+    let most = address_most(l, full).w;
+    if l.typing || !l.compact { return most }
+    let (a, b) = sides(l, full, near as u8 as f64);
+    let words = p.width(if l.words.is_empty() { INVITE } else { &l.words }, 13.0, Regular) + 2.0;
+    (a + words + b + if near { 16.0 } else { 0.0 } + if l.loading { 8.0 } else { 0.0 }).clamp((if l.empty { 264.0_f64 } else { 184.0 } + if near { 20.0 } else { 0.0 }).min(most), most)
+}
+/// The words of an island, in its middle. They keep their size while it moves, and only show as far as it goes.
+#[cfg(windows)]
+pub fn address_words(p: &dyn Paint, l: &BarLook, full: f64) {
+    let (a, at) = (address_box(l, full), address_text(l, full));
+    let (words, c) = if l.words.is_empty() { (INVITE, GREY) } else { (&*l.words, INK) };
+    if !l.compact { return p.text(words, at, 13.0, Regular, c, Left) }
+    let need = p.width(words, 13.0, Regular) + 2.0;
+    let (left, right) = sides(l, full, l.near);
+    let wide = if need + left + right <= address_most(l, full).w { need } else { at.w };
+    let x = (a.x + (a.w - wide) / 2.0).min(at.x + at.w - wide).max(at.x);
+    p.clip(r(at.x, a.y, at.w.max(0.0), a.h));
+    p.text(words, r(x, a.y, wide, a.h), 13.0, Regular, c, Left);
+    p.unclip();
+}
 /// Where its text goes, clear of the buttons on both sides. It starts in the same place when you type.
 pub fn address_text(l: &BarLook, full: f64) -> R {
     let a = address_box(l, full);
     if l.typing { return r(a.x + 38.0, a.y, a.w - 54.0, a.h) }
-    let right = 12.0 + 29.0 * keys(l) + if on_tor(l, &a).is_some() { TOR } else { 0.0 };
-    let left = if l.insecure { 116.0 } else { 38.0 };
+    let (left, right) = sides(l, full, l.near);
     r(a.x + left, a.y, a.w - left - right, a.h)
+}
+
+// The edge of a capsule, clockwise from the middle of its top. 0 is where it begins, 1 where it is back.
+fn rim_parts(b: &R) -> [f64; 5] { let (q, s) = (b.h / 2.0, b.w - b.h); [s / 2.0, std::f64::consts::PI * q, s, std::f64::consts::PI * q, s / 2.0] }
+fn rim_at(b: &R, t: f64) -> (f64, f64) {
+    let parts = rim_parts(b);
+    let (q, mut d) = (b.h / 2.0, t.clamp(0.0, 1.0) * parts.iter().sum::<f64>());
+    let mid = b.x + b.w / 2.0;
+    let turn = |x: f64, from: f64, d: f64| { let k = from + d / q; (x + q * k.cos(), b.y + q + q * k.sin()) };
+    let up = std::f64::consts::FRAC_PI_2;
+    for (i, len) in parts.iter().enumerate() {
+        if d > *len && i < 4 { d -= len; continue }
+        return match i { 0 => (mid + d, b.y), 1 => turn(b.x + b.w - q, -up, d), 2 => (b.x + b.w - q - d, b.y + b.h), 3 => turn(b.x + q, up, d), _ => (b.x + q + d, b.y) };
+    }
+    (mid, b.y)
+}
+fn rim(b: &R, from: f64, to: f64) -> Vec<Op> {
+    let parts = rim_parts(b);
+    let (q, all) = (b.h / 2.0, parts.iter().sum::<f64>());
+    let (from, to) = (from * all, to * all);
+    let p = rim_at(b, from / all);
+    let (mut ops, mut at) = (vec![Op::Move(p.0, p.1)], 0.0);
+    for (i, len) in parts.iter().enumerate() {
+        let (a, z) = ((from - at).max(0.0), (to - at).min(*len));
+        if z > a {
+            if i == 1 || i == 3 {
+                let (x, up) = if i == 1 { (b.x + b.w - q, -90.0) } else { (b.x + q, 90.0) };
+                ops.extend(crate::icons::arc(x, b.y + q, q, up + a / len * 180.0, up + z / len * 180.0).into_iter().filter(|o| !matches!(o, Op::Move(..))));
+            } else { let p = rim_at(b, (at + z) / all); ops.push(Op::Line(p.0, p.1)) }
+        }
+        at += len;
+    }
+    ops
+}
+/// How far the light shines around the head of the line.
+const SHINE: f64 = 9.0;
+/// The line of light: thin, brighter towards its head, which shines. When it closes, all of it flashes once.
+fn light(p: &dyn Paint, b: &R, part: f64, lit: f64, flash: f64, run: f64) {
+    if part <= 0.0 || lit <= 0.0 { return }
+    let edge = b.inset(0.8);
+    let whole = |w: f64, a: f64| p.shape(&rim(&edge, 0.0, part), Some(w), white(a * lit));
+    if flash > 0.02 { for w in [9.0, 6.0, 3.8] { whole(w, 0.13 * flash) } }
+    if part >= 1.0 { return whole(1.6 + 0.8 * flash, 1.0) }
+    // Each of these begins further on and lies over the ones before, so there is no seam to see.
+    const STEPS: usize = 18;
+    let want = |i: usize| 0.25 + 0.75 * (i as f64 / (STEPS - 1) as f64).powf(1.5);
+    for i in 0..STEPS {
+        let a = if i == 0 { want(0) } else { 1.0 - (1.0 - want(i)) / (1.0 - want(i - 1)) };
+        p.shape(&rim(&edge, part * i as f64 / STEPS as f64, part), Some(1.6), white(a.clamp(0.0, 1.0) * lit));
+    }
+    let shine = |t: f64, size: f64, a: f64| { let (x, y) = rim_at(&edge, t); p.glow(x, y, size, white(a * lit)) };
+    shine(part, SHINE, 0.85);
+    // A spark that runs after it, again and again.
+    shine((run * 0.6).fract() * part, 6.0, 0.55);
 }
 
 /// Draws the bar and returns what can be clicked. Later entries lie on top.
@@ -633,7 +775,11 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     button("plus", r(left + plus, Y, 30.0, H), Hit::New, 16.0, GREY);
     button("down", r(full - end - 30.0, Y, 30.0, H), Hit::Tabs, 15.0, if l.listing { INK } else { GREY });
 
-    // Row 2: buttons and address.
+    // Row 2: buttons and address, each on an island of its own.
+    if l.compact {
+        let n = 3.0 + [l.music.is_some(), l.download.is_some(), l.vpn.is_some()].iter().filter(|b| **b).count() as f64;
+        for b in [r(8.0, ROW2, TOOL * 3.0 + 4.0, 32.0), r(full - 12.0 - TOOL * n, ROW2, TOOL * n + 4.0, 32.0)] { p.fill(b, 16.0, white(0.045)) }
+    }
     let dim = |on: bool| if on { GREY } else { FAINT };
     let spot = |i: f64| r(10.0 + TOOL * i, ROW2, TOOL, 32.0);
     button("back", spot(0.0), Hit::Back, 18.0, dim(l.back));
@@ -667,11 +813,21 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         button("", at, Hit::Vpn, 0.0, GREY);
         Swirl::new(6.5, 1.0).paint(p, x + 16.0, ROW2 + 16.0, 6.5, if on { Gather::Whole } else { Gather::Coming }, true);
     }
-    let a = address_box(l, full);
-    p.fill(a, 8.0, white(if l.typing { 0.1 } else { 0.055 + 0.025 * lit(&Hit::Address).min(1.0) }));
-    // Loading fills the address itself.
-    let (part, bright) = m.loading(l.active, l.loading, l.progress.clamp(0.0, 1.0));
-    if bright > 0.0 && !l.typing { p.clip(r(a.x, a.y, a.w * part, a.h)); p.fill(a, 8.0, white(0.06 * bright)); p.unclip() }
+    // The address: an island that is as black as the one on an iPhone, and as alive.
+    let near = l.held || matches!(over, Some(Hit::Address | Hit::Shield | Hit::Star | Hit::Reader | Hit::Pop | Hit::Login));
+    let rise = m.ease(&m.lit, &Hit::Address, (near || l.typing || l.loading) as u8 as f64, 0.0, 20.0);
+    let (small, large) = (isle(p, l, full, false), isle(p, l, full, true));
+    let (wide, near) = m.morph(if near { large } else { small }, near && !l.typing, |x| if large - small < 1.0 { 1.0 } else { ((x - small) / (large - small)).clamp(0.0, 1.0) });
+    let most = address_most(l, full);
+    let a = if l.compact { most.mid(wide.min(most.w), most.h) } else { most };
+    let body = r(a.x, a.y + 1.0 - rise, a.w, a.h - 2.0 + 2.0 * rise);
+    let calm = !m.moving.get();
+    let (part, bright, flash) = m.loading(l.active, l.loading && l.light, l.progress.clamp(0.0, 1.0), !l.web);
+    m.lamp.set(Some(body.inset(-SHINE - 1.0)).filter(|_| calm));
+    let bow = body.h / 2.0;
+    p.fill(body, bow, (0.0, 0.0, 0.0, 1.0));
+    p.line(body.inset(0.5), bow - 0.5, 1.0, white((if l.typing { 0.26 } else { 0.115 + 0.075 * rise }) * (1.0 - 0.6 * bright * (part > 0.0) as u8 as f64)));
+    light(p, &body, part, bright, flash, m.run.get().since);
     hits.push((a, Hit::Address));
     if l.typing {
         p.sign(if l.listing { "tabs" } else { "search" }, r(a.x + 9.0, a.y, 24.0, 32.0), 15.0, GREY);
@@ -686,15 +842,17 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
             hits.push((at, h));
         };
         small(if l.open_shield { "shield-off" } else { "shield" }, a.x + 5.0, Hit::Shield, if l.open_shield { AMBER } else { GREY });
-        let mut x = a.x + a.w - 34.0;
+        // The star of an island comes out from its end when you are near, and the others make room.
+        let out = star(l, near);
+        if out > 0.4 { p.dim((out - 0.4) / 0.6); small(if l.starred { "starred" } else { "star" }, a.x + a.w - 36.0, Hit::Star, if l.starred { INK } else { GREY }); p.dim(1.0) }
+        let mut x = a.x + a.w - 36.0 - 29.0 * out;
         let mut next = |on: bool, name: &str, h: Hit, c: C| if on { small(name, x, h, c); x -= 29.0 };
-        next(!l.private, if l.starred { "starred" } else { "star" }, Hit::Star, if l.starred { INK } else { GREY });
         next(l.reader.is_some(), "reader", Hit::Reader, if l.reader == Some(true) { INK } else { GREY });
         next(l.video, "pop", Hit::Pop, GREY);
         next(l.login, "key", Hit::Login, INK);
         if l.insecure { p.text("Not secure", r(a.x + 38.0, a.y, 90.0, 32.0), 13.0, Regular, AMBER, Left) }
     }
-    if let Some(says) = on_tor(l, &a).filter(|_| !l.typing) { p.text(says, r(a.x + a.w - 14.0 - 29.0 * keys(l) - TOR + 8.0, a.y, TOR - 8.0, 32.0), 13.0, Regular, GREY, Right) }
+    if let Some(says) = on_tor(l, full).filter(|_| !l.typing) { p.text(says, r(a.x + a.w - 16.0 - 29.0 * keys(l, near) - TOR + 8.0, a.y, TOR - 8.0, 32.0), 13.0, Regular, GREY, Right) }
     if l.caption { hits.extend(caption(p, full, l.zoomed, over, m.down.borrow().as_ref())) }
     hits
 }
@@ -932,6 +1090,8 @@ pub struct Site<'a> {
     pub open: bool,
     /// Ads and trackers are blocked here, from 0 to 1 while the switch slides. None: they are allowed everywhere, in Settings.
     pub shield: Option<f64>,
+    /// A page where you sign in. Aphelion never changes those, so there is nothing to switch.
+    pub door: bool,
     /// How far "Fix this page" went, and whether it can go further.
     pub fix: u8,
     /// Deleting what the site saved: 0 not asked for, 1 asked whether you are sure, 2 done.
@@ -942,7 +1102,7 @@ pub const SITE: f64 = 344.0;
 /// This many companies show before you ask for the rest.
 pub const FEW: usize = 5;
 pub const PARTY: f64 = 26.0;
-pub fn site_height(s: &Site) -> f64 { 38.0 + 96.0 + s.parties.len().max(1) as f64 * PARTY + if s.all > FEW { PARTY } else { 0.0 } + 14.0 + 38.0 + 38.0 + 10.0 }
+pub fn site_height(s: &Site) -> f64 { 38.0 + 96.0 + s.parties.len().max(1) as f64 * PARTY + if s.all > FEW { PARTY } else { 0.0 } + 14.0 + if s.door { 52.0 } else { 76.0 } + 10.0 }
 fn small_pill(p: &dyn Paint, name: &str, right: f64, y: f64, over: At) -> R {
     let w = p.width(name, 13.0, Medium) + 28.0;
     let b = r(right - w, y + 5.0, w, 28.0);
@@ -988,14 +1148,29 @@ pub fn site(p: &dyn Paint, s: &Site, accent: Rgb, over: At) -> Vec<Spot> {
         y += PARTY;
     }
     y += 16.0;
-    let row = r(8.0, y, w - 16.0, 38.0);
-    p.text("Block ads and trackers", r(X, y, wide, 38.0), 13.0, Regular, INK, Left);
-    match s.shield {
-        Some(is) => { switch(p, row, is, accent, over); hits.push((row, 0, "shield")) }
-        None => hits.push((small_pill(p, "Turned off in Settings", w - X, y, over), 0, "settings")),
+    if s.door {
+        p.text("Aphelion leaves sign-in pages alone,", r(X, y + 4.0, wide, 20.0), 13.0, Regular, INK, Left);
+        p.text("so that signing in works.", r(X, y + 24.0, wide, 20.0), 13.0, Regular, GREY, Left);
+        y += 52.0;
+    } else {
+        let row = r(8.0, y, w - 16.0, 38.0);
+        p.text("Block ads and trackers", r(X, y, wide, 38.0), 13.0, Regular, INK, Left);
+        match s.shield {
+            Some(is) => { switch(p, row, is, accent, over); hits.push((row, 0, "shield")) }
+            None => hits.push((small_pill(p, "Turned off in Settings", w - X, y, over), 0, "settings")),
+        }
+        y += 38.0;
+        fix_row(p, s, y, over, &mut hits);
+        y += 38.0;
     }
-    y += 38.0;
-    // After a fix the same row says how things stand, and offers the way back.
+    p.text(if s.erased == 1 { "This signs you out here" } else { "Data saved by this site" }, r(X, y, wide, 38.0), 13.0, Regular, INK, Left);
+    if s.erased < 2 { hits.push((small_pill(p, if s.erased == 1 { "Delete it" } else { "Delete" }, w - X, y, over), 0, "erase")) } else { let sw = p.width("Deleted", 13.0, Regular); p.text("Deleted", r(w - X - sw, y, sw + 2.0, 38.0), 13.0, Regular, GREY, Left) }
+    hits
+}
+/// After a fix the same row says how things stand, and offers the way back.
+fn fix_row(p: &dyn Paint, s: &Site, y: f64, over: At, hits: &mut Vec<Spot>) {
+    const X: f64 = 18.0;
+    let (w, wide) = (SITE, SITE - X * 2.0);
     p.text(match s.fix { 0 => "Page not working?", _ if s.further => "Still not working?", _ => "Protection is off here" }, r(X, y, wide, 38.0), 13.0, Regular, INK, Left);
     let mut right = w - X;
     if s.fix == 0 || s.further {
@@ -1004,10 +1179,6 @@ pub fn site(p: &dyn Paint, s: &Site, accent: Rgb, over: At) -> Vec<Spot> {
         right = b.x - 8.0;
     }
     if s.fix > 0 { hits.push((small_pill(p, "Undo", right, y, over), 0, "undo")) }
-    y += 38.0;
-    p.text(if s.erased == 1 { "This signs you out here" } else { "Data saved by this site" }, r(X, y, wide, 38.0), 13.0, Regular, INK, Left);
-    if s.erased < 2 { hits.push((small_pill(p, if s.erased == 1 { "Delete it" } else { "Delete" }, w - X, y, over), 0, "erase")) } else { let sw = p.width("Deleted", 13.0, Regular); p.text("Deleted", r(w - X - sw, y, sw + 2.0, 38.0), 13.0, Regular, GREY, Left) }
-    hits
 }
 
 // ── the extensions ──
@@ -1371,6 +1542,58 @@ mod tests {
                 for (r, h) in &hits { assert!(r.x >= 0.0 && r.x + r.w <= full + 0.01, "{full} {h:?} {r:?}") }
             }
         }
+    }
+    #[test]
+    fn the_island_is_only_as_wide_as_it_has_to_be() {
+        let m = Motion::default();
+        m.still.set(true);
+        let mut l = BarLook { compact: true, words: "example.com".into(), web: true, ..look(3, 0, 1) };
+        // Drawn once, and then asked where it is, like the window does.
+        let at = |l: &mut BarLook, over: Option<Hit>| { let hits = bar(&Blank, l, 1280.0, over.as_ref(), &m); (l.isle, l.near) = m.island(); (address_box(l, 1280.0), hits) };
+        let (rest, hits) = at(&mut l, None);
+        assert!(rest.w < 300.0 && (rest.x + rest.w / 2.0 - 640.0).abs() < 0.6, "{rest:?}");
+        assert!(!hits.iter().any(|h| h.1 == Hit::Star));
+        // The star comes out when you are near, and everything else still fits.
+        let (near, hits) = at(&mut l, Some(Hit::Address));
+        assert!(near.w > rest.w && hits.iter().any(|h| h.1 == Hit::Star));
+        for (r, h) in hits.iter().filter(|h| matches!(h.1, Hit::Star | Hit::Shield)) { assert!(r.x >= near.x && r.x + r.w <= near.x + near.w, "{h:?}") }
+        // Typing takes all the room there is, like before it was an island.
+        l.typing = true;
+        assert_eq!(at(&mut l, None).0.w, address_most(&l, 1280.0).w);
+        // And it never leaves its place, also in a small window with everything in it.
+        for full in [600.0, 760.0, 900.0, 1280.0, 2560.0] {
+            for over in [None, Some(Hit::Address)] {
+                let mut l = BarLook { compact: true, words: "a-very-long-name-of-a-site-that-goes-on-and-on.example.com".into(), web: true, music: Some(true), download: Some(0.5), vpn: Some(true), tor: Some("Connecting to Tor"), login: true, reader: Some(false), video: true, insecure: true, loading: true, start: 12.0, caption: true, ..look(12, 1, 3) };
+                let hits = bar(&Blank, &l, full, over.as_ref(), &m);
+                (l.isle, l.near) = m.island();
+                let (a, most, t) = (address_box(&l, full), address_most(&l, full), address_text(&l, full));
+                assert!(a.x >= most.x - 0.01 && a.x + a.w <= most.x + most.w + 0.01 && t.x > a.x && t.x + t.w < a.x + a.w, "{full} {a:?} {t:?}");
+                for (r, h) in &hits { assert!(r.x >= 0.0 && r.x + r.w <= full + 0.01, "{full} {h:?} {r:?}") }
+            }
+        }
+    }
+    #[test]
+    fn the_light_goes_all_the_way_around_once() {
+        let b = r(100.0, 50.0, 200.0, 32.0);
+        // Clockwise from the middle of the top, and back there.
+        for (t, x, y) in [(0.0, 200.0, 50.0), (0.25, 300.0, 66.0), (0.5, 200.0, 82.0), (0.75, 100.0, 66.0), (1.0, 200.0, 50.0)] { let p = rim_at(&b, t); assert!((p.0 - x).abs() < 0.01 && (p.1 - y).abs() < 0.01, "{t} {p:?}") }
+        let m = Motion::default();
+        m.dt.set(1.0 / 60.0);
+        let (mut last, mut seen) = (0.0, 0.0f64);
+        for i in 0..240 {
+            let (part, lit, flash) = m.loading(1, i < 60, if i < 30 { 0.2 } else { 0.8 }, false);
+            if i < 60 { assert!(part >= last && part < 1.0 && lit == 1.0 && flash == 0.0); last = part }
+            seen = seen.max(flash);
+        }
+        assert!(last > 0.5 && seen > 0.9);
+        // Then it is gone, and nothing keeps drawing.
+        m.moving.set(false);
+        assert_eq!((m.loading(1, false, 1.0, false).0, m.moving.get()), (0.0, false));
+        // A page of Aphelion's own is there before anyone would see a line.
+        for _ in 0..6 { assert_eq!(m.loading(1, true, 0.5, true).0, 0.0) }
+        // Without motion it only shows how far it is.
+        m.still.set(true);
+        assert_eq!((m.loading(1, true, 0.4, false), m.loading(1, false, 1.0, false)), ((0.4, 1.0, 0.0), (0.0, 0.0, 0.0)));
     }
     #[test]
     fn everything_in_the_extensions_panel_can_be_pressed() {

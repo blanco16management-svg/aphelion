@@ -49,6 +49,8 @@ fn run(line: &str) {
         },
         "hits" => println!("hits {:?}", w.hits.borrow().iter().map(|(r, h)| format!("{h:?}@{:.0},{:.0}", r.x + r.w / 2.0, r.y + r.h / 2.0)).collect::<Vec<_>>()),
         "shot" => hands::shot(&w, arg.to_string()),
+        #[cfg(windows)]
+        "parts" => hands::parts(&w, arg.into()),
         // film name 12: that many pictures of the bar, one after the other, to look at how it moves.
         "film" => { let (n, k) = arg.split_once(' ').unwrap_or((arg, "12")); hands::film(&w, n.into(), k.parse().unwrap(), 0) }
         // pace 120: how evenly the bar gets drawn, and how long it takes.

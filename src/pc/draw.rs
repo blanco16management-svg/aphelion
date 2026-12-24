@@ -84,7 +84,8 @@ pub fn font_name() -> HSTRING {
     static THERE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let mut n = 0;
     let there = *THERE.get_or_init(|| !unsafe { AddFontMemResourceEx(ui::FONT.as_ptr().cast(), ui::FONT.len() as u32, None, &mut n) }.is_invalid());
-    if there { HSTRING::from(OWN) } else { KIT.with(|k| k.font.clone()) }
+    // Here it goes by the name of its cut for small sizes. Under the other one Windows hands out Arial without a word.
+    if there { HSTRING::from("Inter Variable Text") } else { KIT.with(|k| k.font.clone()) }
 }
 
 pub fn color(c: C) -> D2D1_COLOR_F { D2D1_COLOR_F { r: c.0 as f32, g: c.1 as f32, b: c.2 as f32, a: c.3 as f32 } }
@@ -153,7 +154,9 @@ impl Icon {
 /// A finished picture, in real pixels.
 pub struct Canvas { pub w: i32, pub h: i32, pub dc: HDC, bmp: HBITMAP, old: HGDIOBJ, bits: *const u32 }
 impl Canvas {
-    pub fn paint(w: i32, h: i32, scale: f64, f: impl FnOnce(&Brush)) -> Option<Canvas> {
+    pub fn paint(w: i32, h: i32, scale: f64, f: impl FnOnce(&Brush)) -> Option<Canvas> { Canvas::paint_in(w, h, scale, None, f) }
+    /// Only a part of it, in real pixels. What is outside stays whatever it was.
+    pub fn paint_in(w: i32, h: i32, scale: f64, part: Option<RECT>, f: impl FnOnce(&Brush)) -> Option<Canvas> {
         if w <= 0 || h <= 0 { return None }
         unsafe {
             // One of the same size that is no longer needed. Asking Windows for new memory takes longer than drawing.
@@ -169,12 +172,14 @@ impl Canvas {
             let dc = made.dc;
             KIT.with(|k| {
                 let t = &k.target;
-                t.BindDC(dc, &RECT { left: 0, top: 0, right: w, bottom: h })?;
+                let on = part.unwrap_or(RECT { left: 0, top: 0, right: w, bottom: h });
+                t.BindDC(dc, &on)?;
                 t.SetDpi((96.0 * scale) as f32, (96.0 * scale) as f32);
                 t.BeginDraw();
-                t.SetTransform(&Matrix3x2::identity());
+                t.SetTransform(&Matrix3x2::translation((-on.left as f64 / scale) as f32, (-on.top as f64 / scale) as f32));
                 t.Clear(Some(&color((0.0, 0.0, 0.0, 0.0))));
-                f(&Brush { scale, dim: Cell::new(1.0) });
+                let only = part.map(|p| R { x: p.left as f64 / scale, y: p.top as f64 / scale, w: (p.right - p.left) as f64 / scale, h: (p.bottom - p.top) as f64 / scale });
+                f(&Brush { scale, dim: Cell::new(1.0), only });
                 t.EndDraw(None, None)
             }).ok()?;
             Some(made)
@@ -186,7 +191,10 @@ impl Canvas {
         let p = unsafe { *self.bits.add((y * self.w + x) as usize) };
         COLORREF((p >> 16 & 0xff) | (p & 0xff00) | (p & 0xff) << 16)
     }
-    pub fn copy_to(&self, dc: HDC) { unsafe { let _ = BitBlt(dc, 0, 0, self.w, self.h, Some(self.dc), 0, 0, SRCCOPY); } }
+    #[cfg(feature = "drive")]
+    pub fn size(&self) -> (i32, i32) { (self.w, self.h) }
+    pub fn copy_to(&self, dc: HDC) { self.copy_part(dc, RECT { left: 0, top: 0, right: self.w, bottom: self.h }) }
+    pub fn copy_part(&self, dc: HDC, p: RECT) { unsafe { let _ = BitBlt(dc, p.left, p.top, p.right - p.left, p.bottom - p.top, Some(self.dc), p.left, p.top, SRCCOPY); } }
 }
 thread_local!(static POOL: RefCell<Vec<ManuallyDrop<Canvas>>> = RefCell::default());
 impl Drop for Canvas {
@@ -208,8 +216,10 @@ impl Canvas {
 }
 
 /// Only valid inside `Canvas::paint`.
-pub struct Brush { scale: f64, dim: Cell<f64> }
+pub struct Brush { scale: f64, dim: Cell<f64>, /// Nothing outside of this shows, so it needn't be drawn.
+    only: Option<R> }
 impl Brush {
+    fn out(&self, at: &R, more: f64) -> bool { self.only.is_some_and(|o| at.x - more >= o.x + o.w || at.x + at.w + more <= o.x || at.y - more >= o.y + o.h || at.y + at.h + more <= o.y) }
     /// Moves everything painted from here on.
     pub fn shift(&self, x: f64, y: f64) { KIT.with(|k| unsafe { k.target.SetTransform(&Matrix3x2::translation(x as f32, y as f32)) }) }
     fn with(&self, c: C, f: impl FnOnce(&Kit, &ID2D1SolidColorBrush)) {
@@ -253,12 +263,15 @@ impl Brush {
 }
 impl Paint for Brush {
     fn fill(&self, at: R, radius: f64, c: C) {
+        if self.out(&at, 1.0) { return }
         self.with(c, |k, b| unsafe { if radius > 0.0 { k.target.FillRoundedRectangle(&round(at, radius), b) } else { k.target.FillRectangle(&rect(at), b) } })
     }
     fn line(&self, at: R, radius: f64, width: f64, c: C) {
+        if self.out(&at, width + 1.0) { return }
         self.with(c, |k, b| unsafe { k.target.DrawRoundedRectangle(&round(at, radius), b, width as f32, None) })
     }
     fn fade(&self, at: R, from: C, to: C, across: bool) {
+        if self.out(&at, 1.0) { return }
         KIT.with(|k| unsafe {
             let stops = [D2D1_GRADIENT_STOP { position: 0.0, color: color(from) }, D2D1_GRADIENT_STOP { position: 1.0, color: color(to) }];
             let Ok(s) = k.target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
@@ -267,10 +280,19 @@ impl Paint for Brush {
             if let Ok(b) = k.target.CreateLinearGradientBrush(&ends, None, &s) { k.target.FillRectangle(&rect(at), &b) }
         })
     }
+    fn glow(&self, x: f64, y: f64, size: f64, c: C) {
+        KIT.with(|k| unsafe {
+            let stop = |at: f32, a: f64| D2D1_GRADIENT_STOP { position: at, color: color((c.0, c.1, c.2, c.3 * a * self.dim.get())) };
+            let Ok(s) = k.target.CreateGradientStopCollection(&[stop(0.0, 1.0), stop(0.25, 0.55), stop(0.6, 0.13), stop(1.0, 0.0)], D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+            let mid = Vector2 { X: x as f32, Y: y as f32 };
+            if let Ok(b) = k.target.CreateRadialGradientBrush(&D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: mid, radiusX: size as f32, radiusY: size as f32, ..Default::default() }, None, &s) { k.target.FillEllipse(&D2D1_ELLIPSE { point: mid, radiusX: size as f32, radiusY: size as f32 }, &b) }
+        })
+    }
     fn clip(&self, at: R) { KIT.with(|k| unsafe { k.target.PushAxisAlignedClip(&rect(at), D2D1_ANTIALIAS_MODE_ALIASED) }) }
     fn dim(&self, a: f64) { self.dim.set(a) }
     fn unclip(&self) { KIT.with(|k| unsafe { k.target.PopAxisAlignedClip() }) }
     fn text(&self, s: &str, at: R, size: f64, w: Weight, c: C, a: Align) {
+        if self.out(&at, 1.0) { return }
         let Some(l) = self.layout(s, at.w, at.h, size, w, a) else { return };
         self.with(c, |k, b| unsafe { k.target.DrawTextLayout(Vector2 { X: at.x as f32, Y: at.y as f32 }, &l, b, D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT) })
     }
@@ -279,6 +301,12 @@ impl Paint for Brush {
         self.layout(s, 4000.0, 40.0, size, w, Align::Left).filter(|l| unsafe { l.GetMetrics(&mut m) }.is_ok()).map_or(0.0, |_| m.widthIncludingTrailingWhitespace.ceil() as f64)
     }
     fn shape(&self, ops: &[Op], stroke: Option<f64>, c: C) {
+        if self.only.is_some() {
+            let mut b = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+            let mut add = |x: f64, y: f64| b = (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y));
+            for o in ops { match *o { Op::Move(x, y) | Op::Line(x, y) => add(x, y), Op::Curve(c) => for i in 0..3 { add(c[i * 2], c[i * 2 + 1]) }, Op::Close => {} } }
+            if b.0 > b.2 || self.out(&R { x: b.0, y: b.1, w: b.2 - b.0, h: b.3 - b.1 }, stroke.unwrap_or(0.0) + 1.0) { return }
+        }
         let p = |x: f64, y: f64| Vector2 { X: x as f32, Y: y as f32 };
         self.with(c, |k, b| {
             let draw = || -> Result<()> {
@@ -312,6 +340,7 @@ impl Paint for Brush {
         })
     }
     fn picture(&self, img: &Icon, at: R, radius: f64) {
+        if self.out(&at, 1.0) { return }
         // Fills the box and crops the rest, for wide video pictures.
         let k = (at.w * self.scale / img.0.w as f64).max(at.h * self.scale / img.0.h as f64);
         let (w, h) = (((img.0.w as f64 * k).round() as u32).max(1), ((img.0.h as f64 * k).round() as u32).max(1));

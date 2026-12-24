@@ -143,7 +143,7 @@ fn last_used(dir: &Path) -> Option<PathBuf> {
 
 /// Every setting and what it is until you change it.
 pub const PREFS: &[(&str, &str)] = &[
-    ("engine", "Google"), ("start", "tabs"), ("accent", "Blue"), ("tint", "1"), ("clock", "24"),
+    ("engine", "Google"), ("start", "tabs"), ("accent", "Blue"), ("tint", "1"), ("light", "1"), ("clock", "24"),
     ("scene", "galaxy"), ("home_favs", "1"), ("home_music", "1"), ("home_count", "1"), ("home_motion", "1"),
     // A Mac asks for permission first, so there it waits until you turn it on.
     ("home_beat", if cfg!(windows) { "1" } else { "" }),
@@ -305,7 +305,7 @@ impl Store {
     }
 
     pub fn is_bookmarked(&self, url: &str) -> bool {
-        self.db.query_row("SELECT 1 FROM bookmarks WHERE url=?1", [url], |_| Ok(())).optional().ok().flatten().is_some()
+        self.db.prepare_cached("SELECT 1 FROM bookmarks WHERE url=?1").and_then(|mut q| q.exists([url])).unwrap_or(false)
     }
 
     /// Returns whether the page is bookmarked afterwards.

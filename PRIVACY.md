@@ -1,6 +1,6 @@
 # Privacy policy
 
-This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: December 23, 2026.
+This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: December 24, 2026.
 
 **Nothing is collected.** Aphelion has no account, no server and no statistics. The people who make it receive nothing about you or what you do.
 
@@ -17,6 +17,8 @@ This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: Decemb
 The sites you open, and the companies they work with, see your request the way they do in any browser. That includes your IP address, unless you use Tor. Aphelion stops many requests to ads and trackers, but not all of them.
 
 When you search, your words go to the search engine you chose.
+
+On the pages where you sign in to Google, Microsoft or Apple, Aphelion for Mac and Windows blocks nothing and changes nothing, because they turn away browsers that do. It only offers to save the password. The Global Privacy Control signal isn't sent there either.
 
 **On iPhone**, Aphelion contacts nobody else by itself. The block lists come with the app.
 
@@ -42,13 +44,21 @@ The extensions that come with Aphelion on Mac and Windows work on your computer 
 
 You can also add extensions from the Chrome Web Store. Others make those, and Aphelion can't promise what they do with what they see. Before one is added, you see what it may do. In private windows they are off until you allow them, and they stay out of pages that go through Tor.
 
+## AI agents on Windows
+
+If you connect an AI agent to Aphelion, it can search the web and read public pages. Nothing happens until you connect one yourself.
+
+- What the agent searches for goes to DuckDuckGo, and to Bing (Microsoft) when DuckDuckGo doesn't answer. The sites it reads see your IP address, as with any visit.
+- It works in a private space of its own. It can't use your logins, cookies, history or tabs, and it can't reach your computer or your network. Everything a site saves there is deleted when the agent is done.
+- What it reads goes to the agent, on your computer. What the agent does with it is up to the company that makes it.
+
 ## Dangerous sites
 
 The web engine comes from Apple on iPhone and Mac, and from Microsoft on Windows. It can check addresses against a list of dangerous sites. Apple or Microsoft decides how that works.
 
 - iPhone: on in normal tabs, off in private tabs.
 - Mac: on, except in windows and profiles that use Tor.
-- Windows: on, except in private windows and profiles that use Tor.
+- Windows: on, except in private windows, profiles that use Tor and pages that an AI agent reads.
 
 ## Camera, microphone and location
 

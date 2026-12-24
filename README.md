@@ -107,6 +107,7 @@ Elements, console, network, sources, storage and a page report, made for Aphelio
 - **Old tabs sleep**, so forty of them don't slow you down.
 - **Extensions from the Chrome Web Store.** Open an extension there and press Add to Aphelion. First you see what it may do. Needs macOS 15.4 or newer on a Mac.
 - **Extensions of its own**, behind one button: dark pages everywhere, video speed, a calm YouTube, louder sound, reading aloud, focus, copying where a site forbids it, and typing a text for you at the pace of a person.
+- **AI agents can search with it** (Windows). An agent like Claude Code gets a search and a reader for web pages, over MCP. Pages open out of sight, several at once, without ads and without your logins. Settings has the line to paste, under AI agents.
 - **A speed test.** You fly through the galaxy while it measures, and Optimize looks for what slows your connection down.
 - **When a page doesn't load**, Aphelion says whether the problem is your Wi-Fi, your provider or the site.
 - **Logins** go in your Mac's keychain or Windows' Credential Manager, not in a file. Aphelion can make a strong password when you create an account.
@@ -165,6 +166,7 @@ cargo build --release     # Windows: target/release/aphelion.exe
 | `src/*.rs` | What both systems share: windows, tabs, groups, storage, Tor, the drawing of the bar |
 | `src/mac` | The Mac's window, pages and menus (AppKit, WebKit) |
 | `src/pc` | The same for Windows (Win32, Direct2D, WebView2) |
+| `src/mcp.rs`, `src/pc/agents.rs` | What an AI agent can ask for, and the pages that open for it (`Aphelion.exe --mcp`) |
 | `src/pages` | Home screen, settings, developer tools and the scripts Aphelion adds to pages |
 | `lists` | Block lists, compiled into the app |
 | `test` | Scripts that drive the real app and photograph it |

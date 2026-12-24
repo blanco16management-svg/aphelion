@@ -3,6 +3,8 @@
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+use windows::core::w;
 
 pub const FILE: &str = "Aphelion-Setup.exe";
 
@@ -24,12 +26,24 @@ pub fn stage(setup: Vec<u8>, version: &str) -> Result<PathBuf, String> {
     let ok = setup.starts_with(b"MZ") && std::fs::create_dir(&dir).is_ok() && std::fs::write(&at, &setup).is_ok() && std::fs::write(dir.join("sum"), sum(&setup)).is_ok();
     if ok { Ok(at) } else { let _ = std::fs::remove_dir_all(&dir); Err("There was no room for the new version.".into()) }
 }
-/// Installers that did their work. Only folders this file made: they hold a "sum".
+/// Installers that did their work. Only folders this file made: they hold a "sum". And programs an agent has finished with.
 pub fn tidy() {
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.to_path_buf())) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() { let n = e.file_name(); let n = n.to_string_lossy(); if n.starts_with("Aphelion-") && n.ends_with(OLD) { let _ = std::fs::remove_file(e.path()); } }
+    }
     for e in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten() {
         if e.file_name().to_string_lossy().starts_with("aphelion-") && e.path().join("sum").is_file() && e.path().join(FILE).is_file() { let _ = std::fs::remove_dir_all(e.path()); }
     }
 }
+/// While an AI agent uses Aphelion, Windows won't let anyone replace the program. It does let you rename it, so the agent keeps
+/// the old one, and a copy lies in its place that the installer can write over.
+fn step_aside() {
+    let Ok(exe) = std::env::current_exe() else { return };
+    if unsafe { FindWindowW(w!("AphelionAgents"), None) }.is_err() { return }
+    let old = exe.with_file_name(format!("Aphelion-{}{OLD}", crate::tor::token().get(..8).unwrap_or("0")));
+    if std::fs::rename(&exe, &old).is_ok() && std::fs::copy(&old, &exe).is_err() { let _ = std::fs::rename(&old, &exe); }
+}
+const OLD: &str = ".old.exe";
 fn sum(d: &[u8]) -> Vec<u8> { ring::digest::digest(&ring::digest::SHA256, d).as_ref().to_vec() }
 
 pub fn put_in(setup: &Path, open: bool) {
@@ -37,5 +51,6 @@ pub fn put_in(setup: &Path, open: bool) {
     let Some(dir) = setup.parent() else { return };
     let whole = std::fs::read(setup).is_ok_and(|d| std::fs::read(dir.join("sum")).is_ok_and(|s| s == sum(&d)));
     if !whole { let _ = std::fs::remove_dir_all(dir); return }
+    step_aside();
     let _ = Command::new(setup).args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE=1", if open { "/RELAUNCH=1" } else { "/RELAUNCH=0" }]).current_dir(std::env::temp_dir()).creation_flags(NO_WINDOW).spawn();
 }

@@ -1,4 +1,5 @@
 //! The Windows version: the app itself, its shortcuts, blocker, notifications, saved logins and small helpers.
+mod agents;
 mod draw;
 pub mod ext;
 #[cfg(feature = "drive")]
@@ -58,7 +59,11 @@ use windows::core::{HSTRING, PCSTR, PWSTR, w};
 pub const POST_JS: &str = "((c,a,v)=>window.chrome?.webview?.postMessage({c,a,v:String(v)}))";
 /// Websites' notifications go through Aphelion, so they look and behave the same as on the Mac.
 pub const NOTIFY_SHIM: bool = true;
+/// The address is an island, only as wide as what is in it until you come near.
+pub const ISLE: bool = true;
 pub const VAULT: &str = "Windows' Credential Manager";
+/// What an AI agent has to start, with `--mcp`. Inside a package that is only possible by the short name Windows gave it.
+pub fn agents() -> Option<String> { (if shop::here() { shop::door() } else { std::env::current_exe().ok() }).map(|p| p.display().to_string()) }
 pub const SHOW_FILE: &str = "Show in folder";
 const APP_ID: &str = if cfg!(feature = "drive") { "Aphelion.Test" } else { "Aphelion.Browser" };
 
@@ -542,6 +547,16 @@ fn load_rules() {
         on_main(move || { with(|a| *a.plat.engine.borrow_mut() = Some(e)); app::got_fixes(js); app::ready(); mark("blocker") });
     });
 }
+/// New ones have come. They count at once, and what took the longest is ready when Aphelion starts the next time. Nobody waits
+/// for it, so everything else on the computer goes first.
+pub fn lists_changed() {
+    std::thread::spawn(|| {
+        unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN); }
+        let texts = block::texts();
+        let (e, js) = (block::load(&texts, true), block::fixes_js(&texts));
+        on_main(move || { with(|a| *a.plat.engine.borrow_mut() = Some(e)); app::got_fixes(js); mark("new lists") });
+    });
+}
 /// Standard or Strict: asked for every request, so there is nothing to load again.
 pub fn blocking_changed() {}
 
@@ -657,6 +672,8 @@ fn mark(_what: &str) {
 }
 
 pub fn main() {
+    // An AI agent started it, and talks through a pipe instead of a window.
+    if std::env::args().nth(1).as_deref() == Some("--mcp") { return agents::main() }
     #[cfg(feature = "drive")]
     let _ = BEGAN.set(Instant::now());
     let url = std::env::args().nth(1).and_then(given);

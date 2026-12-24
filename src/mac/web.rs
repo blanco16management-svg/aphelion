@@ -796,7 +796,7 @@ impl Delegate {
                 if waits { let (v, text) = (me.clone(), text.clone()); super::later(7.0, move || if v.info.plain.borrow().as_deref() == Some(&text) { v.go_plain() }) }
             }
         }
-        let (open, fix) = (app::site_open(&host), app::with(|a| a.store.borrow().fix(short)));
+        let (open, fix) = (app::site_open(&host), if net::signs_in(short) { net::FIX_MAX } else { app::with(|a| a.store.borrow().fix(short)) });
         // Drawings, sound and what this Mac looks like come out a little different on every site, as in Safari's private windows.
         if me.info.private && fix == 0 && app::pref_on("private_prints") && p.respondsToSelector(sel!(_setNetworkConnectionIntegrityPolicy:)) { let _: () = unsafe { msg_send![p, _setNetworkConnectionIntegrityPolicy: PRINTS] }; }
         let clean = app::pref_on("clean") && fix == 0;
