@@ -1,0 +1,31 @@
+size 1280 800
+wait 3
+js send("set",JSON.stringify(['home_dates','[["2027-12-31","New Year"]]']));0
+js send("set",JSON.stringify(['home_day','1']));0
+js send("set",JSON.stringify(['home_weather','1']));0
+js send("set",JSON.stringify(['weather_place',JSON.stringify({land:'SE',name:'Stockholm',lat:59.33,lon:18.07,tz:'Europe/Stockholm'})]));0
+wait 0.4
+js location.reload();0
+wait 3
+js document.getElementById('wid').innerText
+shot place-row.png
+js document.querySelectorAll('.w')[0].click();0
+wait 0.6
+shot place-one.png
+js document.querySelectorAll('.w')[1].click();0
+wait 0.6
+shot place-two.png
+js W.close();document.getElementById('gear').click();0
+wait 1
+shot place-sheet.png
+js [...document.querySelectorAll('.seg button')].find(b=>b.textContent==='Middle').click();choose(false);0
+wait 1
+js (()=>{const c=document.createElement('canvas');c.width=640;c.height=400;const x=c.getContext('2d');x.fillStyle='#386';x.fillRect(0,0,640,400);send('picture',c.toDataURL('image/jpeg',.9))})();window.pictured=p=>{window.got=p;change('picture',p)};0
+wait 2.5
+js JSON.stringify(window.got)
+shot place-picture.png
+go aphelion://settings#home
+wait 1.5
+shot place-settings.png
+wait 0.5
+quit

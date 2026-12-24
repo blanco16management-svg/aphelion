@@ -14,6 +14,8 @@ if ($Names -match 'update') {
   }
 }
 Start-Process python -ArgumentList "`"$here\..\server.py`"" -WindowStyle Hidden
+# Aphelion's own server, with a database in memory and pretend weather.
+if ($Names -match 'you|place') { Start-Process node -ArgumentList "`"$here\..\..\server\test.mjs`" serve 8933" -WindowStyle Hidden; $env:APHELION_SERVER = 'http://127.0.0.1:8933' }
 (New-Object -ComObject Shell.Application).MinimizeAll()
 Start-Sleep 2
 $bad = 0

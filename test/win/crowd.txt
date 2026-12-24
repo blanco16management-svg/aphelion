@@ -1,0 +1,95 @@
+size 1280 800
+wait 3
+new http://127.0.0.1:8931/orbit
+new http://127.0.0.1:8931/moon
+new http://127.0.0.1:8931/rust
+new http://127.0.0.1:8931/serde
+new http://127.0.0.1:8931/pasta
+new http://127.0.0.1:8931/soup
+wait 3
+groups
+places
+shot crowd-seven.png
+group Rust
+wait 0.5
+shot crowd-panel.png
+group Rust My projects
+press_on Group color
+wait 0.4
+group off
+wait 0.3
+groups
+hold 330 20
+carry 370 20
+carry 460 20
+laid
+wait 0.2
+shot crowd-drag.png
+drop 460 20
+wait 0.6
+groups
+places
+hold 330 20
+carry 400 20
+carry 560 20
+carry 700 20
+laid
+drop 700 20
+wait 0.6
+groups
+laid
+cmd 44
+wait 1.5
+shot crowd-page.png
+js document.querySelectorAll('.t').length+' tabs in '+document.querySelectorAll('.g').length+' groups'
+bg http://127.0.0.1:8931/white?1
+bg http://127.0.0.1:8931/white?2
+bg http://127.0.0.1:8931/white?3
+bg http://127.0.0.1:8931/white?4
+bg http://127.0.0.1:8931/white?5
+bg http://127.0.0.1:8931/white?6
+bg http://127.0.0.1:8931/white?7
+bg http://127.0.0.1:8931/white?8
+bg http://127.0.0.1:8931/white?9
+bg http://127.0.0.1:8931/white?10
+bg http://127.0.0.1:8931/white?11
+bg http://127.0.0.1:8931/white?12
+bg http://127.0.0.1:8931/white?13
+bg http://127.0.0.1:8931/white?14
+bg http://127.0.0.1:8931/white?15
+bg http://127.0.0.1:8931/white?16
+bg http://127.0.0.1:8931/white?17
+bg http://127.0.0.1:8931/white?18
+bg http://127.0.0.1:8931/white?19
+bg http://127.0.0.1:8931/white?20
+bg http://127.0.0.1:8931/white?21
+bg http://127.0.0.1:8931/white?22
+bg http://127.0.0.1:8931/white?23
+bg http://127.0.0.1:8931/white?24
+bg http://127.0.0.1:8931/white?25
+bg http://127.0.0.1:8931/white?26
+bg http://127.0.0.1:8931/white?27
+bg http://127.0.0.1:8931/white?28
+bg http://127.0.0.1:8931/white?29
+bg http://127.0.0.1:8931/white?30
+bg http://127.0.0.1:8931/white?31
+bg http://127.0.0.1:8931/white?32
+bg http://127.0.0.1:8931/white?33
+bg http://127.0.0.1:8931/white?34
+bg http://127.0.0.1:8931/white?35
+bg http://127.0.0.1:8931/white?36
+bg http://127.0.0.1:8931/white?37
+bg http://127.0.0.1:8931/white?38
+bg http://127.0.0.1:8931/white?39
+bg http://127.0.0.1:8931/white?40
+bg http://127.0.0.1:8931/white?41
+bg http://127.0.0.1:8931/white?42
+bg http://127.0.0.1:8931/white?43
+bg http://127.0.0.1:8931/white?44
+bg http://127.0.0.1:8931/white?45
+wait 4
+places
+laid
+shot crowd-fifty.png
+wait 0.5
+quit

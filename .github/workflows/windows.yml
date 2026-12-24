@@ -27,15 +27,20 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with: { shared-key: unit }
       - run: cargo test
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: node --test server/test.mjs
   try:
     needs: build
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        names: ${{ fromJSON(inputs.names || '["home again-home keys", "dev side", "music logins", "split news", "tor big", "speed more", "kit", "ext ext-more", "smooth", "offline journey", "panels", "calm", "names frames", "look load", "read scenes", "profiles", "routes", "beat menu", "alone leave", "update update-bad", "stress1 stress2", "stress3 stress4"]') }}
+        names: ${{ fromJSON(inputs.names || '["home again-home keys", "dev side", "music logins", "split news", "tor big", "speed more", "kit", "ext ext-more", "smooth", "offline journey", "panels", "calm", "names frames", "crowd", "place you", "look load", "read scenes", "profiles", "routes", "beat menu", "alone leave", "update update-bad", "stress1 stress2", "stress3 stress4"]') }}
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
       - uses: actions/download-artifact@v6
         with: { name: aphelion-test, path: exe }
       - run: ./test/win/run.ps1 -Exe "$pwd\exe\aphelion.exe" -Names "${{ matrix.names }}"

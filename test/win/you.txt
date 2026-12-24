@@ -1,0 +1,40 @@
+size 1280 800
+wait 3
+go aphelion://welcome
+wait 3
+js show(STEPS.indexOf('name'))
+wait 1
+js $('who').value='Lowe';$('who').oninput()
+wait 1.2
+shot you-setup.png
+js $('claim').click()
+wait 2
+js $('name').innerText
+shot you-made.png
+go aphelion://settings#me
+wait 2
+js [...document.querySelectorAll('#s-me input')].at(-1).value='lowe_2';[...document.querySelectorAll('#s-me input')].at(-1).oninput()
+wait 1.2
+js you.querySelector('form').requestSubmit()
+wait 1.5
+js you.innerText.slice(0,200)
+js ask('code')
+wait 0.6
+js you.querySelector('.code').textContent.length
+shot you-settings.png
+new aphelion://newtab
+wait 3
+js document.getElementById('me').innerText
+shot you-home.png
+invite maja
+wait 1.5
+js location.href+' '+D.you.me.name
+js you.querySelector('.danger').click()
+js you.querySelector('.danger').click()
+wait 1.5
+js you.innerText.slice(0,30)
+invite maja
+wait 1
+js you.querySelectorAll('input')[1].value
+wait 0.5
+quit

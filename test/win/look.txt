@@ -32,9 +32,8 @@ bg https://en.wikipedia.org/wiki/Fog
 bg https://en.wikipedia.org/wiki/Cloud
 wait 5
 shot look-many.png
-wheel 300
 wait 0.8
-shot look-many-end.png
+places
 tabs
 wait 0.8
 shot look-tabs.png
