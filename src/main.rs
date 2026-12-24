@@ -1,4 +1,5 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+mod agents;
 mod app;
 mod beat;
 mod block;
@@ -10,7 +11,6 @@ mod icons;
 mod kit;
 mod faster;
 mod meter;
-#[cfg(any(windows, test))]
 mod mcp;
 // Windows has no profiles yet, so most of these two waits there.
 #[cfg_attr(windows, allow(dead_code))]

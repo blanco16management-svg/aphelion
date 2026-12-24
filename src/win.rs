@@ -784,7 +784,7 @@ impl Win {
             web, empty: url.is_empty() || url == HOME, insecure: url.starts_with("http:") && !matches!(host.as_str(), "localhost" | "127.0.0.1"), starred, open_shield,
             login: web && !self.private && vault::origin(&url).is_some_and(|o| !vault::accounts(&o).is_empty()),
             reader: t.as_ref().and_then(|t| t.reader.get()), video: web && t.as_ref().is_some_and(|t| t.video.get()),
-            compact: plat::ISLE, words: self.words(), held: self.site.get(), isle, near,
+            words: self.words(), held: self.site.get(), isle, near,
             typing: self.shell.typing(), listing: self.listing.get(), tor, vpn,
             music: app::now_playing(self.private).map(|(_, t)| t.loud() && !t.muted.get()), download: app::download_look(self.private), kit: t.as_ref().is_some_and(|t| t.tuned.on()), update: crate::update::ready().is_some(),
         }
@@ -1333,7 +1333,7 @@ impl Win {
             Float::Shelf => { let h = ui::shelf_height(app::shelf(self.private).len()); r(under(Hit::Downloads, ui::SHELF), top + below(&[(Float::Find, ui::FIND.1)]), ui::SHELF, h) }
             Float::Player => r(under(Hit::Music, ui::PLAYER.0), top + below(&[(Float::Find, ui::FIND.1)]), ui::PLAYER.0, ui::PLAYER.1),
             // Under the shield, at the left end of the address. Under the middle of an island, as if it had opened.
-            Float::Site => { let a = ui::address_most(&self.look(), w); r((if plat::ISLE { a.x + (a.w - ui::SITE) / 2.0 } else { a.x }).min(w - ui::SITE - 8.0).max(8.0), top, ui::SITE, self.about(|s| ui::site_height(s)).unwrap_or(0.0)) }
+            Float::Site => { let a = ui::address_most(&self.look(), w); r((a.x + (a.w - ui::SITE) / 2.0).min(w - ui::SITE - 8.0).max(8.0), top, ui::SITE, self.about(|s| ui::site_height(s)).unwrap_or(0.0)) }
             Float::Vpn => r(under(Hit::Menu, ui::VPN), top, ui::VPN, ui::vpn_height(net::vpn::places().len())),
             Float::Kit => { let n = ext::here(self.private).len(); let fits = self.kit_fits(n); r(under(Hit::Kit, ui::KIT), top, ui::KIT, ui::kit_height(fits, n - fits)) }
             // In the middle, below whatever is open there.

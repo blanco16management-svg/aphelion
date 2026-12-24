@@ -26,7 +26,7 @@ fn s(v: &str) -> Retained<NSString> { NSString::from_str(v) }
 const KEYS: [&str; 6] = ["title", "URL", "loading", "estimatedProgress", "themeColor", "_isPlayingAudio"];
 
 /// The same user agent as the Safari on this Mac. It is the same engine, and it blends in.
-fn user_agent(phone: bool) -> String {
+pub(super) fn user_agent(phone: bool) -> String {
     static V: OnceLock<String> = OnceLock::new();
     let v = V.get_or_init(|| NSBundle::bundleWithPath(ns_string!("/Applications/Safari.app")).and_then(|b| b.objectForInfoDictionaryKey(ns_string!("CFBundleShortVersionString"))).and_then(|o| o.downcast::<NSString>().ok()).map_or("27.2".into(), |s| s.to_string()));
     if phone { format!("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/{v} Mobile/15E148 Safari/604.1") }
@@ -398,7 +398,7 @@ pub fn belongs(host: &str, domain: &str) -> bool {
     host == d || (domain.starts_with('.') && host.strip_suffix(d).is_some_and(|h| h.ends_with('.')))
 }
 
-fn value(o: Option<&AnyObject>) -> Value {
+pub(super) fn value(o: Option<&AnyObject>) -> Value {
     let Some(o) = o else { return Value::Null };
     if let Some(s) = o.downcast_ref::<NSString>() { return s.to_string().into() }
     if let Some(n) = o.downcast_ref::<NSNumber>() {

@@ -1,5 +1,5 @@
 //! The Windows version: the app itself, its shortcuts, blocker, notifications, saved logins and small helpers.
-mod agents;
+pub mod agents;
 mod draw;
 pub mod ext;
 #[cfg(feature = "drive")]
@@ -59,8 +59,6 @@ use windows::core::{HSTRING, PCSTR, PWSTR, w};
 pub const POST_JS: &str = "((c,a,v)=>window.chrome?.webview?.postMessage({c,a,v:String(v)}))";
 /// Websites' notifications go through Aphelion, so they look and behave the same as on the Mac.
 pub const NOTIFY_SHIM: bool = true;
-/// The address is an island, only as wide as what is in it until you come near.
-pub const ISLE: bool = true;
 pub const VAULT: &str = "Windows' Credential Manager";
 /// What an AI agent has to start, with `--mcp`. Inside a package that is only possible by the short name Windows gave it.
 pub fn agents() -> Option<String> { (if shop::here() { shop::door() } else { std::env::current_exe().ok() }).map(|p| p.display().to_string()) }
@@ -137,7 +135,7 @@ pub fn cramped() -> bool {
     let mut m = windows::Win32::System::SystemInformation::MEMORYSTATUSEX { dwLength: size_of::<windows::Win32::System::SystemInformation::MEMORYSTATUSEX>() as u32, ..Default::default() };
     unsafe { windows::Win32::System::SystemInformation::GlobalMemoryStatusEx(&mut m) }.is_ok() && (m.dwMemoryLoad >= 88 || m.ullAvailPhys < 700 << 20)
 }
-fn on_main(f: impl FnOnce() + Send + 'static) {
+pub fn on_main(f: impl FnOnce() + Send + 'static) {
     FROM_THREADS.lock().unwrap().push(Box::new(f));
     unsafe { let _ = PostMessageW(Some(hub()), DO_FROM_THREAD, WPARAM(0), LPARAM(0)); }
 }

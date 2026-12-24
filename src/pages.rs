@@ -185,10 +185,8 @@ pub const IDLE_JS: &str = "(()=>{if([...document.querySelectorAll('video,audio')
 pub const ICON_JS: &str = "(()=>{const l=[...document.querySelectorAll('link[rel~=icon],link[rel=apple-touch-icon]')].filter(l=>!/svg/.test(l.type+l.href));const s=l=>parseInt(l.sizes?.value)||16;l.sort((a,b)=>Math.abs(s(a)-64)-Math.abs(s(b)-64));return l[0]?.href||location.origin+'/favicon.ico'})()";
 
 /// What a search page found, for an AI agent.
-#[cfg(windows)]
 pub const FOUND_JS: &str = include_str!("pages/found.js");
 /// A page as text for an AI agent.
-#[cfg(windows)]
 pub fn markdown_js(links: bool) -> String { format!("(()=>{{{}\n{}\nreturn markdown()}})()", include_str!("pages/article.js"), include_str!("pages/markdown.js").replace("%LINKS%", &links.to_string())) }
 /// Is this page an article? Read by the reader itself as well, so both always agree.
 pub const ARTICLE_JS: &str = concat!("(()=>{", include_str!("pages/article.js"), "\nreturn !!pick()})()");

@@ -105,8 +105,8 @@ impl Shell {
     pub fn minimize(&self) { self.window.performMiniaturize(None); }
     pub fn zoom(&self) { self.window.performZoom(None); }
     pub fn redraw(&self) { self.bar.setNeedsDisplay(true); }
-    /// Only this part of the bar has changed. The Mac draws all of it anyway.
-    pub fn redraw_in(&self, _at: R) { self.redraw() }
+    /// Only this part of the bar has changed.
+    pub fn redraw_in(&self, at: R) { self.bar.setNeedsDisplayInRect(ns(at)); }
     pub fn redraw_stage(&self) { self.stage.setNeedsDisplay(true); }
     pub fn redraw_stage_in(&self, at: R) { self.stage.setNeedsDisplayInRect(ns(at)); }
     /// You asked the system for less movement.
@@ -141,6 +141,8 @@ impl Shell {
         let Some(w) = self.bar.win() else { return };
         let look = w.look();
         self.address.setHidden(look.alone);
+        // Until you type, Aphelion writes the words itself, in the middle of the island. The field stays, for VoiceOver.
+        self.address.setAlphaValue(if self.typing() { 1.0 } else { 0.0 });
         let a = ui::address_text(&look, self.bar.bounds().size.width);
         let f = rect(a.x, a.y + 8.0, a.w, 18.0);
         if self.address.frame() != f { self.address.setFrame(f) }
@@ -385,6 +387,10 @@ define_class!(
         fn flipped(&self) -> bool { true }
         #[unsafe(method(mouseDownCanMoveWindow))]
         fn moves(&self) -> bool { false }
+        /// The tabs lie where the title of a window would be. There macOS moves the window by itself, before Aphelion hears about
+        /// the mouse, unless a view says that this part is its own. `press` moves the window where the bar is empty.
+        #[unsafe(method(_opaqueRectForWindowMoveWhenInTitlebar))]
+        fn own(&self) -> NSRect { self.bounds() }
         /// Until you are typing, a click on the address goes to the bar, which shows the full address.
         #[unsafe(method_id(hitTest:))]
         fn under(&self, p: NSPoint) -> Option<Retained<NSView>> {
@@ -398,7 +404,9 @@ define_class!(
         fn draw(&self, _r: NSRect) {
             if let Some(w) = self.win() {
                 w.shell.place_address();
-                w.paint(&Brush, self.bounds().size.width);
+                let wide = self.bounds().size.width;
+                let look = w.paint(&Brush, wide);
+                if !w.shell.typing() && !look.alone { ui::address_words(&Brush, &look, wide) }
             }
         }
         #[unsafe(method(updateTrackingAreas))]

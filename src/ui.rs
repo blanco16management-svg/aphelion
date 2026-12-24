@@ -189,8 +189,6 @@ pub struct BarLook {
     pub typing: bool,
     /// The address field is searching open tabs.
     pub listing: bool,
-    /// The address is an island: only as wide as what is in it, until you come near. Otherwise it always takes all its room.
-    pub compact: bool,
     /// What it says while you don't type.
     pub words: String,
     /// What hangs from it is open, so it stays wide.
@@ -387,7 +385,7 @@ pub fn group_color(name: &str) -> Rgb {
 const TOOL: f64 = 32.0;
 const ROW2: f64 = ROW1 + 1.0;
 /// Where the address is right now. Matches `bar`.
-pub fn address_box(l: &BarLook, full: f64) -> R { let m = address_most(l, full); if l.compact && l.isle > 0.0 { m.mid(l.isle.min(m.w), m.h) } else { m } }
+pub fn address_box(l: &BarLook, full: f64) -> R { let m = address_most(l, full); if l.isle > 0.0 { m.mid(l.isle.min(m.w), m.h) } else { m } }
 /// All the room it can take, in the middle of the window when there is enough for that.
 pub fn address_most(l: &BarLook, full: f64) -> R {
     let tools = 3.0 + [l.music.is_some(), l.download.is_some(), l.vpn.is_some()].iter().filter(|b| **b).count() as f64;
@@ -397,27 +395,25 @@ pub fn address_most(l: &BarLook, full: f64) -> R {
 }
 /// How many buttons the address has at its right end. The star of an island comes out when you are near.
 fn keys(l: &BarLook, near: f64) -> f64 { if l.web { star(l, near) + [l.reader.is_some(), l.video, l.login].iter().filter(|b| **b).count() as f64 } else { 0.0 } }
-fn star(l: &BarLook, near: f64) -> f64 { if l.private { 0.0 } else if l.compact && !l.starred { near } else { 1.0 } }
+fn star(l: &BarLook, near: f64) -> f64 { if l.private { 0.0 } else if !l.starred { near } else { 1.0 } }
 /// Room for what it says about Tor, and the words, unless they would leave nothing for the address.
 const TOR: f64 = 146.0;
 fn on_tor(l: &BarLook, full: f64) -> Option<&'static str> { l.tor.filter(|_| address_most(l, full).w - 50.0 - 29.0 * keys(l, 1.0) - TOR > 90.0) }
 /// What there is beside its words, left and right.
-fn sides(l: &BarLook, full: f64, near: f64) -> (f64, f64) { (if l.insecure { 116.0 } else { 38.0 }, (if l.compact && l.web { 16.0 } else { 12.0 }) + 29.0 * keys(l, near) + if on_tor(l, full).is_some() { TOR } else { 0.0 }) }
+fn sides(l: &BarLook, full: f64, near: f64) -> (f64, f64) { (if l.insecure { 116.0 } else { 38.0 }, (if l.web { 16.0 } else { 12.0 }) + 29.0 * keys(l, near) + if on_tor(l, full).is_some() { TOR } else { 0.0 }) }
 pub const INVITE: &str = "Search or type a site";
 /// How wide the island wants to be.
 fn isle(p: &dyn Paint, l: &BarLook, full: f64, near: bool) -> f64 {
     let most = address_most(l, full).w;
-    if l.typing || !l.compact { return most }
+    if l.typing { return most }
     let (a, b) = sides(l, full, near as u8 as f64);
     let words = p.width(if l.words.is_empty() { INVITE } else { &l.words }, 13.0, Regular) + 2.0;
     (a + words + b + if near { 16.0 } else { 0.0 } + if l.loading { 8.0 } else { 0.0 }).clamp((if l.empty { 264.0_f64 } else { 184.0 } + if near { 20.0 } else { 0.0 }).min(most), most)
 }
 /// The words of an island, in its middle. They keep their size while it moves, and only show as far as it goes.
-#[cfg(windows)]
 pub fn address_words(p: &dyn Paint, l: &BarLook, full: f64) {
     let (a, at) = (address_box(l, full), address_text(l, full));
     let (words, c) = if l.words.is_empty() { (INVITE, GREY) } else { (&*l.words, INK) };
-    if !l.compact { return p.text(words, at, 13.0, Regular, c, Left) }
     let need = p.width(words, 13.0, Regular) + 2.0;
     let (left, right) = sides(l, full, l.near);
     let wide = if need + left + right <= address_most(l, full).w { need } else { at.w };
@@ -776,10 +772,8 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     button("down", r(full - end - 30.0, Y, 30.0, H), Hit::Tabs, 15.0, if l.listing { INK } else { GREY });
 
     // Row 2: buttons and address, each on an island of its own.
-    if l.compact {
-        let n = 3.0 + [l.music.is_some(), l.download.is_some(), l.vpn.is_some()].iter().filter(|b| **b).count() as f64;
-        for b in [r(8.0, ROW2, TOOL * 3.0 + 4.0, 32.0), r(full - 12.0 - TOOL * n, ROW2, TOOL * n + 4.0, 32.0)] { p.fill(b, 16.0, white(0.045)) }
-    }
+    let tools = 3.0 + [l.music.is_some(), l.download.is_some(), l.vpn.is_some()].iter().filter(|b| **b).count() as f64;
+    for b in [r(8.0, ROW2, TOOL * 3.0 + 4.0, 32.0), r(full - 12.0 - TOOL * tools, ROW2, TOOL * tools + 4.0, 32.0)] { p.fill(b, 16.0, white(0.045)) }
     let dim = |on: bool| if on { GREY } else { FAINT };
     let spot = |i: f64| r(10.0 + TOOL * i, ROW2, TOOL, 32.0);
     button("back", spot(0.0), Hit::Back, 18.0, dim(l.back));
@@ -819,7 +813,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     let (small, large) = (isle(p, l, full, false), isle(p, l, full, true));
     let (wide, near) = m.morph(if near { large } else { small }, near && !l.typing, |x| if large - small < 1.0 { 1.0 } else { ((x - small) / (large - small)).clamp(0.0, 1.0) });
     let most = address_most(l, full);
-    let a = if l.compact { most.mid(wide.min(most.w), most.h) } else { most };
+    let a = most.mid(wide.min(most.w), most.h);
     let body = r(a.x, a.y + 1.0 - rise, a.w, a.h - 2.0 + 2.0 * rise);
     let calm = !m.moving.get();
     let (part, bright, flash) = m.loading(l.active, l.loading && l.light, l.progress.clamp(0.0, 1.0), !l.web);
@@ -1547,7 +1541,7 @@ mod tests {
     fn the_island_is_only_as_wide_as_it_has_to_be() {
         let m = Motion::default();
         m.still.set(true);
-        let mut l = BarLook { compact: true, words: "example.com".into(), web: true, ..look(3, 0, 1) };
+        let mut l = BarLook { words: "example.com".into(), web: true, ..look(3, 0, 1) };
         // Drawn once, and then asked where it is, like the window does.
         let at = |l: &mut BarLook, over: Option<Hit>| { let hits = bar(&Blank, l, 1280.0, over.as_ref(), &m); (l.isle, l.near) = m.island(); (address_box(l, 1280.0), hits) };
         let (rest, hits) = at(&mut l, None);
@@ -1563,7 +1557,7 @@ mod tests {
         // And it never leaves its place, also in a small window with everything in it.
         for full in [600.0, 760.0, 900.0, 1280.0, 2560.0] {
             for over in [None, Some(Hit::Address)] {
-                let mut l = BarLook { compact: true, words: "a-very-long-name-of-a-site-that-goes-on-and-on.example.com".into(), web: true, music: Some(true), download: Some(0.5), vpn: Some(true), tor: Some("Connecting to Tor"), login: true, reader: Some(false), video: true, insecure: true, loading: true, start: 12.0, caption: true, ..look(12, 1, 3) };
+                let mut l = BarLook { words: "a-very-long-name-of-a-site-that-goes-on-and-on.example.com".into(), web: true, music: Some(true), download: Some(0.5), vpn: Some(true), tor: Some("Connecting to Tor"), login: true, reader: Some(false), video: true, insecure: true, loading: true, start: 12.0, caption: true, ..look(12, 1, 3) };
                 let hits = bar(&Blank, &l, full, over.as_ref(), &m);
                 (l.isle, l.near) = m.island();
                 let (a, most, t) = (address_box(&l, full), address_most(&l, full), address_text(&l, full));

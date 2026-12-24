@@ -1,4 +1,5 @@
 //! The Mac version: the app itself, its menus, block rules, notifications, keychain and small helpers.
+pub mod agents;
 mod draw;
 pub mod ext;
 #[cfg(feature = "drive")]
@@ -38,13 +39,11 @@ use std::sync::{Arc, OnceLock};
 pub const POST_JS: &str = "((c,a,v)=>webkit.messageHandlers[c].postMessage({a,v}))";
 /// WebKit views have no notifications of their own.
 pub const NOTIFY_SHIM: bool = true;
-/// The address stays as wide as it can be: the system's own text field lies in it all the time.
-pub const ISLE: bool = false;
 pub const VAULT: &str = "your Mac’s keychain";
-/// What an AI agent has to start. Not here yet.
-pub fn agents() -> Option<String> { None }
-/// WebKit reads the lists when Aphelion starts.
-pub fn lists_changed() {}
+/// What an AI agent has to start, with `--mcp`.
+pub fn agents() -> Option<String> { std::env::current_exe().ok().map(|p| p.display().to_string()) }
+/// New lists count right away. Compiling them happens beside everything else.
+pub fn lists_changed() { load_blocker(vec![]) }
 pub const SHOW_FILE: &str = "Show in Finder";
 /// Windows doesn't have profiles and what belongs to them yet, so nothing about them shows there.
 #[allow(dead_code)]
@@ -419,24 +418,23 @@ fn load_blocker(mut current: Vec<String>) {
 }
 pub fn blocking_changed() { load_blocker(vec![]) }
 /// The compiled copy WebKit has kept, or a new one from what `text` gives.
-fn find_rules(name: &'static str, id: String, text: impl FnOnce() -> String + Send + 'static) {
-    let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm()) }) else { return loaded() };
-    let (key, text) = (id.clone(), Cell::new(Some(text)));
+fn find_rules(name: &'static str, id: String, text: impl FnOnce() -> String + Send + 'static) { compiled(id, text, move |r| use_rules(name, r)) }
+fn compiled(id: String, text: impl FnOnce() -> String + Send + 'static, then: impl FnOnce(Option<Retained<WKContentRuleList>>) + 'static) {
+    let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm()) }) else { return then(None) };
+    let (key, work) = (id.clone(), Cell::new(Some((text, then))));
     let found = RcBlock::new(move |r: *mut WKContentRuleList, _: *mut NSError| {
-        if let Some(r) = unsafe { Retained::retain(r) } { return use_rules(name, Some(r)) }
+        let Some((text, then)) = work.take() else { return };
+        if let Some(r) = unsafe { Retained::retain(r) } { return then(Some(r)) }
         let id = key.clone();
-        let Some(text) = text.take() else { return };
-        std::thread::spawn(move || {
-            let json = text();
-            DispatchQueue::main().exec_async(move || {
-                let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm()) }) else { return };
-                let made = RcBlock::new(move |r: *mut WKContentRuleList, e: *mut NSError| {
-                    let r = unsafe { Retained::retain(r) };
-                    if r.is_none() { eprintln!("aphelion: list {name} failed: {:?}", unsafe { e.as_ref() }) }
-                    use_rules(name, r);
-                });
-                unsafe { store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(Some(&s(&id)), Some(&s(&json)), Some(&made)) };
+        beside(text, move |json| {
+            let Some(store) = (unsafe { WKContentRuleListStore::defaultStore(mtm()) }) else { return then(None) };
+            let (name, then) = (id.clone(), Cell::new(Some(then)));
+            let made = RcBlock::new(move |r: *mut WKContentRuleList, e: *mut NSError| {
+                let r = unsafe { Retained::retain(r) };
+                if r.is_none() { eprintln!("aphelion: list {name} failed: {:?}", unsafe { e.as_ref() }) }
+                if let Some(f) = then.take() { f(r) }
             });
+            unsafe { store.compileContentRuleListForIdentifier_encodedContentRuleList_completionHandler(Some(&s(&id)), Some(&s(&json)), Some(&made)) };
         });
     });
     unsafe { store.lookUpContentRuleListForIdentifier_completionHandler(Some(&s(&id)), Some(&found)) };
@@ -492,16 +490,20 @@ define_class!(
             if let Some(b) = bell() { b.setDelegate(Some(ProtocolObject::from_ref(self))) }
         }
         #[unsafe(method(applicationDidFinishLaunching:))]
-        fn did(&self, _n: &NSNotification) { start(); }
+        fn did(&self, _n: &NSNotification) {
+            load_rules();
+            agents::serve();
+            if !HIDDEN.get() { start() }
+        }
         #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
         fn reopen(&self, _a: &NSApplication, seen: bool) -> bool {
-            if !seen { app::fresh(); }
+            if HIDDEN.get() { wake() } else if !seen { app::fresh(); }
             true
         }
         #[unsafe(method(application:openURLs:))]
         fn open(&self, _a: &NSApplication, urls: &NSArray<NSURL>) {
             let list: Vec<String> = urls.iter().filter_map(|u| u.absoluteString()).map(|u| u.to_string()).filter(|u| u.starts_with("http") || u.starts_with("file:")).collect();
-            later(0.0, move || for u in list { app::normal().new_tab(&u, true); });
+            later(0.0, move || { wake(); for u in list { app::normal().new_tab(&u, true); } });
         }
         #[unsafe(method(applicationDidResignActive:))]
         fn away(&self, _n: &NSNotification) { for w in app::windows() { w.lock(); } }
@@ -562,8 +564,14 @@ fn clicked(name: &str) {
     }
 }
 
+thread_local!(static HIDDEN: Cell<bool> = const { Cell::new(false) });
+/// It was started for an AI agent, without a window. Now you want to use it yourself.
+fn wake() {
+    if !HIDDEN.replace(false) { return }
+    NSApplication::sharedApplication(mtm()).setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    start()
+}
 fn start() {
-    load_rules();
     app::started();
     ways::finish_drops();
     NSApplication::sharedApplication(mtm()).activate();
@@ -707,9 +715,12 @@ fn hush_quit() -> bool {
 }
 
 pub fn main() {
+    let how = std::env::args().nth(1).unwrap_or_default();
+    if how == "--mcp" { return agents::between() }
+    HIDDEN.set(how == "--agents");
     let mtm = mtm();
     let a = NSApplication::sharedApplication(mtm);
-    a.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    a.setActivationPolicy(if HIDDEN.get() { NSApplicationActivationPolicy::Accessory } else { NSApplicationActivationPolicy::Regular });
     if !hush_quit() { return }
     app::begin();
     let d: Retained<AppDelegate> = unsafe { msg_send![AppDelegate::alloc(mtm), init] };
