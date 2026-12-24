@@ -70,7 +70,8 @@ fn now_is(what: &str, more: Value) {
 }
 fn failed(what: &str, why: &str) { now_is(what, json!({"error": why})) }
 fn set(v: &Value) {
-    let me = json!({"no": v["no"], "name": v["name"], "invited": v["invited"], "joined": v["joined"], "rare": v["rare"] == true, "boss": v["boss"] == true});
+    let me = json!({"no": v["no"], "name": v["name"], "invited": v["invited"], "joined": v["joined"], "rare": v["rare"] == true, "boss": v["boss"] == true,
+        "face": v["face"].as_str().unwrap_or(""), "badges": v["badges"].as_array().cloned().unwrap_or_default(), "type": v["type"].as_str().unwrap_or("")});
     app::with(|a| { let s = a.store.borrow(); s.set("me", &me.to_string()).ok(); s.set("me_at", &now().to_string()).ok(); s.set("me_by", "").ok(); });
 }
 fn forget() {
@@ -104,6 +105,13 @@ pub fn act(v: &str) {
         "name" => {
             let Some((key, _)) = kept() else { return failed("name", "key") };
             ask("POST", "me/name", Some(&key), Some(json!({"name": tidy(&word(1))})), |r| match r { Ok(v) => { set(&v); now_is("name", json!({})) } Err(e) => failed("name", &e) });
+        }
+        // The picture, and which badges are on your page. What Aphelion Wrapped says only goes along when you show it.
+        "wear" => {
+            let Some((key, _)) = kept() else { return failed("wear", "key") };
+            let badges: Vec<String> = word(2).split(',').filter(|b| !b.is_empty()).map(String::from).collect();
+            let kind = badges.iter().any(|b| b == "wrapped").then(|| word(3)).unwrap_or_default();
+            ask("POST", "me/look", Some(&key), Some(json!({"face": word(1), "badges": badges, "type": kind})), |r| match r { Ok(v) => { set(&v); now_is("wear", json!({})) } Err(e) => failed("wear", &e) });
         }
         "recover" => {
             let (code, key) = (word(1), hex(&random::<32>()));
@@ -172,7 +180,7 @@ pub fn invited(by: &str) {
     now_is("by", json!({}));
     let w = app::normal();
     let setting_up = !has && w.tabs.borrow().iter().any(|t| *t.url.borrow() == "aphelion://welcome");
-    if !setting_up { w.page(if has { "settings#me" } else { "handle" }) }
+    if !setting_up { w.page(if has { "profile" } else { "handle" }) }
     w.shell.front();
 }
 

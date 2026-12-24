@@ -1,6 +1,7 @@
+// node server/test.mjs share   Takes the pictures and badges over from the app, after they changed there.
 // node --test server/test.mjs   The server against a database in memory. `node server/test.mjs serve 8933` runs it for the app's tests.
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,7 +20,11 @@ const RARE = '7777-7777-7777-7777', RARE2 = '8888-8888-8888-8888', OWN = '0000-0
 const put = async (env, c, boss = 0) => env.DB.raw.prepare('INSERT INTO codes (code, start, made, boss) VALUES (?, ?, 1, ?)').run(Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('aphelion rare ' + c.replaceAll('-', '')))).toString('hex'), c.slice(0, 4), boss);
 const join = (env, name, n, more = {}) => call(env, 'POST', 'me', { name, key: id(n), code: code(n), computer: id(1000 + n), ...more });
 
-if (process.argv[2] === 'serve') {
+/// The app's own file, as something the server can import.
+const APP = new URL('../src/pages/faces.js', import.meta.url), OURS = new URL('./faces.js', import.meta.url), shared = () => '// Made by `node server/test.mjs share` from src/pages/faces.js. Change it there.\n' + readFileSync(APP, 'utf8') + 'export { FACES, BADGES, face, starsOf, pictureOf, badgesOf, mayWear };\n';
+
+if (process.argv[2] === 'share') writeFileSync(OURS, shared());
+else if (process.argv[2] === 'serve') {
   const env = make(); await put(env, RARE); await put(env, RARE2); await put(env, OWN, 1); await join(env, 'nova', 900); env.API_HOST = '127.0.0.1'; const now = Math.floor(Date.now() / 3600e3) * 3600;
   createServer(async (q, a) => {
     let b = ''; for await (const c of q) b += c;
@@ -112,6 +117,32 @@ if (process.argv[2] === 'serve') {
     await call(e, 'POST', 'me/name', { name: 'boss1' }, id(2)); assert.equal((await call(e, 'POST', 'me/name', { name: 'bro' }, id(4)))[1].error, 'taken');
     assert.equal((await call(e, 'POST', 'me/name', { name: 'bro' }, id(2)))[1].name, 'bro');
   });
+  test('a picture and badges, and only your own', async () => {
+    assert.equal(readFileSync(OURS, 'utf8'), shared(), 'run: node server/test.mjs share');
+    const e = make(); await put(e, RARE); await join(e, 'lowe', 1); const look = (b, n = 1) => call(e, 'POST', 'me/look', b, id(n));
+    assert.equal((await look({ face: 'moon' }, 9))[0], 401);
+    assert.equal((await look({ face: 'moon' }))[1].face, 'moon'); assert.equal((await look({ face: 'stars' }))[1].face, 'stars');
+    for (const f of ['rocket', 'twins', 'hole', 'constructor', '<b>']) assert.deepEqual(await look({ face: f }), [403, { error: 'face' }], f);
+    assert.equal((await look({ face: 'sun' }))[1].face, 'sun');
+    // Nothing is shown before it is switched on, and nothing you don't have.
+    assert.equal((await call(e, 'GET', 'me', null, id(1)))[1].badges, undefined);
+    assert.deepEqual((await look({ badges: ['early', 'inviter', 'rare', 'wrapped', 'x'] }))[1].badges, ['early']);
+    await join(e, 'friend', 2, { by: 'lowe' }); assert.equal((await look({ face: 'rocket' }))[1].face, 'rocket');
+    let m = (await look({ badges: ['inviter', 'early', 'wrapped'], type: 'Night owl' }))[1]; assert.deepEqual([m.badges, m.type, m.face], [['early', 'inviter', 'wrapped'], 'Night owl', 'rocket']);
+    assert.equal((await look({ badges: ['wrapped'], type: '<script>' }))[1].type, 'Night owl');
+    // Taking the badge away takes the type from the server too.
+    m = (await look({ badges: [] }))[1]; assert.deepEqual([m.badges, m.type], [undefined, undefined]); assert.equal(e.DB.raw.prepare('SELECT type FROM people WHERE no = 2').get().type, '');
+    assert.equal((await look({ face: '' }))[1].face, undefined);
+    await call(e, 'POST', 'me/rare', { rare: RARE }, id(1)); assert.equal((await look({ face: 'hole', badges: ['rare'] }))[1].face, 'hole');
+    // Another name keeps them.
+    m = (await call(e, 'POST', 'me/name', { name: 'q' }, id(1)))[1]; assert.deepEqual([m.face, m.badges], ['hole', ['rare']]);
+  });
+  test('the database from before gets the same columns', () => {
+    const now = make().DB.raw, old = new DatabaseSync(':memory:'), schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
+    old.exec(schema.replace(/DEFAULT 0,( +-- makes the rare codes[^\n]*\n)[^;]*?\);/, 'DEFAULT 0$1);')); assert.equal(old.prepare('PRAGMA table_info(people)').all().length, 7);
+    old.exec(readFileSync(new URL('./two.sql', import.meta.url), 'utf8')); const look = d => d.prepare('PRAGMA table_info(people)').all().map(c => [c.name, c.type, c.notnull, c.dflt_value]);
+    assert.deepEqual(look(old), look(now));
+  });
   test('two at once: one gets the name, and an invite counts once', async () => {
     const e = make(); await join(e, 'lowe', 1);
     const r = await Promise.all([2, 3, 4, 5].map(n => join(e, 'same', n, { by: 'lowe' })));
@@ -135,7 +166,7 @@ if (process.argv[2] === 'serve') {
     const e = make(); await put(e, RARE); await join(e, 'lowe', 1); await join(e, 'friend', 2, { by: 'lowe' }); await join(e, 'x', 3, { rare: RARE });
     const all = JSON.stringify(['people', 'keys', 'computers', 'codes'].map(t => e.DB.raw.prepare(`SELECT * FROM ${t}`).all()));
     for (const s of [id(1), code(1), id(1001), id(1002), RARE, RARE.replaceAll('-', '')]) assert.ok(!all.includes(s));
-    assert.deepEqual(Object.keys(e.DB.raw.prepare('SELECT * FROM people').get()), ['no', 'name', 'code', 'invited', 'joined', 'rare', 'boss']);
+    assert.deepEqual(Object.keys(e.DB.raw.prepare('SELECT * FROM people').get()), ['no', 'name', 'code', 'invited', 'joined', 'rare', 'boss', 'face', 'badges', 'type']);
   });
   test('wrong things are turned away', async () => {
     const e = make();

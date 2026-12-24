@@ -1,5 +1,6 @@
 // Aphelion's server: usernames, invites, everyone's public page, and the weather on its way through.
 // What it keeps is in schema.sql. It writes no logs of its own.
+import { face, starsOf, badgesOf, mayWear, BADGES } from './faces.js';
 
 /// A name of 3 characters takes one invited friend, one of 2 takes five. No number of friends gives you a single character: that takes a rare code.
 export const needs = name => ({ 1: Infinity, 2: 5, 3: 1 })[name.length] ?? 0;
@@ -9,7 +10,7 @@ export const good = name => /^[a-z0-9](?:[a-z0-9_]{0,18}[a-z0-9])?$/.test(name) 
 const TAKEN = new Set(`aphelion aphelionbrowser hush admin administrator root system support help helpdesk contact about privacy terms legal security safety press news blog docs
 download downloads get install update updates release releases changelog store shop buy pro one plus pay billing api app apps www mail email web site status login logout signin signup
 register account accounts settings profile user users name names me you invite invites official team staff mod moderator owner founder mac macos windows iphone ios android linux
-browser font fonts img image images js css static assets public null undefined true false test index home en sv de fr es bro`.split(/\s+/));
+browser font fonts img image images js css static assets public null undefined true false test 404 index home en sv de fr es bro`.split(/\s+/));
 /// The owner's name. Nobody else can have it, whatever code they bring.
 const OWNER = 'bro', held = (name, p) => TAKEN.has(name) && !(name === OWNER && p?.boss);
 /// Close to a name that is taken, and long enough for everyone. Nothing that sounds like Aphelion itself.
@@ -25,7 +26,9 @@ const mark = async (env, s) => hex(await crypto.subtle.sign('HMAC', await crypto
 const SECRET = /^[0-9a-f]{64}$/, CODE = /^[0-9A-HJKMNP-TV-Z]{20}$/, RARE = /^[0-9A-HJKMNP-TV-Z]{16}$/, month = () => new Date().toISOString().slice(0, 7);
 /// 0, O and 1, I, L are the same when you type a code by hand.
 export const typed = c => String(c ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
-const tell = p => ({ no: p.no, name: p.name, invited: p.invited, joined: p.joined, ...p.rare ? { rare: true } : {}, ...p.boss ? { boss: true } : {} });
+const tell = p => ({ no: p.no, name: p.name, invited: p.invited, joined: p.joined, ...p.rare ? { rare: true } : {}, ...p.boss ? { boss: true } : {}, ...p.face ? { face: p.face } : {}, ...p.badges ? { badges: p.badges.split(',') } : {}, ...p.type ? { type: p.type } : {} });
+/// What Aphelion Wrapped can say about somebody.
+const TYPES = new Set(['Night owl', 'Early bird', 'Music lover', 'Explorer', 'Regular', 'Searcher', 'Tab collector', 'Weekender', 'All-rounder']);
 const LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ', newCode = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => LETTERS[b & 31]).join('');
 /// A rare code that nobody has used. Nothing for one that was used, and nothing for one that never was.
 const rare = async (env, c) => RARE.test(c) ? env.DB.prepare('SELECT * FROM codes WHERE code = ?').bind(await hash('rare', c)).first() : null;
@@ -89,6 +92,18 @@ const API = {
     if (p.invited < needs(name) && !p.rare) return no('short', 403);
     try { await env.DB.prepare('UPDATE people SET name = ? WHERE no = ?').bind(name, p.no).run() } catch (e) { if (unique(e)) return no('taken', 409); throw e }
     return json(tell({ ...p, name }));
+  },
+  /// The picture, and which badges everyone can see. Both have to be yours.
+  async 'POST me/look'(req, env) {
+    const p = await me(req, env), b = await req.json().catch(() => ({}));
+    if (!p) return no('key', 401);
+    const type = TYPES.has(b.type) ? b.type : p.type, face = typeof b.face === 'string' ? b.face : p.face, has = badgesOf({ ...p, type }).map(x => x[0]);
+    if (!mayWear(p, face)) return no('face', 403);
+    const badges = (Array.isArray(b.badges) ? has.filter(x => b.badges.includes(x)) : p.badges.split(',').filter(x => has.includes(x))).join(',');
+    // Nobody hears what kind of browser you are before you show it.
+    const now = { ...p, face, badges, type: badges.includes('wrapped') ? type : '' };
+    await env.DB.prepare('UPDATE people SET face = ?, badges = ?, type = ? WHERE no = ?').bind(now.face, now.badges, now.type, p.no).run();
+    return json(tell(now));
   },
   /// A rare code for someone who already has a name. After this they can change it to any length.
   async 'POST me/rare'(req, env) {

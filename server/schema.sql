@@ -6,7 +6,11 @@ CREATE TABLE IF NOT EXISTS people (
   invited INTEGER NOT NULL DEFAULT 0,   -- how many, not who
   joined TEXT NOT NULL,                 -- the month, like 2026-12
   rare INTEGER NOT NULL DEFAULT 0,      -- came with a rare code: any length, and a mark that everyone can see
-  boss INTEGER NOT NULL DEFAULT 0       -- makes the rare codes. Only one person does
+  boss INTEGER NOT NULL DEFAULT 0,      -- makes the rare codes. Only one person does
+  -- What you choose to show on your page. Empty until you do.
+  face TEXT NOT NULL DEFAULT '',        -- which of Aphelion's pictures
+  badges TEXT NOT NULL DEFAULT '',      -- which badges, like early,inviter
+  type TEXT NOT NULL DEFAULT ''         -- what Aphelion Wrapped said, when you show that badge
 );
 -- The computers you use your name on. Each has a secret key of its own, and this is a hash of it.
 CREATE TABLE IF NOT EXISTS keys (

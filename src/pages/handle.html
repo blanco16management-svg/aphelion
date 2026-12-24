@@ -7,6 +7,6 @@ html,body{overflow:hidden;height:100vh}#g{position:fixed;inset:0;width:100%;heig
 <script>
 const $=i=>document.getElementById(i),m=D.you.me;let H=null;const G=galaxy($('g'),{ready(){if(G&&!SERENE)G.pour(handleSeat(m?'name':'code'),true)}});if(G)G.spin=-.016;
 function place(){if(!G)return;G.size(innerWidth,innerHeight,Math.min(devicePixelRatio||1,2));G.sit(handleSeat(m?'name':'code'))}addEventListener('resize',place);addEventListener('pointermove',e=>G?.lean(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),{passive:true});place();
-H=handle($('hs'),G,{by:D.you.by,name:m?.name||'',invited:m?.invited||0,rare:!!m?.rare,seat:handleSeat,over(how){document.body.classList.add('gone');setTimeout(()=>{if(m)location.href='aphelion://settings#me';else send('start')},SERENE?0:320)}});
+H=handle($('hs'),G,{by:D.you.by,name:m?.name||'',invited:m?.invited||0,rare:!!m?.rare,seat:handleSeat,over(how){document.body.classList.add('gone');setTimeout(()=>{if(m)location.href='aphelion://profile';else send('start')},SERENE?0:320)}});
 window.me=(d,what,r)=>H.me(d,what,r);window.named=(n,r)=>H.named(n,r);setTimeout(()=>H.open(),SERENE||m?250:1100);
 </script>

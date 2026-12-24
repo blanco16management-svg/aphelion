@@ -1,0 +1,4 @@
+/* Profile pictures: under the mouse, one small hop and one blink, and then they stand still again. */
+.face{display:block;width:100%;height:auto;border-radius:50%}.hop{transform-box:view-box;transform-origin:50% 100%}.eyes{transform-box:fill-box;transform-origin:50% 55%}
+:is(button,a,.pic):hover>.face .hop,.hey>.face .hop{animation:hop .5s cubic-bezier(.3,.6,.3,1)}:is(button,a,.pic):hover>.face .eyes,.hey>.face .eyes{animation:blink .34s .3s ease-in-out}
+@keyframes hop{0%{transform:none}14%{transform:scale(1.04,.95)}46%{transform:translateY(-4.5px) scale(.985,1.02)}78%{transform:scale(1.025,.975)}100%{transform:none}}@keyframes blink{45%,55%{transform:scaleY(.08)}}

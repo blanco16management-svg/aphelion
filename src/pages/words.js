@@ -3,10 +3,12 @@
 // The heading itself stays normal text, so it can be read aloud, found and copied. The stars only show how it comes and goes.
 //   const D=words()   gives nothing back when it can't be drawn
 //   D.show(heading,ahead,from,stay,gold)   gold: 1 for a rare name. ahead: it comes from below. from: a place that throws them out.
+//   A shape instead of words: data-shape on it, as an SVG path on a grid of 24. D.dim(heading,.3) turns its light down.
+//   words(true): for a page that scrolls. The dust then lies on the page itself, and never comes after it.
 //   stay: a place that lights it. Then it doesn't become letters but stays stardust, that glitters and makes way for the mouse. D.hide(heading,ahead,into). into: a place that takes them all in. D.forget(heading) after its text or its place changed
 const words=(()=>{
 const VERT=`#version 300 es
-precision highp float;layout(location=0)in vec2 a;layout(location=1)in vec4 s;uniform vec4 V,P,K,M;uniform vec3 T_;uniform float Au;out vec4 c;
+precision highp float;layout(location=0)in vec2 a;layout(location=1)in vec4 s;uniform vec4 V,P,K,M;uniform vec3 T_;uniform float Au,Li;out vec4 c;
 vec2 turn(vec2 v,float a){float x=cos(a),y=sin(a);return vec2(v.x*x-v.y*y,v.x*y+v.y*x);}
 void main(){vec2 T=T_.xy,home=a+P.xy,mid=P.zw,p=home;float light,big=.75+1.1*pow(s.z,6.);
 if(K.y<.5){
@@ -29,19 +31,21 @@ float far=fract(s.x*91.7+s.w*13.);p+=stay*vec2(sin(w*.9+s.x*41.),cos(w*.7+s.y*53
 if(far<.035){float f=fract(w*(.045+.05*s.x)+s.x*17.);vec2 up=T-p;p+=stay*(up/max(length(up),1.)*f*f*120.+vec2(sin(w*.5+s.x*30.),cos(w*.4+s.w*30.))*9.*f);grain=mix(1.,smoothstep(0.,.12,f)*(1.-f)*(1.-f),stay);}
 light*=mix(1.,grain*(.72+.34*glint),stay);big=mix(big,.50+.52*s.z,stay);if(far>.035&&far<.062){big=mix(big,8.5,stay);light*=mix(1.,.060,stay);}if(s.z>.9915&&far>.07){float x=pow(glint,5.);big+=stay*1.7*x;light=mix(light,max(light,x),stay);}
 vec2 d=p-M.xy;float r=length(d)+.01,q=exp(-r*r/3400.)*M.z;p+=(d/r*26.+vec2(-d.y,d.x)/r*22.)*q*(.35+1.1*s.x);}
+light*=Li;
 gl_Position=vec4(p.x/V.x*2.-1.,1.-p.y/V.y*2.,0,1);gl_PointSize=big*V.z*1.95;
 vec3 k=s.w<.10?vec3(1.,.62,.68):s.w<.34?vec3(.66,.79,1.):s.w<.46?vec3(1.,.86,.62):vec3(1.);c=vec4(mix(k,vec3(.97),(K.y<.5||K.y>2.5?smoothstep(.75,1.25,K.x):1.-smoothstep(0.,.3,K.x))*(M.w>0.?.45:1.))*mix(vec3(1),lit,min(1.,M.w)*smoothstep(.3,1.3,K.x+(K.y>.5&&K.y<2.5?1.:0.))),light);float y=dot(c.rgb,vec3(.3,.6,.1));c.rgb=mix(c.rgb,mix(vec3(1.,.66,.24),vec3(1.,.90,.62),s.y)*y*1.16,Au);}`,
 FRAG=`#version 300 es
 precision mediump float;in vec4 c;out vec4 o;void main(){float r=length(gl_PointCoord-.5)*2.,a=c.a*smoothstep(1.,.2,r);o=vec4(c.rgb*a,a);}`;
-return()=>{if(!window.WebGL2RenderingContext)return null;const canvas=document.createElement('canvas');canvas.id='dust';canvas.hidden=true;canvas.setAttribute('aria-hidden','true');let g=null,prog,at=null;
+return(rolls=false)=>{if(!window.WebGL2RenderingContext)return null;const canvas=document.createElement('canvas');canvas.id='dust';canvas.hidden=true;canvas.setAttribute('aria-hidden','true');let g=null,prog,at=null;
 // It begins when the first heading is asked for, so the galaxy goes first. Without graphics the headings are simply there.
 const start=()=>{if(g!==null)return g;g=canvas.getContext('webgl2',{alpha:true,premultipliedAlpha:true,antialias:false,depth:false})||false;if(!g)return g;prog=g.createProgram();for(const[t,s]of[[g.VERTEX_SHADER,VERT],[g.FRAGMENT_SHADER,FRAG]]){const o=g.createShader(t);g.shaderSource(o,s);g.compileShader(o);g.attachShader(prog,o)}g.linkProgram(prog);document.body.append(canvas);return g};
 // Compiled beside the page, and asked for with the first picture.
-const look=()=>{if(!g.getProgramParameter(prog,g.LINK_STATUS))console.error('words',g.getProgramInfoLog(prog));at=Object.fromEntries(['V','P','K','M','T_','Au'].map(n=>[n,g.getUniformLocation(prog,n)]))};
+const look=()=>{if(!g.getProgramParameter(prog,g.LINK_STATUS))console.error('words',g.getProgramInfoLog(prog));at=Object.fromEntries(['V','P','K','M','T_','Au','Li'].map(n=>[n,g.getUniformLocation(prog,n)]))};
 const made=new Map,live=new Map,FINE=matchMedia('(hover:hover)').matches;let k=1,raf=0,last=0;
 /// Where the letters are. Each is drawn where the page itself has put it, and stars are thrown at them until there are enough.
-function make(h,stay){if(!start())return null;const box=h.getBoundingClientRect(),st=getComputedStyle(h),size=parseFloat(st.fontSize),c=document.createElement('canvas'),q=Math.min(1.5,900/size),pad=8;c.width=Math.ceil((box.width+2*pad)*q);c.height=Math.ceil((box.height*1.3+2*pad)*q);const x=c.getContext('2d',{willReadFrequently:true});x.scale(q,q);x.font=`${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;x.fillStyle='#fff';x.textBaseline='alphabetic';const up=x.measureText('A'),asc=up.fontBoundingBoxAscent??size*.96;
-const walk=document.createTreeWalker(h,NodeFilter.SHOW_TEXT),r=document.createRange();for(let n;n=walk.nextNode();)for(let i=0;i<n.length;i++){const s=n.data[i];if(!s.trim())continue;r.setStart(n,i);r.setEnd(n,i+1);const b=r.getBoundingClientRect(),desc=up.fontBoundingBoxDescent??size*.24;x.fillText(s,b.left-box.left+pad,b.top-box.top+pad+(b.height-asc-desc)/2+asc)}
+function make(h,stay){if(!start())return null;const box=h.getBoundingClientRect(),st=getComputedStyle(h);if(!box.width)return null;const size=parseFloat(st.fontSize),c=document.createElement('canvas'),q=Math.min(1.5,900/size),pad=8;c.width=Math.ceil((box.width+2*pad)*q);c.height=Math.ceil((box.height*1.3+2*pad)*q);const x=c.getContext('2d',{willReadFrequently:true});x.scale(q,q);x.font=`${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;x.fillStyle='#fff';x.textBaseline='alphabetic';const up=x.measureText('A'),asc=up.fontBoundingBoxAscent??size*.96;
+const shape=h.dataset.shape;if(shape){const z=Math.min(box.width,box.height)/24;x.save();x.translate(pad+(box.width-24*z)/2,pad+(box.height-24*z)/2);x.scale(z,z);x.fill(new Path2D(shape),'evenodd');x.restore()}
+else{const walk=document.createTreeWalker(h,NodeFilter.SHOW_TEXT),r=document.createRange();for(let n;n=walk.nextNode();)for(let i=0;i<n.length;i++){const s=n.data[i];if(!s.trim())continue;r.setStart(n,i);r.setEnd(n,i+1);const b=r.getBoundingClientRect(),desc=up.fontBoundingBoxDescent??size*.24;x.fillText(s,b.left-box.left+pad,b.top-box.top+pad+(b.height-asc-desc)/2+asc)}}
 const w=c.width,H_=c.height,px=x.getImageData(0,0,w,H_).data,on=[];for(let i=3,j=0;i<px.length;i+=4,j++)if(px[i]>110)on.push(j);if(!on.length)return null;
 const area=on.length/q/q,n=Math.round(stay?Math.min(FINE?130000:48000,area*(devicePixelRatio>1.4?4.2:2.6)):Math.min(FINE?26000:11000,Math.max(2200,area*.62))),A=new Float32Array(n*6);for(let i=0,o=0;i<n;i++){const j=on[Math.floor(Math.random()*on.length)];A[o++]=(j%w+Math.random())/q-pad;A[o++]=(Math.floor(j/w)+Math.random())/q-pad;A[o++]=Math.random();A[o++]=Math.random();A[o++]=Math.random();A[o++]=Math.random()}
 const v=g.createVertexArray(),b=g.createBuffer();g.bindVertexArray(v);g.bindBuffer(g.ARRAY_BUFFER,b);g.bufferData(g.ARRAY_BUFFER,A,g.STATIC_DRAW);g.enableVertexAttribArray(0);g.vertexAttribPointer(0,2,g.FLOAT,false,24,0);g.enableVertexAttribArray(1);g.vertexAttribPointer(1,4,g.FLOAT,false,24,8);g.bindVertexArray(null);// A name so large that there aren't enough grains for it gets larger ones.
@@ -52,24 +56,28 @@ let mx=-999,my=-999,px=-999,py=-999,near=0,seen=performance.now(),odd=0,slow=0,w
 if(FINE)addEventListener('pointermove',e=>{if(e.pointerType==='mouse'){if(px<-900){mx=e.clientX;my=e.clientY}px=e.clientX;py=e.clientY;touch()}},{passive:true});
 const touch=()=>{seen=performance.now();if(live.size)wake()};addEventListener('scroll',touch,{passive:true});addEventListener('keydown',touch);
 /// The canvas is only as large as it has to be: the whole page while stars fly, and just the name while its dust lies there.
-let box={x:0,y:0,w:0,h:0};function size(rest){const q=Math.min(devicePixelRatio||1,FINE?2:2.5),b={x:0,y:0,w:innerWidth,h:innerHeight};if(rest){b.x=Math.floor(Math.max(0,rest.left-90));b.y=Math.floor(rest.top-90);b.w=Math.ceil(Math.min(innerWidth-b.x,rest.width+180));b.h=Math.ceil(rest.height+170)}
-if(b.w!==box.w||b.h!==box.h||q!==k){k=q;canvas.width=Math.round(b.w*q);canvas.height=Math.round(b.h*q);canvas.style.width=b.w+'px';canvas.style.height=b.h+'px'}if(b.x!==box.x||b.y!==box.y)canvas.style.translate=`${b.x}px ${b.y}px`;box=b}
+let box={x:0,y:0,w:0,h:0},lies='';function size(rest){const q=Math.min(devicePixelRatio||1,FINE?2:2.5),b={x:0,y:0,w:innerWidth,h:innerHeight};if(rest){b.x=Math.floor(Math.max(0,rest.left-90));b.y=Math.floor(rest.top-90);b.w=Math.ceil(Math.min(innerWidth-b.x,rest.width+180));b.h=Math.ceil(rest.height+170)}
+if(b.w!==box.w||b.h!==box.h||q!==k){k=q;canvas.width=Math.round(b.w*q);canvas.height=Math.round(b.h*q);canvas.style.width=b.w+'px';canvas.style.height=b.h+'px'}const to=`${b.x+(rolls?scrollX:0)}px ${b.y+(rolls?scrollY:0)}px`;if(to!==lies)canvas.style.translate=lies=to;box=b}
+const around=l=>{let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const h of l){const r=h.getBoundingClientRect();a=Math.min(a,r.left);b=Math.min(b,r.top);c=Math.max(c,r.right);d=Math.max(d,r.bottom)}return{left:a,top:b,right:c,bottom:d,width:c-a,height:d-b}};
 const FULL=1.02,DONE=1.5;
-function draw(t){raf=0;const lone=live.size===1?[...live][0]:null,rest=lone&&lone[1].stay&&!lone[1].out&&lone[1].t>1.9?lone[0]:null;
+function draw(t){raf=0;const all=[...live],rest=all.length&&all.every(([,a])=>a.stay&&!a.out&&a.t>1.9&&a.light===a.want)?all.map(l=>l[0]):null;
 // Lying there, every other picture is enough, unless the mouse is in it.
 if(rest&&near<.02&&(odd^=1)&&t-last<30){raf=requestAnimationFrame(draw);return}
-const dt=Math.min(.05,(t-last)/1000||.016);if(rest){slow=t-last>70?slow+1:Math.max(0,slow-1);if(slow>25){lone[1].stay=false;lone[1].t=FULL}}last=t;if(!at)look();const R=rest?.getBoundingClientRect();size(R);const{w:W,h:H}=box;
+const dt=Math.min(.05,(t-last)/1000||.016);if(rest){slow=t-last>70?slow+1:Math.max(0,slow-1);if(slow>25)for(const[,a]of all){a.stay=false;a.t=FULL}}last=t;if(!at)look();const R=rest&&around(rest);size(R);const{w:W,h:H}=box;
 if(R){const q=1-Math.exp(-dt*9),on=px>R.left-60&&px<R.right+60&&py>R.top-60&&py<R.bottom+60;mx+=(px-mx)*q;my+=(py-my)*q;near+=((on?1:0)-near)*(1-Math.exp(-dt*5))}
 canvas.hidden=false;g.viewport(0,0,canvas.width,canvas.height);g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT);g.useProgram(prog);g.enable(g.BLEND);g.blendFunc(g.ONE,g.ONE_MINUS_SRC_COLOR);
 for(const[h,a]of live){const m=of(h,a.stay);a.t+=dt;if(!m||a.t>(a.out?a.into?1.25:1.15:DONE)&&!a.stay){live.delete(h);if(!a.out)h.classList.add('solid');continue}if(!a.out&&a.t>FULL)h.classList.add(a.stay?'dusty':'solid');
-const r=h.getBoundingClientRect(),fade=a.out||a.stay?1:1-Math.min(1,Math.max(0,(a.t-FULL-.12)/.34)),x=r.left-box.x,y=r.top-box.y;if(r.bottom<-300||r.top>innerHeight+300)continue;g.uniform4f(at.V,W,H,k*m.big*(fade<1?Math.max(.01,fade):1),Math.min(620,Math.max(r.width,260)*.8));g.uniform4f(at.P,x,y,x+r.width/2,y+r.height/2);g.uniform1f(at.Au,a.gold||0);g.uniform4f(at.K,a.t,a.out?a.into?2:1:a.into?3:0,a.way,t/1000%1000);g.uniform4f(at.M,mx-box.x,my-box.y,near,a.stay&&!a.out?1:a.was?.999:0);const to=a.into||a.stay||a.was;if(to){const[X,Y]=to();g.uniform3f(at.T_,X-box.x,Y-box.y,Math.max(Math.min(620,Math.max(r.width,260)*.8),1.35*Math.hypot(x+r.width/2+box.x-X,y+r.height/2+box.y-Y)))}g.bindVertexArray(m.v);g.drawArrays(g.POINTS,0,m.n)}
+const r=h.getBoundingClientRect(),fade=a.out||a.stay?1:1-Math.min(1,Math.max(0,(a.t-FULL-.12)/.34)),x=r.left-box.x,y=r.top-box.y;if(r.bottom<-300||r.top>innerHeight+300)continue;g.uniform4f(at.V,W,H,k*m.big*(fade<1?Math.max(.01,fade):1),Math.min(620,Math.max(r.width,260)*.8));g.uniform4f(at.P,x,y,x+r.width/2,y+r.height/2);g.uniform1f(at.Au,a.gold||0);const dl=a.want-a.light;a.light=Math.abs(dl)<.01?a.want:a.light+dl*Math.min(1,dt*9);g.uniform1f(at.Li,a.light);g.uniform4f(at.K,a.t,a.out?a.into?2:1:a.into?3:0,a.way,t/1000%1000);g.uniform4f(at.M,mx-box.x,my-box.y,near,a.stay&&!a.out?1:a.was?.999:0);const to=a.into||a.stay||a.was;if(to){const[X,Y]=to();g.uniform3f(at.T_,X-box.x,Y-box.y,Math.max(Math.min(620,Math.max(r.width,260)*.8),1.35*Math.hypot(x+r.width/2+box.x-X,y+r.height/2+box.y-Y)))}g.bindVertexArray(m.v);g.drawArrays(g.POINTS,0,m.n)}
 g.bindVertexArray(null);if(!live.size){canvas.hidden=true;return}if(!document.hidden&&!(rest&&near<.02&&t-seen>45000))raf=requestAnimationFrame(draw)}
 const wake=()=>{if(!raf){last=performance.now();raf=requestAnimationFrame(draw)}};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)return live.size?wake():0;for(const[h,a]of live)if(a.stay)a.t=Math.max(a.t,1.9);else{if(!a.out)h.classList.add('solid');live.delete(h)}});
 canvas.addEventListener('webglcontextlost',()=>{for(const h of made.keys()){h.classList.remove('dusty');h.classList.add('solid')}live.clear();canvas.hidden=true});
-return{show(h,ahead,into,stay=false,gold=0){if(!start()||g.isContextLost()||document.hidden)return h.classList.add('solid');h.classList.remove('solid');live.set(h,{t:0,out:false,way:ahead?1:-1,into,stay,gold});touch()},
-hide(h,ahead,into){const was=live.get(h),there=h.classList.contains('solid')||h.classList.contains('dusty');h.classList.remove('solid','dusty');if(!there&&!(was&&!was.out&&was.t>.5))return live.delete(h);if(!g||g.isContextLost()||document.hidden)return;live.set(h,{t:0,out:true,way:ahead?1:-1,into,was:was?.stay,gold:was?.gold});touch()},
-ready(h,stay){of(h,stay)},forget(h){for(const[e,m]of h?[[h,made.get(h)]]:[...made])if(m){g.deleteBuffer(m.b);g.deleteVertexArray(m.v)}h?made.delete(h):made.clear()}}}})();
+return{show(h,ahead,into,stay=false,gold=0,light=1){if(!start()||g.isContextLost()||document.hidden)return h.classList.add('solid');h.classList.remove('solid');live.set(h,{t:0,out:false,way:ahead?1:-1,into,stay,gold,light,want:light});touch()},
+dim(h,v){const a=live.get(h);if(a){a.want=v;touch()}},
+hide(h,ahead,into){const was=live.get(h),there=h.classList.contains('solid')||h.classList.contains('dusty');h.classList.remove('solid','dusty');if(!there&&!(was&&!was.out&&was.t>.5))return live.delete(h);if(!g||g.isContextLost()||document.hidden)return;live.set(h,{t:0,out:true,way:ahead?1:-1,into,was:was?.stay,gold:was?.gold,light:was?.light??1,want:was?.want??1});touch()},
+ready(h,stay){of(h,stay)},forget(h){for(const[e,m]of h?[[h,made.get(h)]]:[...made])if(m){g.deleteBuffer(m.b);g.deleteVertexArray(m.v)}h?made.delete(h):made.clear()},
+/// It is no longer on the page.
+drop(h){this.forget(h);live.delete(h)}}}})();
 /// The headings of pages that come one after the other: each gathers from stardust and becomes sharp letters. With `stay` it remains dust.
 /// Without a graphics chip, or with reduced motion, the words come in as plain text.
 const starry=G=>{const D=!G?.next||SERENE?null:words();if(!D)return null;document.body.classList.add('starry');addEventListener('resize',()=>D.forget());const mid=()=>[innerWidth/2,innerHeight*.26],of=s=>s?.querySelector('h1');
