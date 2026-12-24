@@ -14,6 +14,7 @@ mod kit;
 mod faster;
 mod meter;
 mod mcp;
+mod me;
 // Windows has no profiles yet, so most of these two waits there.
 #[cfg_attr(windows, allow(dead_code))]
 mod listen;

@@ -910,6 +910,11 @@ impl Delegate {
                 }
                 P::Allow
             }
+            // Someone's page, open right here. Only a click counts.
+            "aphelion-invite" => {
+                if let Some(by) = crate::me::from_link(&text).filter(|_| main && kind == WKNavigationType::LinkActivated) { super::later(0.0, move || crate::me::invited(&by)) }
+                P::Cancel
+            }
             "about" | "blob" | "data" | "javascript" => if unsafe { a.shouldPerformDownload() } { P::Download } else { P::Allow },
             _ => {
                 if main && kind == WKNavigationType::LinkActivated && w.shell.ask("Open another app?", &format!("{} wants to open a {scheme} link.", unsafe { v.URL() }.and_then(|u| u.host()).map(|h| h.to_string()).unwrap_or("This page".into())), "Open") {

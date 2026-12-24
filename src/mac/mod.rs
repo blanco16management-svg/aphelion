@@ -123,6 +123,39 @@ fn fetch_how(profile: u32, url: &str, seen: Option<Box<dyn Fn(f64)>>, done: impl
     }
 }
 
+/// Asks Aphelion's own server, the way Everyday goes. The status and what it said, or None when nobody answered.
+pub fn ask(method: &str, url: &str, key: Option<&str>, body: Option<String>, done: impl FnOnce(Option<(u16, Vec<u8>)>) + 'static) {
+    type Asked = Box<dyn FnOnce(Option<(u16, Vec<u8>)>)>;
+    thread_local!(static ASKED: RefCell<HashMap<u32, Asked>> = RefCell::default());
+    let Some(u) = NSURL::URLWithString(&s(url)) else { return done(None) };
+    let r = objc2_foundation::NSMutableURLRequest::requestWithURL(&u);
+    r.setHTTPMethod(&s(method));
+    r.setTimeoutInterval(25.0);
+    if let Some(k) = key { r.setValue_forHTTPHeaderField(Some(&s(&format!("Bearer {k}"))), ns_string!("Authorization")) }
+    if let Some(b) = body {
+        r.setValue_forHTTPHeaderField(Some(ns_string!("application/json")), ns_string!("Content-Type"));
+        r.setHTTPBody(Some(&NSData::with_bytes(b.as_bytes())));
+    }
+    let id = app::next_id();
+    ASKED.with(|a| a.borrow_mut().insert(id, Box::new(done)));
+    let got = RcBlock::new(move |d: *mut NSData, r: *mut NSURLResponse, _: *mut NSError| {
+        let status = unsafe { r.as_ref() }.and_then(|r| r.downcast_ref::<NSHTTPURLResponse>()).map(|r| r.statusCode() as u16);
+        let said = status.zip(unsafe { d.as_ref() }.map(|d| d.to_vec()));
+        DispatchQueue::main().exec_async(move || if let Some(f) = ASKED.with(|a| a.borrow_mut().remove(&id)) { f(said) });
+    });
+    let how = NSURLSessionConfiguration::ephemeralSessionConfiguration();
+    ways::lead_session(0, &how);
+    let c = NSURLSession::sessionWithConfiguration(&how);
+    unsafe { c.dataTaskWithRequest_completionHandler(&r, &got) }.resume();
+    c.finishTasksAndInvalidate();
+}
+/// The number this Mac has.
+pub fn computer() -> Option<String> {
+    unsafe extern "C" { fn gethostuuid(id: *mut u8, wait: *const [i64; 2]) -> i32; }
+    let mut id = [0u8; 16];
+    (unsafe { gethostuuid(id.as_mut_ptr(), &[2, 0]) } == 0).then(|| id.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 #[link(name = "CoreWLAN", kind = "framework")]
 unsafe extern "C" {}
 /// How strong the Wi-Fi is, 0 to 1, and its band in GHz. The network's name isn't asked for. None on a cable.
@@ -507,8 +540,8 @@ define_class!(
         }
         #[unsafe(method(application:openURLs:))]
         fn open(&self, _a: &NSApplication, urls: &NSArray<NSURL>) {
-            let list: Vec<String> = urls.iter().filter_map(|u| u.absoluteString()).map(|u| u.to_string()).filter(|u| u.starts_with("http") || u.starts_with("file:")).collect();
-            later(0.0, move || { wake(); for u in list { app::normal().new_tab(&u, true); } });
+            let list: Vec<String> = urls.iter().filter_map(|u| u.absoluteString()).map(|u| u.to_string()).collect();
+            later(0.0, move || { wake(); for u in list { if let Some(by) = crate::me::from_link(&u) { crate::me::invited(&by) } else if u.starts_with("http") || u.starts_with("file:") { app::normal().new_tab(&u, true); } } });
         }
         #[unsafe(method(applicationDidResignActive:))]
         fn away(&self, _n: &NSNotification) { for w in app::windows() { w.lock(); } }

@@ -44,6 +44,17 @@
 				<string>https</string>
 			</array>
 		</dict>
+		<!-- The button on someone's page, so that their invite counts. -->
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>CFBundleURLName</key>
+			<string>Aphelion invite</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>aphelion-invite</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleVersion</key>
 	<string>7</string>

@@ -667,6 +667,12 @@ impl View {
             let Some(w) = self.win() else { return };
             let now = self.url();
             let kind = a.cast::<ICoreWebView2NavigationStartingEventArgs3>().map(|a| num(|p| a.NavigationKind(p))).unwrap_or_default();
+            // Someone's page, open right here. Only a click counts.
+            if let Some(by) = crate::me::from_link(&url) {
+                let _ = a.SetCancel(true);
+                if flag(|p| a.IsUserInitiated(p)) { later(0.0, move || crate::me::invited(&by)) }
+                return;
+            }
             if url.starts_with("aphelion:") || url.starts_with("file:") {
                 // Only Aphelion itself (the address bar and its own pages) may open aphelion:// or local files.
                 let mine = now.is_empty() || now == "about:blank" || now.starts_with("aphelion:") || *self.0.asked.borrow() == url || kind != COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT;

@@ -59,6 +59,10 @@ Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: none; ValueNam
 Root: HKCU; Subkey: "Software\Classes\HushURL"; ValueType: string; ValueData: "Aphelion"; Flags: dontcreatekey uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\HushURL\DefaultIcon"; ValueType: string; ValueData: "{app}\Aphelion.exe,0"; Flags: dontcreatekey
 Root: HKCU; Subkey: "Software\Classes\HushURL\shell\open\command"; ValueType: string; ValueData: """{app}\Aphelion.exe"" ""%1"""; Flags: dontcreatekey
+; The button on someone's page. Aphelion writes it itself too, but an invite may be opened before it has run.
+Root: HKCU; Subkey: "Software\Classes\aphelion-invite"; ValueType: string; ValueData: "Aphelion invite"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\aphelion-invite"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\aphelion-invite\shell\open\command"; ValueType: string; ValueData: """{app}\Aphelion.exe"" ""%1"""
 ; What Hush wrote under its own name.
 Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Hush"; Flags: deletekey dontcreatekey
 Root: HKCU; Subkey: "Software\Classes\AppUserModelId\Hush.Browser"; Flags: deletekey dontcreatekey

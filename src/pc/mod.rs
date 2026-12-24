@@ -167,7 +167,7 @@ unsafe extern "system" fn hub_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         WM_COPYDATA => {
             let d = unsafe { &*(lp.0 as *const COPYDATASTRUCT) };
             let url = if d.cbData == 0 || d.cbData > 60_000 || d.lpData.is_null() { String::new() } else { String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(d.lpData as *const u8, d.cbData as usize) }).into_owned() };
-            later(0.0, move || open(Some(url).filter(|u| outside(u) || u == PRIVATE)));
+            later(0.0, move || open(Some(url).filter(|u| outside(u) || u == PRIVATE || crate::me::from_link(u).is_some())));
             return LRESULT(1);
         }
         _ => return unsafe { DefWindowProcW(h, m, wp, lp) },
@@ -177,7 +177,7 @@ unsafe extern "system" fn hub_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
 fn outside(u: &str) -> bool { ["http://", "https://", "file:"].iter().any(|p| u.get(..p.len()).is_some_and(|s| s.eq_ignore_ascii_case(p))) }
 /// What Aphelion was started with: an address, or a page that lies on this computer.
 fn given(a: String) -> Option<String> {
-    if outside(&a) || a == PRIVATE { return Some(a) }
+    if outside(&a) || a == PRIVATE || crate::me::from_link(&a).is_some() { return Some(a) }
     let p = std::fs::canonicalize(&a).ok().filter(|p| p.is_file() && p.extension().is_some_and(|e| PAGES.iter().any(|x| e.eq_ignore_ascii_case(x))))?;
     // Without the \\?\ that Windows puts in front of a whole path.
     let p = p.to_string_lossy().trim_start_matches(r"\\?\").to_string();
@@ -188,7 +188,7 @@ const PAGES: [&str; 5] = ["htm", "html", "xhtml", "svg", "pdf"];
 /// From the menu of Aphelion's button in the taskbar.
 const PRIVATE: &str = "--private-window";
 fn open(url: Option<String>) {
-    match url { Some(u) if u == PRIVATE => app::private(crate::win::HOME), Some(u) => { let w = app::normal(); w.new_tab(&u, true); w.shell.front() } None => app::fresh() }
+    match url { Some(u) if u == PRIVATE => app::private(crate::win::HOME), Some(u) if crate::me::from_link(&u).is_some() => crate::me::invited(&crate::me::from_link(&u).unwrap_or_default()), Some(u) => { let w = app::normal(); w.new_tab(&u, true); w.shell.front() } None => app::fresh() }
 }
 
 /// What a right click on Aphelion in the taskbar offers.
@@ -258,6 +258,27 @@ fn fetch_how(profile: u32, url: &str, seen: Option<Box<dyn Fn(f64)>>, done: impl
         });
         on_main(move || if let Some(f) = FETCHES.with(|f| f.borrow_mut().remove(&id)) { f(data) });
     });
+}
+/// Asks Aphelion's own server, the way Everyday goes. The status and what it said, or None when nobody answered.
+pub fn ask(method: &'static str, url: &str, key: Option<&str>, body: Option<String>, done: impl FnOnce(Option<(u16, Vec<u8>)>) + 'static) {
+    let way = match ways::env(0).port() { None => None, Some(p) => match ureq::Proxy::new(&format!("socks5h://127.0.0.1:{p}")) { Ok(p) => Some(p), Err(_) => return done(None) } };
+    let mut r = ureq::http::Request::builder().method(method).uri(url);
+    if let Some(k) = key { r = r.header("authorization", format!("Bearer {k}")) }
+    if body.is_some() { r = r.header("content-type", "application/json") }
+    let Ok(r) = r.body(body.unwrap_or_default()) else { return done(None) };
+    beside(move || {
+        let how = ureq::Agent::config_builder().http_status_as_error(false);
+        let a: ureq::Agent = if way.is_some() { how.proxy(way) } else { how }.timeout_global(Some(Duration::from_secs(25))).user_agent("Aphelion").build().into();
+        let r = a.run(r).ok()?;
+        let status = r.status().as_u16();
+        Some((status, r.into_body().with_config().limit(100_000).read_to_vec().ok()?))
+    }, done)
+}
+/// The number Windows gave this computer when it was installed.
+pub fn computer() -> Option<String> {
+    let (mut b, mut n) = ([0u16; 64], 128);
+    unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, w!(r"SOFTWARE\Microsoft\Cryptography"), w!("MachineGuid"), RRF_RT_REG_SZ, None, Some(b.as_mut_ptr().cast()), Some(&mut n)) }.ok().ok()?;
+    Some(String::from_utf16_lossy(&b[..(n as usize / 2).min(64)]).trim_end_matches('\0').to_string()).filter(|s| !s.is_empty())
 }
 /// How strong the Wi-Fi is, 0 to 1. The network's name isn't asked for. None on a cable.
 pub fn wifi() -> Option<(f64, Option<u8>)> {
@@ -722,7 +743,12 @@ pub fn main() {
         if shop::here() { return }
         std::thread::spawn(update::tidy);
         // Tests leave the real registration alone.
-        if std::env::var_os("APHELION_DATA").is_none() { take_over() }
+        if std::env::var_os("APHELION_DATA").is_none() {
+            take_over();
+            // The button on someone's page opens Aphelion.
+            let (link, exe) = (r"Software\Classes\aphelion-invite", exe());
+            for (p, n, v) in [(link, "", "Aphelion invite"), (link, "URL Protocol", ""), (&format!(r"{link}\shell\open\command") as &str, "", &*format!("\"{exe}\" \"%1\""))] { reg(p, n, v) }
+        }
         let me = format!(r"Software\Classes\AppUserModelId\{APP_ID}");
         reg(&me, "DisplayName", if cfg!(feature = "drive") { "Aphelion Test" } else { "Aphelion" });
         if let Some(i) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("aphelion.png"))).filter(|i| i.exists()) { reg(&me, "IconUri", &i.display().to_string()) }

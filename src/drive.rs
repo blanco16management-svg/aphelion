@@ -40,6 +40,7 @@ fn run(line: &str) {
         "type" => { w.focus_address(); hands::write(&w, arg); println!("picks {:?}", w.picks.borrow().iter().map(|p| (&p.to, &p.row.title)).collect::<Vec<_>>()) }
         "submit" => w.submit(),
         "sleep" => w.sleep_old(-1),
+        "invite" => crate::me::invited(arg),
         "lock" => w.lock(),
         "front" => hands::front(&w, arg != "off"),
         "id" => println!("window {}", hands::id(&w)),

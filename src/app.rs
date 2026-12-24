@@ -621,7 +621,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
     let st = |f: &dyn Fn(&Store)| with(|a| f(&a.store.borrow()));
     match a {
         "go" => w.go(&crate::store::resolve(v, &w.engine())),
-        "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads" | "welcome" | "speed" | "new") => w.page(v),
+        "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads" | "welcome" | "speed" | "new" | "settings#me") => w.page(v),
         "media" => media(w.private, v),
         // A private window changes nothing outside itself.
         "tor" => {
@@ -644,6 +644,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
             if let Some(p) = &kept { set_pref("home_picture", &p.to_string()) }
             view.run(&format!("pictured({})", kept.unwrap_or(Value::Null)), false);
         }
+        "me" => crate::me::act(v),
         "weather" => crate::weather::look(),
         "cities" => view.run(&format!("cities({},{})", Value::from(v), Value::from(crate::weather::cities(v))), false),
         "hearing" => { plat::hear::allow(); crate::listen::again() }
