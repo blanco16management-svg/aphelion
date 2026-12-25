@@ -165,6 +165,8 @@ impl Store {
         if !ready(&self.hours(s.from * 24, s.to * 24 + 23)) { return Value::Null }
         json!({"title": title(&s), "seen": self.get("year_seen").is_some_and(|v| v == seen(&s))})
     }
+    /// Whether anything was counted that turning it off would delete.
+    pub fn year_any(&self) -> bool { self.db.query_row("SELECT EXISTS(SELECT 1 FROM year)", [], |r| r.get(0)).unwrap_or(false) }
     /// Everything the page shows.
     pub fn year(&self) -> Value { self.year_look(self.hour(clock())) }
     fn year_look(&self, now: i64) -> Value {

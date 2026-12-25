@@ -8,7 +8,7 @@ nav svg{flex:none}
 nav label{display:flex;align-items:center}nav input{flex:1;min-width:0;height:28px;padding:0;background:none!important}
 main{width:min(640px,100% - 72px);margin-left:max(36px,50vw - 540px);padding:56px 0 140px}main h2{font-size:28px;letter-spacing:-.024em;line-height:1.25}main .part{padding-top:48px}main .part>div:first-child{padding-bottom:6px}main .part>div:first-child:empty{display:none}main section>.part:first-of-type{padding-top:36px}
 /* What belongs to a switch is only there while it is on. */
-.kin{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows .24s cubic-bezier(.3,.8,.2,1),opacity .18s,visibility 0s .24s}.kin>div{overflow:hidden;min-height:0;padding-left:18px}.kin.on,.finding .kin{grid-template-rows:1fr;opacity:1;visibility:visible;transition-delay:0s}section{display:none}section.on{display:block}body:not(.finding) section.on{animation:show .12s ease-out}@keyframes show{from{opacity:0}}section>p{font-size:15px;line-height:1.5;color:var(--dim);margin-top:4px}.finding section>p{display:none}.finding nav button.on{color:var(--dim)}.finding section.on~section.on{margin-top:56px}
+.kin{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;transition:grid-template-rows .24s cubic-bezier(.3,.8,.2,1),opacity .18s,visibility 0s .24s}.kin>div{overflow:hidden;min-height:0;padding-left:18px}.kin.on,.finding .kin:not(.ask){grid-template-rows:1fr;opacity:1;visibility:visible;transition-delay:0s}section{display:none}section.on{display:block}body:not(.finding) section.on{animation:show .12s ease-out}@keyframes show{from{opacity:0}}section>p{font-size:15px;line-height:1.5;color:var(--dim);margin-top:4px}.finding section>p{display:none}.finding nav button.on{color:var(--dim)}.finding section.on~section.on{margin-top:56px}
 .come{margin:12px 0 5px;max-width:440px}
 .keys .set{padding:5px 0;min-height:30px}.keys b{font-size:13px;font-weight:400;color:var(--mid)}kbd{font:inherit;color:var(--dim);letter-spacing:.04em}
 .scenes{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;padding:12px 0 16px}
@@ -31,6 +31,9 @@ const sw=(k,t,s)=>{const b=el('button','sw');b.key=k;b.setAttribute('role','swit
 // The whole row is the switch, unless you are selecting its words.
 const r=row(t,s,b);r.classList.add('tap');r.onclick=e=>{if(!b.contains(e.target)&&!String(getSelection()))b.click()};return r};
 /// A switch, and the rows that only matter while it is on.
+// Turning Wrapped off deletes a whole year, so it asks first when there is something to delete.
+const year=()=>{const r=sw('wrapped','Count for Wrapped','Counts your pages, sites and music, to look back on from December 1 to the end of February. It is all counted on this computer and never leaves it. Private windows and Tor don’t count.'),b=r.querySelector('.sw'),flip=b.onclick,k=el('div','kin ask'),i=el('div'),t=el('div','two'),off=el('button','','Delete and turn off'),no=el('button','quiet','Keep it on');off.type=no.type='button';no.onclick=()=>k.classList.remove('on');off.onclick=()=>{k.classList.remove('on');D.counted=false;go?.remove();flip()};t.append(no,off);i.append(row('Turn off Wrapped?','Everything counted so far is deleted. You can’t get it back.',t));k.append(i);b.onclick=()=>{if(b.getAttribute('aria-checked')==='true'&&D.counted)k.classList.toggle('on');else flip()};
+let go=null;if(D.year){const o=el('button','','Open');o.type='button';o.onclick=()=>send('open','wrapped');go=row(D.year.title,'',o)}return[r,k,...go?[go]:[]]};
 const kin=(r,...rows)=>{const b=r.querySelector('.sw'),k=el('div','kin'+(P[b.key]==='1'?' on':'')),i=el('div');i.append(...rows);k.append(i);b.kin=k;return[r,k]};
 const pick=(k,t,s,o)=>{const e=el('select');e.setAttribute('aria-label',t);for(const[v,n]of o){const x=el('option','',n);x.value=v;e.append(x)}e.value=P[k];e.onchange=()=>set(k,e.value);return row(t,s,e)};
 // How far back the history goes, and the button that deletes it.
@@ -149,6 +152,7 @@ const S=[
   pick('resolver','Lookup service','For profiles with encrypted lookups. It sees which sites they look up, but not what you do there.',[['Quad9','Quad9'],['Mullvad','Mullvad'],['Cloudflare','Cloudflare']]))]:[],
  list('Sites with ads allowed','To allow ads on a site, click the shield in the address field.',shieldOff,'No sites.'),
  ...D.more&&fixed.length?[list('Fixed sites','Where you used “Fix this page”. Aphelion protects you less there.',fixed,'No sites.')]:[],
+ $id('wrapped',part('Wrapped','',...year())),
  $id('delete',part('Delete data','',sw('quit_clear','Delete history when Aphelion closes'),pick('keep','Delete old history by itself','Also the list of downloads. Your bookmarks and passwords stay.',[['0','Never'],['1','After a day'],['7','After a week'],['30','After a month']]),row('History','All pages you have visited, your downloads list and how far you zoomed in.',far()),row('Cookies and site data','This signs you out of all sites.',sure('Delete','Delete and sign out?',()=>send('wipe'),'Deleted'))))]],
 ['private','Private windows','{{icon:lock 16}}','History and logins are not saved there, and everything is deleted when you close the window.',()=>[
  part('Lock',D.locks?'':NOLOCK,...D.locks?[sw('lock','Lock when I leave the window','Unlock with '+(D.mac?'Touch ID or your password':'Windows Hello')+'.'),
