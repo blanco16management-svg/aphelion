@@ -27,10 +27,11 @@ pub fn since(n: &'static str, t: std::time::Instant) { let ms = t.elapsed().as_s
 #[cfg(windows)]
 pub struct Slow(u32, usize, std::time::Instant);
 #[cfg(windows)]
-impl Slow { pub fn new(kind: u32) -> Self { Self(kind, SPENT.with_borrow(Vec::len), std::time::Instant::now()) } }
+impl Slow { pub fn new(kind: u32) -> Self { hands::BUSY.store(hands::clock(), std::sync::atomic::Ordering::Relaxed); Self(kind, SPENT.with_borrow(Vec::len), std::time::Instant::now()) } }
 #[cfg(windows)]
 impl Drop for Slow {
     fn drop(&mut self) {
+        hands::BUSY.store(0, std::sync::atomic::Ordering::Relaxed);
         let took = self.2.elapsed().as_secs_f64() * 1000.0;
         if took < 24.0 { return }
         let what = SPENT.with_borrow(|s| s.get(self.1..).unwrap_or_default().iter().filter(|a| a.0 != "message").map(|a| format!("{} {:.0}", a.0.trim(), a.1)).collect::<Vec<_>>().join(", "));
@@ -157,6 +158,9 @@ fn run(line: &str) {
         // Whether it is the front app: without that a Mac sends it no keys.
         #[cfg(target_os = "macos")]
         "active" => println!("active {}", objc2_app_kit::NSApplication::sharedApplication(objc2::MainThreadMarker::new().unwrap()).isActive()),
+        // Tells from now on where the window stands when it stands still, and what everyone else does at that moment.
+        #[cfg(windows)]
+        "watch" => hands::watch(),
         // relist, or relist last: reads the block lists again, the second one with the lowest priority there is.
         #[cfg(windows)]
         "relist" => { crate::plat::OLD_WAY.store(arg == "last", std::sync::atomic::Ordering::Relaxed); crate::plat::lists_changed() }
