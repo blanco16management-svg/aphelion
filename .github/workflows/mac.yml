@@ -7,9 +7,10 @@ on:
       names: { description: 'Only these, like ["kit", "names frames"]', required: false, default: "" }
 concurrency: { group: "mac-${{ github.sha }}", cancel-in-progress: true }
 permissions: { contents: read }
+# Intel: twice in a row GitHub had no Mac with an Apple chip free within a quarter of an hour. Aphelion is made for both.
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "1", CARGO_INCREMENTAL: "0" }
     steps:
       - uses: actions/checkout@v5
@@ -19,7 +20,7 @@ jobs:
       - uses: actions/upload-artifact@v5
         with: { name: aphelion-mac, path: target/debug/aphelion, retention-days: 3 }
   test:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_INCREMENTAL: "0" }
     steps:
       - uses: actions/checkout@v5
@@ -29,7 +30,7 @@ jobs:
   # Few and long: a free Mac is hard to get, and after a quarter of an hour without one GitHub gives up.
   try:
     needs: build
-    runs-on: macos-15
+    runs-on: macos-15-intel
     strategy:
       fail-fast: false
       matrix:
