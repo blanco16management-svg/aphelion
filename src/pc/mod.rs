@@ -604,16 +604,12 @@ fn load_rules() {
         on_main(move || { with(|a| *a.plat.engine.borrow_mut() = Some(e)); app::got_fixes(js); app::ready(); mark("blocker") });
     });
 }
-/// For a test only: the old way, where everything else on the computer went first.
-#[cfg(feature = "drive")]
-pub static OLD_WAY: AtomicBool = AtomicBool::new(false);
 /// New ones have come. They count at once, and what took the longest is ready when Aphelion starts the next time.
-/// Nobody waits for it, and still it gets its turn like everyone else: this thread and the window ask for memory in the same place.
-/// With the lowest priority it got no processor at all beside a heavy page, right while it held that, and the window stood still for half a minute.
+/// Nobody waits for it, so it takes turns with the pages instead of going before them, like the rest of Aphelion does. Never less than
+/// that: with the lowest turn of all it stood still halfway, holding what the window needed as well.
 pub fn lists_changed() {
     std::thread::spawn(|| {
-        #[cfg(feature = "drive")]
-        if OLD_WAY.load(Ordering::Relaxed) { unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN); } }
+        unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST); }
         let texts = block::texts();
         let (e, js) = (block::load(&texts, true), block::fixes_js(&texts));
         on_main(move || { with(|a| *a.plat.engine.borrow_mut() = Some(e)); app::got_fixes(js); mark("new lists") });
@@ -695,9 +691,15 @@ fn pressed(w: Option<Rc<Win>>, key: u32, again: bool) -> bool {
 
 // ── start and end ──
 
-/// The window goes before the pages in it. Otherwise one page that keeps every processor busy makes everything stutter: tabs, panels, typing.
-/// What happens here is short, so no page gets to wait for it.
-pub fn first(on: bool) { unsafe { let _ = SetThreadPriority(GetCurrentThread(), if on { THREAD_PRIORITY_ABOVE_NORMAL } else { THREAD_PRIORITY_NORMAL }); } }
+/// Aphelion itself goes before the pages in it. Otherwise one page that keeps every processor busy makes everything stand still: tabs, panels, typing.
+/// The whole program, as Windows draws the bar with threads of its own that the window waits for, and another one keeps the pace.
+/// What happens here is short, so no page gets to wait for it. The pages are programs of their own, and stay what they were.
+pub fn first(on: bool) {
+    unsafe {
+        let _ = SetPriorityClass(GetCurrentProcess(), if on { ABOVE_NORMAL_PRIORITY_CLASS } else { NORMAL_PRIORITY_CLASS });
+        let _ = SetThreadPriority(GetCurrentThread(), if on { THREAD_PRIORITY_ABOVE_NORMAL } else { THREAD_PRIORITY_NORMAL });
+    }
+}
 /// Only a Mac's trackpad can do that.
 pub fn tap() {}
 /// Menus follow Windows' light theme unless the program asks for dark ones. There is no official way yet.

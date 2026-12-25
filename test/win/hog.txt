@@ -1,36 +1,25 @@
 size 1366 768
 watch
-wait 18
+first on
+wait 17
 new http://127.0.0.1:8931/hog
 wait 4
-busy start
-say round 1, first off
-first off
-wait .3
-pace 120
-wait 5
-busy bar, first off
+busy start, first on
 say round 1, first on
-first on
-wait .3
 pace 120
-wait 5
+wait 4
 busy bar, first on
-say round 2, first off
-first off
-wait .3
-pace 120
-wait 5
-busy bar, first off
 say round 2, first on
-first on
-wait .3
 pace 120
-wait 5
+wait 4
 busy bar, first on
-say new lists beside a heavy page
+say round 3, first on
+pace 120
+wait 4
+busy bar, first on
+say new lists beside a heavy page, first on
 relist
 pace 120
-wait 14
-busy new lists
+wait 12
+busy new lists, first on
 quit

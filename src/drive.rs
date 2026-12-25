@@ -161,9 +161,9 @@ fn run(line: &str) {
         // Tells from now on where the window stands when it stands still, and what everyone else does at that moment.
         #[cfg(windows)]
         "watch" => hands::watch(),
-        // relist, or relist last: reads the block lists again, the second one with the lowest priority there is.
+        // Reads the block lists again.
         #[cfg(windows)]
-        "relist" => { crate::plat::OLD_WAY.store(arg == "last", std::sync::atomic::Ordering::Relaxed); crate::plat::lists_changed() }
+        "relist" => crate::plat::lists_changed(),
         // first off: the window waits for the processor like everyone else, to see what it is worth.
         #[cfg(windows)]
         "first" => crate::plat::first(arg != "off"),
