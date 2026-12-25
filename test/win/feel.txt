@@ -51,6 +51,7 @@ wait .8
 sounds
 cmd 17
 wait .5
+sounds
 say 6 in settings
 new aphelion://settings#look
 wait 2.5

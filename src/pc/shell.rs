@@ -42,6 +42,9 @@ pub struct Shell {
     /// What you looked for on a page, while the name of a group is in the field.
     kept: RefCell<Option<String>>,
     cover: HWND,
+    /// Darkens the page while you look at another one over it. How far it is, whether it should be there, and since when it moves.
+    shade: HWND,
+    shaded: Cell<(f64, bool, Option<Instant>)>,
     tips: HWND,
     floats: [Panel; FLOATS.len()],
     pub private: bool,
@@ -93,6 +96,7 @@ pub fn classes() {
     class(w!("AphelionFind"), Some(find_proc), false);
     class(w!("AphelionCover"), Some(cover_proc), true);
     class(w!("AphelionSlot"), Some(slot_proc), false);
+    class(w!("AphelionShade"), Some(shade_proc), false);
     class(w!("AphelionSmall"), Some(small_proc), false);
 }
 pub fn window(name: PCWSTR, title: &str, style: WINDOW_STYLE, ex: WINDOW_EX_STYLE, parent: Option<HWND>) -> HWND {
@@ -124,11 +128,13 @@ impl Shell {
         let edit = window(w!("EDIT"), "", edit_style, none, Some(bar));
         let find = window(w!("AphelionFind"), "", WS_POPUP | WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, Some(hwnd));
         let find_edit = window(w!("EDIT"), "", edit_style | WS_VISIBLE, none, Some(find));
+        // The mouse goes right through it.
+        let shade = window(w!("AphelionShade"), "", WS_POPUP, WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, Some(hwnd));
         let tips = window(TOOLTIPS_CLASSW, "", WS_POPUP | WINDOW_STYLE(TTS_ALWAYSTIP | TTS_NOPREFIX), WS_EX_TOPMOST, Some(hwnd));
         dwm(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
         dwm(find, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0 as u32);
         let s = Shell {
-            hwnd, bar, stage, edit, find, find_edit, kept: RefCell::default(), cover, tips, floats: FLOATS.map(|f| Panel::new(f, hwnd)), private,
+            hwnd, bar, stage, edit, find, find_edit, kept: RefCell::default(), cover, shade, shaded: Cell::default(), tips, floats: FLOATS.map(|f| Panel::new(f, hwnd)), private,
             env: RefCell::new(private.then(|| super::ways::private(false))), win: OnceCell::new(), text: RefCell::default(), typing: Cell::new(false), quiet: Cell::new(false),
             pulled: Cell::new(false), placing: Cell::new(false), field: Cell::new(COLORREF(0xffffffff)), brush: Cell::default(), font: Cell::default(), line: Cell::new(19), grips: Default::default(), dragging: Cell::new(None), hot: Cell::new(None), hint: RefCell::default(), full: Cell::new(None), zoomed: Cell::new(false), leaving: Cell::new(false),
             caption: RefCell::default(), escapes: Cell::new((0, None)), middle: Cell::new(None), keeping: Cell::new(false),
@@ -249,6 +255,7 @@ impl Shell {
             let _ = SetWindowPos(self.cover, Some(HWND_TOP), 0, 0, w, h, SWP_NOACTIVATE);
         }
         self.place_edit();
+        self.place_shade();
         if let Some(w) = self.win() { for f in FLOATS { if self.at(f).on.get() { w.show(f) } } }
         self.redraw();
     }
@@ -256,6 +263,34 @@ impl Shell {
     fn carry(&self) {
         for p in self.floats.iter().filter(|p| p.on.get()) { p.push() }
         self.place_find();
+        self.place_shade();
+    }
+    fn place_shade(&self) {
+        if self.shaded.get().0 == 0.0 { return }
+        let ((w, h), mut p) = (client(self.stage), POINT::default());
+        // Under every panel.
+        unsafe { let _ = ClientToScreen(self.stage, &mut p); let _ = SetWindowPos(self.shade, Some(self.floats[0].hwnd), p.x, p.y, w, h, SWP_NOACTIVATE); }
+    }
+    pub fn dim(&self, on: bool) {
+        let (at, was, _) = self.shaded.get();
+        if on == was { return }
+        self.shaded.set((if self.calm() { on as u8 as f64 } else { at.max(0.01) }, on, Some(Instant::now())));
+        self.place_shade();
+        self.dimming();
+    }
+    fn dimming(&self) {
+        let (at, on, since) = self.shaded.get();
+        let by = since.map_or(0.0, |t| t.elapsed().as_secs_f64());
+        let at = (at + if on { by / 0.2 } else { -by / 0.15 }).clamp(0.0, 1.0);
+        let done = at == on as u8 as f64;
+        self.shaded.set((at, on, (!done).then(Instant::now)));
+        unsafe {
+            let _ = SetLayeredWindowAttributes(self.shade, COLORREF(0), (at * (2.0 - at) * 120.0) as u8, LWA_ALPHA);
+            let _ = ShowWindow(self.shade, if at > 0.0 && !IsWindowVisible(self.cover).as_bool() { SW_SHOWNOACTIVATE } else { SW_HIDE });
+        }
+        if done { return }
+        let me = self.win.get().cloned();
+        super::frame(0.0, move || if let Some(w) = me.and_then(|w| w.upgrade()) { w.shell.dimming() });
     }
     fn place_find(&self) {
         // It lies in whichever panel with a field is open.
@@ -445,10 +480,12 @@ impl Shell {
             let _ = ShowWindow(self.stage, if on { SW_HIDE } else { SW_SHOW });
             if on {
                 for p in &self.floats { let _ = ShowWindow(p.hwnd, SW_HIDE); }
+                let _ = ShowWindow(self.shade, SW_HIDE);
                 let _ = ShowWindow(self.find, SW_HIDE);
                 let _ = SetFocus(Some(self.cover));
             } else {
                 for p in self.floats.iter().filter(|p| p.on.get()) { let _ = ShowWindow(p.hwnd, SW_SHOWNOACTIVATE); }
+                if self.shaded.get().1 { let _ = ShowWindow(self.shade, SW_SHOWNOACTIVATE); }
                 if self.at(Float::Find).on.get() || self.at(Float::Group).on.get() { let _ = ShowWindow(self.find, SW_SHOWNOACTIVATE); }
                 let _ = SetFocus(Some(self.hwnd));
             }
@@ -934,6 +971,10 @@ unsafe extern "system" fn find_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
     }
 }
 
+unsafe extern "system" fn shade_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if m == WM_PAINT { paint(h, |dc| { let (a, b) = client(h); flat(dc, a, b, (0.0, 0.0, 0.0, 1.0)) }); return DONE }
+    unsafe { DefWindowProcW(h, m, wp, lp) }
+}
 unsafe extern "system" fn cover_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         let Some(w) = win_of(h) else { return DefWindowProcW(h, m, wp, lp) };

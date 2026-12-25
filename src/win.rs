@@ -380,14 +380,19 @@ impl Win {
         if let Some((_, make)) = make { let v = make(&self.shell); *t.view.borrow_mut() = Some(v) }
         self.small.borrow_mut().push(Small { tab: t.clone(), frame: None });
         if t.view.borrow().is_none() { self.wake(&t) }
+        // First, so it comes under the new window.
+        self.dim();
         self.lift(&t);
         sound::play(Sound::Down);
     }
+    /// The page behind it is darker for as long as you look.
+    fn dim(&self) { self.shell.dim(self.small.borrow().iter().any(|s| s.tab.peek.get())) }
     pub fn peeks(&self) -> bool { self.small_front().is_some_and(|t| t.peek.get()) }
     /// What you looked at stays, as a tab.
     pub fn keep_peek(&self) {
         let Some(s) = ({ let mut l = self.small.borrow_mut(); l.iter().position(|s| s.tab.peek.get()).map(|i| l.remove(i)) }) else { return };
         s.tab.peek.set(false);
+        self.dim();
         if let Some(v) = &*s.tab.view.borrow() { v.place(&self.shell, None) }
         if let Some(f) = s.frame { f.close() }
         self.put_in(&s.tab, true);
@@ -398,6 +403,7 @@ impl Win {
     pub fn end_peek(&self) {
         let Some(s) = ({ let mut l = self.small.borrow_mut(); l.iter().position(|s| s.tab.peek.get()).map(|i| l.remove(i)) }) else { return };
         sound::play(Sound::Up);
+        self.dim();
         let Some(f) = s.frame else { return self.detach(&s.tab) };
         if f.is_front() && !self.locked.get() { self.shell.front() }
         let (me, tab, frame) = (self.me.clone(), s.tab, f.clone());
@@ -466,6 +472,7 @@ impl Win {
     /// `itself`: the page closed it. When you had just sent a password there, that was the right one.
     pub fn close_small(&self, id: u32, itself: bool) -> bool {
         let Some(s) = ({ let mut l = self.small.borrow_mut(); l.iter().position(|s| s.tab.id == id).map(|i| l.remove(i)) }) else { return false };
+        self.dim();
         let front = s.frame.as_ref().is_some_and(|f| f.is_front());
         let sent = s.tab.login.take().filter(|_| itself);
         self.detach(&s.tab);

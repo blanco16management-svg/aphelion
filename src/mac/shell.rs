@@ -31,6 +31,8 @@ pub struct Shell {
     pub private: bool,
     floats: [Floating; FLOATS.len()],
     cover: Retained<Panel>,
+    /// Darkens the page while you look at another one over it.
+    shade: OnceCell<Retained<CALayer>>,
     grips: [Retained<GripView>; 2],
     pub escapes: Cell<(u8, f64)>,
 }
@@ -83,7 +85,7 @@ impl Shell {
         }
         window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         let grips = [GripView::new(mtm, Grip::Split), GripView::new(mtm, Grip::Dev)];
-        Shell { window, bar, stage, address, find, kept: RefCell::default(), delegate, data: RefCell::new(store_for(private, mtm)), private, floats, cover, grips, escapes: Cell::new((0, 0.0)) }
+        Shell { window, bar, stage, address, find, kept: RefCell::default(), delegate, data: RefCell::new(store_for(private, mtm)), private, floats, cover, shade: OnceCell::new(), grips, escapes: Cell::new((0, 0.0)) }
     }
     pub fn bind(&self, w: &Rc<Win>) {
         let me = || Rc::downgrade(w);
@@ -224,6 +226,28 @@ impl Shell {
             }
             None => v.removeFromSuperview(),
         }
+    }
+    pub fn dim(&self, on: bool) {
+        self.stage.setWantsLayer(true);
+        let Some(under) = self.stage.layer() else { return };
+        // A layer and no view, so the mouse goes right through it. It lies over the pages, whichever comes later.
+        let l = self.shade.get_or_init(|| {
+            let l = CALayer::new();
+            l.setBackgroundColor(Some(&color((0.0, 0.0, 0.0, 1.0)).CGColor()));
+            l.setOpacity(0.0);
+            l.setZPosition(1000.0);
+            l.setAutoresizingMask(CAAutoresizingMask::LayerWidthSizable | CAAutoresizingMask::LayerHeightSizable);
+            under.addSublayer(&l);
+            l
+        });
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        l.setFrame(under.bounds());
+        CATransaction::commit();
+        CATransaction::begin();
+        CATransaction::setAnimationDuration(if self.calm() { 0.0 } else if on { 0.24 } else { 0.16 });
+        l.setOpacity(if on { 0.45 } else { 0.0 });
+        CATransaction::commit();
     }
     pub fn cover(&self, on: bool) {
         if on {
