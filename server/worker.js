@@ -192,7 +192,7 @@ export function page(p) {
 <meta property=og:type content=profile><meta property=og:site_name content=Aphelion><meta property=og:title content="${at} invited you to Aphelion"><meta property=og:description content="A free, private browser for Mac and Windows that blocks ads and trackers."><meta property=og:url content="https://aphelionbrowser.com/${p.name}"><meta property=og:image content="https://aphelionbrowser.com/img/share.jpg"><meta property=og:image:width content=1200><meta property=og:image:height content=630><meta name=twitter:card content=summary_large_image>
 <link rel=icon href=/favicon.svg><link rel=preload href=/font/inter.woff2 as=font type=font/woff2 crossorigin><style>${LOOK}</style>
 <noscript><style>html{overflow-x:hidden}body{overflow:hidden}main:before{content:"";position:absolute;z-index:-1;left:50%;top:calc(var(--s)/2);width:max(130vw,165svh);aspect-ratio:5/3;transform:translate(-50%,-46%);background:linear-gradient(#08090a33 46%,#08090ad9 57%),url(/img/galaxy.webp) 0 0/100% 100%}</style></noscript>
-${['galaxy', 'words', 'line', 'invite'].map(f => `<script src="/js/${f}.js?v=two" defer></script>`).join('')}</head>
+${['galaxy', 'words', 'line', 'invite'].map(f => `<script src="/js/${f}.js?v=two-1" defer></script>`).join('')}</head>
 <body data-name=${p.name}><canvas id=g aria-hidden=true></canvas><main>
 <div class=pic>${pictureOf(p)}</div>
 <h1 style="--w:${wide(p.name)}"${p.rare ? ' class=rare' : ''}>${at}</h1>
