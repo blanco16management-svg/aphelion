@@ -219,6 +219,8 @@ pub struct Win {
     sorted: Cell<u64>,
     /// Where the pages lie, and which one has the ring. `back` is what was last painted behind them.
     pub cards: RefCell<Vec<(R, bool)>>,
+    /// The pages that show the dots, the last time all of that was drawn.
+    dotted: RefCell<Vec<u32>>,
     back: Cell<Option<ui::Backdrop>>,
     asks: RefCell<Vec<Ask>>,
     /// The little player is open.
@@ -269,7 +271,7 @@ impl Win {
     pub fn new(shell: Shell, private: bool) -> Rc<Win> {
         Rc::new_cyclic(|me| Win {
             me: me.clone(), shell, private, tor: Cell::new(false), tabs: RefCell::default(), small: RefCell::default(), active: Cell::new(0), split: Cell::new(None), right: Cell::new(false), ratio: Cell::new(0.5),
-            sorted: Cell::new(0), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), heard: RefCell::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
+            sorted: Cell::new(0), dotted: RefCell::default(), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), heard: RefCell::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
             asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), fold: RefCell::default(), telling: Cell::new(false), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
         })
     }
@@ -874,10 +876,15 @@ impl Win {
             v.place(&self.shell, None);
         }
         cards.extend(tools.map(|t| (t, false)));
-        *self.cards.borrow_mut() = if self.shell.bare() { vec![] } else { cards };
+        // What lies behind the pages takes longer to draw than anything else in here, and mostly nothing of it changed.
+        let cards = if self.shell.bare() { vec![] } else { cards };
+        let dots: Vec<u32> = self.waiting().iter().map(|t| t.id).collect();
+        let same = *self.cards.borrow() == cards && *self.dotted.borrow() == dots;
+        *self.cards.borrow_mut() = cards;
+        *self.dotted.borrow_mut() = dots;
         self.shell.grip(Grip::Split, split.is_some().then(|| r(area.x + left - 1.0, 0.0, GAP + 2.0, area.h)));
         self.shell.grip(Grip::Dev, tools.map(|t| if bottom { r(t.x, t.y - GAP - 1.0, t.w, GAP + 2.0) } else { r(t.x - GAP - 1.0, 0.0, GAP + 2.0, t.h) }));
-        self.shell.redraw_stage();
+        if !same { self.shell.redraw_stage() }
         self.shell.redraw();
     }
     pub fn paint_stage(&self, p: &dyn ui::Paint, w: f64, h: f64) {

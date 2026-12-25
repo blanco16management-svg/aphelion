@@ -471,8 +471,7 @@ impl Shell {
     }
     pub fn carrying(&self, on: bool) { unsafe { SetCursor(LoadCursorW(None, if on { IDC_SIZEALL } else { IDC_ARROW }).ok()); } }
     pub fn grip(&self, g: Grip, at: Option<R>) {
-        self.grips[g as usize].set(at);
-        self.redraw_stage();
+        if self.grips[g as usize].replace(at) != at { self.redraw_stage() }
     }
     pub fn cover(&self, on: bool) {
         unsafe {
