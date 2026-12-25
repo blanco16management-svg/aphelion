@@ -136,6 +136,36 @@ pub fn leave(v: Option<&View>) {
         drop(v);
     }
 }
+// An empty page, for your next new tab. An engine needs a moment to start, and this way that moment is over before you ask.
+thread_local! {
+    static SPARE: RefCell<Option<View>> = RefCell::default();
+    static ASKED: Cell<u32> = const { Cell::new(0) };
+}
+/// Nothing is kept ready any more, in this window or in any: it closes, or its engine has to go.
+pub fn no_spare(main: Option<HWND>) {
+    let Some(v) = SPARE.with_borrow_mut(|s| s.take_if(|v| main.is_none_or(|m| v.belongs(m)))) else { return };
+    v.end();
+    leave(Some(&v));
+}
+/// The one kept ready, for what every page has to hear.
+pub fn spare() -> Option<View> { SPARE.with_borrow(Clone::clone) }
+/// Once it is quiet again. Only in Everyday, where new tabs start, and only beside a page that has this engine running anyway.
+fn soon(main: HWND) {
+    let n = ASKED.get() + 1;
+    ASKED.set(n);
+    later(1.2, move || {
+        if ASKED.get() != n || super::cramped() { return }
+        let Some(w) = win_of(main).filter(|w| !w.private) else { return };
+        if spare().is_some_and(|v| v.belongs(main)) { return }
+        let views: Vec<View> = w.tabs.borrow().iter().filter_map(|t| t.view.borrow().clone()).filter(|v| v.0.profile == 0).collect();
+        if views.is_empty() { return }
+        // What you are waiting for comes first.
+        if views.iter().any(|v| v.0.born.get().is_some()) { return soon(main) }
+        no_spare(None);
+        let v = View::build(&w.shell, false, 0, ways::env(0), None);
+        SPARE.set(Some(v));
+    });
+}
 /// Where a page is in its window, in pixels.
 #[derive(Clone, Copy, PartialEq)]
 struct Put { x: i32, y: i32, w: i32, h: i32, round: i32 }
@@ -222,6 +252,12 @@ impl View {
     /// A new window belongs to the page that opened it, so it runs in the same engine.
     pub fn make(shell: &Shell, _tor: bool, profile: &Profile, popup: Option<Popup>) -> View {
         let env = popup.as_ref().map(|p| p.env.clone()).or_else(|| shell.env.borrow().clone()).unwrap_or_else(|| ways::env(profile.id));
+        if !shell.private { soon(shell.hwnd) }
+        if popup.is_none() && !shell.private && let Some(v) = SPARE.with_borrow_mut(|s| s.take_if(|v| v.belongs(shell.hwnd) && v.0.profile == profile.id && v.runs_in(&env))) {
+            v.0.born.set(Some(std::time::Instant::now()));
+            if v.0.live.borrow().is_some() { since!("engine ready", v.0.born.get().unwrap()); }
+            return v;
+        }
         View::build(shell, shell.private, profile.id, env, popup)
     }
     /// One nobody sees, for work in a profile without an open page.
@@ -635,7 +671,8 @@ impl View {
     pub fn unseen_now(&self) { if self.0.at.get().is_none() { return } self.0.told.set(None); if let Some(l) = &*self.0.live.borrow() { unsafe { let _ = l.ctl.SetIsVisible(false); } } }
     /// The window went somewhere else. Pages out of sight hear it when they come back.
     pub fn moved(&self) { if self.0.at.get().is_none() { return self.0.stale.set(true) } if let Some(l) = &*self.0.live.borrow() { unsafe { let _ = l.ctl.NotifyParentWindowPositionChanged(); } } }
-    pub fn close(&self, _shell: &Shell) {
+    pub fn close(&self, _shell: &Shell) { self.end() }
+    fn end(&self) {
         took!("page closed");
         self.0.closed.set(true);
         self.0.queue.take();

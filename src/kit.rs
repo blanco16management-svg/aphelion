@@ -91,6 +91,8 @@ pub fn start(private: bool) -> String {
 pub fn copy(private: bool) -> Option<String> { app::pref_on("x_copy").then(|| pages::copy_js(&except(STRICT, private))) }
 /// Every open page hears about it at once, and the next ones start with it.
 fn spread() {
+    #[cfg(windows)]
+    if let Some(v) = plat::web::spare() { v.scripts() }
     for w in app::windows() {
         let (all, copy) = (look(), copy(w.private));
         for t in w.tabs.borrow().iter() { if let Some(v) = &*t.view.borrow() {

@@ -140,17 +140,22 @@ js window.took
 busy home
 say new tabs, one by one
 new aphelion://newtab
-wait 1.3
+wait 2.2
 new aphelion://newtab
-wait 1.3
+wait 2.2
 new aphelion://newtab
-wait 1.3
+wait 2.2
 new aphelion://newtab
-wait 1.3
+wait 2.2
 new aphelion://newtab
-wait 1.3
+wait 2.2
 new aphelion://newtab
-wait 1.3
+wait 2.2
 busy 6 new tabs
+spare
+memory
+spare off
+wait 1.5
+memory
 say end
 quit

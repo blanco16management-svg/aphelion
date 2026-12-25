@@ -10,7 +10,7 @@ pub mod shop;
 pub mod update;
 mod ways;
 pub mod voice;
-mod web;
+pub mod web;
 
 pub use draw::Icon;
 pub use shell::{Shell, Small};
@@ -798,6 +798,7 @@ pub fn main() {
     drop_all_downloads();
     // Pages first, so the engine writes down its cookies and lets go of the private folders.
     for w in app::windows() { w.close_all() }
+    web::no_spare(None);
     web::leave(None);
     unsafe { while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); } }
     ways::close();

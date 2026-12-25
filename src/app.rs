@@ -591,6 +591,8 @@ pub fn reader_look(json: &str) {
 }
 /// Page scripts carry some settings with them; hand every tab the new ones.
 pub fn scripts_changed() {
+    #[cfg(windows)]
+    if let Some(v) = plat::web::spare() { v.scripts() }
     for w in windows() {
         for t in w.tabs.borrow().iter() { if let Some(v) = &*t.view.borrow() { v.scripts() } }
     }

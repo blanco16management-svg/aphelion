@@ -36,7 +36,7 @@ pub fn private(tor: bool) -> Rc<Env> {
 pub fn changed(id: u32) {
     let route = profile::get(id).route;
     let old = ALL.with(|a| { let mut a = a.borrow_mut(); if a.get(&id).is_some_and(|e| e.route != route) { a.remove(&id) } else { None } });
-    if let Some(e) = old { end(&e) }
+    if let Some(e) = old { super::web::no_spare(None); end(&e) }
     if id != 0 { return }
     // An engine can't change its way, so a private window starts over empty.
     for w in app::windows().into_iter().filter(|w| w.private && !w.tor.get()) {
@@ -53,6 +53,7 @@ pub fn revive(w: &Rc<Win>, v: &View) {
         if w.shell.env.borrow().as_ref().is_some_and(|e| v.runs_in(e)) && w.shell.fresh_data(w.tor.get()).is_ok() { w.reopen() }
         return;
     }
+    super::web::no_spare(None);
     // The other pages of the same engine say so as well. Only the first one counts.
     let Some(id) = ALL.with(|a| { let mut a = a.borrow_mut(); let id = a.iter().find(|x| v.runs_in(x.1)).map(|x| *x.0)?; a.remove(&id); Some(id) }) else { return };
     for w in app::windows().into_iter().filter(|w| !w.private) { w.profile_changed(id) }

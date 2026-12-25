@@ -640,6 +640,8 @@ impl Win {
         self.drop_asks();
         self.close_smalls(|_| true);
         for t in self.tabs.take() { self.detach(&t) }
+        #[cfg(windows)]
+        plat::web::no_spare(Some(self.shell.hwnd));
     }
 
     /// Left-to-right order in the bar: pinned tabs first, and each group sits together where its first tab is.
@@ -1734,6 +1736,7 @@ impl Win {
     }
 
     /// The same tab with another kind of page: from a website to one of an extension, or back.
+    #[cfg(target_os = "macos")]
     pub fn trade(&self, t: &Tab, url: &str) {
         self.detach(t);
         t.saved.take();
@@ -1743,6 +1746,7 @@ impl Win {
         if self.active.get() == t.id { self.select(t.id) } else if self.split.get() == Some(t.id) { self.place() } else { self.shell.redraw() }
     }
     /// An extension sends a tab somewhere.
+    #[cfg(target_os = "macos")]
     pub fn load_in(&self, t: &Rc<Tab>, url: &str) {
         self.wake(t);
         *t.url.borrow_mut() = url.into();
