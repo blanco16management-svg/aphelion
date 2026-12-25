@@ -56,6 +56,8 @@ fn run(line: &str) {
         "type" => { w.focus_address(); hands::write(&w, arg); println!("picks {:?}", w.picks.borrow().iter().map(|p| (&p.to, &p.row.title)).collect::<Vec<_>>()) }
         "submit" => w.submit(),
         "sleep" => w.sleep_old(-1),
+        // nonet https://example.com/: the page you get there without internet.
+        "nonet" => if let Some(v) = &v { v.stand_in(arg, &crate::pages::offline(arg, "This computer isn’t connected to Wi-Fi or a cable right now.", 412, "")) },
         "invite" => crate::me::invited(arg),
         // wrapped full, thin, first or empty: a made-up year to look back on.
         "wrapped" => crate::wrapped::pretend(arg),

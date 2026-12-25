@@ -20,9 +20,24 @@ pub fn private_gone() { LOOSE.with(|l| l.borrow_mut().clear()) }
 fn looks<R>(f: impl FnOnce(&mut Looks) -> R) -> R {
     LOOKS.with(|l| f(l.borrow_mut().get_or_insert_with(|| app::with(|a| a.store.borrow().get("group_looks")).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default())))
 }
+thread_local!(static AUTO: RefCell<HashMap<String, ui::Rgb>> = RefCell::default());
+/// The color a group gets by itself: its own, or if a group next to it has that already, the free one that looks least like the others.
+fn free(own: ui::Rgb, taken: &[ui::Rgb]) -> ui::Rgb {
+    if !taken.contains(&own) { return own }
+    let near = |c: &ui::Rgb| taken.iter().map(|t| (c.0 - t.0).powi(2) + (c.1 - t.1).powi(2) + (c.2 - t.2).powi(2)).fold(f64::MAX, f64::min);
+    ui::COLORS.into_iter().filter(|c| !taken.contains(c)).max_by(|a, b| near(a).total_cmp(&near(b))).unwrap_or(own)
+}
+/// Two groups in one window don't look the same. Who was there first keeps its color. Nothing of this is written down.
+pub fn colors(keys: &[String], private: bool) {
+    for (i, k) in keys.iter().enumerate() {
+        if keys[..i].contains(k) || AUTO.with(|a| a.borrow().contains_key(k)) { continue }
+        let taken: Vec<ui::Rgb> = keys.iter().filter(|o| *o != k && AUTO.with(|a| a.borrow().contains_key(*o))).map(|o| look(o, private).color).collect();
+        AUTO.with(|a| a.borrow_mut().insert(k.clone(), free(ui::group_color(k), &taken)));
+    }
+}
 pub fn look(key: &str, private: bool) -> GroupLook {
     let mine = if private { LOOSE.with(|l| l.borrow().get(key).cloned()) } else { None }.or_else(|| looks(|l| l.get(key).cloned())).unwrap_or_default();
-    GroupLook { name: mine.0.unwrap_or_else(|| key.into()), color: mine.1.and_then(|i| ui::COLORS.get(i).copied()).unwrap_or_else(|| ui::group_color(key)), key: key.into(), open: false }
+    GroupLook { name: mine.0.unwrap_or_else(|| key.into()), color: mine.1.and_then(|i| ui::COLORS.get(i).copied()).or_else(|| AUTO.with(|a| a.borrow().get(key).copied())).unwrap_or_else(|| ui::group_color(key)), key: key.into(), open: false }
 }
 fn change(key: &str, private: bool, f: impl FnOnce(&mut (Option<String>, Option<usize>))) {
     if private {
@@ -168,9 +183,10 @@ impl Win {
         let used = |n: &String| taught.contains(n) || looks(|l| l.contains_key(n)) || LOOSE.with(|l| l.borrow().contains_key(n)) || app::windows().iter().any(|w| w.tabs.borrow().iter().any(|t| t.group.borrow().as_ref() == Some(n)));
         let key = (1..).map(|i| if i == 1 { "New group".into() } else { format!("New group {i}") }).find(|n| !used(n))?;
         self.teach(t.id, &key);
-        // The first color no other group here has.
+        // A color no other group here has.
         let taken: Vec<ui::Rgb> = self.order().iter().filter_map(|t| t.group.borrow().clone()).filter(|g| *g != key).map(|g| look(&g, self.private).color).collect();
-        if let Some(i) = ui::COLORS.iter().position(|c| !taken.contains(c)) { change(&key, self.private, |l| l.1 = Some(i)) }
+        let own = ui::COLORS.into_iter().find(|c| !taken.contains(c));
+        if let Some(i) = own.and_then(|_| { let c = free(taken.first().copied().unwrap_or(ui::COLORS[0]), &taken); ui::COLORS.iter().position(|x| *x == c) }) { change(&key, self.private, |l| l.1 = Some(i)) }
         Some(key)
     }
     pub fn name_group(&self, key: &str, name: &str) {
@@ -354,6 +370,18 @@ pub const PAGE: &str = "aphelion://groups";
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn neighbors_differ() {
+        let c = ui::COLORS;
+        assert_eq!(free(c[3], &[]), c[3]);
+        assert_eq!(free(c[3], &[c[1]]), c[3]);
+        // Red and pink look alike, so next to red it becomes something else.
+        let new = free(c[7], &[c[7]]);
+        assert!(new != c[7] && new != c[0] && new != c[3]);
+        assert!(![c[3], c[0]].contains(&free(c[3], &[c[3], c[0]])));
+        // More groups than colors: then two of them have to share.
+        assert_eq!(free(c[3], &c), c[3]);
+    }
     /// "a", "[Code]" for the name of a group, "b*Code" for a tab in it. Names are 40 wide, tabs 100, and 4 lie between.
     fn row(s: &str) -> Vec<Thing> {
         let mut x = 0.0;

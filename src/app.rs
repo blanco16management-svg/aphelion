@@ -278,6 +278,8 @@ pub fn save() {
 }
 /// Aphelion is about to end.
 pub fn leaving() {
+    // Questions nobody answered are over now, while everything they need is still there.
+    for w in windows() { w.drop_asks() }
     save();
     for w in windows() { left(&w) }
     if let Some(n) = with(|a| a.clip.get().1).filter(|_| pref_on("private_clip")) { if plat::clip() == n { plat::empty_clip() } }

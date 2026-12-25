@@ -510,7 +510,7 @@ impl Win {
     }
 
     pub fn close_all(&self) {
-        self.asks.take();
+        self.drop_asks();
         for t in self.tabs.take() { self.detach(&t) }
     }
 
@@ -579,6 +579,7 @@ impl Win {
         group::Page { before: rests.is_some(), id: t.id, host: t.host(), url: t.url.borrow().clone(), title: t.title.borrow().clone(), about: t.about.borrow().clone(), from: t.from, was: t.group.borrow().clone(), fixed: t.fixed.borrow().clone().or(rests.and_then(|r| r.1)) }
     }
 
+    pub fn drop_asks(&self) { let gone = self.asks.take(); drop(gone) }
     pub fn regroup(&self) {
         let tabs: Vec<Rc<Tab>> = self.tabs.borrow().clone();
         let on = app::pref_on("groups");
@@ -592,6 +593,7 @@ impl Win {
         for (t, g) in sorted.iter().copied().zip(groups).chain(loose.into_iter().map(|t| (t, None))) {
             *t.group.borrow_mut() = g;
         }
+        crate::groups::colors(&sorted.iter().filter_map(|t| t.group.borrow().clone()).collect::<Vec<_>>(), self.private);
         let after: Vec<group::Page> = sorted.iter().zip(pages).map(|(t, mut p)| { if on { p.was = t.group.borrow().clone() } p }).collect();
         self.sorted.set({ use std::hash::{Hash, Hasher}; let mut h = std::hash::DefaultHasher::new(); (&after, &taught).hash(&mut h); h.finish() });
         self.shell.redraw();
