@@ -1,6 +1,9 @@
 name: Windows download
 # Builds and tries the installer. Its files go on the release together with the Mac's.
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      release: { description: "Put them on this draft, like v2.1.0. Empty: only build and try", required: false, type: string }
 permissions: { contents: read }
 jobs:
   installer:
@@ -54,6 +57,29 @@ jobs:
           if ((Test-Path $exe) -or (Test-Path $classes)) { throw "uninstall left something" }
           Remove-Item "$env:LOCALAPPDATA\Aphelion" -Recurse -Force
           "Hush became Aphelion"
+      - name: Update from the last release
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          # What everyone who has Aphelion goes through: the last one is open, with its own data, and the new one takes its place.
+          gh release download -R $env:GITHUB_REPOSITORY -p Aphelion-Setup.exe -D last
+          Start-Process last\Aphelion-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\Aphelion\Aphelion.exe"; $was = (Get-Item $exe).VersionInfo.FileVersion
+          $p = Start-Process $exe -PassThru; Start-Sleep 12
+          if (-not (Test-Path "$env:LOCALAPPDATA\Aphelion\aphelion.db")) { throw "$was didn't make its data" }
+          Set-Content "$env:LOCALAPPDATA\Aphelion\mark.txt" 'mine'
+          $s = Start-Process dist\Aphelion-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/UPDATE=1', '/RELAUNCH=1' -PassThru
+          Start-Sleep 2; $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(10000)) { throw "$was didn't close" }
+          if (-not $s.WaitForExit(60000)) { throw "The update didn't finish" }
+          Start-Sleep 12; $p = Get-Process Aphelion -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1
+          if (-not $p) { throw "Aphelion isn't open after the update" }
+          $now = (Get-Item $exe).VersionInfo.FileVersion; $want = (Select-String Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ($now -notlike "$want*") { throw "after the update it is $now, not $want" }
+          if (-not (Test-Path "$env:LOCALAPPDATA\Aphelion\mark.txt")) { throw "the data is gone" }
+          $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(10000)) { throw "$now didn't close" }
+          Start-Process "$env:LOCALAPPDATA\Programs\Aphelion\unins000.exe" -ArgumentList '/VERYSILENT' -Wait; Start-Sleep 3
+          Remove-Item "$env:LOCALAPPDATA\Aphelion" -Recurse -Force
+          "from $was to $now"
       - name: Try the installer
         shell: pwsh
         run: |
@@ -75,3 +101,17 @@ jobs:
           if (Test-Path $exe) { throw "uninstall left Aphelion.exe" }
       - uses: actions/upload-artifact@v5
         with: { name: windows-download, path: dist, retention-days: 5 }
+  # Only what was tried above, and only on a draft: nobody can download it before a person says so.
+  attach:
+    needs: installer
+    if: inputs.release != ''
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ inputs.release }}" }
+    steps:
+      - uses: actions/download-artifact@v6
+        with: { name: windows-download, path: dist }
+      - run: |
+          cd dist && sha256sum Aphelion-Setup.exe Aphelion-Windows.zip
+          [ "$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true ]
+          gh release upload "$TAG" Aphelion-Setup.exe Aphelion-Windows.zip -R "$GITHUB_REPOSITORY"
