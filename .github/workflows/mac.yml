@@ -26,19 +26,20 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with: { shared-key: unit }
       - run: cargo test
+  # Few and long: a free Mac is hard to get, and after a quarter of an hour without one GitHub gives up.
   try:
     needs: build
     runs-on: macos-15
     strategy:
       fail-fast: false
       matrix:
-        names: ${{ fromJSON(inputs.names || '["signin peek", "does", "feel panels", "two home", "kit split"]') }}
+        names: ${{ fromJSON(inputs.names || '["signin peek does", "split two home kit feel panels"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6
         with: { name: aphelion-mac, path: exe }
       - run: ./test/mac/run.sh exe/aphelion ${{ matrix.names }}
-        env: { SHOW: "home-1.png panels-site.png signin-l-1.png signin-l-2.png two-home.png peek-l-3.png signin-l-4.png peek-l-1.png peek-l-2.png does-l-1.png does-l-3.png does-l-4.png" }
+        env: { SHOW: "home-1.png panels-site.png split-s-split.png signin-l-1.png signin-l-2.png two-home.png peek-l-3.png signin-l-4.png peek-l-1.png peek-l-2.png does-l-1.png does-l-3.png does-l-4.png" }
       - if: always()
         run: echo "NAME=$(echo '${{ matrix.names }}' | tr ' ' '-')" >> $GITHUB_ENV
       - if: always()
