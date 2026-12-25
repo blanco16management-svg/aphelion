@@ -32,7 +32,7 @@ P['/app']="<!doctype html><title>Back to the app</title><h1>You are signed in</h
 # One nobody touches: three seconds in it says whether it believes it was clicked, and tries to open a window.
 P['/quiet']="<!doctype html><title>Quiet</title><script>setTimeout(()=>{const y=navigator.userActivation.isActive;document.title='clicked: '+y+', window: '+!!open('/white')},3000)</script>"
 # An empty box for ads, once on the page and once in a frame: both say whether they are still there.
-AD="<ins class=adsbygoogle style='display:block;height:90px;background:#c33'></ins>"
+AD="<ins class='adsbygoogle adsbygoogle-box' data-ad-slot=1 style='display:block;height:90px;background:#c33'></ins>"
 P['/adframe']="<!doctype html><body>"+AD+"<script>setTimeout(()=>parent.postMessage(getComputedStyle(document.querySelector('ins')).display,'*'),3500)</script>"
 P['/ad']="<!doctype html><title>Ad</title><body><h1>Some words of the site itself</h1>"+AD+"<iframe src=/adframe width=300 height=120></iframe><script>onmessage=e=>document.title='page '+getComputedStyle(document.querySelector('ins')).display+', frame '+e.data</script>"
 P['/menu']="<!doctype html><title>Menu</title><body style='margin:0;font:20px sans-serif'><p style='margin:40px' id=p>Some words here</p><a id=a href=/links style='position:absolute;left:40px;top:120px'>A link</a><script>window.before=document.cookie+'|'+localStorage.z;document.cookie='x=1;path=/';localStorage.z='1';const r=document.createRange();r.selectNodeContents(p);getSelection().addRange(r)</script>"
