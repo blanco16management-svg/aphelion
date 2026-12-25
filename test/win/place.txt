@@ -20,9 +20,9 @@ wait 1
 shot place-sheet.png
 js [...document.querySelectorAll('.seg button')].find(b=>b.textContent==='Middle').click();choose(false);0
 wait 1
-js (()=>{const c=document.createElement('canvas');c.width=640;c.height=400;const x=c.getContext('2d');x.fillStyle='#386';x.fillRect(0,0,640,400);send('picture',c.toDataURL('image/jpeg',.9))})();window.pictured=p=>{window.got=p;change('picture',p)};0
+js (()=>{const c=document.createElement('canvas');c.width=640;c.height=400;const x=c.getContext('2d');x.fillStyle='#386';x.fillRect(0,0,640,400);send('picture',JSON.stringify({data:c.toDataURL('image/jpeg',.9),light:[.4,.4,.4]}))})();window.pictured=p=>{window.got=p;change('picture',p)};0
 wait 2.5
-js JSON.stringify(window.got)
+js window.got?.light.length===3?'kept':'WRONG: '+JSON.stringify(window.got)
 shot place-picture.png
 go aphelion://settings#home
 wait 1.5

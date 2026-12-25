@@ -1,0 +1,48 @@
+size 1280 800
+wait 3
+wrapped full
+go aphelion://newtab
+wait 3
+js document.getElementById('year').textContent.trim()+' '+document.getElementById('year').hidden
+shot two-home.png
+go aphelion://new
+wait 0.5
+js window.late=0;let a=performance.now();(function f(){const n=performance.now();if(n-a>50)window.late++;a=n;requestAnimationFrame(f)})();0
+wait 2
+shot two-falls.png
+wait 1.2
+shot two-bursts.png
+wait 4.5
+shot two-name.png
+js location.href+' late '+window.late
+key 53
+wait 3
+js location.href.startsWith('aphelion://newtab')?'home':'WRONG: still at '+location.href
+go aphelion://wrapped
+wait 3
+js [...document.querySelectorAll('section')].map(s=>s.id).join()
+shot two-wrapped.png
+js window.goes=id=>{const l=[...document.querySelectorAll('section')].map(s=>s.id);scrollTo(0,l.indexOf(id)*innerHeight*1.15);return l.indexOf(id)>=0?id:'WRONG: no '+id};goes('blocked')
+wait 3
+js document.querySelector('section.on')?.id==='blocked'?'blocked':'WRONG: at '+document.querySelector('section.on')?.id
+shot two-blocked.png
+js goes('clock')
+wait 3
+shot two-clock.png
+js goes('type')
+wait 4
+shot two-type.png
+js goes('own')
+wait 4
+shot two-own.png
+js [...document.querySelectorAll('#own button')].map(b=>b.textContent).join()
+js document.querySelector('#own button').click();0
+wait 3
+js (()=>{const c=document.querySelector('canvas.card');return c&&c.width===1080&&c.height===1350?'a picture':'WRONG: no picture'})()
+shot two-share.png
+go aphelion://settings#privacy
+wait 2
+js document.body.innerText.includes('Count for Wrapped')?'a switch':'WRONG: no switch for Wrapped'
+shot two-settings.png
+wait 0.5
+quit

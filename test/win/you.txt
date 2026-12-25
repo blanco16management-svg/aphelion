@@ -24,7 +24,16 @@ js document.querySelector('.says').innerText+' '+document.querySelector('.keep b
 shot you-made.png
 js document.querySelector('.go').click();0
 wait 4
-js document.getElementById('me').innerText
+js location.href+' '+document.querySelector('.dressing h2').innerText+' '+document.querySelectorAll('.dressing .pics button').length+' '+document.querySelectorAll('.dressing .pics button:disabled').length
+js (()=>{const b=document.querySelector('.dressing .end button').getBoundingClientRect();return b.bottom<=innerHeight&&b.top>0?'the button is in view':'WRONG: the button is out of view '+b.bottom+' '+innerHeight})()
+shot you-pictures.png
+js [...document.querySelectorAll('.dressing .pics button')].find(b=>b.getAttribute('aria-label')==='Cat').click();0
+wait 1
+js D.you.me.face+' '+document.querySelector('.dressing .grid [aria-pressed=true]').getAttribute('aria-label')
+shot you-cat.png
+js document.querySelector('.dressing .end button').click();0
+wait 4
+js location.href+' '+D.you.me.name+' '+D.you.me.face
 shot you-home.png
 go aphelion://handle
 wait 3
@@ -33,23 +42,42 @@ wait 1.5
 js I.onkeydown({key:'Enter',preventDefault(){}});0
 wait 6
 js document.querySelector('.says').innerText
-go aphelion://settings#me
+go aphelion://settings
 wait 2
-js you.innerText.slice(0,200)
-js const f=[...you.querySelectorAll('form')].at(-1);f.querySelector('input').value='8888-8888-8888-8888';f.requestSubmit();0
+js document.body.innerText.includes('@lowe_2')?'on top of Settings':'WRONG: no @handle in Settings'
+go aphelion://profile
+wait 4
+js document.getElementById('m').innerText.replace(/\n+/g,' | ').slice(0,900)
+shot you-profile.png
+js document.querySelector('[role=switch]').click();0
 wait 1.5
-js you.innerText.slice(0,60)
-js ask('code')
+js JSON.stringify(D.you.me.badges)+' '+document.querySelector('[role=switch]').getAttribute('aria-checked')
+js document.getElementById('pic').click();0
+wait 1
+shot you-choose.png
+js [...document.querySelectorAll('#pick button')].find(b=>b.getAttribute('aria-label')==='Satellite')?.click();document.querySelector('#pick .end button').click();0
+wait 1.5
+js D.you.me.face+' '+(document.querySelector('#pick')?'WRONG: still choosing':'closed')
+js window.row_=t=>[...document.querySelectorAll('.set')].find(r=>r.innerText.startsWith(t));const f=row_('Rare code').querySelector('form');f.querySelector('input').value='8888-8888-8888-8888';f.querySelector('input').oninput();f.requestSubmit();0
+wait 2
+js document.querySelector('#m h1').className+' '+D.you.me.rare+' '+(row_('Rare code')?'WRONG: still asks for a code':'no code asked')
+js row_('Recovery code').querySelector('button').click();0
+wait 1
+js row_('Recovery code').querySelector('.code').textContent.length
+js scrollTo(0,1e5);0
 wait 0.6
-js you.querySelector('.code').textContent.length
-shot you-settings.png
+shot you-profile-end.png
 invite maja
 wait 1.5
 js location.href+' '+D.you.me.name+' '+D.you.me.rare
-js you.querySelector('.danger').click()
-js you.querySelector('.danger').click()
-wait 1.5
-js you.innerText.slice(0,40)
+go aphelion://profile
+wait 2
+js row_=t=>[...document.querySelectorAll('.set')].find(r=>r.innerText.startsWith(t));row_('Delete @handle').querySelector('button').click();0
+wait 0.4
+js row_('Delete @handle').querySelector('button').click();0
+wait 2
+js D.you.me+' '+document.getElementById('m').innerText.slice(0,40)
+shot you-none.png
 invite nova
 wait 5
 js location.href+' '+document.querySelector('#hs input').value
