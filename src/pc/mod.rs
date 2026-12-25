@@ -472,7 +472,7 @@ pub fn can_unlock() -> bool { HELLO.load(Ordering::Relaxed) }
 pub fn locks() -> bool { can_unlock() }
 pub fn look_at_locks() {}
 fn look_for_hello() {
-    if let Ok(op) = UserConsentVerifier::CheckAvailabilityAsync() { let _ = op.when(|r| HELLO.store(r == Ok(UserConsentVerifierAvailability::Available), Ordering::Relaxed)); }
+    HELLO.store(UserConsentVerifier::CheckAvailabilityAsync().and_then(|op| op.join()) == Ok(UserConsentVerifierAvailability::Available), Ordering::Relaxed);
 }
 fn ask_unlock(w: &Rc<Win>) {
     let h = w.shell.hwnd.0 as isize;
@@ -738,6 +738,14 @@ fn hush_closed() -> bool {
 /// Test builds print how long starting takes.
 #[cfg(feature = "drive")]
 static BEGAN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+/// Something no window waits for, and in a test how long that would have been.
+fn aside(_what: &str, f: impl FnOnce()) {
+    #[cfg(feature = "drive")]
+    let at = Instant::now();
+    f();
+    #[cfg(feature = "drive")]
+    println!("aside: {_what} took {} ms", at.elapsed().as_millis());
+}
 fn mark(_what: &str) {
     #[cfg(feature = "drive")]
     if let Some(t) = BEGAN.get() { println!("{_what} after {} ms", t.elapsed().as_millis()) }
@@ -783,11 +791,13 @@ pub fn main() {
     ways::finish_drops();
     mark("window");
     if let Some(u) = url { open(Some(u)) }
-    later(1.0, || {
-        look_for_hello();
-        if std::env::var_os("APHELION_DATA").is_none() { let _ = taskbar_menu(); }
+    // Windows takes its time for these, up to a second on a computer that just started. No window waits for that.
+    later(1.0, || drop((std::thread::spawn(|| aside("Windows Hello", look_for_hello)), std::thread::spawn(|| {
+        unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
+        // In a test build it has a name of its own.
+        aside("taskbar menu", || if let Err(e) = taskbar_menu() { eprintln!("aphelion: taskbar menu: {e}") });
         if shop::here() { return }
-        std::thread::spawn(update::tidy);
+        update::tidy();
         // Tests leave the real registration alone.
         if std::env::var_os("APHELION_DATA").is_none() {
             take_over();
@@ -798,7 +808,7 @@ pub fn main() {
         let me = format!(r"Software\Classes\AppUserModelId\{APP_ID}");
         reg(&me, "DisplayName", if cfg!(feature = "drive") { "Aphelion Test" } else { "Aphelion" });
         if let Some(i) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("aphelion.png"))).filter(|i| i.exists()) { reg(&me, "IconUri", &i.display().to_string()) }
-    });
+    }))));
     #[cfg(feature = "drive")]
     crate::drive::start();
     let mut m = MSG::default();

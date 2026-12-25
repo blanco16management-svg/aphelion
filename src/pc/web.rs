@@ -142,6 +142,8 @@ thread_local! {
     static ASKED: Cell<u32> = const { Cell::new(0) };
     /// Off only in a test, to see what it is worth.
     pub static KEEPS: Cell<bool> = const { Cell::new(true) };
+    /// On only in a test: the old way, also while you type.
+    pub static HASTY: Cell<bool> = const { Cell::new(false) };
 }
 /// Nothing is kept ready any more, in this window or in any: it closes, or its engine has to go.
 pub fn no_spare(main: Option<HWND>) {
@@ -163,6 +165,8 @@ fn soon(main: HWND) {
         if views.is_empty() { return }
         // What you are waiting for comes first.
         if views.iter().any(|v| v.0.born.get().is_some()) { return soon(main) }
+        // The engine holds this window up for a moment when it makes one, and in the middle of a word you would feel that.
+        if super::idle() < 0.7 && !HASTY.get() { return soon(main) }
         no_spare(None);
         let v = View::build(&w.shell, false, 0, ways::env(0), None);
         SPARE.set(Some(v));

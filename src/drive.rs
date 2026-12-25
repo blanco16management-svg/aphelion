@@ -97,7 +97,7 @@ fn run(line: &str) {
         #[cfg(windows)]
         "memory" => { let o = std::process::Command::new("powershell").args(["-NoProfile", "-Command", "$p = Get-Process msedgewebview2; '{0} engines, {1:N0} MB' -f $p.Count, (($p | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)"]).output(); return println!("memory {}", o.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()) }
         #[cfg(windows)]
-        "spare" => { crate::plat::web::KEEPS.set(arg != "off"); if arg == "off" { crate::plat::web::no_spare(None) } return println!("spare {}", crate::plat::web::spare().is_some()) }
+        "spare" => { crate::plat::web::KEEPS.set(arg != "off"); crate::plat::web::HASTY.set(arg == "hasty"); if arg == "off" { crate::plat::web::no_spare(None) } return println!("spare {}", crate::plat::web::spare().is_some()) }
         // stalls: from now on, every time Aphelion itself stood still for longer than a picture takes.
         "stalls" => { let now = std::time::Instant::now(); return stalls(now, now) }
         // cost: how long each thing that Settings asks for takes, in milliseconds.
