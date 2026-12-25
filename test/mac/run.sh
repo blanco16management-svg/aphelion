@@ -18,6 +18,11 @@ codesign --force --sign - $l
 grep -q login.localhost /etc/hosts || echo "127.0.0.1 login.localhost ads.localhost" | sudo -n tee -a /etc/hosts >/dev/null
 python3 $here/../server.py & server=$!
 sleep 1
+# The first start on a computer prepares the block lists, and pages wait for that. A slow Mac needs longer than a test waits.
+{ echo 'new http://127.0.0.1:8931/white'; for i in {1..12}; do printf 'wait 3\ndump\n'; done; echo quit } > $tmp/warm.txt
+echo "=== first start, a look every 3 seconds"
+(export APHELION_DATA=$tmp/data-warm APHELION_DRIVE=$tmp/warm.txt; exec $app/Contents/MacOS/aphelion 2>/dev/null) | grep white & p=$!
+for i in {1..60}; do kill -0 $p 2>/dev/null || break; sleep 1; done; pkill -f AphelionTest.app || true
 bad=0
 for n in $@; do
   s=$here/../win/$n.txt; [[ -f $here/$n.txt ]] && s=$here/$n.txt; w=${s%.txt}.want; [[ -f $here/$n.want ]] && w=$here/$n.want
