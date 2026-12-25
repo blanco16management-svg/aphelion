@@ -140,6 +140,8 @@ pub fn leave(v: Option<&View>) {
 thread_local! {
     static SPARE: RefCell<Option<View>> = RefCell::default();
     static ASKED: Cell<u32> = const { Cell::new(0) };
+    /// Off only in a test, to see what it is worth.
+    pub static KEEPS: Cell<bool> = const { Cell::new(true) };
 }
 /// Nothing is kept ready any more, in this window or in any: it closes, or its engine has to go.
 pub fn no_spare(main: Option<HWND>) {
@@ -154,7 +156,7 @@ fn soon(main: HWND) {
     let n = ASKED.get() + 1;
     ASKED.set(n);
     later(1.2, move || {
-        if ASKED.get() != n || super::cramped() { return }
+        if ASKED.get() != n || !KEEPS.get() || super::cramped() { return }
         let Some(w) = win_of(main).filter(|w| !w.private) else { return };
         if spare().is_some_and(|v| v.belongs(main)) { return }
         let views: Vec<View> = w.tabs.borrow().iter().filter_map(|t| t.view.borrow().clone()).filter(|v| v.0.profile == 0).collect();

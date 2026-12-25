@@ -23,6 +23,20 @@ impl Took { pub fn new(n: &'static str) -> Took { Took(n, std::time::Instant::no
 impl Drop for Took { fn drop(&mut self) { let ms = self.1.elapsed().as_secs_f64() * 1000.0; SPENT.with_borrow_mut(|s| s.push((self.0, ms))) } }
 #[cfg(windows)]
 pub fn since(n: &'static str, t: std::time::Instant) { let ms = t.elapsed().as_secs_f64() * 1000.0; SPENT.with_borrow_mut(|s| s.push((n, ms))) }
+/// One message that took so long that you could see it, and what was done in it.
+#[cfg(windows)]
+pub struct Slow(u32, usize, std::time::Instant);
+#[cfg(windows)]
+impl Slow { pub fn new(kind: u32) -> Self { Self(kind, SPENT.with_borrow(Vec::len), std::time::Instant::now()) } }
+#[cfg(windows)]
+impl Drop for Slow {
+    fn drop(&mut self) {
+        let took = self.2.elapsed().as_secs_f64() * 1000.0;
+        if took < 24.0 { return }
+        let what = SPENT.with_borrow(|s| s.get(self.1..).unwrap_or_default().iter().filter(|a| a.0 != "message").map(|a| format!("{} {:.0}", a.0.trim(), a.1)).collect::<Vec<_>>().join(", "));
+        println!("slow {took:.0} ms, message {:#x}: {what}", self.0)
+    }
+}
 /// Since the last time: how long the window was busy in all, how often for longer than a picture takes, and with what.
 #[cfg(windows)]
 fn busy(what: &str) {
@@ -83,7 +97,7 @@ fn run(line: &str) {
         #[cfg(windows)]
         "memory" => { let o = std::process::Command::new("powershell").args(["-NoProfile", "-Command", "$p = Get-Process msedgewebview2; '{0} engines, {1:N0} MB' -f $p.Count, (($p | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)"]).output(); return println!("memory {}", o.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()) }
         #[cfg(windows)]
-        "spare" => { if arg == "off" { crate::plat::web::no_spare(None) } return println!("spare {}", crate::plat::web::spare().is_some()) }
+        "spare" => { crate::plat::web::KEEPS.set(arg != "off"); if arg == "off" { crate::plat::web::no_spare(None) } return println!("spare {}", crate::plat::web::spare().is_some()) }
         // stalls: from now on, every time Aphelion itself stood still for longer than a picture takes.
         "stalls" => { let now = std::time::Instant::now(); return stalls(now, now) }
         // cost: how long each thing that Settings asks for takes, in milliseconds.

@@ -794,6 +794,8 @@ pub fn main() {
     unsafe {
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             if matches!(m.message, WM_KEYDOWN | WM_SYSKEYDOWN) && let Some(w) = shell::win_of(shell::root(m.hwnd)) && pressed(Some(w), m.wParam.0 as u32, m.lParam.0 >> 30 & 1 == 1) { continue }
+            #[cfg(feature = "drive")]
+            let _slow = crate::drive::Slow::new(m.message);
             took!("message");
             let _ = TranslateMessage(&m);
             DispatchMessageW(&m);

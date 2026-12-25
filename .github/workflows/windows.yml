@@ -6,8 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       names: { description: 'Only these, like ["kit", "names frames"]', required: false, default: "" }
+      against: { description: "The number of an older run, to race its build against this one", required: false, default: "" }
 concurrency: { group: "windows-${{ github.ref }}", cancel-in-progress: true }
-permissions: { contents: read }
+permissions: { contents: read, actions: read }
 jobs:
   build:
     runs-on: windows-latest
@@ -36,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        names: ${{ fromJSON(inputs.names || '["home again-home keys", "dev side", "music logins", "split news", "tor big", "speed more", "kit", "ext ext-more", "smooth", "offline journey", "panels", "calm", "names frames", "crowd", "place you", "two", "two-soft", "look load", "read scenes", "profiles", "routes", "beat menu", "alone leave", "update update-bad", "signin logins peek", "feel perf", "stress1 stress2", "stress3 stress4"]') }}
+        names: ${{ fromJSON(inputs.names || '["home again-home keys", "dev side", "music logins", "split news", "tor big", "speed more", "kit", "ext ext-more", "smooth", "offline journey", "panels", "calm", "names frames", "crowd", "place you", "two", "two-soft", "look load", "read scenes", "profiles", "routes", "beat menu", "alone leave", "update update-bad", "signin logins peek", "feel perf", "newtab", "stress1 stress2", "stress3 stress4"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -51,3 +52,15 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v5
         with: { name: "shots-${{ env.NAME }}", path: shots, retention-days: 3 }
+  duel:
+    if: inputs.against != ''
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with: { name: aphelion-test, path: exe }
+      - uses: actions/download-artifact@v6
+        with: { name: aphelion-test, path: old, run-id: "${{ inputs.against }}", github-token: "${{ github.token }}" }
+      - run: ./test/win/duel.ps1 -Old "$pwd\old\aphelion.exe" -New "$pwd\exe\aphelion.exe"
+        shell: pwsh
