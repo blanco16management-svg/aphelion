@@ -21,6 +21,8 @@ pub fn count(db: &mut rusqlite::Connection) {
 impl Took { pub fn new(n: &'static str) -> Took { Took(n, std::time::Instant::now()) } }
 #[cfg(windows)]
 impl Drop for Took { fn drop(&mut self) { let ms = self.1.elapsed().as_secs_f64() * 1000.0; SPENT.with_borrow_mut(|s| s.push((self.0, ms))) } }
+#[cfg(windows)]
+pub fn since(n: &'static str, t: std::time::Instant) { let ms = t.elapsed().as_secs_f64() * 1000.0; SPENT.with_borrow_mut(|s| s.push((n, ms))) }
 /// Since the last time: how long the window was busy in all, how often for longer than a picture takes, and with what.
 #[cfg(windows)]
 fn busy(what: &str) {

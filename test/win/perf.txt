@@ -138,5 +138,19 @@ js new Promise(d=>{let t=[],l=0;const f=n=>{if(l)t.push(n-l);l=n;t.length<120?re
 wait 8
 js window.took
 busy home
+say new tabs, one by one
+new aphelion://newtab
+wait 1.3
+new aphelion://newtab
+wait 1.3
+new aphelion://newtab
+wait 1.3
+new aphelion://newtab
+wait 1.3
+new aphelion://newtab
+wait 1.3
+new aphelion://newtab
+wait 1.3
+busy 6 new tabs
 say end
 quit

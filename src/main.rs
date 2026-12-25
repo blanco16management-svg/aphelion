@@ -1,6 +1,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 /// Test builds only: how long it takes from here to the end of the block, for `busy` in drive.rs.
 macro_rules! took { ($n:literal) => { #[cfg(all(feature = "drive", windows))] let _took = crate::drive::Took::new($n); } }
+/// How long ago that was, as one of them.
+macro_rules! since { ($n:literal, $t:expr) => { #[cfg(all(feature = "drive", windows))] { crate::drive::since($n, $t) } } }
 mod agents;
 mod app;
 mod beat;

@@ -126,7 +126,7 @@ pub struct Saved;
 struct Live { ctl: ICoreWebView2Controller, web: ICoreWebView2, env: ICoreWebView2Environment }
 type Todo = Box<dyn FnOnce(&Live)>;
 type Spot = (R, f64);
-/// Closed pages that still have their engine.
+// Closed pages that still have their engine.
 thread_local!(static LEAVING: RefCell<Vec<(Live, View)>> = RefCell::default());
 /// Ends this one now, or all of them.
 pub fn leave(v: Option<&View>) {
@@ -149,6 +149,8 @@ pub struct Inner {
     stale: Cell<bool>,
     /// Another page just came to lie on top of it.
     under: Cell<bool>,
+    /// When somebody asked for it, until something of the page is there.
+    born: Cell<Option<std::time::Instant>>,
     main: HWND,
     private: bool,
     live: RefCell<Option<Live>>,
@@ -228,7 +230,7 @@ impl View {
         took!("page made");
         let slot = window(w!("AphelionSlot"), "", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, WINDOW_EX_STYLE(0), Some(shell.stage));
         let v = View(Rc::new(Inner {
-            slot, told: Cell::new(None), outline: Cell::new(None), bounds: Cell::new(None), stale: Cell::new(false), under: Cell::new(false), main: shell.hwnd, private, live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
+            slot, told: Cell::new(None), outline: Cell::new(None), bounds: Cell::new(None), stale: Cell::new(false), under: Cell::new(false), born: Cell::new(Some(std::time::Instant::now())), main: shell.hwnd, private, live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
             agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), download: Cell::new(false), spared: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None),
             profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), cleaned: RefCell::default(), plain: RefCell::default(), warn: RefCell::default(), shut: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), away: Cell::new(0), env: env.clone(),
         }));
@@ -271,6 +273,7 @@ impl View {
                     v.0.told.set(None);
                     v.0.bounds.set(None);
                     v.settle();
+                    if let Some(_t) = v.0.born.get() { since!("engine ready", _t); }
                     for f in v.0.queue.take() { f(&live) }
                 };
                 let (own, web, id) = (v.0.env.clone(), web.clone(), v.0.profile);
@@ -318,6 +321,7 @@ impl View {
             on!(self, web, add_HistoryChanged, HistoryChangedEventHandler, |v| { v.moved_to() });
             on!(self, web, add_ContentLoading, ContentLoadingEventHandler, |v| {
                 v.0.recording.set(false);
+                if let Some(_t) = v.0.born.take() { since!("page there", _t); }
                 if let Some(w) = v.win() { w.on_commit(&v); w.on_loading(&v, true, 0.55) }
             });
             on!(self, web.cast::<ICoreWebView2_2>()?, add_DOMContentLoaded, DOMContentLoadedEventHandler, |v| { if let Some(w) = v.win() { w.on_loading(&v, true, 0.8) } });
