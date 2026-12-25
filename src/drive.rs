@@ -157,6 +157,9 @@ fn run(line: &str) {
         // Whether it is the front app: without that a Mac sends it no keys.
         #[cfg(target_os = "macos")]
         "active" => println!("active {}", objc2_app_kit::NSApplication::sharedApplication(objc2::MainThreadMarker::new().unwrap()).isActive()),
+        // relist, or relist last: reads the block lists again, the second one with the lowest priority there is.
+        #[cfg(windows)]
+        "relist" => { crate::plat::OLD_WAY.store(arg == "last", std::sync::atomic::Ordering::Relaxed); crate::plat::lists_changed() }
         // first off: the window waits for the processor like everyone else, to see what it is worth.
         #[cfg(windows)]
         "first" => crate::plat::first(arg != "off"),

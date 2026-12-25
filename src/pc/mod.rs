@@ -604,11 +604,16 @@ fn load_rules() {
         on_main(move || { with(|a| *a.plat.engine.borrow_mut() = Some(e)); app::got_fixes(js); app::ready(); mark("blocker") });
     });
 }
-/// New ones have come. They count at once, and what took the longest is ready when Aphelion starts the next time. Nobody waits
-/// for it, so everything else on the computer goes first.
+/// For a test only: the old way, where everything else on the computer went first.
+#[cfg(feature = "drive")]
+pub static OLD_WAY: AtomicBool = AtomicBool::new(false);
+/// New ones have come. They count at once, and what took the longest is ready when Aphelion starts the next time.
+/// Nobody waits for it, and still it gets its turn like everyone else: this thread and the window ask for memory in the same place.
+/// With the lowest priority it got no processor at all beside a heavy page, right while it held that, and the window stood still for half a minute.
 pub fn lists_changed() {
     std::thread::spawn(|| {
-        unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN); }
+        #[cfg(feature = "drive")]
+        if OLD_WAY.load(Ordering::Relaxed) { unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN); } }
         let texts = block::texts();
         let (e, js) = (block::load(&texts, true), block::fixes_js(&texts));
         on_main(move || { with(|a| *a.plat.engine.borrow_mut() = Some(e)); app::got_fixes(js); mark("new lists") });
