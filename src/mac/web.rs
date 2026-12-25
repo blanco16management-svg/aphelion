@@ -46,6 +46,8 @@ struct Info {
     agent: Cell<bool>,
     /// Asked for your own network since the page was opened.
     asked: Cell<bool>,
+    /// The website it was last on its way to, also when that one only sends it on.
+    heading: std::cell::RefCell<String>,
     /// The page that says Focus keeps this site closed is on its way.
     shut: Cell<bool>,
     /// How many alerts this page has put up, and whether you had enough of them.
@@ -958,7 +960,11 @@ impl Delegate {
                     super::later(0.0, move || unsafe { me.web.loadHTMLString_baseURL(&s(&pages::shut(&text, left)), NSURL::URLWithString(&s(&text)).as_deref()); });
                     return P::Cancel;
                 }
-                if main { w.heads(&self.view(v), &text) }
+                if main {
+                    let me = self.view(v);
+                    *me.info.heading.borrow_mut() = crate::store::host_of(&text);
+                    w.heads(&me, &text)
+                }
                 P::Allow
             }
             // Someone's page, open right here. Only a click counts.
@@ -980,7 +986,10 @@ impl Delegate {
         let clicked = unsafe { a.navigationType() } == WKNavigationType::LinkActivated || a.respondsToSelector(sel!(_isUserInitiated)) && unsafe { msg_send![a, _isUserInitiated] };
         // The page that asks, not the one on its way in: otherwise a page could borrow the name of another. There is none when you typed the address.
         let from: Option<Retained<WKFrameInfo>> = unsafe { msg_send![a, sourceFrame] };
-        let here = unsafe { v.URL() }.and_then(|u| u.host()).map(|h| h.to_string().to_lowercase()).unwrap_or_default();
+        // A site that sends you straight on to the app: then the address is the app's already, and what looks like a site in it is not one.
+        let web = |u: &Retained<NSURL>| u.scheme().is_some_and(|s| s.to_string().to_lowercase().starts_with("http"));
+        let sent_on = a.respondsToSelector(sel!(_isRedirect)) && unsafe { msg_send![a, _isRedirect] };
+        let here = unsafe { v.URL() }.filter(web).and_then(|u| u.host()).map(|h| h.to_string().to_lowercase()).unwrap_or_else(|| if sent_on { self.view(v).info.heading.borrow().clone() } else { String::new() });
         let who = from.map(|f| unsafe { f.securityOrigin().host() }.to_string().to_lowercase()).filter(|h| !h.is_empty()).unwrap_or_else(|| here.clone());
         if !main && !clicked && net::site(&who) != net::site(&here) { return }
         let (me, win) = (self.view(v), Rc::downgrade(w));

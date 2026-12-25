@@ -8,6 +8,7 @@ wait 3
 small
 dump
 shot signin-l-1.png
+screen signin-l-4.png
 small js document.title+'|'+!!opener
 wait 0.5
 small js setTimeout(done,50);1

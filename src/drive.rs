@@ -133,6 +133,11 @@ fn run(line: &str) {
             println!("{}{} [{}] {} | {} | {}{}{}{}", if t.id == w.active.get() { "*" } else { " " }, t.id, t.group.borrow().as_deref().unwrap_or("-"), t.name(), t.url.borrow(), if t.asleep.get() { "asleep" } else { "awake" }, if t.loud() { " loud" } else { "" }, if t.muted.get() { " muted" } else { "" }, if t.pinned.get() { " pinned" } else { "" })
         },
         "hits" => println!("hits {:?}", w.hits.borrow().iter().map(|(r, h)| format!("{h:?}@{:.0},{:.0}", r.x + r.w / 2.0, r.y + r.h / 2.0)).collect::<Vec<_>>()),
+        // The whole screen with everything on it. A shot is only the window itself.
+        #[cfg(target_os = "macos")]
+        "screen" => println!("screen {arg} {:?}", std::process::Command::new("/usr/sbin/screencapture").args(["-x", arg]).status().map(|s| s.success())),
+        #[cfg(windows)]
+        "screen" => {}
         "shot" => hands::shot(&w, arg.to_string()),
         #[cfg(windows)]
         "parts" => hands::parts(&w, arg.into()),
