@@ -22,7 +22,7 @@ const ask=(...a)=>send('me',JSON.stringify(a)),field=(hint,label)=>{const i=el('
 // The galaxy lies calm and dim behind the picture.
 const G=galaxy($('g'),{ready:()=>$('g').classList.add('on')}),mid=()=>Math.max(56,innerHeight*.09)+78,spot=()=>D.you.me?{...seats(innerWidth,innerHeight).home,sy:mid(),wy:innerHeight*.62,wh:innerHeight*.7,calm:.86}:seats(innerWidth,innerHeight).home;if(G){G.light=.5;G.spin=-.01;const place=()=>{G.size(innerWidth,innerHeight,Math.min(devicePixelRatio||1,1.5));G.sit(spot())};addEventListener('resize',place);addEventListener('scroll',()=>{const y=scrollY;$('deep').style.opacity=Math.min(.78,y/420);$('g').style.transform=`translateY(${-Math.min(y*.4,260)}px)`},{passive:true});addEventListener('pointermove',e=>G.lean(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),{passive:true});place()}
 const Dust=SERENE||!G?.next?null:words(true),lamp=()=>[innerWidth/2,mid()-scrollY];
-let said=()=>{},open=false,lit=new Map;
+let said=()=>{},open=false,lost='',lit=new Map;
 const wearing=()=>[D.you.me.face||'',(D.you.me.badges||[]).join(',')],wear=()=>ask('wear',...wearing(),D.type||'');
 // ── the picture ──
 // ── badges ──
@@ -40,8 +40,9 @@ rares.draw=draw;draw();if(!list_)ask('codes');return p}
 function yours(note){const m=D.you.me,f=row('Change @handle',note||'You have one at a time.',btn('Change',()=>send('open','handle')));
 const rc=field('Rare code','Rare code'),use=el('button','','Use'),rf=el('form','two');rf.append(rc,use);use.disabled=true;rc.oninput=()=>use.disabled=!rc.value.trim();const rr=row('Rare code','Works once. After it your @handle can be any length.',rf);rf.onsubmit=e=>{e.preventDefault();use.disabled=true;ask('rare',rc.value)};
 const look=btn('Show',()=>ask('code')),code=row('Recovery code','Brings your @handle to another computer. Keep it somewhere safe.',look),gone=()=>sure('Delete','Delete it?',()=>ask('delete'),'Deleting…'),del=row('Delete @handle','Removes it from the server, with your picture and badges. The name is free for anyone at once, and you lose your member number.',gone());
-said=(what,r)=>{if(what==='code'){const s=el('span','code',r.code||'This computer no longer has it.');look.replaceWith(r.code?btn('Copy',b=>copyTo(b,()=>r.code)):'');code.firstChild.append(s)}if(what==='rare'){use.disabled=false;rr.querySelector('span').textContent=why(r.error,'')}if(what==='delete'){del.lastChild.replaceWith(gone());del.querySelector('span').textContent=why(r.error,'')}};
-return[part('Your @handle','',f,...m.rare?[]:[rr],code,del),...m.boss?[rares()]:[]]}
+said=(what,r)=>{if(what==='recover'){get.disabled=false;if(again)again.querySelector('span').textContent=why(r.error,'')}if(what==='code'){const s=el('span','code',r.code||'This computer no longer has it.');look.replaceWith(r.code?btn('Copy',b=>copyTo(b,()=>r.code)):'');code.firstChild.append(s)}if(what==='rare'){use.disabled=false;rr.querySelector('span').textContent=why(r.error,'')}if(what==='delete'){del.lastChild.replaceWith(gone());del.querySelector('span').textContent=why(r.error,'')}};
+const back=field('Recovery code','Recovery code'),get=el('button','primary','Get it back'),bf=el('form','two');bf.append(back,get);get.disabled=true;back.oninput=()=>get.disabled=!back.value.trim();const again=lost&&row('Get your key back',why(lost,'')+(lost==='lost'?' With your recovery code it works here again.':''),bf);bf.onsubmit=e=>{e.preventDefault();get.disabled=true;ask('recover',back.value)};
+return[part('Your @handle','',...again?[again]:[],f,...m.rare?[]:[rr],code,del),...m.boss?[rares()]:[]]}
 // ── the page ──
 let title=null;function rest(note){const box=el('div');box.id='rest';const n=el('p','note','What you switch on is on your page, where anyone can see it.');n.id='note';box.append(badges(),n,friends(),...yours(note));return box}
 function swap(make){const old=$('rest')||$('pick');for(const d of lit.keys())Dust?.drop(d);lit=new Map;const to=make();old?.replaceWith(to);if(to.id==='rest'){shine();wheel()}scrollTo({top:0,behavior:SERENE?'auto':'smooth'})}
@@ -55,6 +56,6 @@ function nobody(){const b=el('div','blank'),f=el('form'),c=field('Recovery code'
 b.append(el('h1','','Choose your @handle'),el('p','','You get a member number, a picture and a page that anyone can see. No email and no password.'),btn('Choose one',()=>send('open','handle'),'primary lg'),have,bad);return b}
 window.me=(d,what,r)=>{const was=D.you.me;if(what==='codes'||what==='newcode'){if(r.codes)list_=r.codes;if(r.code){if(made)ask('codes');made=r.code}return rares.draw?.(what==='newcode'&&r.error||'')}
 if(what==='wear'){if(!r.error){const other=JSON.stringify(was)!==JSON.stringify(d.me);D.you=d;if(other&&!open)draw();return}D.you=d;const n=$('note')||$('named');if(open)worn($('pic'),D.you.me);else swap(rest);const p=$('note')||n;p.textContent='That wasn’t saved. '+why(r.error,'');return}
-D.you=d;if(r.error||what==='code'||what==='by'&&!d.me)return said(what,r);if(what==='look'&&JSON.stringify(was)===JSON.stringify(d.me)||open&&what==='look')return;draw(what==='name'&&was?'@'+was.name+' is free for others now.':'')};
+D.you=d;if(what==='look'&&r.error){if(lost!==r.error){lost=r.error;if(!open)draw()}return}if(what==='recover'&&!r.error)lost='';if(r.error||what==='code'||what==='by'&&!d.me)return said(what,r);if(what==='look'&&JSON.stringify(was)===JSON.stringify(d.me)||open&&what==='look')return;draw(what==='name'&&was?'@'+was.name+' is free for others now.':'')};
 window.go=()=>{};draw();if(D.you.me)ask('look');
 </script>

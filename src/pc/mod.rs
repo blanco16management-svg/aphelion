@@ -413,6 +413,8 @@ pub fn secret(origin: &str, user: &str) -> Option<String> {
     };
     read(APP_ID).or_else(|| read(OLD_ID))
 }
+/// Windows never asks, so what isn't found is gone.
+pub fn refused(_origin: &str, _user: &str) -> bool { false }
 pub fn set_secret(origin: &str, user: &str, pass: &str) -> Result<(), String> {
     let (t, u, mut p) = (target(APP_ID, origin, user), hstr(user), pass.as_bytes().to_vec());
     let c = CREDENTIALW { Type: CRED_TYPE_GENERIC, TargetName: PWSTR(t.as_ptr() as _), UserName: PWSTR(u.as_ptr() as _), CredentialBlobSize: p.len() as u32, CredentialBlob: p.as_mut_ptr(), Persist: CRED_PERSIST_LOCAL_MACHINE, ..Default::default() };

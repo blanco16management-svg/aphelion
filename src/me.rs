@@ -35,6 +35,8 @@ fn place() -> String {
 }
 /// The key and the code, if this computer has them.
 fn kept() -> Option<(String, String)> { plat::secret(PLACE.0, &place())?.split_once(' ').map(|(k, c)| (k.into(), c.into())) }
+/// The same, or what is wrong with it.
+fn key() -> Result<String, &'static str> { kept().map(|k| k.0).ok_or_else(|| if plat::refused(PLACE.0, &place()) { "refused" } else { "lost" }) }
 fn keep(key: &str, code: &str) -> bool { plat::set_secret(PLACE.0, &place(), &format!("{key} {code}")).is_ok() }
 /// One computer counts as one friend. The server gets this hash, and keeps another one made from it.
 fn computer() -> String {
@@ -93,22 +95,22 @@ pub fn act(v: &str) {
         "enter" => ask("POST", "enter", None, Some(json!({"word": word(1)})), |r| match r { Ok(v) => now_is("enter", v), Err(e) => failed("enter", &e) }),
         "make" => make(tidy(&word(1)), tidy(&word(2)), word(3)),
         "rare" => {
-            let Some((key, _)) = kept() else { return failed("rare", "key") };
+            let key = match key() { Ok(k) => k, Err(e) => return failed("rare", e) };
             ask("POST", "me/rare", Some(&key), Some(json!({"rare": word(1)})), |r| match r { Ok(v) => { set(&v); now_is("rare", json!({})) } Err(e) => failed("rare", &e) });
         }
         // Only the owner gets an answer to these two.
         "codes" | "newcode" => {
-            let Some((key, _)) = kept() else { return failed(&word(0), "key") };
+            let key = match key() { Ok(k) => k, Err(e) => return failed(&word(0), e) };
             let (how, what) = if word(0) == "codes" { ("GET", "codes") } else { ("POST", "newcode") };
             ask(how, "me/codes", Some(&key), (how == "POST").then(|| json!({})), move |r| match r { Ok(v) => now_is(what, v), Err(e) => failed(what, &e) });
         }
         "name" => {
-            let Some((key, _)) = kept() else { return failed("name", "key") };
+            let key = match key() { Ok(k) => k, Err(e) => return failed("name", e) };
             ask("POST", "me/name", Some(&key), Some(json!({"name": tidy(&word(1))})), |r| match r { Ok(v) => { set(&v); now_is("name", json!({})) } Err(e) => failed("name", &e) });
         }
         // The picture, and which badges are on your page. What Aphelion Wrapped says only goes along when you show it.
         "wear" => {
-            let Some((key, _)) = kept() else { return failed("wear", "key") };
+            let key = match key() { Ok(k) => k, Err(e) => return failed("wear", e) };
             let badges: Vec<String> = word(2).split(',').filter(|b| !b.is_empty()).map(String::from).collect();
             let kind = badges.iter().any(|b| b == "wrapped").then(|| word(3)).unwrap_or_default();
             ask("POST", "me/look", Some(&key), Some(json!({"face": word(1), "badges": badges, "type": kind})), |r| match r { Ok(v) => { set(&v); now_is("wear", json!({})) } Err(e) => failed("wear", &e) });
@@ -127,7 +129,10 @@ pub fn act(v: &str) {
             ask("DELETE", "me", Some(&key), None, |r| match r { Ok(_) => { forget(); now_is("delete", json!({})) } Err(e) if e == "key" => { forget(); now_is("delete", json!({})) } Err(e) => failed("delete", &e) });
         }
         // The page with your name is open, so its numbers should be right.
-        "look" => refresh(20),
+        "look" => {
+            let has = app::with(|a| look(&a.store.borrow())["me"].is_object());
+            match key() { Err(e) if has => failed("look", e), _ => refresh(20) }
+        }
         "home" => refresh(DAY),
         _ => {}
     }

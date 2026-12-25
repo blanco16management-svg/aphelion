@@ -218,6 +218,8 @@ fn service(origin: &str) -> String { format!("{} {origin}", NSBundle::mainBundle
 pub fn secret(origin: &str, user: &str) -> Option<String> {
     security_framework::passwords::get_generic_password(&service(origin), user).ok().and_then(|b| String::from_utf8(b).ok())
 }
+/// It is there, but macOS didn't hand it out. Otherwise it is gone.
+pub fn refused(origin: &str, user: &str) -> bool { security_framework::passwords::get_generic_password(&service(origin), user).is_err_and(|e| e.code() != -25300) }
 pub fn set_secret(origin: &str, user: &str, pass: &str) -> Result<(), String> {
     security_framework::passwords::set_generic_password(&service(origin), user, pass.as_bytes()).map_err(|e| e.to_string())
 }
