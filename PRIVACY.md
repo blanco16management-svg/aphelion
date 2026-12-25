@@ -14,19 +14,22 @@ If you choose one, the server keeps this:
 | --- | --- |
 | Your @handle | So that nobody else can have it |
 | Your member number | It is shown with your name |
-| How many friends you invited | It unlocks short names. The server doesn't keep who they are, or who invited you |
-| The month you joined | It is shown on your page |
+| How many friends you invited | It unlocks short names, and is shown on your page from the first friend on. The server doesn't keep who they are, or who invited you |
+| The month you joined | You see it on your own profile page. It isn't on your public page |
+| Your picture, if you choose one | It is shown on your page. The server keeps which of Aphelion's own pictures it is. You can't upload one |
+| The badges you switch on | They are shown on your page. All of them are off until you switch them on |
+| Your type in Aphelion Wrapped, like Night owl, if you switch on that badge | It is shown on your page. When you switch the badge off, it is erased from the server. Nothing else from Wrapped goes there |
 | If you used a rare code: that you did, and which code it was | A rare code gives a short name and a mark, and works once. The person behind Aphelion makes them, and can see which @handle used which |
 | A hash of your recovery code, and a hash of a secret key for each computer you use the name on, with the time it was added | To know that the name is yours. The code and the keys themselves can't be read from it |
 | A hash made from your computer's own number | So that one computer counts as one invited friend. It is kept apart from your name, and doesn't say whose it is |
 
-**Anyone can see** your @handle, your member number, how many friends you invited, the month you joined and whether your name is rare, at aphelionbrowser.com/ followed by your name. The page asks search engines not to list it.
+**Anyone can see** your @handle, your member number, how many friends you invited and whether your name is rare, at aphelionbrowser.com/ followed by your name. If you chose a picture or switched on badges, anyone can see those there too, and your Wrapped type if you show it. The page asks search engines not to list it.
 
 The key and the recovery code are kept in the Mac keychain or in Windows Credential Manager.
 
-Aphelion contacts the server when you choose, change or look up an @handle, when you type a friend's @handle or a rare code, when you open its page in Settings, and at most once a day from the home screen to see how many friends have come. If you have no @handle and aren't choosing one, none of this happens.
+Aphelion contacts the server when you choose, change or look up an @handle, when you change your picture or your badges, when you type a friend's @handle or a rare code, when you open your profile page, and at most once a day from the home screen to see how many friends have come. If you have no @handle and aren't choosing one, none of this happens.
 
-When you delete your @handle in Settings, your name, number, invites and keys are erased from the server at once. A rare code you used stays used, but no longer says by whom. The hash from your computer's number stays, because it isn't tied to your name, and without it one computer could count again and again.
+When you delete your @handle on your profile page, everything in the list above that belongs to it is erased from the server at once: your name, number, invites, picture, badges, Wrapped type and keys. Your public page is gone too. A rare code you used stays used, but no longer says by whom. The hash from your computer's number stays, because it isn't tied to your name, and without it one computer could count again and again.
 
 The server runs at Cloudflare. It sees your IP address when Aphelion contacts it, uses it for a minute to stop floods of requests, and doesn't keep it. If the Everyday profile uses Tor, the server sees Tor instead.
 
@@ -44,6 +47,7 @@ They show the city, the forecast and the countdowns you chose in Aphelion. Aphel
 
 - History, tabs, bookmarks or favorites, downloads and settings are kept on your device. If you back it up, the backup may include them.
 - On Mac, saved logins go in the keychain. On Windows, they go in Credential Manager, and stay there if you remove Aphelion. Delete them in Settings first if you don't want that. On iPhone, Aphelion doesn't save passwords.
+- On Mac and Windows, Aphelion Wrapped is counted on your computer: pages, searches, sites, songs and a few other numbers, by the hour. Private windows and Tor are never in it. It is deleted together with your history, and a year is kept until the end of February after it.
 - If you choose your own background picture or a countdown for the home screen, they are kept on your computer too.
 - Private windows and private tabs don't save history or logins. Everything is deleted when you close them. Files you download stay.
 - On Mac and Windows, Aphelion can delete old history by itself, after a day, a week or a month. That is off until you choose it in Settings.

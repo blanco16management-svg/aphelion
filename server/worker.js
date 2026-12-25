@@ -1,6 +1,6 @@
 // Aphelion's server: usernames, invites, everyone's public page, and the weather on its way through.
 // What it keeps is in schema.sql. It writes no logs of its own.
-import { face, starsOf, badgesOf, mayWear, BADGES } from './faces.js';
+import { pictureOf, badgesOf, mayWear, BADGES } from './faces.js';
 
 /// A name of 3 characters takes one invited friend, one of 2 takes five. No number of friends gives you a single character: that takes a rare code.
 export const needs = name => ({ 1: Infinity, 2: 5, 3: 1 })[name.length] ?? 0;
@@ -166,18 +166,43 @@ const API = {
   },
 };
 
-const words = m => new Date(m + '-15T12:00:00Z').toLocaleDateString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-/// Someone's page, which is also their invite. A name is only letters, digits and _, so it needs no escaping.
+/// How wide a name is, in its own font size, so that every name fits on one line of every screen.
+const wide = name => [...'@' + name].reduce((w, c) => w + (c === '@' ? .97 : /[mw]/.test(c) ? .84 : /[ijl]/.test(c) ? .25 : /[frt1]/.test(c) ? .41 : .60), 0).toFixed(2);
+const LOOK = `@font-face{font-family:Inter;src:url(/font/inter.woff2);font-weight:100 900}*{box-sizing:border-box;margin:0}:root{color-scheme:dark;--out:cubic-bezier(.16,1,.3,1)}html{background:#08090a;-webkit-text-size-adjust:100%}
+body{position:relative;min-height:100vh;min-height:100svh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:clamp(20px,4svh,48px) 20px clamp(24px,5svh,56px);text-align:center;color:#d0d6e0;font:17px/1.5 Inter,-apple-system,"Segoe UI",system-ui,sans-serif;font-feature-settings:"cv01","ss03";letter-spacing:-.011em;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+#g{position:fixed;left:0;top:0;width:100%;height:100vh;height:100lvh;opacity:0;transition:opacity .9s ease-out;touch-action:pan-y}#g.on{opacity:1}main{--s:clamp(84px,17svh,176px);position:relative;display:flex;flex-direction:column;align-items:center;width:100%;pointer-events:none}main a{pointer-events:auto}a{color:inherit;text-underline-offset:.2em;text-decoration-thickness:1px;text-decoration-color:#ffffff4d}a:hover{text-decoration-color:currentColor}a:focus-visible{outline:2px solid #6cb2ff;outline-offset:3px;border-radius:4px}
+.pic{flex:none;width:var(--s);height:var(--s);pointer-events:auto}.pic:empty{pointer-events:none}.face{display:block;width:100%;height:auto;border-radius:50%}.hop{transform-box:view-box;transform-origin:50% 100%}.eyes{transform-box:fill-box;transform-origin:50% 55%}.pic:hover .hop{animation:hop .5s cubic-bezier(.3,.6,.3,1)}.pic:hover .eyes{animation:blink .34s .3s ease-in-out}
+@keyframes hop{0%{transform:none}14%{transform:scale(1.04,.95)}46%{transform:translateY(-4.5px) scale(.985,1.02)}78%{transform:scale(1.025,.975)}100%{transform:none}}@keyframes blink{45%,55%{transform:scaleY(.08)}}
+h1{margin-top:clamp(6px,2.2svh,24px);color:#f7f8f8;font-weight:590;font-size:min(172px,17svh,calc((100vw - 40px)/var(--w)));line-height:1.12;letter-spacing:-.045em;white-space:nowrap}.rare{color:#f6d084}
+.no{margin-top:clamp(4px,1svh,10px);font-variant-numeric:tabular-nums}.badges{list-style:none;padding:0;display:flex;flex-wrap:wrap;justify-content:center;gap:12px clamp(20px,3vw,40px);margin-top:clamp(10px,2svh,20px);color:#949aa4;font-size:14px;line-height:1.3}.shape{display:block;width:clamp(38px,6svh,56px);aspect-ratio:1;margin:0 auto 6px;color:#d0d6e0}.shape svg{display:block;width:100%;height:100%;fill:currentColor}.gold{color:#f6d084}
+h2{margin-top:clamp(18px,4.6svh,60px);color:#f7f8f8;font-weight:590;font-size:clamp(24px,2.5vw,36px);line-height:1.2;letter-spacing:-.026em;text-wrap:balance;overflow-wrap:anywhere}.is{margin-top:8px;max-width:34em;text-wrap:balance}
+.get{position:relative;margin-top:clamp(20px,3.6svh,36px)}.btn{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;height:54px;padding:0 30px;border-radius:27px;font-size:17px;font-weight:530;letter-spacing:-.014em;line-height:1;white-space:nowrap;text-decoration:none;color:#08090a;background:radial-gradient(circle 110px at var(--x,50%) var(--y,-60px),#fff,#fff0) #dddee1;transition:background-color .12s,transform .12s}.btn:hover{background-color:#e6e7e9}.btn:active{transform:scale(.975)}.btn:focus-visible{border-radius:27px}.line{position:absolute;pointer-events:none;max-width:none}
+.end{min-height:66px;margin-top:18px;font-size:14px;color:#949aa4}.how{max-width:31em;text-wrap:balance}.how b{font-weight:530;color:#d0d6e0}.have{display:inline-block;margin-top:6px}.have:hover{color:#f7f8f8}
+.pic{animation:face 1s .1s var(--out) both}h1,.no,.badges,h2,.is,.get,.end{animation:come 1s var(--out) both}h1{animation-delay:.2s}.no{animation-delay:.95s}.badges{animation-delay:1.05s}h2{animation-delay:1.55s}.is{animation-delay:1.64s}.get{animation-delay:1.73s}.end{animation-delay:1.9s}
+@keyframes come{from{opacity:0;transform:translateY(16px)}}@keyframes face{from{opacity:0;transform:scale(.7)}}
+#dust{position:absolute;left:0;top:0;z-index:5;pointer-events:none}.stars{opacity:0}h1.stars{animation:none}.stars.solid{opacity:1;transition:opacity .34s ease-out}
+@media(max-height:700px){.end{min-height:0;margin-top:12px}h2{margin-top:16px}.get{margin-top:16px}body{padding-top:14px;padding-bottom:14px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}`;
+
+/// Someone's page, which is also their invite. A name is only letters, digits and _, and everything else here is ours, so nothing needs escaping.
 export function page(p) {
-  const friends = p.invited === 0 ? 'No friends invited yet' : p.invited === 1 ? '1 friend invited' : `${p.invited.toLocaleString('en')} friends invited`;
-  return `<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>@${p.name} on Aphelion</title>
-<meta name=description content="@${p.name} uses Aphelion, a private and fast browser. Join with this invite."><meta property=og:title content="@${p.name} on Aphelion"><meta property=og:description content="No. ${p.no}. Join with this invite."><meta name=robots content=noindex>
-<link rel=icon href=/favicon.svg><style>@font-face{font-family:Inter;src:url(/font/inter.woff2);font-weight:100 900}*{box-sizing:border-box;margin:0}:root{color-scheme:dark}
-body{min-height:100vh;min-height:100svh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:32px 24px 9vh;text-align:center;background:#08090a;color:#f7f8f8;font:15px/1.6 Inter,-apple-system,"Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-h1{font-size:clamp(44px,11vw,104px);font-weight:590;letter-spacing:-.04em;line-height:1.05;overflow-wrap:anywhere}.rare{color:#f6d084;position:relative}.dusty{color:#0000}#dust{position:fixed;left:0;top:0;pointer-events:none}.no{color:#8a8f98;font-size:17px;font-variant-numeric:tabular-nums}.is{color:#d0d6e0;margin-top:14px}
-.do{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:40px}a{color:inherit;text-decoration:none}.do a{height:44px;padding:0 22px;border-radius:22px;display:flex;align-items:center;font-weight:510;background:#1e1f22;transition:background .12s}.do a:hover{background:#2a2b2f}.do .first{background:#e5e5e6;color:#08090a}.do .first:hover{background:#fff}.how{color:#8a8f98;max-width:400px;margin-top:22px;text-wrap:balance}a:focus-visible{outline:2px solid #3b8cff;outline-offset:3px}</style>
-<p class=no>No. ${p.no.toLocaleString('en')}</p><h1${p.rare ? ' class=rare' : ''}>@${p.name}</h1><p class=is>${p.rare ? 'Rare. ' : ''}${friends}. Joined in ${words(p.joined)}.</p>
-<div class=do><a class=first href=/download>Get Aphelion</a><a href="aphelion-invite:${p.name}">I have Aphelion</a></div><p class=how>Aphelion is a private and fast browser. Type @${p.name} when it asks if you were invited.</p>${p.rare ? '<script src="/js/words.js?v=gold" defer></script><script src="/js/rare.js?v=1" defer></script>' : ''}</html>`;
+  const at = '@' + p.name, n = p.invited, shown = (p.badges || '').split(','), badges = badgesOf(p).filter(b => shown.includes(b[0]));
+  return `<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><title>${at} invited you to Aphelion</title>
+<meta name=description content="Aphelion is a free, private browser for Mac and Windows that blocks ads and trackers. Join with this invite."><meta name=robots content=noindex><meta name=theme-color content="#08090a">
+<meta property=og:type content=profile><meta property=og:site_name content=Aphelion><meta property=og:title content="${at} invited you to Aphelion"><meta property=og:description content="A free, private browser for Mac and Windows that blocks ads and trackers."><meta property=og:url content="https://aphelionbrowser.com/${p.name}"><meta property=og:image content="https://aphelionbrowser.com/img/share.jpg"><meta property=og:image:width content=1200><meta property=og:image:height content=630><meta name=twitter:card content=summary_large_image>
+<link rel=icon href=/favicon.svg><link rel=preload href=/font/inter.woff2 as=font type=font/woff2 crossorigin><style>${LOOK}</style>
+<noscript><style>html{overflow-x:hidden}body{overflow:hidden}main:before{content:"";position:absolute;z-index:-1;left:50%;top:calc(var(--s)/2);width:max(130vw,165svh);aspect-ratio:5/3;transform:translate(-50%,-46%);background:linear-gradient(#08090a33 46%,#08090ad9 57%),url(/img/galaxy.webp) 0 0/100% 100%}</style></noscript>
+${['galaxy', 'words', 'line', 'invite'].map(f => `<script src="/js/${f}.js?v=two" defer></script>`).join('')}</head>
+<body data-name=${p.name}><canvas id=g aria-hidden=true></canvas><main>
+<div class=pic>${pictureOf(p)}</div>
+<h1 style="--w:${wide(p.name)}"${p.rare ? ' class=rare' : ''}>${at}</h1>
+<p class=no>No. ${p.no.toLocaleString('en')}${n ? ` · ${n.toLocaleString('en')} friend${n === 1 ? '' : 's'} invited` : ''}</p>
+${badges.length ? `<ul class=badges aria-label=Badges>${badges.map(([k, title, line]) => `<li title="${line}"><span class="shape${k === 'rare' ? ' gold' : ''}"><svg viewBox="0 0 24 24" aria-hidden=true><path fill-rule=evenodd d="${BADGES[k]}"/></svg></span>${title}</li>`).join('')}</ul>\n` : ''}<h2>${at} invited you</h2>
+<p class=is>Aphelion is a free, private browser for Mac and Windows. It blocks ads and trackers.</p>
+<div class=get><a class="btn big" href=/download>Get Aphelion</a></div>
+<div class=end><p class=how role=status>When Aphelion asks if you were invited, type <b>${at}</b>.</p>
+<a class=have href="aphelion-invite:${p.name}">I already have Aphelion</a></div>
+</main></body></html>`;
 }
 const PAGE = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=60', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'strict-transport-security': 'max-age=31536000; includeSubDomains',
   'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" };

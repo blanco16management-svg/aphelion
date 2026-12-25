@@ -95,7 +95,7 @@ else if (process.argv[2] === 'serve') {
     assert.equal((await call(e, 'POST', 'me/rare', { rare: RARE }, id(1)))[1].error, 'used'); assert.equal((await call(e, 'POST', 'me/rare', { rare: RARE2 }))[0], 401);
     assert.equal((await call(e, 'POST', 'me/rare', { rare: RARE2 }, id(1)))[1].rare, true); assert.equal((await call(e, 'POST', 'me/rare', { rare: RARE2 }, id(1)))[1].error, 'have');
     assert.equal((await call(e, 'POST', 'me/name', { name: 'z' }, id(1)))[1].name, 'z');
-    assert.match(page({ no: 5, name: 'x', invited: 0, joined: '2026-12', rare: 1 }), /<h1 class=rare>@x<\/h1>.*Rare\. /s);
+    assert.match(page({ no: 5, name: 'x', invited: 0, joined: '2026-12', rare: 1 }), /<h1 [^>]*class=rare>@x<\/h1>/);
   });
   test('five at once with the same code: one gets in', async () => {
     const e = make(); await put(e, RARE);
@@ -179,7 +179,7 @@ else if (process.argv[2] === 'serve') {
   test('the website asks for a name it has no page for', async () => {
     const e = make(); await join(e, 'lowe', 1);
     const get = async (p, method = 'GET', env = e) => { const r = await worker.fetch(new Request('https://aphelion.test' + p, { method }), env, ctx); return [r.status, await r.text()] };
-    for (const p of ['/lowe', '/Lowe', '/@lowe', '/lowe/']) { const r = await get(p); assert.equal(r[0], 200); assert.match(r[1], /<h1>@lowe<\/h1>/) }
+    for (const p of ['/lowe', '/Lowe', '/@lowe', '/lowe/']) { const r = await get(p); assert.equal(r[0], 200); assert.match(r[1], /<h1 [^>]*>@lowe<\/h1>/) }
     for (const p of ['/', '/maja', '/lowe/x', '/a.b', '/js/site.js', '/me', '/name/lowe']) assert.deepEqual(await get(p), [404, ''], p);
     assert.equal((await get('/lowe', 'POST'))[0], 404);
     assert.deepEqual(await get('/lowe', 'HEAD'), [200, '']);
@@ -187,7 +187,7 @@ else if (process.argv[2] === 'serve') {
     assert.equal((await get('/lowe', 'GET', { ...e, DB: { prepare: () => ({ bind: () => ({ first: async () => { throw new Error('down') } }) }) } }))[0], 503);
   });
   test('the page says what is so', () => {
-    assert.match(page({ no: 1234, name: 'ab', invited: 1, joined: '2026-12' }), /No\. 1,234.*1 friend invited\. Joined in December 2026/s);
-    assert.match(page({ no: 1, name: 'ab', invited: 0, joined: '2026-12' }), /No friends invited yet/);
+    assert.match(page({ no: 1234, name: 'ab', invited: 1, joined: '2026-12' }), /No\. 1,234 · 1 friend invited</);
+    assert.match(page({ no: 1, name: 'ab', invited: 0, joined: '2026-12' }), /No\. 1</);
   });
 }
