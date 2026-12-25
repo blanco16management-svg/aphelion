@@ -24,6 +24,7 @@ mod net;
 mod pages;
 mod profile;
 mod socks;
+mod sound;
 mod store;
 mod tor;
 mod ui;

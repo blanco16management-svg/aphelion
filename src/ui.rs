@@ -67,11 +67,15 @@ pub trait Paint {
     fn glow(&self, x: f64, y: f64, size: f64, c: C) { for k in [1.0, 0.8, 0.62, 0.46, 0.32, 0.2] { self.fill(r(x - size * k, y - size * k, size * k * 2.0, size * k * 2.0), size * k, (c.0, c.1, c.2, c.3 * 0.2)) } }
 
     /// One of Aphelion's own icons, `size` points wide.
-    fn sign(&self, name: &str, at: R, size: f64, c: C) {
-        let k = size / 20.0;
-        let (x, y) = (at.x + (at.w - size) / 2.0, at.y + (at.h - size) / 2.0);
+    fn sign(&self, name: &str, at: R, size: f64, c: C) { self.pose(name, at, size, c, Pose::REST) }
+    /// The same while it moves.
+    fn pose(&self, name: &str, at: R, size: f64, c: C, q: Pose) {
+        let k = size / 20.0 * q.grow.max(0.0);
+        let (x, y) = (at.x + at.w / 2.0 + q.dx, at.y + at.h / 2.0 + q.dy);
+        // It turns around the middle of the grid, or around a part of the icon.
+        let ((sin, cos), (mx, my)) = (q.turn.to_radians().sin_cos(), q.around);
         for (filled, ops) in crate::icons::get(name) {
-            let ops: Vec<Op> = ops.into_iter().map(|o| o.map(|a, b| (x + a * k, y + b * k))).collect();
+            let ops: Vec<Op> = ops.into_iter().map(|o| o.map(|a, b| { let (a, b) = (a - mx, b - my); let (a, b) = (a * cos - b * sin + mx - 10.0, a * sin + b * cos + my - 10.0); (x + a * k, y + b * k) })).collect();
             self.shape(&ops, if filled { None } else { Some(if matches!(name, "minimize" | "maximize" | "restore") { 1.0 } else { crate::icons::LINE * k.max(0.72) }) }, c);
         }
     }
@@ -81,6 +85,11 @@ pub trait Paint {
         self.text(&l, at, at.h * 0.62, Medium, SOFT, Center);
     }
 }
+
+/// How an icon stands while it moves: turned by so many degrees, so much bigger, and so many points away.
+#[derive(Clone, Copy)]
+pub struct Pose { pub turn: f64, pub grow: f64, pub dx: f64, pub dy: f64, pub around: (f64, f64) }
+impl Pose { pub const REST: Pose = Pose { turn: 0.0, grow: 1.0, dx: 0.0, dy: 0.0, around: (10.0, 10.0) }; }
 
 // ── type ──
 
@@ -251,6 +260,12 @@ pub struct Motion {
     pub tapped: RefCell<Option<Hit>>,
     /// How lit each button is right now.
     lit: RefCell<HashMap<Hit, f64>>,
+    acts: RefCell<HashMap<Hit, Act>>,
+    pill: Cell<Option<Pill>>,
+    /// How long ago you gave a page its star.
+    burst: Cell<Option<f64>>,
+    /// Whether the tab in front was loading, and how far the download was.
+    was: Cell<(u32, bool, f64)>,
     dt: Cell<f64>,
 }
 /// A line of light that runs around the address while a page loads. It closes when the page is there, flashes and goes out.
@@ -261,18 +276,48 @@ struct Run { tab: u32, /// How far it has come, 0 to 1. 0: there is none.
 /// Where a tab is in the row, how wide, and how fast both change.
 #[derive(Clone, Copy, Default)]
 struct Card { x: f64, w: f64, vx: f64, vw: f64 }
-/// A spring that never swings past its goal: it leaves softly and lands softly.
-fn spring(x: &mut f64, v: &mut f64, to: f64, speed: f64, dt: f64) {
-    let (d, e) = (*x - to, (-speed * dt).exp());
-    let t = (*v + speed * d) * dt;
-    *x = to + (d + t) * e;
-    *v = (*v - speed * t) * e;
+/// A spring that goes a little past its goal, like the island on an iPhone.
+fn bounce(x: &mut f64, v: &mut f64, to: f64, dt: f64) { swing(x, v, to, (420.0, 0.756), dt) }
+/// How hard a spring pulls, and how much of its swing is held back: 1 never goes past its goal, 0 never stops.
+pub type Spring = (f64, f64);
+// These come from Material 3 Expressive, what Android moves with: https://m3.material.io/styles/motion/overview
+/// A panel that opens. It starts this much smaller, and this many points nearer to its button.
+pub const UNFOLD: (Spring, f64, f64) = ((800.0, 0.8), 0.94, 10.0);
+pub fn swing(x: &mut f64, v: &mut f64, to: f64, (pull, held): Spring, dt: f64) {
+    let (mut left, brake) = (dt, 2.0 * held * pull.sqrt());
+    while left > 0.0 { let h = left.min(0.004); *v += ((to - *x) * pull - *v * brake) * h; *x += *v * h; left -= h }
 }
-/// One that does, a little, like the island on an iPhone.
-fn bounce(x: &mut f64, v: &mut f64, to: f64, dt: f64) {
-    let mut left = dt;
-    while left > 0.0 { let h = left.min(0.004); *v += ((to - *x) * 420.0 - *v * 31.0) * h; *x += *v * h; left -= h }
+/// What a button is doing: how near the mouse is, how far it is pushed in, a nudge it got, and how much is missing of a new icon that pops up.
+/// Every one of them with how fast it changes.
+#[derive(Clone, Copy, Default)]
+struct Act { hover: (f64, f64), press: (f64, f64), nudge: (f64, f64), pop: (f64, f64) }
+impl Act {
+    fn at_rest(&self) -> bool { [self.hover, self.press, self.nudge, self.pop].iter().all(|q| *q == (0.0, 0.0)) }
+    /// Every icon has a way of its own to move.
+    fn pose(&self, h: &Hit) -> Pose {
+        let (hover, nudge, pop) = (self.hover.0, self.nudge.0, self.pop.0);
+        let mut q = Pose { grow: 1.0 - 0.16 * self.press.0 - 0.55 * pop, ..Pose::REST };
+        match h {
+            Hit::Back => q.dx = -1.4 * hover - 3.5 * nudge,
+            Hit::Forward => q.dx = 1.4 * hover + 3.5 * nudge,
+            Hit::Tabs => q.dy = 1.4 * hover + 2.5 * nudge,
+            Hit::Reload => q.turn = 40.0 * hover - 220.0 * pop,
+            // These look the same again after a quarter of a turn, and the star after a fifth.
+            Hit::New => q.turn = 90.0 * hover + 60.0 * nudge,
+            Hit::Close(_) => q.turn = 90.0 * hover,
+            Hit::Star => { q.turn = 72.0 * hover - 50.0 * pop; q.grow += 0.08 * hover - 0.35 * pop }
+            Hit::Music => q.turn = -11.0 * hover - 16.0 * nudge,
+            Hit::Login => q.turn = -16.0 * hover - 20.0 * nudge,
+            Hit::Pop => { q.dx = 0.9 * hover; q.dy = -0.9 * hover }
+            _ => q.grow += 0.09 * hover + 0.12 * nudge,
+        }
+        q
+    }
 }
+/// The light behind the active tab. When you go to another one it runs there, the front end ahead of the back end, so it stretches on the way.
+/// `a` and `b`: how far its left and right end still are from that tab's, and how fast that changes. So on a tab that moves it lies perfectly still.
+#[derive(Clone, Copy)]
+struct Pill { on: u32, a: (f64, f64), b: (f64, f64), at: R }
 /// Leaves softly and lands softly, from 0 to 1.
 fn soft(k: f64) -> f64 { let k = k.clamp(0.0, 1.0); k * k * (3.0 - 2.0 * k) }
 impl Motion {
@@ -290,6 +335,44 @@ impl Motion {
         let to = if self.tapped.borrow().as_ref() == Some(h) || self.down.borrow().as_ref() == Some(h) && over == Some(h) { PRESSED } else if over == Some(h) && (!held || self.drag.get().is_some()) { 1.0 } else { 0.0 };
         let up = to > self.lit.borrow().get(h).copied().unwrap_or(0.0);
         self.ease(&self.lit, h, to, 0.0, if up { 45.0 } else { 18.0 })
+    }
+    /// You used this button: its icon moves along.
+    pub fn nudge(&self, h: &Hit) { if !self.still.get() { self.acts.borrow_mut().entry(h.clone()).or_default().nudge.1 = 34.0 } }
+    /// It shows something new now, which pops up.
+    pub fn pop(&self, h: &Hit) { if !self.still.get() { self.acts.borrow_mut().entry(h.clone()).or_default().pop = (1.0, 0.0) } }
+    pub fn starred(&self) { if !self.still.get() { self.pop(&Hit::Star); self.burst.set(Some(0.0)) } }
+    fn act(&self, h: &Hit, over: Option<&Hit>) -> Act {
+        if self.still.get() { return Act::default() }
+        let held = self.down.borrow().clone();
+        let tapped = self.tapped.borrow().as_ref() == Some(h);
+        let (hover, press) = ((over == Some(h) && held.as_ref().is_none_or(|d| d == h)) as u8 as f64, (tapped || held.as_ref() == Some(h) && over == Some(h)) as u8 as f64);
+        let mut all = self.acts.borrow_mut();
+        let Some(mut a) = all.get(h).copied().or_else(|| (hover + press > 0.0).then(Act::default)) else { return Act::default() };
+        let dt = self.dt.get();
+        for (q, to, s) in [(&mut a.hover, hover, (420.0, 0.55)), (&mut a.press, press, if press > 0.0 { (1600.0, 1.0) } else { (700.0, 0.42) }), (&mut a.nudge, 0.0, (520.0, 0.45)), (&mut a.pop, 0.0, (420.0, 0.45))] {
+            swing(&mut q.0, &mut q.1, to, s, dt);
+            if (q.0 - to).abs() < 0.004 && q.1.abs() < 0.08 { *q = (to, 0.0) } else { self.moving.set(true) }
+        }
+        if a.at_rest() { all.remove(h); } else { all.insert(h.clone(), a); }
+        a
+    }
+    /// Where the light behind the active tab is. `at`: that tab. `loose`: it may run there, and doesn't lie in your hand.
+    fn pill(&self, on: u32, at: R, loose: bool) -> R {
+        let dt = self.dt.get();
+        let mut q = self.pill.get().unwrap_or(Pill { on, a: (0.0, 0.0), b: (0.0, 0.0), at });
+        if self.still.get() || !loose { q = Pill { on, a: (0.0, 0.0), b: (0.0, 0.0), at } }
+        else if q.on != on { q = Pill { on, a: (q.at.x - at.x, q.a.1), b: (q.at.x + q.at.w - at.x - at.w, q.b.1), at } }
+        // The end that goes first is the one on the side it goes to.
+        let right = q.a.0 + q.b.0 < 0.0;
+        let (first, second) = ((760.0, 0.82), (400.0, 0.86));
+        for (q, s) in [(&mut q.a, if right { second } else { first }), (&mut q.b, if right { first } else { second })] {
+            swing(&mut q.0, &mut q.1, 0.0, s, dt);
+            if q.0.abs() < 0.3 && q.1.abs() < 6.0 { *q = (0.0, 0.0) } else { self.moving.set(true) }
+        }
+        let x = at.x + q.a.0;
+        q.at = r(x, at.y, (at.x + at.w + q.b.0 - x).max(at.w.min(12.0)), at.h);
+        self.pill.set(Some(q));
+        q.at
     }
     /// Moves one of several values towards 0 or 1. `new`: where it starts when it wasn't there before.
     fn ease<K: Clone + Eq + std::hash::Hash>(&self, all: &RefCell<HashMap<K, f64>>, key: &K, to: f64, new: f64, speed: f64) -> f64 {
@@ -554,8 +637,11 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     let glide = |s: Slot, to: (f64, f64), new: Option<(f64, f64)>| {
         let mut c = was.get(&s).copied().unwrap_or_else(|| { let (x, w) = if first { to } else { new.unwrap_or((to.0, 0.0)) }; Card { x, w, ..Card::default() } });
         if still { c = Card { x: to.0, w: to.1, ..Card::default() } } else {
-            spring(&mut c.x, &mut c.vx, to.0, 23.0, m.dt.get());
-            spring(&mut c.w, &mut c.vw, to.1, 23.0, m.dt.get());
+            const LIVELY: Spring = (620.0, 0.8);
+            swing(&mut c.x, &mut c.vx, to.0, LIVELY, m.dt.get());
+            // One that folds up may not swing: it would be there again.
+            swing(&mut c.w, &mut c.vw, to.1, if to.1 > 0.0 { LIVELY } else { (620.0, 1.0) }, m.dt.get());
+            c.w = c.w.max(0.0);
             if (c.x - to.0).abs() < 0.3 && (c.w - to.1).abs() < 0.3 && c.vx.abs() < 6.0 && c.vw.abs() < 6.0 { c = Card { x: to.0, w: to.1, ..Card::default() } } else { m.moving.set(true) }
         }
         seen.borrow_mut().insert(s, c);
@@ -607,6 +693,8 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         r(left + a, 3.0, b - a, ROW1 - 3.0).cut(&strip)
     };
 
+    // The group in your hand covers what is under it, so there the active tab has its own light.
+    let tray_held = Cell::new(false);
     // `whole`: where a press belongs to it.
     let tab = |t: &TabLook, at: R, lifted: f64, hits: &mut Vec<(R, Hit)>, to: R, whole: R| {
         let front = m.ease(&m.front, &Slot::Tab(t.id), (t.id == l.active) as u8 as f64, if first { 1.0 } else { 0.0 }, 28.0);
@@ -620,7 +708,13 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         let life = (at.w / to.w.min(fit.tab).clamp(1.0, 60.0)).clamp(0.0, 1.0);
         let round = PILL.min(at.w / 2.0);
         p.dim(life);
-        if rest + front > 0.0 { p.fill(at, round, white(rest + (0.14 - rest) * front)) }
+        // One you hold gives a little.
+        let held = m.act(&Hit::Tab(t.id), over).press.0;
+        let body = at.inset(0.9 * held.clamp(-1.0, 1.0));
+        // In your hand it carries its own light. Otherwise that runs from tab to tab, and is under all of them already.
+        let own = if tray_held.get() { front } else { front * lifted };
+        let under = rest * (1.0 - front);
+        if under + own > 0.0 { p.fill(body, round, white(under + (0.14 - under) * own)) }
         hits.push((whole, Hit::Tab(t.id)));
         // The picture stays as long as there is any room, and gets smaller at the very end.
         let size = (at.w - 4.0).clamp(4.0, 16.0);
@@ -676,23 +770,36 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
             }
             if close > 0.0 {
                 let c = place(1.0);
-                if closing > 0.0 { p.fill(c.mid(20.0, 20.0), 10.0, white(0.1 * closing)) }
+                let a = m.act(&Hit::Close(t.id), over);
+                if closing > 0.0 { let d = 20.0 * (0.7 + 0.3 * a.hover.0); p.fill(c.mid(d, d), d / 2.0, white(0.1 * closing)) }
                 let ink = blend(GREY, INK, closing);
-                p.sign("x", c, 12.5, (ink.0, ink.1, ink.2, ink.3 * close));
+                p.pose("x", c, 12.5, (ink.0, ink.1, ink.2, ink.3 * close), a.pose(&Hit::Close(t.id)));
                 hits.push((there(1.0), Hit::Close(t.id)));
             }
         }
         p.dim(1.0);
     };
 
+    // The light behind the active one: under every tab, over the trays.
+    let ahead = row.iter().position(|q| q.1.is_some_and(|t| t.id == l.active)).map(|i| {
+        let away = (shown[i].x - left - spots[i].0).abs() > 0.5;
+        m.pill(l.active, shown[i], m.drag.get().is_none_or(|d| d.0 != l.active) && !(m.landing.get() == Some(l.active) && away) && carried.is_none())
+    });
+    let light_up = |at: R| p.fill(at, PILL.min(at.w / 2.0), white(0.14));
     let (mut seen_pin, mut held_pin): (Option<(&TabLook, R)>, Option<(u32, f64)>) = (None, None);
+    let pin_at: Vec<R> = pins.iter().enumerate().map(|(i, t)| match m.drag.get().filter(|d| d.0 == t.id) {
+        Some((_, x)) => r(x, Y, PIN, H),
+        None => { let (x, w) = glide(Slot::Tab(t.id), (i as f64 * (PIN + 4.0), PIN), None); r(start + x, Y, w, H) }
+    }).collect();
+    let pin = pins.iter().position(|t| t.id == l.active).map(|i| m.pill(l.active, pin_at[i], m.drag.get().is_none_or(|d| d.0 != l.active)));
+    // What is of it between the pinned ones, which lie outside the row.
+    if let Some(at) = ahead.or(pin).filter(|a| a.x < strip.x) { p.clip(r(0.0, 0.0, strip.x, ROW1)); light_up(at); p.unclip() }
     for (i, t) in pins.iter().enumerate() {
         let to = (i as f64 * (PIN + 4.0), PIN);
         let there = r(start + to.0, Y, PIN, H);
         m.places.borrow_mut().push((Slot::Tab(t.id), there));
         if let Some((_, x)) = m.drag.get().filter(|d| d.0 == t.id) { seen_pin = Some((*t, r(x, Y, PIN, H))); held_pin = Some((t.id, x - start)); hits.push((there, Hit::Tab(t.id))); continue }
-        let (x, w) = glide(Slot::Tab(t.id), to, None);
-        let at = r(start + x, Y, w, H);
+        let at = pin_at[i];
         tab(t, at, 0.0, &mut vec![], at, at);
         hits.push((there, Hit::Tab(t.id)));
     }
@@ -711,6 +818,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     };
     let last_group = carried.as_ref().and_then(|c| names.iter().position(|n| *n == c.0));
     for g in (0..names.len()).filter(|g| Some(*g) != last_group) { tray(g, false) }
+    if let Some(at) = ahead.or(pin).filter(|a| a.x + a.w > strip.x) { light_up(at) }
     for (t, at) in gone.iter().rev() { tab(t, *at, 0.0, &mut vec![], r(at.x, at.y, fit.tab, at.h), *at) }
     let name = |g: usize, i: usize, hits: &mut Vec<(R, Hit)>| {
         let (at, q) = (shown[i], &looks[g]);
@@ -720,7 +828,8 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         // Its dot opens up to an arrow when you are near: there is more under it.
         let dot = r(at.x + (at.w / 2.0 - 3.5).min(11.0), Y + 10.5, 7.0, 7.0);
         if glow < 1.0 { p.fill(dot.inset(glow * 2.0), 3.5, tone(q.color, 1.0 - glow.min(1.0))) }
-        if glow > 0.0 { p.sign("down", dot.mid(20.0, 20.0), 11.0, tone(q.color, glow.min(1.0))) }
+        let open = m.ease(&m.front, &Slot::Group(q.key.clone()), q.open as u8 as f64, 0.0, 16.0);
+        if glow > 0.0 { p.pose("down", dot.mid(20.0, 20.0), 11.0, tone(q.color, glow.min(1.0)), Pose { turn: -180.0 * open, dy: 1.2 * m.act(&h, over).hover.0 * (1.0 - open), ..Pose::REST }) }
         let words = at.w - 24.0 - 8.0;
         if words > 5.0 {
             p.dim(((words - 5.0) / 14.0).min(1.0));
@@ -745,6 +854,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     }
     if let Some(c) = last_group {
         tray(c, true);
+        tray_held.set(true);
         for (i, (g, t)) in row.iter().enumerate() {
             if *g == Some(c) { name(c, i, &mut hits) }
             if let Some(t) = t.filter(|t| t.group.as_deref() == Some(names[c])) { tab(t, shown[i], 0.0, &mut hits, r(left + spots[i].0, Y, spots[i].1, H), reach(i)) }
@@ -756,9 +866,19 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     *m.seen.borrow_mut() = seen.into_inner();
 
     let mut button = |name: &str, at: R, h: Hit, size: f64, c: C| {
-        let glow = if c == FAINT { 0.0 } else { lit(&h) };
-        if glow > 0.0 { p.fill(at.mid(28.0, 28.0), 14.0, white(0.08 * glow)) }
-        p.sign(name, at, size, if c == GREY { blend(c, INK, glow) } else { c });
+        let off = c == FAINT;
+        let (glow, a) = if off { m.acts.borrow_mut().remove(&h); (0.0, Act::default()) } else { (lit(&h), m.act(&h, over)) };
+        halo(p, at, 28.0, glow, &a);
+        let ink = if c == GREY { blend(c, INK, glow) } else { c };
+        // A cross that stood askew would be a plus.
+        let q = if name == "x" { Pose { turn: 90.0 * a.hover.0 - 90.0 * a.pop.0, ..a.pose(&h) } } else { a.pose(&h) };
+        // Only the part that does something moves: the arrow of the download, and the plus of the extensions.
+        let (still, quick, around) = match name { "download" => ("download-tray", "download-arrow", (10.0, 10.0)), "kit" => ("kit-boxes", "kit-plus", (14.0, 14.0)), _ => ("", name, (10.0, 10.0)) };
+        if !still.is_empty() {
+            let (hover, nudge) = (a.hover.0, a.nudge.0);
+            p.pose(still, at, size, ink, Pose { grow: 1.0 - 0.16 * a.press.0, ..Pose::REST });
+            p.pose(quick, at, size, ink, if name == "kit" { Pose { turn: 90.0 * hover + 60.0 * nudge, grow: 1.0 - 0.16 * a.press.0, around, ..Pose::REST } } else { Pose { dy: 1.2 * hover + 2.4 * nudge - 7.0 * a.pop.0, grow: 1.0 - 0.16 * a.press.0, ..Pose::REST } });
+        } else { p.pose(quick, at, size, ink, q) }
         hits.push((at, h));
     };
     // Right behind the last tab, also while that one still grows or folds up.
@@ -774,6 +894,10 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     let spot = |i: f64| r(10.0 + TOOL * i, ROW2, TOOL, 32.0);
     button("back", spot(0.0), Hit::Back, 18.0, dim(l.back));
     button("forward", spot(1.0), Hit::Forward, 18.0, dim(l.forward));
+    // The page is there, or on its way: the other icon turns in. A download that starts drops in as well.
+    let (tab_was, loading_was, down_was) = m.was.replace((l.active, l.loading, l.download.unwrap_or(-1.0)));
+    if tab_was == l.active && loading_was != l.loading && !first { m.pop(&Hit::Reload) }
+    if let Some(d) = l.download && !first && (down_was < 0.0 || d == 2.0 && down_was < 2.0) { m.pop(&Hit::Downloads) }
     button(if l.loading { "x" } else { "reload" }, spot(2.0), Hit::Reload, 17.0, dim(true));
     let mut x = full - 10.0 - TOOL;
     button("menu", r(x, ROW2, TOOL, 32.0), Hit::Menu, 18.0, dim(true));
@@ -804,7 +928,9 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         Swirl::new(6.5, 1.0).paint(p, x + 16.0, ROW2 + 16.0, 6.5, if on { Gather::Whole } else { Gather::Coming }, true);
     }
     // The address: an island that is as black as the one on an iPhone, and as alive.
-    let near = l.held || matches!(over, Some(Hit::Address | Hit::Shield | Hit::Star | Hit::Reader | Hit::Pop | Hit::Login));
+    // It also opens to show a star you gave with the keyboard.
+    if !l.web || l.typing { m.burst.set(None) }
+    let near = l.held || m.burst.get().is_some() || matches!(over, Some(Hit::Address | Hit::Shield | Hit::Star | Hit::Reader | Hit::Pop | Hit::Login));
     let rise = m.ease(&m.lit, &Hit::Address, (near || l.typing || l.loading) as u8 as f64, 0.0, 20.0);
     let (small, large) = (isle(p, l, full, false), isle(p, l, full, true));
     let (wide, near) = m.morph(if near { large } else { small }, near && !l.typing, |x| if large - small < 1.0 { 1.0 } else { ((x - small) / (large - small)).clamp(0.0, 1.0) });
@@ -826,15 +952,16 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     } else {
         let mut small = |name: &str, x: f64, h: Hit, c: C| {
             let at = r(x, a.y, 29.0, 32.0);
-            let glow = lit(&h);
-            if glow > 0.0 { p.fill(at.mid(24.0, 24.0), 12.0, white(0.08 * glow)) }
-            p.sign(name, at, 15.5, if c == GREY { blend(c, INK, glow) } else { c });
+            let (glow, a) = (lit(&h), m.act(&h, over));
+            halo(p, at, 24.0, glow, &a);
+            if h == Hit::Star { burst(p, at, m, l.accent) }
+            p.pose(name, at, 15.5, if c == GREY { blend(c, INK, glow) } else { c }, a.pose(&h));
             hits.push((at, h));
         };
         small(if l.open_shield { "shield-off" } else { "shield" }, a.x + 5.0, Hit::Shield, if l.open_shield { AMBER } else { GREY });
         // The star of an island comes out from its end when you are near, and the others make room.
         let out = star(l, near);
-        if out > 0.4 { p.dim((out - 0.4) / 0.6); small(if l.starred { "starred" } else { "star" }, a.x + a.w - 36.0, Hit::Star, if l.starred { INK } else { GREY }); p.dim(1.0) }
+        if out > 0.4 { p.dim((out - 0.4) / 0.6); small(if l.starred { "starred" } else { "star" }, a.x + a.w - 36.0, Hit::Star, if l.starred { INK } else { GREY }); p.dim(1.0) } else { m.acts.borrow_mut().remove(&Hit::Star); m.lit.borrow_mut().remove(&Hit::Star); }
         let mut x = a.x + a.w - 36.0 - 29.0 * out;
         let mut next = |on: bool, name: &str, h: Hit, c: C| if on { small(name, x, h, c); x -= 29.0 };
         next(l.reader.is_some(), "reader", Hit::Reader, if l.reader == Some(true) { INK } else { GREY });
@@ -845,6 +972,31 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     if let Some(says) = on_tor(l, full).filter(|_| !l.typing) { p.text(says, r(a.x + a.w - 16.0 - 29.0 * keys(l, near) - TOR + 8.0, a.y, TOR - 8.0, 32.0), 13.0, Regular, GREY, Right) }
     if l.caption { hits.extend(caption(p, full, l.zoomed, over, m.down.borrow().as_ref())) }
     hits
+}
+/// The round light behind a button. It opens up from the middle.
+fn halo(p: &dyn Paint, at: R, size: f64, glow: f64, a: &Act) {
+    if glow <= 0.0 { return }
+    let d = size * (0.72 + 0.28 * a.hover.0.max(a.press.0) - 0.06 * a.press.0).clamp(0.0, 1.15);
+    p.fill(at.mid(d, d), d / 2.0, white(0.08 * glow));
+}
+/// A page got its star: a ring opens around it and small sparks fly off.
+fn burst(p: &dyn Paint, at: R, m: &Motion, accent: Rgb) {
+    let Some(t) = m.burst.get() else { return };
+    const TAKES: f64 = 0.55;
+    if t >= TAKES || m.still.get() { return m.burst.set(None) }
+    m.burst.set(Some(t + m.dt.get()));
+    m.moving.set(true);
+    let (k, x, y) = (t / TAKES, at.x + at.w / 2.0, at.y + at.h / 2.0);
+    // Fast at first and then slower and slower.
+    let out = 1.0 - (1.0 - k).powi(3);
+    let ring = 3.0 + 8.5 * out;
+    let w = 1.8 * (1.0 - k).powi(2);
+    if w > 0.1 { p.line(r(x - ring, y - ring, 2.0 * ring, 2.0 * ring), ring, w, tone(accent, 0.8 * (1.0 - k))) }
+    for i in 0..7 {
+        let a = i as f64 / 7.0 * std::f64::consts::TAU - 1.3;
+        let (far, size) = (5.0 + 8.0 * out, 1.5 * (1.0 - k * k));
+        if size > 0.1 { p.fill(r(x + a.cos() * far - size, y + a.sin() * far - size, 2.0 * size, 2.0 * size), size, if i % 2 == 0 { tone(accent, 1.0 - k) } else { white(0.9 * (1.0 - k)) }) }
+    }
 }
 const AMBER: C = (0.91, 0.69, 0.29, 1.0);
 const RED: C = (0.94, 0.44, 0.44, 1.0);
@@ -1583,6 +1735,71 @@ mod tests {
         let (a, b) = (spot(&hits, Hit::Tab(1)), spot(&hits, Hit::New));
         let mut x = a.x;
         while x < b.x { assert!(hits.iter().any(|h| h.0.has(x, 20.0)), "nothing at {x}"); x += 0.5 }
+    }
+    /// As if so many seconds went by, 120 pictures a second.
+    fn pass(l: &BarLook, over: Option<&Hit>, m: &Motion, secs: f64) { for _ in 0..(secs * 120.0) as u32 { m.last.set(Some(Instant::now() - std::time::Duration::from_micros(8333))); m.moving.set(true); bar(&Blank, l, 1200.0, over, m); } }
+    #[test]
+    fn the_light_runs_to_the_tab_you_go_to_and_stops_right_on_it() {
+        let (m, mut l) = (Motion::default(), look(6, 1, 2));
+        pass(&l, None, &m, 1.0);
+        let place = |m: &Motion, id| m.places.borrow().iter().find(|q| q.0 == Slot::Tab(id)).unwrap().1;
+        for to in [6, 1, 4, 2] {
+            let from = m.pill.get().unwrap().at;
+            l.active = to;
+            pass(&l, None, &m, 0.05);
+            let way = m.pill.get().unwrap().at;
+            let there = place(&m, to);
+            // On its way, and longer than a tab because the front end is ahead.
+            assert!(way.x > from.x.min(there.x) - 1.0 && way.x + way.w < (from.x + from.w).max(there.x + there.w) + 1.0 && way.w > there.w.min(from.w) + 8.0, "{to}: {from:?} {way:?} {there:?}");
+            pass(&l, None, &m, 1.2);
+            let at = m.pill.get().unwrap().at;
+            assert!((at.x - there.x).abs() < 0.01 && (at.w - there.w).abs() < 0.01 && !m.moving.get(), "{to}: {at:?} {there:?}");
+        }
+        // Another tab closes: the light stays on its own, wherever that goes.
+        l.tabs.remove(3);
+        for _ in 0..40 {
+            pass(&l, None, &m, 0.01);
+            let (a, b) = (m.pill.get().unwrap().at, m.seen.borrow()[&Slot::Tab(2)]);
+            assert!((a.x + a.w / 2.0 - (place(&m, 2).x + place(&m, 2).w / 2.0)).abs() < 40.0 && (a.w - b.w).abs() < 0.01, "{a:?}");
+        }
+        // In your hand it is where your hand is.
+        m.drag.set(Some((2, 500.0)));
+        pass(&l, None, &m, 0.01);
+        assert_eq!(m.pill.get().unwrap().at.x, 500.0);
+    }
+    #[test]
+    fn everything_that_moves_comes_to_rest() {
+        let (m, mut l) = (Motion::default(), look(5, 0, 2));
+        (l.loading, l.light, l.download) = (true, true, Some(0.4));
+        let all = [Hit::New, Hit::Reload, Hit::Star, Hit::Kit, Hit::Downloads, Hit::Close(2), Hit::Back, Hit::Tabs, Hit::Menu];
+        for h in &all { *m.down.borrow_mut() = Some(h.clone()); pass(&l, Some(h), &m, 0.05); m.down.take(); m.nudge(h); m.pop(h); m.starred(); pass(&l, Some(h), &m, 0.02) }
+        assert!(m.moving.get());
+        l.loading = false;
+        pass(&l, None, &m, 3.0);
+        assert!(!m.moving.get() && m.acts.borrow().is_empty() && m.lit.borrow().is_empty() && m.burst.get().is_none());
+        // With less motion nothing ever begins.
+        // One you give with the keyboard shows itself, and goes away again.
+        m.starred();
+        pass(&l, None, &m, 0.2);
+        assert!(m.burst.get().is_some_and(|t| t > 0.0) && m.island().1 > 0.4);
+        pass(&l, None, &m, 2.0);
+        assert!(!m.moving.get() && m.burst.get().is_none() && m.island().1 < 0.01);
+        m.still.set(true);
+        for h in &all { m.nudge(h); m.pop(h); m.starred() }
+        bar(&Blank, &l, 1200.0, None, &m);
+        assert!(!m.moving.get() && m.acts.borrow().is_empty() && m.burst.get().is_none());
+    }
+    #[test]
+    fn a_cross_never_stands_like_a_plus() {
+        for on in [false, true] {
+            let (m, mut l) = (Motion::default(), look(3, 0, 2));
+            (l.loading, l.light) = (on, false);
+            for h in [Hit::Reload, Hit::Close(2)] {
+                pass(&l, Some(&h), &m, 2.0);
+                let turn = if on && h == Hit::Reload { 90.0 * m.acts.borrow()[&h].hover.0 } else { m.acts.borrow()[&h].pose(&h).turn };
+                assert!(!(on || h != Hit::Reload) || (turn % 90.0).abs() < 1.0, "{h:?} {turn}");
+            }
+        }
     }
     #[test]
     fn closing_tabs_keeps_the_next_close_button_under_the_mouse() {

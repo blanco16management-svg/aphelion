@@ -1,0 +1,18 @@
+# Where the sounds come from
+
+Every sound in Aphelion is a piece of a recording. We picked only ones that their makers describe as something real: a keyboard, a glass, paper, a live swish. None was made for Aphelion by a computer. All of them are on [Freesound](https://freesound.org) and in the public domain ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)), so nobody has to be named. They are named here because it is their work.
+
+| In Aphelion | The recording | By |
+| --- | --- | --- |
+| Tabs and buttons, Deep | [A low-profile keyboard](https://freesound.org/s/833612/) | bangcorrupt |
+| Tabs and buttons, Soft | [A Gateron keyboard](https://freesound.org/s/665075/) | zrrion |
+| Tabs and buttons, Crisp | [A keyboard with creamy switches](https://freesound.org/s/709460/) | Reina0613 |
+| A download is done | A wine glass, [A5](https://freesound.org/s/255651/) and then [D6](https://freesound.org/s/255648/) | spectral9 |
+| A bookmark | [A wine glass, F6](https://freesound.org/s/255668/) | spectral9 |
+| A question | [Claves](https://freesound.org/s/368522/) | cabled_mess |
+| A private window is erased | [Paper that is torn](https://freesound.org/s/343098/) | edsward |
+| A window opens, and closes | [Live Swoosh 30](https://freesound.org/s/402260/) and [28](https://freesound.org/s/402262/) | s-cheremisinov |
+
+The keyboards were cut into single keys by [Patter](https://github.com/supernovaia/patter), which also lists where they come from. The others come from the CC0 part of [FSD50K](https://zenodo.org/records/4060432).
+
+`make.py` cuts them: it trims, filters, levels and fades, and adds nothing. `python3 make.py <Patter's Packs> <the Freesound files>` makes all of them again.

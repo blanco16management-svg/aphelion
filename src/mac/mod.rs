@@ -10,6 +10,7 @@ mod shell;
 mod tor;
 pub mod update;
 mod ways;
+pub mod voice;
 mod web;
 pub mod widgets;
 
@@ -28,6 +29,7 @@ use objc2::runtime::{Bool, ProtocolObject};
 use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::*;
 use objc2_foundation::*;
+use objc2_quartz_core::CADisplayLink;
 use objc2_local_authentication::{LAContext, LAPolicy};
 use objc2_user_notifications::*;
 use objc2_web_kit::*;
@@ -76,8 +78,50 @@ pub struct State {
 fn s(v: &str) -> Retained<NSString> { NSString::from_str(v) }
 fn mtm() -> MainThreadMarker { MainThreadMarker::new().expect("main thread") }
 
-/// The next step of something that moves. AppKit draws in time with the screen by itself.
-pub fn frame(secs: f64, f: impl FnOnce() + 'static) { later(secs, f) }
+// The next picture of the screen, on whichever the window in front is: 60 a second, or 120 where the screen can.
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "AphelionBeat"]
+    struct Beat;
+    impl Beat {
+        #[unsafe(method(beat:))]
+        fn beat(&self, link: &CADisplayLink) {
+            step();
+            // While nobody asks, nothing runs.
+            if NEXT.with_borrow(|n| n.is_empty()) { link.setPaused(true) }
+        }
+    }
+);
+type Step = Box<dyn FnOnce()>;
+thread_local! {
+    static NEXT: RefCell<Vec<Step>> = RefCell::default();
+    static LINK: RefCell<Option<(Retained<NSScreen>, Retained<CADisplayLink>)>> = const { RefCell::new(None) };
+    static STEPS: Cell<u32> = const { Cell::new(0) };
+    static WATCHED: Cell<bool> = const { Cell::new(false) };
+}
+fn step() { STEPS.set(STEPS.get().wrapping_add(1)); for f in NEXT.take() { f() } }
+/// The next step of something that moves, in time with the screen. A timer runs beside it, and then some pictures show twice and others never.
+pub fn frame(secs: f64, f: impl FnOnce() + 'static) {
+    let first = NEXT.with_borrow_mut(|n| { n.push(Box::new(f)); n.len() == 1 });
+    if !first { return }
+    let Some(screen) = NSScreen::mainScreen(mtm()) else { return later(secs, step) };
+    LINK.with_borrow_mut(|l| {
+        if l.as_ref().is_some_and(|l| l.0 != screen) { if let Some((_, old)) = l.take() { old.invalidate() } }
+        let (_, link) = l.get_or_insert_with(|| {
+            let beat: Retained<Beat> = unsafe { msg_send![Beat::alloc(mtm()), init] };
+            // It holds on to `beat` until it is invalidated.
+            let link = unsafe { screen.displayLinkWithTarget_selector(&beat, sel!(beat:)) };
+            unsafe { link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes) };
+            (screen.clone(), link)
+        });
+        link.setPaused(false);
+    });
+    // A screen that sleeps shows no pictures, and nothing may wait for one forever.
+    if WATCHED.replace(true) { return }
+    let was = STEPS.get();
+    later(0.25, move || { WATCHED.set(false); if STEPS.get() == was { step() } });
+}
 pub fn cramped() -> bool { false }
 
 /// The day a week begins with on this computer. 0 is Sunday.

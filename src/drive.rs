@@ -34,6 +34,8 @@ fn run(line: &str) {
         // clip some text: copies it. clip: whether anything is there.
         "clip" => { if !arg.is_empty() { crate::plat::copy(arg) } return println!("clip {}", crate::plat::clip_full()) }
         "cmd" => return app::command(arg.parse().unwrap(), None),
+        // sounds: every sound Aphelion made since the last time, in order.
+        "sounds" => return println!("sounds {:?}", crate::sound::HEARD.take()),
         "erase" => return app::erase_private(),
         // stalls: from now on, every time Aphelion itself stood still for longer than a picture takes.
         "stalls" => { let now = std::time::Instant::now(); return stalls(now, now) }

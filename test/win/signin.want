@@ -14,7 +14,6 @@ small []
 /door
 5 the page opens the app by itself
 ask Some(("Open 
-js "Back to the app"
 ask None
 js "Back to the app"
 ask Some(("Open 

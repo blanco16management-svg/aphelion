@@ -1,0 +1,53 @@
+size 1280 800
+wait 8
+say 1 a tab in front, one behind, and one that closes
+new http://127.0.0.1:8931/white
+wait 1
+sounds
+bg http://127.0.0.1:8931/dark
+wait 1
+sounds
+cmd 5
+wait 1.5
+sounds
+say 2 a panel
+shelf on
+wait 0.6
+sounds
+shelf off
+wait 0.6
+sounds
+say 3 a star, and taking it away
+new http://127.0.0.1:8931/white
+wait 1.5
+sounds
+cmd 30
+wait 1
+sounds
+cmd 30
+wait 1
+sounds
+say 4 a private window comes and goes
+cmd 3
+wait 3
+sounds
+erase
+wait 2
+sounds
+say 5 in settings
+new aphelion://settings#look
+wait 2.5
+sounds
+js send('set',JSON.stringify(['sound_style','Crisp']));1
+wait 1
+sounds
+js send('set',JSON.stringify(['sounds','0']));1
+wait 1
+new http://127.0.0.1:8931/white
+wait 1
+sounds
+say 6 how the bar moves
+film feel 30
+cmd 40
+wait 3
+quit

@@ -7,6 +7,7 @@ use crate::ui::{self, BAR, Hit, PICK, R, ROW1, Spot, r};
 use crate::net::{self, vpn::Link};
 use crate::profile::Route;
 use crate::ext::What;
+use crate::sound::{self, Sound};
 use crate::{ext, group, kit, pages, profile, vault};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
@@ -207,6 +208,8 @@ pub struct Win {
     pub hits: RefCell<Vec<(R, Hit)>>,
     pub over: RefCell<Option<Hit>>,
     pub motion: ui::Motion,
+    /// The panels that made their sound when they opened.
+    heard: RefCell<Vec<Float>>,
     ticking: Cell<bool>,
     drag: Cell<Option<Drag>>,
     /// What the tabs were like when they were last sorted.
@@ -263,7 +266,7 @@ impl Win {
     pub fn new(shell: Shell, private: bool) -> Rc<Win> {
         Rc::new_cyclic(|me| Win {
             me: me.clone(), shell, private, tor: Cell::new(false), tabs: RefCell::default(), small: RefCell::default(), active: Cell::new(0), split: Cell::new(None), right: Cell::new(false), ratio: Cell::new(0.5),
-            sorted: Cell::new(0), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
+            sorted: Cell::new(0), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), heard: RefCell::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
             asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), fold: RefCell::default(), telling: Cell::new(false), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
         })
     }
@@ -318,6 +321,8 @@ impl Win {
         let tab = self.insert(url, "", url != HOME);
         if !self.private { if let Some(p) = profile.or_else(|| profile::of(&tab.host())) { tab.profile.set(p) } }
         self.wake(&tab);
+        // One that opens behind this page is a small thing.
+        if self.tabs.borrow().len() > 1 { sound::play(if front { Sound::Down } else { Sound::Tick }) }
         if front { self.select(tab.id) } else { self.regroup() }
         tab
     }
@@ -347,6 +352,7 @@ impl Win {
             if net::signs_in(&host_of(url)) { self.lift(&t) } else { self.land_in(1.5, t.id) }
             return v;
         }
+        sound::play(Sound::Down);
         self.put_in(&t, true);
         self.select(t.id);
         v
@@ -544,6 +550,8 @@ impl Win {
         if *tab.url.borrow() == JOURNEY { crate::plat::awake(false); self.fill_screen(false) }
         if *tab.url.borrow() == WRAPPED { self.fill_screen(false) }
         self.detach(&tab);
+        // The last one takes the window with it, which has a sound of its own.
+        if self.tabs.borrow().len() > 1 { sound::play(Sound::Up) }
         self.tabs.borrow_mut().retain(|t| t.id != id);
         let gone: Vec<Ask> = { let mut a = self.asks.borrow_mut(); let (g, k) = a.drain(..).partition(|x| x.tab == Some(id)); *a = k; g };
         drop(gone);
@@ -601,7 +609,7 @@ impl Win {
     /// The newest one, or the one at this place in the list.
     pub fn reopen_closed(&self, i: Option<usize>) {
         let Some(s) = self.shut(|l| match i { Some(i) => (i < l.len()).then(|| l.remove(i)), None => l.pop() }) else { return };
-        let w = if s.window && !self.private { app::window(false) } else { self.rc() };
+        let w = if s.window && !self.private { app::window(false) } else { sound::play(Sound::Down); self.rc() };
         let back: Vec<u32> = s.tabs.into_iter().map(|g| w.bring_back(g).id).collect();
         w.regroup();
         if let Some(id) = if s.window { back.first() } else { back.last() } { w.select(*id) }
@@ -672,6 +680,7 @@ impl Win {
         // After the other pinned ones, or first of the rest: right where it was.
         let next = self.order().iter().find(|x| !x.pinned.get() && x.id != id).map(|x| x.id);
         t.pinned.set(on);
+        sound::play(if on { Sound::Tick } else { Sound::Tock });
         plat::ext::changed(&t, What::Pinned);
         self.move_tab(id, next);
         self.regroup();
@@ -950,6 +959,7 @@ impl Win {
         if at.is_none_or(|(_, y)| y > ROW1) && self.motion.hold.take().is_some() { self.shell.redraw() }
         if *self.over.borrow() != h {
             self.shell.tip(h.as_ref().and_then(|h| self.tip(h)));
+            if self.over.borrow().is_none() { sound::soon() }
             *self.over.borrow_mut() = h;
             self.shell.redraw();
         }
@@ -1028,6 +1038,7 @@ impl Win {
         let v = self.web();
         // Moving away before letting go calls it off.
         let Some(h) = self.hit(x, y).filter(|h| held.as_ref() == Some(h)) else { return };
+        if !matches!(h, Hit::Star | Hit::Reload) { self.motion.nudge(&h) }
         match h {
             Hit::Close(id) => { self.motion.hold.set(Some(self.motion.width.get())); self.leave_tab(id) }
             Hit::Tabs => if self.listing.get() { self.end_typing() } else { self.list_tabs("") },
@@ -1058,6 +1069,7 @@ impl Win {
 
     /// A button answers to its keyboard shortcut as well.
     pub fn tapped(&self, h: Hit) {
+        if !matches!(h, Hit::Star | Hit::Reload) { self.motion.nudge(&h) }
         *self.motion.tapped.borrow_mut() = Some(h);
         self.shell.redraw();
         let me = self.me.clone();
@@ -1424,8 +1436,15 @@ impl Win {
         true
     }
 
+    /// What a panel sounds like when it comes and goes. The list under the address is there with every letter, so it says nothing.
+    fn heard(&self, f: Float) {
+        let on = self.is_on(f);
+        let was = { let mut l = self.heard.borrow_mut(); let was = l.contains(&f); if on && !was { l.push(f) } else if !on { l.retain(|x| *x != f) } was };
+        if on != was && f != Float::Drop { sound::play(match (f, on) { (Float::Note, true) => Sound::Ask, (_, true) => Sound::Tick, _ => Sound::Tock }) }
+    }
     /// Shows, hides or repaints it, and moves the ones around it out of the way.
     pub fn show(&self, f: Float) {
+        self.heard(f);
         if !self.is_on(f) && self.focus.get().is_some_and(|q| q.0 == f) { self.focus.set(None) }
         self.shell.float(f, self.is_on(f));
         if f != Float::Note && self.is_on(Float::Note) { self.shell.float(Float::Note, true) }
@@ -2198,6 +2217,7 @@ impl Win {
     pub fn mute(&self, id: u32) {
         let Some(t) = self.tab(id) else { return };
         t.muted.set(!t.muted.get());
+        sound::play(if t.muted.get() { Sound::Tock } else { Sound::Tick });
         plat::ext::changed(&t, What::Muted);
         if let Some(v) = t.view.borrow().clone() { v.set_muted(t.muted.get()) }
         self.media_changed();
@@ -2322,12 +2342,13 @@ impl Win {
         // A video in its own small window would stay in sight.
         for t in self.tabs.borrow().iter().filter(|t| t.video.get()) { if let Some(v) = &*t.view.borrow() { v.pop_out(Some(false)) } }
         self.locked.set(true);
+        sound::play(Sound::Down);
         self.frames(|f| f.hide(true), None);
         self.shell.cover(true);
         true
     }
     pub fn unlock(&self) {
-        if self.locked.replace(false) { self.shell.cover(false); self.frames(|f| f.hide(false), None) }
+        if self.locked.replace(false) { sound::play(Sound::Up); self.shell.cover(false); self.frames(|f| f.hide(false), None) }
     }
 
     // ── developer tools ──

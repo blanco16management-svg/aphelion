@@ -2,6 +2,7 @@
 use crate::net::FIX_MAX;
 use crate::plat::{self, View};
 use crate::profile::{self, Profile, Route};
+use crate::sound::{self, Sound};
 use crate::store::{Store, data_dir, now};
 use crate::ui::{self, Hit, State};
 use crate::win::{HOME, JOURNEY, Shut, Tab, WELCOME, Win};
@@ -94,6 +95,8 @@ pub fn started() {
             if crate::update::news() { if let Some(w) = windows().into_iter().find(|w| !w.private) { w.page("new") } }
         }
     }
+    // The tabs from the last time come back in silence.
+    plat::later(1.0, sound::wake);
     // Never leave someone staring at an empty page if a list can't be read.
     plat::later(10.0, ready);
     // What Settings shows about this computer is known before it opens.
@@ -240,6 +243,8 @@ pub fn toggle_shield(w: &Win) {
         if open && s.fix(&host) >= FIX_MAX { s.set_fix(&host, 0).ok(); }
         s.set_open(&host, !open).ok();
     });
+    w.motion.pop(&crate::ui::Hit::Shield);
+    sound::play(if open { Sound::Tick } else { Sound::Tock });
     scripts_changed();
     if let Some(v) = w.web() { v.load(&t.url.borrow().clone()) }
     w.shell.redraw();
@@ -310,6 +315,7 @@ pub fn window(private: bool) -> Rc<Win> {
     if private { w.shell.unseen(pref_on("private_hide")) }
     with(|a| a.wins.borrow_mut().push(w.clone()));
     w.shell.show();
+    sound::play(Sound::Open);
     if !private { plat::later(1.5, crate::update::say) }
     w
 }
@@ -375,6 +381,7 @@ pub fn closed(w: &Rc<Win>) {
             o.regroup();
         }
         save();
+        sound::play(Sound::Close);
         w.remember(w.tabs.borrow().iter().filter(|t| !t.pinned.get() || !windows().iter().any(|o| !o.private && !Rc::ptr_eq(o, w))).cloned().collect(), true);
     }
     w.close_all();
@@ -382,7 +389,7 @@ pub fn closed(w: &Rc<Win>) {
     // Freed after the system is done closing it. For a private window this also erases its data store.
     plat::later(0.0, move || {
         with(|a| a.wins.borrow_mut().retain(|x| !Rc::ptr_eq(x, &w)));
-        if w.private { private_gone(&w) }
+        if w.private { sound::play(Sound::Erase); private_gone(&w) }
         drop(w);
         for w in windows() { w.media_changed() }
         if windows().is_empty() { plat::no_windows() }
@@ -485,6 +492,7 @@ pub fn download_moved(id: u32, got: f64, all: f64) {
 }
 pub enum End { Done, Stopped, Failed(String) }
 pub fn download_ended(w: Option<Rc<Win>>, id: u32, end: End) {
+    let done = matches!(end, End::Done);
     let private = with(|a| {
         let mut l = a.downloads.borrow_mut();
         let d = l.iter_mut().find(|d| d.id == id)?;
@@ -499,6 +507,7 @@ pub fn download_ended(w: Option<Rc<Win>>, id: u32, end: End) {
     downloads_changed(private);
     files_changed();
     // Where it was started, if that window is still there.
+    if done { sound::play(Sound::Done) }
     let w = w.filter(|w| !w.tabs.borrow().is_empty()).or_else(plat::key_win).filter(|w| w.private == private && !w.locked.get());
     if let Some(w) = w.filter(|_| tell) { w.peek_shelf() }
 }
@@ -589,6 +598,7 @@ pub fn bookmark(w: &Win) {
     if let Some(t) = w.current().filter(|t| t.web() && !w.private) {
         let (u, n) = (t.url.borrow().clone(), t.name());
         with(|a| a.store.borrow().toggle_bookmark(&u, &n).ok());
+        if with(|a| a.store.borrow().is_bookmarked(&u)) { w.motion.starred(); sound::play(Sound::Star) } else { w.motion.pop(&crate::ui::Hit::Star); sound::play(Sound::Tock) }
         w.shell.redraw();
     }
 }
@@ -653,6 +663,8 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         "totab" => if let Some(t) = v.parse().ok().and_then(|id| w.tab(id)) { w.select(t.id) },
         "nums" => view.run(&format!("nums({})", with(|a| pages::nums(&a.store.borrow()))), false),
         "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads" | "welcome" | "speed" | "new" | "profile" | "handle" | "wrapped") => w.page(v),
+        // The wheels of your @handle, each of which clicks into place.
+        "click" => sound::hit(v.parse().unwrap_or(1.0)),
         "policy" => drop(w.new_tab("https://aphelionbrowser.com/privacy", true)),
         "media" => media(w.private, v),
         // A private window changes nothing outside itself.
@@ -685,7 +697,11 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         "forget" => { st(&|s| drop(s.forget(v))); with(|a| { let mut l = a.shut.borrow_mut(); l.iter_mut().for_each(|s| s.tabs.retain(|t| t.url != v)); l.retain(|s| !s.tabs.is_empty()) }) }
         "unbookmark" => st(&|s| if s.is_bookmarked(v) { s.toggle_bookmark(v, "").ok(); }),
         "clear" => { st(&|s| drop(match v.parse() { Ok(secs) if secs > 0 => s.clear_since(secs), _ => s.clear_history() })); with(|a| a.shut.borrow_mut().clear()) }
-        "set" => if let Ok([k, v]) = serde_json::from_str::<[String; 2]>(v) { set_pref(&k, &v) },
+        "set" => if let Ok([k, v]) = serde_json::from_str::<[String; 2]>(v) {
+            set_pref(&k, &v);
+            // A new sound is there to hear: down, and up again.
+            if k.starts_with("sound") { sound::play(Sound::Down); plat::later(0.16, || sound::play(Sound::Up)) } else if v == "1" { sound::play(Sound::Tick) } else if v == "0" { sound::play(Sound::Tock) }
+        },
         "allow" => if let Ok((h, k, y)) = serde_json::from_str::<(String, String, Option<bool>)>(v) {
             st(&|s| drop(s.allow(&h, &k, y)));
             scripts_changed();

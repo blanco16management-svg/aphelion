@@ -576,10 +576,11 @@ fn path_of(i: &IShellItem) -> Option<String> {
 // ── floating panels ──
 
 /// Its own small see-through window, so it can lie over the page with soft corners and a shadow.
-struct Panel { hwnd: HWND, owner: HWND, kind: Float, on: Cell<bool>, at: Cell<R>, over: Cell<Option<(f64, f64)>>, held: Cell<Option<(usize, usize)>>, shown: Cell<f64>, last: Cell<Option<Instant>>, picture: RefCell<Option<Canvas>>, hits: RefCell<Vec<Spot>>, ticking: Cell<bool> }
+struct Panel { hwnd: HWND, owner: HWND, kind: Float, on: Cell<bool>, at: Cell<R>, over: Cell<Option<(f64, f64)>>, held: Cell<Option<(usize, usize)>>, shown: Cell<f64>, /// How far it still is from its place, 1 where it starts, and how fast that changes.
+    away: Cell<(f64, f64)>, last: Cell<Option<Instant>>, picture: RefCell<Option<Canvas>>, hits: RefCell<Vec<Spot>>, ticking: Cell<bool> }
 impl Panel {
     fn new(kind: Float, owner: HWND) -> Panel {
-        Panel { ticking: Cell::new(false), hwnd: window(w!("AphelionPanel"), "", WS_POPUP, WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, Some(owner)), owner, kind, on: Cell::new(false), at: Cell::default(), over: Cell::new(None), held: Cell::new(None), shown: Cell::new(0.0), last: Cell::new(None), picture: RefCell::default(), hits: RefCell::default() }
+        Panel { ticking: Cell::new(false), hwnd: window(w!("AphelionPanel"), "", WS_POPUP, WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, Some(owner)), owner, kind, on: Cell::new(false), at: Cell::default(), over: Cell::new(None), held: Cell::new(None), shown: Cell::new(0.0), away: Cell::new((0.0, 0.0)), last: Cell::new(None), picture: RefCell::default(), hits: RefCell::default() }
     }
     fn scale(&self) -> f64 { unsafe { GetDpiForWindow(self.owner) as f64 / 96.0 } }
     fn show(&self, w: &Win, on: bool) {
@@ -592,7 +593,7 @@ impl Panel {
                 self.over.set(None);
                 self.held.set(None);
                 // The find panel is there at once, because its text box can't fade along.
-                if field_in(self.kind).is_some() || !moves() { self.shown.set(on as u8 as f64) } else { self.last.set(Some(Instant::now())); }
+                if field_in(self.kind).is_some() || !moves() { self.shown.set(on as u8 as f64); self.away.set((0.0, 0.0)) } else { if on && self.shown.get() == 0.0 { self.away.set((1.0, 0.0)) } self.last.set(Some(Instant::now())); }
             }
             if on { self.draw(w) } else if was { self.push() }
             if on && !was && !w.locked.get() { let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE); }
@@ -619,22 +620,25 @@ impl Panel {
         let was = on(self.over.replace(at));
         if self.on.get() && was != on(at) { self.draw(w) }
     }
-    /// Puts the finished picture on screen, partly faded while it comes or goes. It can turn around on the way.
+    /// Puts the finished picture on screen. It springs down from its button, and is gone in a blink. It can turn around on the way.
     fn push(&self) {
         let on = self.on.get();
         if let Some(b) = self.last.get() {
             let by = b.elapsed().as_secs_f64();
-            self.shown.set((self.shown.get() + if on { by / 0.05 } else { -by / 0.07 }).clamp(0.0, 1.0));
+            self.shown.set((self.shown.get() + if on { by / 0.07 } else { -by / 0.1 }).clamp(0.0, 1.0));
+            let (mut x, mut v) = self.away.get();
+            ui::swing(&mut x, &mut v, if on { 0.0 } else { 0.5 }, ui::UNFOLD.0, by.min(0.05));
+            self.away.set(if on && x.abs() < 0.02 && v.abs() < 0.4 { (0.0, 0.0) } else { (x, v) });
             self.last.set(Some(Instant::now()));
         }
         let t = self.shown.get();
-        if t == on as u8 as f64 { self.last.set(None); }
+        if t == on as u8 as f64 && (!on || self.away.get() == (0.0, 0.0)) { self.last.set(None); }
         else if self.last.get().is_some() && !self.ticking.replace(true) { let h = self.hwnd.0 as isize; super::frame(0.0, move || unsafe { SendMessageW(HWND(h as _), WM_TIMER, Some(WPARAM(1)), Some(LPARAM(0))); }) }
         if t == 0.0 && !on { unsafe { let _ = ShowWindow(self.hwnd, SW_HIDE); } self.picture.take(); return }
         let pic = self.picture.borrow();
         let Some(c) = &*pic else { return };
         let (at, scale) = (self.at.get(), self.scale());
-        let mut p = POINT { x: ((at.x - SHADE) * scale).round() as i32, y: ((at.y - SHADE) * scale).round() as i32 };
+        let mut p = POINT { x: ((at.x - SHADE) * scale).round() as i32, y: ((at.y - SHADE - 1.6 * ui::UNFOLD.2 * self.away.get().0) * scale).round() as i32 };
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (t * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
         unsafe {
             let _ = ClientToScreen(self.owner, &mut p);

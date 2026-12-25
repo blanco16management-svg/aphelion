@@ -9,6 +9,7 @@ mod shell;
 pub mod shop;
 pub mod update;
 mod ways;
+pub mod voice;
 mod web;
 
 pub use draw::Icon;
@@ -114,7 +115,10 @@ thread_local! {
     static NEXT: RefCell<Vec<Job>> = RefCell::default();
     static ASKED: Cell<bool> = const { Cell::new(false) };
 }
-/// Runs in time with the screen, about 60 times a second, also on faster screens. While nobody asks, nothing runs.
+/// How long one picture takes to make, in millionths of a second.
+static WORK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(3000);
+/// Runs in time with the screen: up to 165 times a second where the screen is that fast and this computer draws fast enough for it.
+/// Otherwise about 60 times. While nobody asks, nothing runs.
 pub fn frame(_secs: f64, f: impl FnOnce() + 'static) {
     NEXT.with(|n| n.borrow_mut().push(Box::new(f)));
     if !ASKED.replace(true) { clock().send(()).ok(); }
@@ -130,7 +134,7 @@ fn clock() -> &'static std::sync::mpsc::Sender<()> {
                     let at = std::time::Instant::now();
                     // Waits until the screen has shown the last picture. Without a screen, as over remote desktop, it returns at once.
                     let waited = unsafe { windows::Win32::Graphics::Dwm::DwmFlush() }.is_ok() && at.elapsed().as_micros() > 900;
-                    if last.elapsed().as_millis() >= 12 { break }
+                    if last.elapsed().as_micros() >= if WORK.load(Ordering::Relaxed) < 2600 { 5500 } else { 12_000 } { break }
                     if !waited { std::thread::sleep(std::time::Duration::from_millis(16).saturating_sub(last.elapsed())); break }
                 }
                 last = std::time::Instant::now();
@@ -154,7 +158,14 @@ unsafe extern "system" fn hub_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
     let run = |id: usize| if let Some(f) = JOBS.with(|j| j.borrow_mut().remove(&id)) { f() };
     match m {
         DO => run(wp.0),
-        FRAME => { ASKED.set(false); for f in NEXT.with(|n| n.take()) { f() } }
+        FRAME => {
+            ASKED.set(false);
+            let at = std::time::Instant::now();
+            for f in NEXT.with(|n| n.take()) { f() }
+            // One slow picture says nothing, and a few in a row do.
+            let (was, took) = (WORK.load(Ordering::Relaxed), at.elapsed().as_micros().min(50_000) as u32);
+            WORK.store((was * 7 + took) / 8, Ordering::Relaxed);
+        }
         WM_TIMER => { unsafe { let _ = KillTimer(Some(h), wp.0); } run(wp.0) }
         DO_FROM_THREAD => { let all = std::mem::take(&mut *FROM_THREADS.lock().unwrap()); for f in all { f() } }
         // Someone locked the computer.

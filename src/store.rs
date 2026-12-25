@@ -181,6 +181,8 @@ pub const PREFS: &[(&str, &str)] = &[
     ("strong", "1"),
     // Counts what the look back in December shows.
     ("wrapped", "1"),
+    // Short recordings of real things when something opens, closes or is done.
+    ("sounds", "1"), ("sound_style", "Deep"), ("sound_volume", "normal"),
     // Older history goes by itself after so many days. 0: never.
     ("keep", "0"),
 ];

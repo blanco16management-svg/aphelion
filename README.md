@@ -195,4 +195,4 @@ There is no framework and no second browser inside.
 
 ## License
 
-[GPL-3.0](LICENSE). The block lists belong to [their makers](lists/README.md). The font is [Inter](https://rsms.me/inter/), under the [SIL Open Font License](fonts/OFL.txt). Aphelion also stands on [Arti](https://gitlab.torproject.org/tpo/core/arti), [adblock-rust](https://github.com/brave/adblock-rust) and [SQLite](https://sqlite.org).
+[GPL-3.0](LICENSE). The block lists belong to [their makers](lists/README.md). The font is [Inter](https://rsms.me/inter/), under the [SIL Open Font License](fonts/OFL.txt). The sounds are [real recordings](sounds/README.md) in the public domain. Aphelion also stands on [Arti](https://gitlab.torproject.org/tpo/core/arti), [adblock-rust](https://github.com/brave/adblock-rust) and [SQLite](https://sqlite.org).

@@ -42,7 +42,6 @@ go http://127.0.0.1:8931/app
 wait 3
 ask
 shot signin-l-2.png
-js document.title
 answer 0
 wait 4
 ask

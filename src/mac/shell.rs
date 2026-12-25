@@ -390,14 +390,42 @@ pub(super) fn build(items: &[Item], target: &Bar) -> Retained<NSMenu> {
     m
 }
 
-/// Panels are there at once: they stand still, and only fade for a blink. One that turns around halfway goes on from there.
-fn slide(v: &NSView, on: bool) -> f64 {
+/// Panels open out of their button and spring into place, and are gone in a blink. One that turns around halfway goes on from there.
+/// Where you press is where it ends up, so nothing has to be waited for. `side`: from its left end, 0, to its right end, 1.
+fn slide(v: &NSView, on: bool, side: f64) -> f64 {
     let Some(l) = v.layer() else { return 0.0 };
     let to = on as u8 as f64;
     let from = unsafe { l.animationForKey(&s("opacity")).and_then(|_| l.presentationLayer()) }.map_or(1.0 - to, |p| p.opacity() as f64);
     v.setAlphaValue(to);
     if NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() { l.removeAllAnimations(); return 0.0 }
-    let takes = if on { 0.05 } else { 0.07 };
+    let takes = if on { 0.07 } else { 0.1 };
+    let ((pull, held), small, near) = ui::UNFOLD;
+    let (size, down) = (v.bounds().size, unsafe { v.superview() }.is_some_and(|s| s.isFlipped()));
+    // Smaller around the point its button is at, wherever the layer itself is held.
+    let away = |k: f64| {
+        let (at, less) = (l.anchorPoint(), (1.0 - small) * k);
+        let lift = near * k;
+        let mut m = CATransform3D::new_scale(1.0 - less, 1.0 - less, 1.0);
+        (m.m41, m.m42) = ((side - at.x) * size.width * less, (if down { 0.0 } else { 1.0 } - at.y) * size.height * less + if down { -lift } else { lift });
+        m
+    };
+    let now = unsafe { l.animationForKey(&s("unfold")).and_then(|_| l.presentationLayer()) }.map(|p| p.transform());
+    let start = now.unwrap_or(if on { away(1.0) } else { CATransform3D::new_scale(1.0, 1.0, 1.0) });
+    let value = |t: CATransform3D| unsafe { NSValue::valueWithCATransform3D(t) };
+    l.removeAnimationForKey(&s("unfold"));
+    if on {
+        let a = CASpringAnimation::animationWithKeyPath(Some(&s("transform")));
+        a.setStiffness(pull);
+        a.setDamping(2.0 * held * pull.sqrt());
+        a.setDuration(a.settlingDuration());
+        unsafe { a.setFromValue(Some(&value(start))) };
+        l.addAnimation_forKey(&a, Some(&s("unfold")));
+    } else {
+        let a = CABasicAnimation::animationWithKeyPath(Some(&s("transform")));
+        unsafe { a.setFromValue(Some(&value(start))); a.setToValue(Some(&value(away(0.4)))) };
+        a.setDuration(takes);
+        l.addAnimation_forKey(&a, Some(&s("unfold")));
+    }
     let a = CABasicAnimation::animationWithKeyPath(Some(&s("opacity")));
     unsafe {
         a.setFromValue(Some(&NSNumber::new_f64(from)));
@@ -565,7 +593,9 @@ impl Floating {
         if on { self.base.setHidden(false) }
         // On its way out it stays as it was drawn last, whatever happens to what it was about.
         self.panel.setLayerContentsRedrawPolicy(if on { NSViewLayerContentsRedrawPolicy::DuringViewResize } else { NSViewLayerContentsRedrawPolicy::Never });
-        let takes = slide(&self.base, on);
+        // The questions, the find field and the list under the address hang in the middle, the others from a button on the right.
+        let side = match self.panel.ivars().kind { Kind::Float(Float::Shelf | Float::Player | Float::Vpn | Float::Kit) => 0.92, _ => 0.5 };
+        let takes = slide(&self.base, on, side);
         if on { return }
         let base = self.base.clone();
         super::later(takes, move || if !base.ivars().get() { base.setHidden(true) });

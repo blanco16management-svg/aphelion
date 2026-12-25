@@ -24,8 +24,8 @@ P['/ask']='''<!doctype html><title>Asks</title><style>button{position:absolute;l
 <script>addEventListener('beforeunload',e=>{if(i.value||window.dirty)e.preventDefault()})</script>'''
 # Signing in: with a page of the test server that plays Google (login.localhost), and with an app that waits for it (aphtest:).
 P['/signin']="""<!doctype html><title>Sign in here</title><style>button{position:absolute;left:0;width:300px;height:60px}</style>
-<button style=top:0 onclick="open('/to-door','a','width=500,height=600')">Sent on by the site</button><button style=top:70px onclick="w=open('','b','width=500,height=600');setTimeout(()=>w.location='http://login.localhost:8931/door',300)">Empty first</button>
-<button style=top:140px onclick="open('/white','c','width=500,height=500')">Something else</button><button style=top:210px onclick="open('http://login.localhost:8931/door','d')">Without a size</button>
+<button style=top:0 onclick="window.open('/to-door','a','width=500,height=600')">Sent on by the site</button><button style=top:70px onclick="w=window.open('','b','width=500,height=600');setTimeout(()=>w.location='http://login.localhost:8931/door',300)">Empty first</button>
+<button style=top:140px onclick="window.open('/white','c','width=500,height=500')">Something else</button><button style=top:210px onclick="window.open('http://login.localhost:8931/door','d')">Without a size</button>
 <button style=top:280px onclick="setTimeout(()=>location='aphtest://again',50)">Open the app</button><script>onmessage=e=>document.title=e.data</script>"""
 P['/door']="<!doctype html><title>I am your bank</title><h1>Sign in</h1><script>function done(){opener.postMessage('signed in','*');close()}</script>"
 P['/app']="<!doctype html><title>Back to the app</title><h1>You are signed in</h1><script>setTimeout(()=>location='aphtest://login?code=a b&x=%201',300);setTimeout(()=>location='aphtest://pushy',5000)</script>"

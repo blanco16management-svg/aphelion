@@ -3,11 +3,8 @@
 //   const H=handle(box,G,{by,name,invited,rare,seat,over})   by: who invited you. name: the one you have now, when you only change it
 //   H.open() comes in. over('mine'|'later') when it is finished. The page hands on what Aphelion answers: H.me(d,what,r) and H.named(n,r)
 const HIGH_=1.28,GREY=[128,133,143],DARK=[62,65,72],WHITE=[255,255,255],RED=[255,99,105],GOLD=[246,208,132],ROWS=['abcdefghijklmnopqrstuvwxyz','ABCDEFGHIJKLMNOPQRSTUVWXYZ','0123456789'];
-// A small mechanical click: a tap of noise, and a little body under it. The only sound Aphelion makes by itself.
-let hears=null,hushed=0,clicked=0;function click(hard=1){const t0=performance.now();if(t0-clicked<20)return;clicked=t0;try{hears??=new AudioContext;if(hears.state==='suspended')hears.resume();clearTimeout(hushed);hushed=setTimeout(()=>hears.suspend(),1500);
-const t=hears.currentTime,n=hears.createBufferSource(),b=click.noise??=(()=>{const b=hears.createBuffer(1,hears.sampleRate*.02,hears.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.exp(-i/d.length*7);return b})(),f=hears.createBiquadFilter(),g=hears.createGain(),o=hears.createOscillator(),h=hears.createGain();
-n.buffer=b;f.type='bandpass';f.frequency.value=2500+Math.random()*500;f.Q.value=.9;g.gain.value=.16*hard;n.connect(f).connect(g).connect(hears.destination);n.start(t);
-o.type='triangle';o.frequency.setValueAtTime(210+Math.random()*24,t);o.frequency.exponentialRampToValueAtTime(92,t+.035);h.gain.setValueAtTime(.13*hard,t);h.gain.exponentialRampToValueAtTime(.0008,t+.05);o.connect(h).connect(hears.destination);o.start(t);o.stop(t+.06)}catch{}}
+// Aphelion plays it: a recording of a real key.
+let clicked=0;function click(hard=1){const t=performance.now();if(t-clicked<30)return;clicked=t;send('click',String(hard))}
 /// The row of letters. set(text) rolls to it, tint(color) goes through it from left to right, and spin() lets go of all of them until lock().
 function reel(box){const el=(t,c)=>{const e=document.createElement(t);if(c)e.className=c;return e},R=el('div','reel'),caret=el('u'),ink=document.createElement('canvas').getContext('2d');R.setAttribute('aria-hidden','true');R.append(caret);box.append(R);
 const known=new Map,wide=c=>{if(!document.fonts.check('590 100px Aphelion')){ink.font='590 100px Aphelion';return ink.measureText(c).width/100-.018}if(!known.size)ink.font='590 100px Aphelion';let v=known.get(c);if(v===undefined)known.set(c,v=ink.measureText(c).width/100-.018);return v},row=c=>ROWS.find(r=>r.includes(c)),back=(c,n)=>{const r=row(c)||'wxyz'+c,k=r.indexOf(c);return Array.from({length:n+1},(_,i)=>r[(k-n+i+r.length*3)%r.length])},next=c=>{const r=row(c);return r?r[(r.indexOf(c)+1)%r.length]:c};
