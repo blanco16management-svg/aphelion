@@ -541,6 +541,7 @@ impl View {
             // Asked for something else before the engine was up.
             if *v.0.asked.borrow() != url { return }
             let go = { let (v, web) = (v.clone(), l.web.clone()); move || {
+                took!("sent there");
                 let before = v.0.nav.get();
                 if web.Navigate(&hstr(&url)).is_err() { return v.failed(&url, "Aphelion can’t open this address.", false) }
                 // The page asks whether to leave, or you chose to stay. The address field shows where you are until it really goes.
@@ -575,7 +576,7 @@ impl View {
     pub fn url(&self) -> String { self.0.url.borrow().clone() }
     pub fn zoom(&self) -> f64 { self.0.zoom.get() }
     pub fn set_zoom(&self, z: f64) { self.0.zoom.set(z); self.when(move |l| unsafe { let _ = l.ctl.SetZoomFactor(z); }) }
-    pub fn focus(&self) { self.when(|l| unsafe { let _ = l.ctl.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); }) }
+    pub fn focus(&self) { self.when(|l| unsafe { took!("page focused"); let _ = l.ctl.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); }) }
     pub fn recording(&self) -> bool { self.0.recording.get() }
     pub fn set_muted(&self, on: bool) { self.when(move |l| unsafe { if let Ok(w) = l.web.cast::<ICoreWebView2_8>() { let _ = w.SetIsMuted(on || crate::silent()); } }) }
     pub fn phone(&self, on: bool) {

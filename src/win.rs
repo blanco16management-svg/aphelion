@@ -169,7 +169,7 @@ pub fn field_in(f: Float) -> Option<R> { match f { Float::Find => Some(ui::FIND_
 #[derive(Clone)]
 pub struct Pick { pub to: To, pub row: ui::Row }
 #[derive(Clone, Debug)]
-pub enum To { Url(String), Tab(u32) }
+pub enum To { Url(String), Tab(u32), Do(i32) }
 /// A closed tab, or all tabs of a closed window.
 pub struct Shut { pub tabs: Vec<Gone>, pub window: bool }
 /// What it takes to open a closed tab again: `at` is its place in the bar, `saved` its history and how far it was scrolled.
@@ -1381,14 +1381,32 @@ impl Win {
         // Open tabs first, so you jump back to one instead of opening it twice.
         let low = t.to_lowercase();
         picks.extend(self.tabs.borrow().iter().filter(|x| x.id != self.active.get() && x.web() && (x.name().to_lowercase().contains(&low) || x.host().starts_with(&low))).take(2).map(|x| Pick { to: To::Tab(x.id), row: self.tab_row(x) }));
+        // What you can do with it. Return still searches: only choosing one of these does anything.
+        let site = self.current().filter(|t| t.web());
+        let (sure, maybe): (Vec<_>, Vec<_>) = crate::does::find(t, site.is_some(), self.private).into_iter().partition(|d| d.0);
+        let does = |l: Vec<(bool, &'static crate::does::Do)>| l.into_iter().map(|(_, d)| {
+            // Said the way it is now.
+            let title = match (d.tag, &site) {
+                (19, Some(t)) if t.muted.get() => "Unmute tab",
+                (43, Some(t)) if t.pinned.get() => "Unpin tab",
+                (24, Some(t)) if t.reader.get() == Some(true) => "Close Reader",
+                (30, Some(t)) if app::with(|a| a.store.borrow().is_bookmarked(&t.url.borrow())) => "Remove bookmark",
+                (17, _) if self.split.get().is_some() => "Close split view",
+                _ => d.name,
+            };
+            Pick { to: To::Do(d.tag), row: ui::Row { title: title.into(), side: crate::does::keys(d.tag), sign: d.sign, ..Default::default() } }
+        }).collect::<Vec<_>>();
+        let room = 6 - sure.len() - maybe.len();
+        picks.extend(does(sure));
         if !self.private {
             // Not the ones listed as open tabs already.
             let open: Vec<String> = picks.iter().filter_map(|p| match p.to { To::Tab(id) => self.tab(id).map(|t| t.url.borrow().clone()), _ => None }).collect();
-            picks.extend(app::with(|a| a.store.borrow().suggest(t.trim(), 6)).unwrap_or_default().into_iter().filter(|p| !open.contains(&p.url)).map(|p| {
+            picks.extend(app::with(|a| a.store.borrow().suggest(t.trim(), room)).unwrap_or_default().into_iter().filter(|p| !open.contains(&p.url)).map(|p| {
                 let side = host_of(&p.url);
                 Pick { row: ui::Row { title: if p.title.is_empty() { p.url.clone() } else { p.title }, icon: self.face(&side), side, sign: "clock", ..Default::default() }, to: To::Url(p.url) }
             }));
         }
+        picks.extend(does(maybe));
         // Anything that isn't an address becomes a search, whatever the engine.
         if resolve(t, "Google") != resolve(t, "Bing") {
             picks.push(Pick { to: To::Url(resolve(t, &self.engine())), row: ui::Row { title: format!("Search {} for “{}”", self.engine(), t.trim()), sign: "search", ..Default::default() } });
@@ -1400,6 +1418,7 @@ impl Win {
         let icon = |host: &str| if self.private { None } else { app::with(|a| a.store.borrow().icon(host)).map(|d| pages::data_url(&d)) };
         self.guesses(t).into_iter().map(|p| match p.to {
             To::Tab(id) => json!({"tab": id, "title": p.row.title, "side": p.row.side, "sign": p.row.sign, "icon": self.tab(id).and_then(|t| icon(&t.host()))}),
+            To::Do(n) => json!({"do": n, "title": p.row.title, "side": p.row.side, "svg": crate::icons::svg(p.row.sign, 18)}),
             To::Url(u) => json!({"title": p.row.title, "side": p.row.side, "sign": p.row.sign, "icon": (p.row.sign == "clock").then(|| icon(&host_of(&u))).flatten(), "url": u}),
         }).collect::<Vec<_>>().into()
     }
@@ -1448,6 +1467,7 @@ impl Win {
         match target {
             To::Tab(id) => self.select(id),
             To::Url(u) => self.go(&u),
+            To::Do(n) => app::command(n, Some(self.rc())),
         }
     }
     pub fn end_typing(&self) {

@@ -690,6 +690,9 @@ fn pressed(w: Option<Rc<Win>>, key: u32, again: bool) -> bool {
 
 // ── start and end ──
 
+/// The window goes before the pages in it. Otherwise one page that keeps every processor busy makes everything stutter: tabs, panels, typing.
+/// What happens here is short, so no page gets to wait for it.
+pub fn first(on: bool) { unsafe { let _ = SetThreadPriority(GetCurrentThread(), if on { THREAD_PRIORITY_ABOVE_NORMAL } else { THREAD_PRIORITY_NORMAL }); } }
 /// Only a Mac's trackpad can do that.
 pub fn tap() {}
 /// Menus follow Windows' light theme unless the program asks for dark ones. There is no official way yet.
@@ -752,6 +755,7 @@ pub fn main() {
             std::mem::forget(one);
             if !hush_closed() { return }
         }
+        first(true);
         let _ = OleInitialize(None);
         dark_menus();
         let me: HINSTANCE = GetModuleHandleW(None).unwrap().into();

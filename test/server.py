@@ -31,6 +31,8 @@ P['/door']="<!doctype html><title>I am your bank</title><h1>Sign in</h1><script>
 P['/app']="<!doctype html><title>Back to the app</title><h1>You are signed in</h1><script>setTimeout(()=>location='aphtest://login?code=a b&x=%201',300);setTimeout(()=>location='aphtest://pushy',5000)</script>"
 # One nobody touches: three seconds in it says whether it believes it was clicked, and tries to open a window.
 P['/quiet']="<!doctype html><title>Quiet</title><script>setTimeout(()=>{const y=navigator.userActivation.isActive;document.title='clicked: '+y+', window: '+!!open('/white')},3000)</script>"
+# A page that keeps every processor busy for as long as it is open.
+P['/hog']="<!doctype html><title>Hog</title><h1>Busy</h1><script>const u=URL.createObjectURL(new Blob(['for(let i=0;;i++)Math.sqrt(i)']));for(let i=0;i<2*navigator.hardwareConcurrency;i++)new Worker(u)</script>"
 # Links to look at. The page behind one says when it was here, so a page that loads again shows.
 P['/links']="<!doctype html><title>Links</title><style>body{margin:0;background:#fff;font:20px sans-serif}a{position:absolute;left:0;width:300px;height:60px;background:#dde}</style><a href=/peeked style=top:0>A story</a><a href=/form style=top:70px>A form</a><form method=post action=/sent><button name=a value=kept style='position:absolute;left:0;top:140px;width:300px;height:60px'>Send</button></form><h1 style='margin:260px 320px'>The page you were reading</h1>"
 P['/peeked']="<!doctype html><title>A story</title><body style='font:20px sans-serif;margin:60px;background:#fff'><h1>A story</h1><p>Loaded once.</p><script>window.n=0;addEventListener('pageshow',()=>document.title='A story '+(++window.n))</script>"

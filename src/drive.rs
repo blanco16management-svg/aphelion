@@ -157,6 +157,9 @@ fn run(line: &str) {
         // Whether it is the front app: without that a Mac sends it no keys.
         #[cfg(target_os = "macos")]
         "active" => println!("active {}", objc2_app_kit::NSApplication::sharedApplication(objc2::MainThreadMarker::new().unwrap()).isActive()),
+        // first off: the window waits for the processor like everyone else, to see what it is worth.
+        #[cfg(windows)]
+        "first" => crate::plat::first(arg != "off"),
         "small" => { let all: Vec<_> = w.small.borrow().iter().map(|s| (s.tab.clone(), s.frame.clone())).collect(); match arg.split_once(' ').unwrap_or((arg, "")) {
             ("", _) => println!("small {:?}", all.iter().map(|(t, f)| (t.host(), f.as_ref().map(|f| (f.called(), f.is_front())))).collect::<Vec<_>>()),
             ("close", _) => for (t, _) in &all { w.close_small(t.id, false); },

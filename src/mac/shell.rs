@@ -333,7 +333,7 @@ impl Small {
         window.setInitialFirstResponder(Some(&v.web));
         window.setDelegate(Some(ProtocolObject::from_ref(&*shell.delegate)));
         let me = Small { window, main };
-        if peek && !shell.calm() {
+        if !shell.calm() {
             // It rises from just below, a little too far, and settles. Its size stays the same, so the page has nothing to do for it.
             let to = me.window.frame();
             me.window.setAlphaValue(0.0);

@@ -9,6 +9,7 @@ mod app;
 mod beat;
 mod block;
 mod cloud;
+mod does;
 #[cfg(feature = "drive")]
 mod drive;
 mod ext;

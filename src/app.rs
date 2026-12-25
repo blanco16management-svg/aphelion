@@ -664,6 +664,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         "go" => w.go(&crate::store::resolve(v, &w.engine())),
         // While someone types on the home screen, and what they then choose.
         "guess" => view.run(&format!("guessed({},{})", Value::from(v), w.page_guesses(v)), false),
+        "do" => if let Some(n) = v.parse().ok().filter(|n| crate::does::known(*n)) { let w = w.clone(); plat::later(0.0, move || command(n, Some(w))) },
         "totab" => if let Some(t) = v.parse().ok().and_then(|id| w.tab(id)) { w.select(t.id) },
         "nums" => view.run(&format!("nums({})", with(|a| pages::nums(&a.store.borrow()))), false),
         "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads" | "welcome" | "speed" | "new" | "profile" | "handle" | "wrapped") => w.page(v),

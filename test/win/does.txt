@@ -1,0 +1,39 @@
+size 1280 800
+wait 8
+say 1 from the home screen
+type incog
+wait .4
+shot does-l-1.png
+press esc
+wait .4
+new http://127.0.0.1:8931/white
+wait 1.5
+say 2 mute, and it says unmute the next time
+type mute
+press down
+wait .2
+press enter
+wait .6
+dump
+type unmu
+press esc
+wait .4
+say 3 return without choosing is a search as ever
+type mute
+wait .3
+press enter
+wait 1.5
+dump
+say 4 a site first, and no command for an address
+type 127.0.0.1:8931/dark
+press esc
+wait .3
+type clear hist
+wait .3
+shot does-l-2.png
+press down
+wait .1
+press down
+press esc
+wait .3
+quit
