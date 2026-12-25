@@ -3,5 +3,6 @@ update check
 wait 5
 ask
 shot update-note.png
+update tidy
 wait 0.5
 update restart

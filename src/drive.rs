@@ -217,6 +217,9 @@ fn run(line: &str) {
         "fix" => w.fix(),
         "vpn" => w.show_vpn(arg != "off"),
         "choose" => w.chose(arg),
+        // Cleaning up at the worst moment: the new version waits already.
+        #[cfg(windows)]
+        "update" if arg == "tidy" => crate::plat::update::tidy(),
         "update" => crate::update::asked(arg),
         "pop" => w.pop_video(w.active.get()),
         // over Site fix, or: down Site fix. How a button looks under the mouse, and while it is pressed.
