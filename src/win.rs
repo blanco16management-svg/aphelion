@@ -778,7 +778,7 @@ impl Win {
         let left = ((area.w - GAP) * self.ratio.get()).round();
         let half = |right: bool| if right { r(area.x + left + GAP, 0.0, area.w - GAP - left, area.h) } else { r(area.x, 0.0, left, area.h) };
         let all = self.tabs.borrow().clone();
-        let (mut cards, mut gone) = (vec![], vec![]);
+        let (mut cards, mut gone, mut shown) = (vec![], vec![], vec![]);
         for t in &all {
             let on = t.id == self.active.get();
             let at = if on { Some(if split.is_some() { half(self.right.get()) } else { area }) } else if split.as_ref().is_some_and(|x| x.id == t.id) { Some(half(!self.right.get())) } else { None };
@@ -790,11 +790,15 @@ impl Win {
             t.at.set(at.unwrap_or_default());
             // Until its page arrives there is nothing in the view, so it stays out of the way instead of flashing white.
             let at = at.filter(|_| !t.bare.get());
-            if let Some(v) = t.view.borrow().clone() { if at.is_some() { v.place(&self.shell, at.map(|a| (a, round))) } else { gone.push(v) } }
+            if let Some(v) = t.view.borrow().clone() { if let Some(a) = at { shown.push(a); v.place(&self.shell, Some((a, round))) } else { gone.push(v) } }
             if let Some(d) = t.dev.borrow().clone() { d.place(&self.shell, tools.filter(|_| on).map(|t| (t, round))) }
         }
         // The new page is there before the old one goes, so there is never a hole between them.
-        for v in gone { v.place(&self.shell, None) }
+        for v in gone {
+            #[cfg(windows)]
+            if v.spot().is_some_and(|a| shown.contains(&a)) { v.covered(); continue }
+            v.place(&self.shell, None);
+        }
         cards.extend(tools.map(|t| (t, false)));
         *self.cards.borrow_mut() = if self.shell.bare() { vec![] } else { cards };
         self.shell.grip(Grip::Split, split.is_some().then(|| r(area.x + left - 1.0, 0.0, GAP + 2.0, area.h)));

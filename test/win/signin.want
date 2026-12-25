@@ -26,6 +26,8 @@ ask None
 ask None
 8 a page nobody touched
 ] clicked: false, window: false | http://127.0.0.1:8931/quiet
+9 the box of an ad
+] page none, frame none | http://127.0.0.1:8931/ad
 exit 0
 app got aphtest://login
 app got aphtest://newer

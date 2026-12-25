@@ -33,6 +33,8 @@ const pass=()=>{timer=0;const t=performance.now();stay();if(names[0].length||nam
 const soon=()=>{if(!timer)timer=setTimeout(pass,wait)};
 const watch=()=>{on=true;new MutationObserver(l=>{if(more)for(const m of l){if(m.type==='attributes')see(m.target);else for(const n of m.addedNodes)if(n.nodeType===1)scan(n)}soon()}).observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['class','id','src']});if(more&&document.documentElement)scan(document.documentElement);
 document.addEventListener('DOMContentLoaded',pass,{once:true});addEventListener('load',pass,{once:true});soon()};
+// On Windows the answer comes as a message.
+globalThis.chrome?.webview?.addEventListener('message',e=>{const a=e.data?.[%HIDE%];if(a)globalThis[%HIDE%](a)});
 globalThis[%HIDE%]=a=>{if(a.site){strict=a.strict;site=a.site;more=a.more;for(const x of a.acts||[]){const s=x.selector;if(s.length===1&&s[0].type==='css-selector'&&x.action?.type==='style'){try{test.querySelector(s[0].arg);extra+=s[0].arg+'{'+x.action.arg.replace(/[{}]/g,'')+'}\n'}catch{}}else acts.push(x)}}
 const n=add(a.css||[]);if(!strict&&n&&document.body)judge();if(n||extra&&!sheet)paint();if(!on&&a.site&&(more||acts.length||all.size||sheet))watch()};
 ask('look',here)}

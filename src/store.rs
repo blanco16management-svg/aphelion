@@ -728,6 +728,7 @@ mod tests {
     #[test]
     fn an_answer_is_never_old() {
         let s = mem();
+        s.forget_answers();
         for _ in 0..2 { assert!(!s.is_bookmarked("https://a.se/") && !s.is_open("a.se") && s.fix("a.se") == 0 && s.accounts("https://a.se").unwrap().is_empty() && s.pref("tint") == "1" && s.taught().unwrap().is_empty()) }
         let asked = || s.answers.borrow().1.values().map(|m| m.len()).sum::<usize>();
         assert_eq!(asked(), 6);
