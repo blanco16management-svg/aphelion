@@ -344,6 +344,7 @@ pub fn private_gone(w: &Win) {
         crate::groups::private_gone();
         a.plain.borrow_mut().retain(|p| !p.0);
         crate::net::rules_changed(&a.store.borrow());
+        a.store.borrow().forget_answers();
         a.downloads.borrow().iter().filter(|d| d.private && d.state != State::Running).map(|d| d.id).collect()
     });
     forget_downloads(&old);
@@ -421,7 +422,7 @@ pub fn media(private: bool, what: &str) {
     match what {
         "mute" => w.mute(t.id),
         "show" => { w.show_player(false); w.select(t.id); w.shell.front() }
-        "toggle" | "next" | "prev" => if let Some(v) = t.view.borrow().clone() { v.run(&format!("globalThis.__aphelion?.media('{what}')"), true) },
+        "toggle" | "next" | "prev" => if let Some(v) = t.view.borrow().clone() { v.touch(&format!("globalThis.__aphelion?.media('{what}')"), |_| {}) },
         _ => {}
     }
 }

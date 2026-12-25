@@ -81,5 +81,9 @@ dump
 new aphelion://settings#sites
 wait 1.5
 shot signin-l-3.png
+say 8 a page nobody touched
+new http://127.0.0.1:8931/quiet
+wait 5
+dump
 wait 3
 quit

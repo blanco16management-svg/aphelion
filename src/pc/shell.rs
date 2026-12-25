@@ -713,7 +713,7 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_ENTERSIZEMOVE => s.pulled.set(true),
             WM_EXITSIZEMOVE => { s.pulled.set(false); w.place() }
             WM_SIZE => {
-                if wp.0 as u32 == SIZE_MINIMIZED { for t in w.tabs.borrow().iter() { if let Some(v) = &*t.view.borrow() { v.seen(false) } } } else {
+                if wp.0 as u32 == SIZE_MINIMIZED { for t in w.tabs.borrow().iter() { if let Some(v) = &*t.view.borrow() { v.unseen_now() } } } else {
                     s.layout();
                     // While the edge is being pulled, the pages follow once for every picture on screen.
                     if !s.pulled.get() { w.place() } else if !s.placing.replace(true) { let me = Rc::downgrade(&w); super::frame(0.0, move || if let Some(w) = me.upgrade() { w.shell.placing.set(false); w.place() }) }

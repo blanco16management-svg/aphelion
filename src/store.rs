@@ -1,6 +1,9 @@
 //! Everything Aphelion remembers, in one local SQLite file. Private windows never touch it.
 use crate::profile::{Profile, Route};
 use rusqlite::{Connection, OptionalExtension, params};
+use std::any::Any;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -10,6 +13,8 @@ pub struct Kept { pub id: String, pub version: String, pub on: bool, pub private
 
 pub struct Store {
     pub(crate) db: Connection,
+    /// Answers from before, and how much had been written by then. The bar asks the same ten questions for every picture it draws.
+    answers: RefCell<(u64, HashMap<&'static str, HashMap<String, Box<dyn Any>>>)>,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -243,10 +248,26 @@ impl Store {
         db.execute(r#"UPDATE settings SET v=replace(v,'"u":"hush://','"u":"aphelion://') WHERE k='session'"#, [])?;
         #[cfg(all(feature = "drive", windows))]
         crate::drive::count(&mut db);
-        let s = Self { db };
+        let s = Self { db, answers: RefCell::default() };
         crate::net::rules_changed(&s);
         Ok(s)
     }
+
+    /// Asks only when something was written since the last time. Every write counts, whatever it was about, so an answer is never old.
+    fn known<T: Clone + 'static>(&self, what: &'static str, of: &str, ask: impl FnOnce() -> T) -> T {
+        let now = self.db.total_changes();
+        {
+            let mut a = self.answers.borrow_mut();
+            if a.0 != now || a.1.values().map(|m| m.len()).sum::<usize>() > 400 { *a = (now, HashMap::new()) }
+            if let Some(v) = a.1.get(what).and_then(|m| m.get(of)).and_then(|v| v.downcast_ref::<T>()) { return v.clone() }
+        }
+        let v = ask();
+        self.answers.borrow_mut().1.entry(what).or_default().insert(of.into(), Box::new(v.clone()));
+        v
+    }
+
+    /// A private window looked at sites too.
+    pub fn forget_answers(&self) { self.answers.take(); }
 
     pub fn visit(&self, url: &str, title: &str) -> rusqlite::Result<()> {
         self.db.execute(
@@ -333,7 +354,7 @@ impl Store {
     }
 
     pub fn is_bookmarked(&self, url: &str) -> bool {
-        self.db.prepare_cached("SELECT 1 FROM bookmarks WHERE url=?1").and_then(|mut q| q.exists([url])).unwrap_or(false)
+        self.known("bookmark", url, || self.db.prepare_cached("SELECT 1 FROM bookmarks WHERE url=?1").and_then(|mut q| q.exists([url])).unwrap_or(false))
     }
 
     /// Returns whether the page is bookmarked afterwards.
@@ -358,8 +379,8 @@ impl Store {
     }
     /// Before 1.3 it was a whole site at a time. Those still count where nothing else says more.
     pub fn taught(&self) -> rusqlite::Result<Vec<crate::group::Taught>> {
-        self.db.prepare("SELECT host, words, name FROM (SELECT host, words, name, 0 AS old, at, rowid AS n FROM taught UNION ALL SELECT host, '', name, 1, 0, rowid FROM learned) ORDER BY old DESC, at, n")?
-            .query_map([], |r| Ok(crate::group::Taught { host: r.get(0)?, words: r.get::<_, String>(1)?.split_whitespace().map(String::from).collect(), name: r.get(2)? }))?.collect()
+        Ok(self.known("taught", "", || self.db.prepare("SELECT host, words, name FROM (SELECT host, words, name, 0 AS old, at, rowid AS n FROM taught UNION ALL SELECT host, '', name, 1, 0, rowid FROM learned) ORDER BY old DESC, at, n")
+            .and_then(|mut q| q.query_map([], |r| Ok(crate::group::Taught { host: r.get(0)?, words: r.get::<_, String>(1)?.split_whitespace().map(String::from).collect(), name: r.get(2)? }))?.collect::<rusqlite::Result<Vec<_>>>()).unwrap_or_default()))
     }
 
     pub fn count_blocked(&self, day: i64, n: i64) -> rusqlite::Result<()> {
@@ -402,7 +423,7 @@ impl Store {
 
     /// Sites where the shield is off.
     pub fn is_open(&self, host: &str) -> bool {
-        self.db.query_row("SELECT 1 FROM open_sites WHERE host=?1", [host], |_| Ok(())).is_ok()
+        self.known("open", host, || self.db.query_row("SELECT 1 FROM open_sites WHERE host=?1", [host], |_| Ok(())).is_ok())
     }
     pub fn set_open(&self, host: &str, open: bool) -> rusqlite::Result<()> {
         self.db.execute(if open { "INSERT OR IGNORE INTO open_sites VALUES(?1)" } else { "DELETE FROM open_sites WHERE host=?1" }, [host])?;
@@ -411,8 +432,7 @@ impl Store {
     }
 
     pub fn accounts(&self, origin: &str) -> rusqlite::Result<Vec<String>> {
-        let mut q = self.db.prepare_cached("SELECT user FROM accounts WHERE origin=?1 ORDER BY user")?;
-        q.query_map([origin], |r| r.get(0))?.collect()
+        Ok(self.known("accounts", origin, || self.db.prepare_cached("SELECT user FROM accounts WHERE origin=?1 ORDER BY user").and_then(|mut q| q.query_map([origin], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()).unwrap_or_default()))
     }
     pub fn all_accounts(&self) -> rusqlite::Result<Vec<(String, String)>> {
         let mut q = self.db.prepare_cached("SELECT origin,user FROM accounts ORDER BY origin,user")?;
@@ -443,7 +463,7 @@ impl Store {
     }
 
     pub fn get(&self, k: &str) -> Option<String> {
-        self.db.query_row("SELECT v FROM settings WHERE k=?1", [k], |r| r.get(0)).optional().ok().flatten()
+        self.known("setting", k, || self.db.query_row("SELECT v FROM settings WHERE k=?1", [k], |r| r.get(0)).optional().ok().flatten())
     }
 
     pub fn pref(&self, k: &str) -> String {
@@ -475,10 +495,12 @@ impl Store {
 
     /// Everyday first, always.
     pub fn profiles(&self) -> Vec<Profile> {
-        let mut all: Vec<Profile> = self.db.prepare("SELECT id,name,color,route,key FROM profiles ORDER BY id")
-            .and_then(|mut q| q.query_map([], |r| Ok(Profile { id: r.get(0)?, name: r.get(1)?, color: r.get(2)?, route: Route::from_key(&r.get::<_, String>(3)?), key: r.get(4)? }))?.collect()).unwrap_or_default();
-        if all.first().is_none_or(|p| p.id != 0) { all.insert(0, Profile::everyday()) }
-        all
+        self.known("profiles", "", || {
+            let mut all: Vec<Profile> = self.db.prepare("SELECT id,name,color,route,key FROM profiles ORDER BY id")
+                .and_then(|mut q| q.query_map([], |r| Ok(Profile { id: r.get(0)?, name: r.get(1)?, color: r.get(2)?, route: Route::from_key(&r.get::<_, String>(3)?), key: r.get(4)? }))?.collect()).unwrap_or_default();
+            if all.first().is_none_or(|p| p.id != 0) { all.insert(0, Profile::everyday()) }
+            all
+        })
     }
     pub fn save_profile(&self, p: &Profile) -> rusqlite::Result<()> {
         self.db.execute("INSERT OR REPLACE INTO profiles VALUES(?1,?2,?3,?4,?5)", params![p.id, p.name, p.color, p.route.key(), p.key]).map(|_| ())
@@ -504,12 +526,12 @@ impl Store {
         self.db.prepare("SELECT host,profile FROM profile_sites ORDER BY host")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
     }
     pub fn profile_of(&self, host: &str) -> Option<u32> {
-        up(host, |h| self.db.query_row("SELECT profile FROM profile_sites WHERE host=?1", [h], |r| r.get(0)).optional().ok().flatten())
+        self.known("profile of", host, || up(host, |h| self.db.query_row("SELECT profile FROM profile_sites WHERE host=?1", [h], |r| r.get(0)).optional().ok().flatten()))
     }
 
     /// How far "Fix this page" went on a site: 0 to `net::FIX_MAX`.
     pub fn fix(&self, host: &str) -> u8 {
-        up(host, |h| self.db.query_row("SELECT level FROM fixes WHERE host=?1", [h], |r| r.get(0)).optional().ok().flatten()).unwrap_or(0)
+        self.known("fix", host, || up(host, |h| self.db.query_row("SELECT level FROM fixes WHERE host=?1", [h], |r| r.get(0)).optional().ok().flatten()).unwrap_or(0))
     }
     pub fn set_fix(&self, host: &str, level: u8) -> rusqlite::Result<()> {
         if level == 0 { self.db.execute("DELETE FROM fixes WHERE host=?1", [host])? } else { self.db.execute("INSERT OR REPLACE INTO fixes VALUES(?1,?2)", params![host, level])? };
@@ -701,6 +723,38 @@ mod tests {
         std::fs::write(d.join("Local State"), r#"{"profile":{"last_used":"../../elsewhere"}}"#).unwrap();
         assert_eq!(last_used(&d), Some(d.join("Default")));
         std::fs::remove_dir_all(&d).unwrap();
+    }
+    /// The answers it keeps have to be the ones it would get, after every kind of write.
+    #[test]
+    fn an_answer_is_never_old() {
+        let s = mem();
+        for _ in 0..2 { assert!(!s.is_bookmarked("https://a.se/") && !s.is_open("a.se") && s.fix("a.se") == 0 && s.accounts("https://a.se").unwrap().is_empty() && s.pref("tint") == "1" && s.taught().unwrap().is_empty()) }
+        let asked = || s.answers.borrow().1.values().map(|m| m.len()).sum::<usize>();
+        assert_eq!(asked(), 6);
+        s.toggle_bookmark("https://a.se/", "A").unwrap();
+        assert!(s.is_bookmarked("https://a.se/") && s.is_bookmarked("https://a.se/"));
+        s.toggle_bookmark("https://a.se/", "A").unwrap();
+        assert!(!s.is_bookmarked("https://a.se/"));
+        s.set_open("a.se", true).unwrap();
+        assert!(s.is_open("a.se"));
+        s.set_open("a.se", false).unwrap();
+        assert!(!s.is_open("a.se"));
+        s.set_fix("a.se", 2).unwrap();
+        assert_eq!((s.fix("a.se"), s.fix("www.b.a.se")), (2, 2));
+        s.set_fix("a.se", 0).unwrap();
+        assert_eq!((s.fix("a.se"), s.fix("www.b.a.se")), (0, 0));
+        s.add_account("https://a.se", "me").unwrap();
+        assert_eq!(s.accounts("https://a.se").unwrap(), ["me"]);
+        s.remove_account("https://a.se", "me").unwrap();
+        assert!(s.accounts("https://a.se").unwrap().is_empty());
+        s.set("tint", "0").unwrap();
+        assert_eq!(s.pref("tint"), "0");
+        s.set("zoom:a.se", "1.5").unwrap();
+        assert_eq!(s.get("zoom:a.se").as_deref(), Some("1.5"));
+        s.clear_history().unwrap();
+        assert_eq!((s.get("zoom:a.se"), s.pref("tint").as_str()), (None, "0"));
+        s.forget_answers();
+        assert_eq!(asked(), 0);
     }
     #[test]
     fn profiles_and_their_sites() {

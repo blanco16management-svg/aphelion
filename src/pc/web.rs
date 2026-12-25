@@ -126,8 +126,13 @@ pub struct Saved;
 struct Live { ctl: ICoreWebView2Controller, web: ICoreWebView2, env: ICoreWebView2Environment }
 type Todo = Box<dyn FnOnce(&Live)>;
 type Spot = (R, f64);
+/// Where a page is in its window, in pixels.
+#[derive(Clone, Copy, PartialEq)]
+struct Put { x: i32, y: i32, w: i32, h: i32, round: i32 }
 pub struct Inner {
     slot: HWND,
+    /// What the engine heard last about that. `Some(None)`: out of sight.
+    told: Cell<Option<Option<Put>>>,
     main: HWND,
     private: bool,
     live: RefCell<Option<Live>>,
@@ -207,7 +212,7 @@ impl View {
         took!("page made");
         let slot = window(w!("AphelionSlot"), "", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, WINDOW_EX_STYLE(0), Some(shell.stage));
         let v = View(Rc::new(Inner {
-            slot, main: shell.hwnd, private, live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
+            slot, told: Cell::new(None), main: shell.hwnd, private, live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
             agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), download: Cell::new(false), spared: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None),
             profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), cleaned: RefCell::default(), plain: RefCell::default(), warn: RefCell::default(), shut: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), away: Cell::new(0), env: env.clone(),
         }));
@@ -247,6 +252,7 @@ impl View {
                     let Some(v) = me.upgrade().map(View).filter(|v| !v.0.closed.get()) else { return };
                     if let Some(p) = popup { let _ = p.args.SetNewWindow(&live.web); let _ = p.wait.Complete(); }
                     *v.0.live.borrow_mut() = Some(live.clone());
+                    v.0.told.set(None);
                     v.settle();
                     for f in v.0.queue.take() { f(&live) }
                 };
@@ -438,7 +444,20 @@ impl View {
         })
     }
     /// Runs a script and gives its value, or what went wrong.
-    pub fn js(&self, js: &str, _own: bool, done: impl FnOnce(std::result::Result<Value, String>) + 'static) {
+    /// `own`: something Aphelion does by itself. The engine takes every script it is given for a click of yours, and for five seconds
+    /// after one a page may open windows and apps. So those go another way, that says nobody clicked. After a real press: `touch`.
+    pub fn js(&self, js: &str, own: bool, done: impl FnOnce(std::result::Result<Value, String>) + 'static) {
+        if own {
+            let ask = hstr(&json!({"expression": js, "userGesture": false, "returnByValue": true}).to_string());
+            return self.when(move |l| unsafe {
+                let _ = l.web.CallDevToolsProtocolMethod(w!("Runtime.evaluate"), &ask, &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |_, r| {
+                    let r = serde_json::from_str::<Value>(&r).unwrap_or(Value::Null);
+                    let wrong = &r["exceptionDetails"];
+                    done(if wrong.is_null() { Ok(r["result"]["value"].clone()) } else { Err(wrong["exception"]["description"].as_str().or(wrong["text"].as_str()).unwrap_or_default().lines().next().unwrap_or_default().into()) });
+                    Ok(())
+                })));
+            });
+        }
         let js = hstr(js);
         self.when(move |l| unsafe {
             let Ok(web) = l.web.cast::<ICoreWebView2_21>() else { return };
@@ -545,11 +564,18 @@ impl View {
         self.0.at.set(at);
         self.settle();
     }
+    /// Tells the engine only what is new. With many tabs open most of them stay as they are, and each word to the engine holds the window up.
     fn settle(&self) {
+        let slot = self.0.slot;
+        let k = dpi(slot);
+        let px = |v: f64| (v * k).round() as i32;
+        let now = self.0.at.get().map(|(r, round)| { let (x, y) = (px(r.x), px(r.y)); Put { x, y, w: px(r.x + r.w) - x, h: px(r.y + r.h) - y, round: if round > 0.0 { px(round * 2.0) } else { 0 } } });
+        let was = self.0.told.replace(Some(now));
+        if was == Some(now) { return }
         took!("page placed");
-        let (slot, l) = (self.0.slot, self.0.live.borrow().clone());
+        let (was, l) = (was.flatten(), self.0.live.borrow().clone());
         unsafe {
-            let Some((r, round)) = self.0.at.get() else {
+            let Some(p) = now else {
                 if let Some(l) = &l { let _ = l.ctl.SetIsVisible(false); }
                 let _ = ShowWindow(slot, SW_HIDE);
                 // Out of sight for a while: it gives back the memory it can do without.
@@ -557,22 +583,24 @@ impl View {
                 later(20.0, move || if let Some(v) = me.upgrade().filter(|v| v.at.get().is_none() && !v.closed.get()) { if let Some(l) = &*v.live.borrow() { if let Ok(w) = l.web.cast::<ICoreWebView2_19>() { let _ = w.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW); } } });
                 return;
             };
-            let k = dpi(slot);
-            let px = |v: f64| (v * k).round() as i32;
-            let (x, y) = (px(r.x), px(r.y));
-            let (w, h) = (px(r.x + r.w) - x, px(r.y + r.h) - y);
-            let _ = SetWindowPos(slot, Some(HWND_TOP), x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            SetWindowRgn(slot, if round > 0.0 { Some(CreateRoundRectRgn(0, 0, w + 1, h + 1, px(round * 2.0), px(round * 2.0))) } else { None }, true);
+            let _ = SetWindowPos(slot, Some(HWND_TOP), p.x, p.y, p.w, p.h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            // A new outline draws the whole page again.
+            if was.is_none_or(|a| (a.w, a.h, a.round) != (p.w, p.h, p.round)) { SetWindowRgn(slot, if p.round > 0 { Some(CreateRoundRectRgn(0, 0, p.w + 1, p.h + 1, p.round, p.round)) } else { None }, true); }
             if let Some(l) = &l {
-                let _ = l.ctl.SetBounds(RECT { left: 0, top: 0, right: w, bottom: h });
-                let _ = l.ctl.SetIsVisible(true);
-                if let Ok(w) = l.web.cast::<ICoreWebView2_19>() { let _ = w.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL); }
+                if was.is_none_or(|a| (a.w, a.h) != (p.w, p.h)) { let _ = l.ctl.SetBounds(RECT { left: 0, top: 0, right: p.w, bottom: p.h }); }
+                if was.is_none() {
+                    let _ = l.ctl.SetIsVisible(true);
+                    if let Ok(w) = l.web.cast::<ICoreWebView2_19>() { let _ = w.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL); }
+                }
+                // The window may have moved while this page was out of sight.
+                let _ = l.ctl.NotifyParentWindowPositionChanged();
             }
         }
     }
     /// The window was minimized; `place` shows pages again.
-    pub fn seen(&self, on: bool) { if let Some(l) = &*self.0.live.borrow() { unsafe { let _ = l.ctl.SetIsVisible(on); } } }
-    pub fn moved(&self) { if let Some(l) = &*self.0.live.borrow() { unsafe { let _ = l.ctl.NotifyParentWindowPositionChanged(); } } }
+    pub fn unseen_now(&self) { if self.0.at.get().is_none() { return } self.0.told.set(None); if let Some(l) = &*self.0.live.borrow() { unsafe { let _ = l.ctl.SetIsVisible(false); } } }
+    /// The window went somewhere else. Pages out of sight hear it when they come back.
+    pub fn moved(&self) { if self.0.at.get().is_none() { return } if let Some(l) = &*self.0.live.borrow() { unsafe { let _ = l.ctl.NotifyParentWindowPositionChanged(); } } }
     pub fn close(&self, _shell: &Shell) {
         took!("page closed");
         self.0.closed.set(true);
@@ -591,6 +619,7 @@ impl View {
     /// Into another window, a small one or back.
     pub fn move_to(&self, to: HWND) {
         let slot = self.0.slot;
+        self.0.told.set(None);
         unsafe { let _ = SetParent(slot, Some(to)); }
         // The engine looks up which window it is in only when it is told to.
         self.when(move |l| unsafe { let _ = l.ctl.SetParentWindow(slot); let _ = l.ctl.NotifyParentWindowPositionChanged(); });

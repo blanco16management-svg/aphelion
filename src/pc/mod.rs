@@ -577,7 +577,7 @@ fn clicked(name: &str) {
         if let Some(t) = w.tab(tab) {
             w.select(tab);
             w.shell.front();
-            if let Some(v) = t.view.borrow().clone() { v.run(&format!("__aphelion.click({})", serde_json::Value::from(id)), true) }
+            if let Some(v) = t.view.borrow().clone() { v.touch(&format!("__aphelion.click({})", serde_json::Value::from(id)), |_| {}) }
             return;
         }
     }

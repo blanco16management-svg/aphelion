@@ -24,6 +24,9 @@ ask Some(("Open
 ask None
 7 a tab that was only on its way to the app
 ask None
+8 a page nobody touched
+] clicked: false, window: false | http://127.0.0.1:8931/quiet
+exit 0
 app got aphtest://login
 app got aphtest://newer
 app got aphtest://again
