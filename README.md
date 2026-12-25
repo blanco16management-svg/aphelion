@@ -119,6 +119,7 @@ Elements, console, network, sources, storage and a page report, made for Aphelio
 - **Many tabs stay readable.** They scroll instead of shrinking, the ones you always use can be pinned, and a list finds any of them by name.
 - **Links without the tracking codes**. Aphelion also asks before a site reaches your router or printer, and sends the Global Privacy Control signal, which asks sites not to sell or share your data. Some have to follow it, others may ignore it.
 - **Videos pop out** into a small window that stays on top while you do something else.
+- **Peek at a link.** Shift-click it, and the page opens over the one you are reading. Esc closes it again, and Ctrl+O (⌘O on a Mac) keeps it as a tab.
 - **Split view** for two pages side by side.
 - **Old tabs sleep**, so forty of them don't slow you down.
 - **Extensions from the Chrome Web Store.** Open an extension there and press Add to Aphelion. First you see what it may do. Needs macOS 15.4 or newer on a Mac.

@@ -1009,6 +1009,8 @@ impl Small {
     pub fn front(&self) { unsafe { let _ = SetForegroundWindow(self.hwnd); } self.view.focus() }
     pub fn unseen(&self, on: bool) { unsafe { if SetWindowDisplayAffinity(self.hwnd, if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }).is_err() && on { let _ = SetWindowDisplayAffinity(self.hwnd, WDA_MONITOR); } } }
     pub fn hide(&self, on: bool) { unsafe { let _ = ShowWindow(self.hwnd, if on { SW_HIDE } else { SW_SHOWNOACTIVATE }); } }
+    /// Windows fades it out by itself.
+    pub fn fall(&self, _calm: bool, done: impl FnOnce() + 'static) { done() }
     pub fn close(&self) {
         // The page may have a download to finish, and would go away together with the window it is in.
         self.view.move_to(self.stage);

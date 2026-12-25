@@ -394,9 +394,15 @@ impl Win {
         sound::play(Sound::Tick);
     }
     pub fn end_peek(&self) {
-        let Some(id) = self.small.borrow().iter().find(|s| s.tab.peek.get()).map(|s| s.tab.id) else { return };
-        self.close_small(id, false);
+        let Some(s) = ({ let mut l = self.small.borrow_mut(); l.iter().position(|s| s.tab.peek.get()).map(|i| l.remove(i)) }) else { return };
         sound::play(Sound::Up);
+        let Some(f) = s.frame else { return self.detach(&s.tab) };
+        if f.is_front() && !self.locked.get() { self.shell.front() }
+        let (me, tab, frame) = (self.me.clone(), s.tab, f.clone());
+        f.fall(self.shell.calm(), move || {
+            if let Some(w) = me.upgrade() { w.detach(&tab) }
+            frame.close();
+        });
     }
     /// You pressed on the page behind it. What you typed in there, or what plays there, isn't closed for that.
     pub fn beside_peek(&self, v: &View) {

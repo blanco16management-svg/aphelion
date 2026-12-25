@@ -333,8 +333,37 @@ impl Small {
         window.setInitialFirstResponder(Some(&v.web));
         window.setDelegate(Some(ProtocolObject::from_ref(&*shell.delegate)));
         let me = Small { window, main };
-        me.hide(false);
+        if peek && !shell.calm() {
+            // It rises from just below, a little too far, and settles. Its size stays the same, so the page has nothing to do for it.
+            let to = me.window.frame();
+            me.window.setAlphaValue(0.0);
+            me.window.setFrameOrigin(NSPoint::new(to.origin.x, to.origin.y - 34.0));
+            me.hide(false);
+            me.glide(0.36, (0.2, 1.25, 0.35, 1.0), to, 1.0, || {});
+        } else { me.hide(false) }
         me
+    }
+    fn glide(&self, secs: f64, (a, b, c, d): (f32, f32, f32, f32), to: NSRect, alpha: f64, done: impl Fn() + 'static) {
+        let w = self.window.clone();
+        let go = RcBlock::new(move |x: std::ptr::NonNull<NSAnimationContext>| {
+            let x = unsafe { x.as_ref() };
+            x.setDuration(secs);
+            x.setTimingFunction(Some(&CAMediaTimingFunction::functionWithControlPoints(a, b, c, d)));
+            let w = w.animator();
+            w.setFrame_display(to, true);
+            w.setAlphaValue(alpha);
+        });
+        NSAnimationContext::runAnimationGroup_completionHandler(&go, Some(&RcBlock::new(done)));
+    }
+    /// It drops out of sight, and only then `done` closes it.
+    pub fn fall(&self, calm: bool, done: impl FnOnce() + 'static) {
+        if calm { return done() }
+        let mut to = self.window.frame();
+        to.origin.y -= 22.0;
+        // Nothing in it can be pressed any more.
+        self.window.setIgnoresMouseEvents(true);
+        let done = Cell::new(Some(done));
+        self.glide(0.17, (0.4, 0.0, 1.0, 1.0), to, 0.0, move || if let Some(f) = done.take() { f() });
     }
     pub fn name(&self, name: &str) { self.window.setTitle(&s(name)); }
     pub fn window(&self) -> &NSWindow { &self.window }
