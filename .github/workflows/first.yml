@@ -1,0 +1,58 @@
+name: First start
+# For a moment only: how long the first page takes on a Mac that never had Aphelion, the last release against this one.
+on: { push: { paths: [".github/workflows/first.yml"] } }
+permissions: { contents: read, actions: read }
+jobs:
+  first:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { on: macos-15-intel, order: "old new", make: "" }
+          - { on: macos-15-intel, order: "new old", make: "" }
+          - { on: macos-15-intel, order: "new old", make: "release" }
+    name: "${{ matrix.on }} ${{ matrix.order }} ${{ matrix.make }}"
+    runs-on: ${{ matrix.on }}
+    env: { GH_TOKEN: "${{ github.token }}", CARGO_INCREMENTAL: "0" }
+    steps:
+      - uses: actions/checkout@v5
+      - if: matrix.make != ''
+        uses: Swatinem/rust-cache@v2
+        with: { shared-key: first }
+      - if: matrix.make != ''
+        run: cargo build --release && mkdir exe && cp target/release/aphelion exe/
+      - if: matrix.make == ''
+        run: gh run download 51836333189 -n aphelion-mac -D exe
+      - shell: zsh {0}
+        run: |
+          setopt null_glob
+          gh release download v2.0.0 -p Aphelion.dmg -D dmg; hdiutil attach -nobrowse -readonly -mountpoint $PWD/image dmg/Aphelion.dmg >/dev/null
+          mkdir -p old new; ditto image/Aphelion.app old/Aphelion.app
+          app=new/AphelionNew.app; mkdir -p $app/Contents/MacOS; cp exe/aphelion $app/Contents/MacOS/; chmod +x $app/Contents/MacOS/aphelion; cp app/Info.plist $app/Contents/
+          plutil -replace CFBundleIdentifier -string se.aphelion.test $app/Contents/Info.plist; codesign --force --sign - $app
+          cat > server.py <<'PY'
+          import http.server,time,sys
+          class H(http.server.BaseHTTPRequestHandler):
+              def do_GET(s):
+                  print(f"{time.time():.1f} {s.path}",flush=True)
+                  s.send_response(200); s.send_header('content-type','text/html'); s.end_headers()
+                  s.wfile.write(b"<!doctype html><title>There</title>hello<script>fetch('/there'+location.search)</script>")
+              def log_message(s,*a): pass
+          http.server.ThreadingHTTPServer(('127.0.0.1',8940),H).serve_forever()
+          PY
+          python3 server.py > asked.txt & sleep 1
+          sysctl -n machdep.cpu.brand_string hw.ncpu | tr '\n' ' '; echo; uptime
+          for round in first second; do for v in ${=ORDER}; do
+            [[ $v == old ]] && { a=$PWD/old/Aphelion.app; id=se.hush.browser } || { a=$PWD/new/AphelionNew.app; id=se.aphelion.test; launchctl setenv APHELION_DATA $PWD/data }
+            t=$(date +%s); open -a $a "http://127.0.0.1:8940/?$round-$v"
+            for i in {1..90}; do
+              sleep 1
+              if (( i % 3 == 0 )); then echo "  $i s: lists $(ls ~/Library/WebKit/$id/ContentRuleLists 2>/dev/null | wc -l | tr -d ' '), busy: $(ps -Aro pcpu,command | sed 1d | awk '$1>20{n=split($2,p,"/"); printf "%s%s %d%%  ", p[n], ($3=="--rules"?" --rules":""), $1}' | cut -c1-150)"; fi
+              grep -q "there?$round-$v" asked.txt && break
+            done
+            awk -v t=$t -v r="$round-$v" '$2=="/?" r{a=$1} $2=="/there?" r{b=$1} END{printf "RESULT %s: asked for after %s s, there after %s s\n", r, a?sprintf("%.1f",a-t):"never", b?sprintf("%.1f",b-t):"never"}' asked.txt
+            screencapture -x $round-$v.png; sleep 6; osascript -e 'quit app id "'$id'"' >/dev/null 2>&1 || true; sleep 4; pkill -f Contents/MacOS/aphelion; sleep 2
+          done; done
+          cat asked.txt; launchctl unsetenv APHELION_DATA
+          for i in first-old first-new; do sips -s format jpeg -s formatOptions 50 -Z 900 $i.png --out $i.jpg >/dev/null && echo "PICTURE $i.png $(base64 -i $i.jpg | tr -d '\n')"; done
+        env: { ORDER: "${{ matrix.order }}" }
