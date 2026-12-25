@@ -1,0 +1,17 @@
+1 from the home screen
+picks [(Do(3), "New private window")
+2 mute, and it says unmute
+picks [(Do(19), "Mute tab")
+127.0.0.1:8931/white | awake muted
+picks [(Do(19), "Unmute tab")
+3 return without choosing
+picks [(Do(19), "Unmute tab")
+q=mute
+4 a site first
+Do(80), "Delete data")
+5 the keys for links
+Peek at a link
+6 on the home screen
+New private window
+(true, 1)
+exit 0

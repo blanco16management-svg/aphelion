@@ -36,4 +36,21 @@ wait .1
 press down
 press esc
 wait .3
+say 5 the keys for links are in Settings
+new aphelion://settings#keys
+wait 2
+js [...document.querySelectorAll('.keys')].pop().innerText.replace(/\s+/g,' ')
+js [...document.querySelectorAll('.keys')].pop().scrollIntoView();1
+wait .4
+shot does-l-3.png
+say 6 on the home screen
+new aphelion://newtab
+wait 2.5
+js q.focus();q.value='incog';q.dispatchEvent(new Event('input'));1
+wait .6
+js document.getElementById('tips').innerText.replace(/\s+/g,' ')
+shot does-l-4.png
+js document.querySelector('#tips button').click();1
+wait 2.5
+wins
 quit

@@ -169,7 +169,7 @@ const S=[
   on:['Use passkeys on websites','Sign in with Touch ID instead of a password.',el('span','','On')],
   off:['Use passkeys on websites','You turned this off for Aphelion. It can be turned on again in System Settings, under Privacy & Security.',btn('Open System Settings',()=>send('passkeys',''))]})[D.passkeys]))]:[],
  list('Saved passwords','',logins,'No saved passwords.')]],
-['keys','Shortcuts','{{icon:keyboard 16}}','',()=>D.menus.map(([n,i])=>keys(n,i))],
+['keys','Shortcuts','{{icon:keyboard 16}}','',()=>{const l=D.menus.map(([n,i])=>keys(n,i)),k=(...t)=>el('kbd','',t.join(D.mac?'':' + ')),p=part('Links','',row('Peek at a link','',k(D.mac?'⇧':'Shift',D.mac?' click':'click')),row('Keep what you peek at as a tab','',k(D.mac?'⌘':'Ctrl','O')),row('Open in a tab behind this one','',k(D.mac?'⌘':'Ctrl',D.mac?' click':'click')),row('Open in a tab in front','',k(...sym[1],D.mac?' click':'click')));p.className+=' keys';return[...l,p]}],
 ['dev','Developer','{{icon:code 16}}','',()=>[
  part('Developer tools','Look at the code, network, storage and speed of a page.',row('Open developer tools','',el('kbd','',[...sym[2],'I'].join(D.mac?'':' + '))),pick('dock','Position','',[['bottom','Below the page'],['right','Next to the page']]))]],
 ['about','About','{{icon:info 16}}','Version '+D.version+(D.mac?' for Mac':' for Windows'),()=>[
