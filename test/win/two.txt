@@ -1,5 +1,5 @@
 size 1280 800
-wait 3
+wait 7
 wrapped full
 go aphelion://newtab
 wait 3

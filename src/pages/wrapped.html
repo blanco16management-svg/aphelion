@@ -93,7 +93,7 @@ const deep=()=>{if(B||B===false)return;B=hole($('b'),{ready(){size();if(B)B.draw
 let coming=false,made=false;const soon=()=>{if(coming||!G?.next)return;coming=true;G.next(shapeOf(own),()=>{made=true})};
 /// The camera follows the scrolling, with a little weight.
 function draw(dt){lx+=(mx-lx)*Math.min(1,dt*3);ly+=(my-ly)*Math.min(1,dt*3);
-const fall=x>.42&&x<FALL-.1&&!born;$('b').style.opacity=fall?1:0;if(G){const seen=x<.98||born;$('g').style.visibility=seen||!B?'':'hidden';if(!born){G.still=!seen||SERENE;if(seen){G.place(above(x));const s=cut(x/.9);const r=x<.45?.10*s*s:Math.max(.10*s*s,small(x)*.96);G.sink=s>.02?[W/2,down(x),h*r*1.6,h*r]:null;G.light=1-ease((x-.6)/.38);if(!SERENE)G.wake();else G.draw()}}}
+const fall=x>.42&&x<FALL-.1&&!born;$('b').style.opacity=fall?1:0;if(G){const seen=x<.98||born;$('g').style.visibility=seen?'':'hidden';if(!born){G.still=!seen||SERENE;if(seen){G.place(above(x));const s=cut(x/.9);const r=x<.45?.10*s*s:Math.max(.10*s*s,small(x)*.96);G.sink=s>.02?[W/2,down(x),h*r*1.6,h*r]:null;G.light=1-ease((x-.6)/.38);if(!SERENE)G.wake();else G.draw()}}}
 if(fall&&B?.up)B.draw(depth(x),T)}
 function loop(t){raf=0;const dt=Math.min(.05,(t-last)/1000||.016);const raw=t-last;last=t;const to=scrollY/H(),d=to-x;x+=Math.abs(d)<.0004?d:d*(1-Math.exp(-dt*(SERENE?60:6.5)));if(Math.abs(d)>.002)still=t;T+=dt*(1+Math.min(6,Math.abs(d)*9));
 if(x>.12)deep();draw(dt);if(x>.5&&x<FALL&&raw>26&&raw<90){if(++slowly>14&&quality>.45){quality*=.78;slowly=0;B&&B.size(W,h,Math.min(devicePixelRatio||1,1.5)*quality)}}else if(slowly)slowly--;
