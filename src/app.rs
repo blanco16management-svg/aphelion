@@ -841,7 +841,7 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
     if w.locked.get() && tag != 6 { return }
     // In a small window the keys are about the page in it. What only a whole window can do happens in the one behind it.
     let small = w.small_front();
-    if let Some(t) = &small { match tag { 5 | 6 => { w.close_small(t.id, false); return } 8 | 10 | 14..=16 | 18 | 20 | 21 => {} _ => w.shell.front() } }
+    if let Some(t) = &small { match tag { 5 | 6 => { w.shut_small(t.id); return } 8 | 10 | 14..=16 | 18 | 20 | 21 => {} _ => w.shell.front() } }
     let cur = small.or_else(|| w.current());
     let v = cur.as_ref().and_then(|t| t.view.borrow().clone());
     let zoom = |f: &dyn Fn(f64) -> f64| if let (Some(v), Some(t)) = (v.clone(), cur.clone()) {

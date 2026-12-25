@@ -705,6 +705,14 @@ define_class!(
             if let Some(w) = look { super::later(0.0, move || w.keep_peek()) }
             more
         }
+        /// A small one goes the same way with its button as with a key.
+        #[unsafe(method(windowShouldClose:))]
+        fn may_close(&self, n: &NSWindow) -> bool {
+            let small = self.win().and_then(|w| { let id = w.small.borrow().iter().find(|s| s.frame.as_ref().is_some_and(|f| std::ptr::eq(f.window(), n))).map(|s| s.tab.id); id.map(|i| (w, i)) });
+            let whole = small.is_none();
+            if let Some((w, id)) = small { super::later(0.0, move || w.shut_small(id)) }
+            whole
+        }
         #[unsafe(method(windowDidExitFullScreen:))]
         fn small(&self, _n: &NSNotification) { if let Some(w) = self.win() { w.shell.layout(); } }
         #[unsafe(method(windowDidBecomeKey:))]

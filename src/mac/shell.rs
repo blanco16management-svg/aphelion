@@ -393,6 +393,8 @@ impl Small {
     pub fn window(&self) -> &NSWindow { &self.window }
     #[cfg(feature = "drive")]
     pub fn called(&self) -> String { self.window.title().to_string() }
+    #[cfg(feature = "drive")]
+    pub fn press_close(&self) { self.window.performClose(None) }
     pub fn is_front(&self) -> bool { self.window.isKeyWindow() }
     pub fn front(&self) { self.window.makeKeyAndOrderFront(None); }
     pub fn unseen(&self, on: bool) { self.window.setSharingType(if on { NSWindowSharingType::None } else { NSWindowSharingType::ReadOnly }) }

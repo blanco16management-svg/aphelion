@@ -463,6 +463,8 @@ impl Win {
         if self.locked.get() { frame.hide(true) }
         if let Some(s) = self.small.borrow_mut().iter_mut().find(|s| s.tab.id == t.id) { s.frame = Some(frame) }
         if !self.locked.get() { self.frames(|f| f.front(), Some(t.id)) }
+        // One that was a tab, and a look at a link, were heard already.
+        if !was && !t.peek.get() { sound::play(Sound::Down) }
     }
     /// Does something with one small window, or with all of them.
     pub fn frames(&self, f: impl Fn(&plat::Small), id: Option<u32>) {
@@ -485,8 +487,15 @@ impl Win {
         let ids: Vec<u32> = self.small.borrow().iter().filter(|s| which(&s.tab)).map(|s| s.tab.id).collect();
         for id in ids { self.close_small(id, false); }
     }
+    /// You close it: with its button or with a key.
+    pub fn shut_small(&self, id: u32) {
+        let Some(t) = self.small_tab(id) else { return };
+        if t.peek.get() { return self.end_peek() }
+        sound::play(Sound::Up);
+        self.close_small(id, false);
+    }
     /// A page closes its own window.
-    pub fn closes_itself(&self, id: u32) { if !self.close_small(id, true) { self.close_tab(id) } }
+    pub fn closes_itself(&self, id: u32) { if self.small_tab(id).is_some() { sound::play(Sound::Up) } if !self.close_small(id, true) { self.close_tab(id) } }
 
     /// The icon saved from an earlier visit, so tabs don't flicker.
     pub fn known_icon(&self, tab: &Tab) {

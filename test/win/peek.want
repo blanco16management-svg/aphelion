@@ -18,7 +18,13 @@ small [("127.0.0.1", Some((
 6 another tab, and it goes
 small [("127.0.0.1", Some((
 small []
-7 a click without shift
+7 its own button
+small []
+sounds [Down, Up]
+small []
+sounds [Down, Up]
+] Links | http://127.0.0.1:8931/links
+8 a click without shift
 small []
 ] A story 1 | http://127.0.0.1:8931/peeked
 exit 0

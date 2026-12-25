@@ -1046,6 +1046,8 @@ impl Small {
     pub fn name(&self, name: &str) { unsafe { let _ = SetWindowTextW(self.hwnd, &hstr(name)); } }
     #[cfg(feature = "drive")]
     pub fn called(&self) -> String { let mut b = [0u16; 300]; let n = unsafe { GetWindowTextW(self.hwnd, &mut b) }; String::from_utf16_lossy(&b[..n.max(0) as usize]) }
+    #[cfg(feature = "drive")]
+    pub fn press_close(&self) { unsafe { let _ = PostMessageW(Some(self.hwnd), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0)); } }
     pub fn is_front(&self) -> bool { unsafe { GetForegroundWindow() == self.hwnd } }
     pub fn front(&self) { unsafe { let _ = SetForegroundWindow(self.hwnd); } self.view.focus() }
     pub fn unseen(&self, on: bool) { unsafe { if SetWindowDisplayAffinity(self.hwnd, if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }).is_err() && on { let _ = SetWindowDisplayAffinity(self.hwnd, WDA_MONITOR); } } }
@@ -1086,7 +1088,7 @@ unsafe extern "system" fn small_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                 WM_SETFOCUS => { f.view.focus(); return DONE }
                 // As large as it gets is a tab.
                 WM_SYSCOMMAND => { later(0.0, move || w.keep_peek()); return DONE }
-                _ => { later(0.0, move || { w.close_small(id, false); }); return DONE }
+                _ => { later(0.0, move || w.shut_small(id)); return DONE }
             } }
         }
         next()

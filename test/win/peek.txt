@@ -52,7 +52,22 @@ wait 1.5
 small
 cmd 41
 wait 1
-say 7 a click without shift is as always
+say 7 its own button, and the key that closes a tab
+sounds
+shiftclick 160 122
+wait 2.5
+small button
+wait 1.5
+small
+sounds
+shiftclick 160 122
+wait 2.5
+press ctrl+w
+wait 1.5
+small
+sounds
+dump
+say 8 a click without shift is as always
 click 160 122
 wait 2
 small

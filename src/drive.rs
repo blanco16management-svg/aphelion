@@ -166,6 +166,8 @@ fn run(line: &str) {
         "small" => { let all: Vec<_> = w.small.borrow().iter().map(|s| (s.tab.clone(), s.frame.clone())).collect(); match arg.split_once(' ').unwrap_or((arg, "")) {
             ("", _) => println!("small {:?}", all.iter().map(|(t, f)| (t.host(), f.as_ref().map(|f| (f.called(), f.is_front())))).collect::<Vec<_>>()),
             ("close", _) => for (t, _) in &all { w.close_small(t.id, false); },
+            // The button in its corner.
+            ("button", _) => for (_, f) in &all { if let Some(f) = f { f.press_close() } },
             (_, js) => match all.first().and_then(|a| a.0.view.borrow().clone()) { Some(v) => v.js(js, false, say("small js")), None => println!("no small window") },
         } }
         "mute" => w.mute(w.active.get()),
