@@ -909,6 +909,7 @@ impl Win {
     }
 
     pub fn look(&self) -> ui::BarLook {
+        took!("look");
         let t = self.current();
         let url = t.as_ref().map(|t| t.url.borrow().clone()).unwrap_or_default();
         let web = url.starts_with("http");

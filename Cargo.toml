@@ -70,4 +70,4 @@ strip = true
 panic = "abort"
 
 [features]
-drive = []
+drive = ["rusqlite/trace"]

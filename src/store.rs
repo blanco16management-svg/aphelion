@@ -212,7 +212,8 @@ pub fn host_of(url: &str) -> String {
 
 impl Store {
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
-        let db = Connection::open(path)?;
+        #[allow(unused_mut)]
+        let mut db = Connection::open(path)?;
         db.execute_batch(
             "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
              CREATE TABLE IF NOT EXISTS visits(url TEXT PRIMARY KEY, title TEXT NOT NULL, host TEXT NOT NULL, count INTEGER NOT NULL, last INTEGER NOT NULL);
@@ -240,6 +241,8 @@ impl Store {
         // Aphelion's own pages started with hush:// before 1.0.
         for t in ["visits", "bookmarks", "downloads"] { db.execute(&format!("UPDATE OR IGNORE {t} SET url='aphelion'||substr(url,5) WHERE url>='hush://' AND url<'hush:/0'"), [])?; }
         db.execute(r#"UPDATE settings SET v=replace(v,'"u":"hush://','"u":"aphelion://') WHERE k='session'"#, [])?;
+        #[cfg(all(feature = "drive", windows))]
+        crate::drive::count(&mut db);
         let s = Self { db };
         crate::net::rules_changed(&s);
         Ok(s)

@@ -9,6 +9,14 @@ use std::rc::Rc;
 pub struct Took(&'static str, std::time::Instant);
 #[cfg(windows)]
 thread_local!(static SPENT: std::cell::RefCell<Vec<(&'static str, f64)>> = std::cell::RefCell::default());
+/// Every question the database got.
+#[cfg(windows)]
+static ASKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(vec![]);
+#[cfg(windows)]
+pub fn count(db: &mut rusqlite::Connection) {
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    db.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(|e: TraceEvent<'_>| if let TraceEvent::Stmt(_, q) = e { ASKED.lock().unwrap().push(q.into()) })).unwrap();
+}
 #[cfg(windows)]
 impl Took { pub fn new(n: &'static str) -> Took { Took(n, std::time::Instant::now()) } }
 #[cfg(windows)]
@@ -25,6 +33,12 @@ fn busy(what: &str) {
     let mut l: Vec<_> = names.into_iter().map(|n| { let l = of(n); (l.iter().sum::<f64>(), n, l.len(), worst(&l)) }).collect();
     l.sort_by(|a, b| b.0.total_cmp(&a.0));
     for (sum, n, times, longest) in l { println!("  {n}: {times} times, {sum:.1} ms, longest {longest:.1}") }
+    let asked = std::mem::take(&mut *ASKED.lock().unwrap());
+    let mut by = std::collections::HashMap::<&str, usize>::new();
+    for q in &asked { *by.entry(&q[..q.len().min(70)]).or_default() += 1 }
+    let mut by: Vec<_> = by.into_iter().collect();
+    by.sort_by(|a, b| b.1.cmp(&a.1));
+    println!("  database: {} questions, most often {:?}", asked.len(), by.iter().take(6).collect::<Vec<_>>())
 }
 
 pub fn start() {
