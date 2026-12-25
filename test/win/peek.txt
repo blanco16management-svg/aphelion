@@ -1,0 +1,51 @@
+size 1280 800
+wait 8
+new http://127.0.0.1:8931/links
+wait 2
+sounds
+say 1 shift and a click
+shiftclick 160 122
+wait 2.5
+small
+sounds
+dump
+shot peek-l-1.png
+say 2 esc closes it
+press esc
+wait 1.2
+small
+sounds
+say 3 again, and it stays as a tab
+shiftclick 160 122
+wait 2.5
+small
+press ctrl+o
+wait 1.5
+small
+dump
+shot peek-l-2.png
+cmd 5
+wait 1
+say 4 a press on the page behind it closes it
+shiftclick 160 122
+wait 2.5
+small
+click 60 500
+wait 1.5
+small
+say 5 not when you typed something in there
+shiftclick 160 192
+wait 2.5
+small js document.getElementById('i').value='hello';1
+wait .5
+click 60 500
+wait 1.5
+small
+small close
+wait 1
+say 6 a click without shift is as always
+click 160 122
+wait 2
+small
+dump
+quit

@@ -1,0 +1,22 @@
+1 shift and a click
+small [("127.0.0.1", Some(("Not secure: 127.0.0.1   ·   
+sounds [Down]
+*
+] Links | http://127.0.0.1:8931/links
+2 esc closes it
+small []
+sounds [Up]
+3 again, and it stays as a tab
+small [("127.0.0.1", Some((
+small []
+] Links | http://127.0.0.1:8931/links
+] A story 1 | http://127.0.0.1:8931/peeked
+4 a press on the page behind it closes it
+small [("127.0.0.1", Some((
+small []
+5 not when you typed something in there
+small [("127.0.0.1", Some((
+6 a click without shift
+small []
+] A story 1 | http://127.0.0.1:8931/peeked
+exit 0

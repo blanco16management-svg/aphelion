@@ -318,7 +318,7 @@ impl View {
             })))
         }
     }
-    fn win(&self) -> Option<Rc<Win>> { win_of(self.0.main) }
+    pub fn win(&self) -> Option<Rc<Win>> { win_of(self.0.main) }
     pub fn engine(&self) -> &Rc<Env> { &self.0.env }
     pub fn profile(&self) -> u32 { self.0.profile }
     pub fn with_web(&self, f: impl FnOnce(&ICoreWebView2) + 'static) { self.when(move |l| f(&l.web)) }
@@ -969,6 +969,7 @@ impl View {
                 ("pc", "down") => {
                     if m.v == "1" { w.shell.middle.set(Some(std::time::Instant::now())) }
                     w.page_clicked(&v);
+                    w.beside_peek(&v);
                 }
                 ("pc", "tint") if main => w.on_tint(&v, hex(&m.v)),
                 ("aphelionwatch", what @ ("look" | "names")) => v.hide(frame, what, &m.v),
@@ -997,6 +998,13 @@ impl View {
             }
             let (ctrl, shift) = (GetKeyState(VK_CONTROL.0 as i32) < 0, GetKeyState(VK_SHIFT.0 as i32) < 0);
             let behind = ctrl || w.shell.middle.take().is_some_and(|t| t.elapsed().as_millis() < 1500);
+            // Shift and a click: only a look.
+            let sized = a.WindowFeatures().is_ok_and(|f| flag(|p| f.HasSize(p)));
+            if shift && !behind && !sized && url.starts_with("http") && !net::signs_in(&host(&url)) {
+                let me = self.clone();
+                later(0.0, move || w.peek(&url, &me));
+                return Ok(());
+            }
             if behind || self.url().starts_with("aphelion:") || crate::ext::is_page(&self.url()) {
                 later(0.0, move || drop(w.new_tab(&url, !behind || shift)));
                 return Ok(());

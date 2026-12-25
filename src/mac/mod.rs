@@ -736,6 +736,13 @@ fn start() {
             app::command(if flags.contains(NSEventModifierFlags::Shift) { 41 } else { 40 }, find(ev));
             return std::ptr::null_mut();
         }
+        // A page you only look at.
+        if let Some(w) = app::windows().into_iter().find(|w| w.peeks()) {
+            let bare = !flags.intersects(NSEventModifierFlags::Command | NSEventModifierFlags::Option | NSEventModifierFlags::Control | NSEventModifierFlags::Shift);
+            let only = flags.contains(NSEventModifierFlags::Command) && !flags.intersects(NSEventModifierFlags::Option | NSEventModifierFlags::Control | NSEventModifierFlags::Shift);
+            if ev.keyCode() == 53 && bare { later(0.0, move || w.end_peek()); return std::ptr::null_mut() }
+            if only && ev.charactersIgnoringModifiers().is_some_and(|c| c.to_string() == "o") { later(0.0, move || w.keep_peek()); return std::ptr::null_mut() }
+        }
         if ext::key(ev) { return std::ptr::null_mut() }
         // F12 opens the tools, as in other browsers.
         if ev.keyCode() == 111 { app::command(70, find(ev)); return std::ptr::null_mut() }
@@ -761,7 +768,7 @@ fn start() {
         if let Some(w) = find(ev).filter(|w| !w.locked.get() && !w.shell.covered(ev.locationInWindow())) {
             let p = w.shell.stage.convertPoint_fromView(ev.locationInWindow(), None);
             let hit = w.tabs.borrow().iter().filter_map(|t| t.view.borrow().clone()).find(|v| unsafe { v.web.superview() }.is_some() && shell::inside(v.web.frame(), p));
-            if let Some(v) = hit.filter(|_| shell::inside(w.shell.stage.bounds(), p)) { w.page_clicked(&v) }
+            if let Some(v) = hit.filter(|_| shell::inside(w.shell.stage.bounds(), p)) { w.page_clicked(&v); w.beside_peek(&v) }
         }
         e.as_ptr()
     });

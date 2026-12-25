@@ -31,6 +31,10 @@ P['/door']="<!doctype html><title>I am your bank</title><h1>Sign in</h1><script>
 P['/app']="<!doctype html><title>Back to the app</title><h1>You are signed in</h1><script>setTimeout(()=>location='aphtest://login?code=a b&x=%201',300);setTimeout(()=>location='aphtest://pushy',5000)</script>"
 # One nobody touches: three seconds in it says whether it believes it was clicked, and tries to open a window.
 P['/quiet']="<!doctype html><title>Quiet</title><script>setTimeout(()=>{const y=navigator.userActivation.isActive;document.title='clicked: '+y+', window: '+!!open('/white')},3000)</script>"
+# Links to look at. The page behind one says when it was here, so a page that loads again shows.
+P['/links']="<!doctype html><title>Links</title><style>body{margin:0;background:#fff;font:20px sans-serif}a{position:absolute;left:0;width:300px;height:60px;background:#dde}</style><a href=/peeked style=top:0>A story</a><a href=/form style=top:70px>A form</a><h1 style='margin:260px 320px'>The page you were reading</h1>"
+P['/peeked']="<!doctype html><title>A story</title><body style='font:20px sans-serif;margin:60px;background:#fff'><h1>A story</h1><p>Loaded once.</p><script>window.n=0;addEventListener('pageshow',()=>document.title='A story '+(++window.n))</script>"
+P['/form']="<!doctype html><title>A form</title><h1>A form</h1><input id=i>"
 # An empty box for ads, once on the page and once in a frame: both say whether they are still there.
 # Open it at ads.localhost: the lists leave 127.0.0.1 and localhost alone.
 AD="<ins class='adsbygoogle adsbygoogle-box' data-ad-slot=1 style='display:block;height:90px;background:#c33'></ins>"

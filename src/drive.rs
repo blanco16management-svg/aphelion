@@ -197,6 +197,7 @@ fn run(line: &str) {
         // Real mouse and key events, from the window's top left.
         "click" => { let p = nums(arg); hands::mouse(&w, &[(p[0], p[1])]) }
         "tap" => { let p = nums(arg); hands::tap(&w, p[0], p[1]) }
+        "shiftclick" => { let p = nums(arg); hands::shift_tap(&w, p[0], p[1]) }
         // hit Shield, or: hit Kit dark. A real click on a button of the bar, or of a panel.
         "hit" => {
             let at = match arg.split_once(' ') {

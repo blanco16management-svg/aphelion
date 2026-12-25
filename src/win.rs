@@ -82,6 +82,8 @@ pub struct Tab {
     pub plain: RefCell<String>,
     /// Its page is on the way and the view is still bare. After a moment the dots show meanwhile, at `at`.
     pub bare: Cell<bool>,
+    /// Only for a look, in a small window of its own.
+    pub peek: Cell<bool>,
     pub dots: RefCell<Option<Rc<ui::Swirl>>>,
     pub at: Cell<R>,
     /// "Fix this page" loads it again; then comes the question whether that helped.
@@ -118,9 +120,10 @@ impl Tab {
 }
 
 /// What stands over a page in a small window: always whose it is, never what the page calls itself.
-fn small_name(url: &str) -> String {
+fn small_name(t: &Tab, url: &str) -> String {
     let host = host_of(url);
-    if host.is_empty() { "Sign in".into() } else if url.starts_with("http:") { format!("Not secure: {host}") } else { host }
+    let name = if host.is_empty() { "Sign in".into() } else if url.starts_with("http:") { format!("Not secure: {host}") } else { host };
+    if t.peek.get() { format!("{name}   ·   {} keeps it as a tab", if cfg!(windows) { "Ctrl+O" } else { "⌘O" }) } else { name }
 }
 
 const TYPE: &str = "Search or type a site";
@@ -308,7 +311,7 @@ impl Win {
             id: app::next_id(), view: RefCell::default(), url: RefCell::new(url.into()), title: RefCell::new(title.into()),
             about: RefCell::default(), fixed: RefCell::default(), rests: RefCell::default(), group: RefCell::default(), from: cur.as_ref().filter(|t| near && t.web()).map_or(0, |t| t.id),
             used: Cell::new(now()), saved: RefCell::default(), asleep: Cell::new(false), tint: Cell::new(None), icon: RefCell::default(), loading: Cell::new(false), progress: Cell::new(0.0), login: RefCell::default(),
-            noise: Cell::new(false), muted: Cell::new(false), media: RefCell::default(), art: RefCell::default(), heard: Cell::new(0), pinned: Cell::new(false), reader: Cell::new(None), video: Cell::new(false), empty: Cell::new(true), failed: Cell::new(false), plain: RefCell::default(), bare: Cell::new(false), dots: RefCell::default(), at: Cell::default(), fixing: Cell::new(false), made: RefCell::default(), tuned: Default::default(), profile: Cell::new(0), report: RefCell::default(), tried: RefCell::default(), wanted: Cell::new(None), dev: RefCell::default(), device: Cell::new(None),
+            noise: Cell::new(false), muted: Cell::new(false), media: RefCell::default(), art: RefCell::default(), heard: Cell::new(0), pinned: Cell::new(false), reader: Cell::new(None), video: Cell::new(false), empty: Cell::new(true), failed: Cell::new(false), plain: RefCell::default(), bare: Cell::new(false), peek: Cell::new(false), dots: RefCell::default(), at: Cell::default(), fixing: Cell::new(false), made: RefCell::default(), tuned: Default::default(), profile: Cell::new(0), report: RefCell::default(), tried: RefCell::default(), wanted: Cell::new(None), dev: RefCell::default(), device: Cell::new(None),
         };
         // Aphelion's own pages belong to no profile, so they start in Everyday.
         tab.profile.set(cur.as_ref().filter(|_| near && !url.starts_with("aphelion:")).map_or(0, |t| t.profile.get()));
@@ -358,6 +361,51 @@ impl Win {
         v
     }
 
+    // ── a look at a link ──
+
+    /// Shift and a click on a link: the page lies over this one, for a look. Nothing in here moves for it.
+    pub fn peek(&self, url: &str, by: &View) {
+        let Some(from) = self.tab_of(by).filter(|_| !self.locked.get()) else { return };
+        let from = if self.tab(from.id).is_some() { from.id } else { from.from };
+        self.close_smalls(|t| t.peek.get());
+        let mut t = self.blank(url, "", true);
+        t.from = from;
+        if !self.private { if let Some(p) = profile::of(&t.host()) { t.profile.set(p) } }
+        t.peek.set(true);
+        // The page you came from stays in sight on every side.
+        let (w, h) = self.shell.stage();
+        t.wanted.set(Some(((w * 0.76, h * 0.88), std::time::Instant::now())));
+        let t = Rc::new(t);
+        self.small.borrow_mut().push(Small { tab: t.clone(), frame: None });
+        self.wake(&t);
+        self.lift(&t);
+        sound::play(Sound::Down);
+    }
+    pub fn peeks(&self) -> bool { self.small_front().is_some_and(|t| t.peek.get()) }
+    /// What you looked at stays, as a tab.
+    pub fn keep_peek(&self) {
+        let Some(s) = ({ let mut l = self.small.borrow_mut(); l.iter().position(|s| s.tab.peek.get()).map(|i| l.remove(i)) }) else { return };
+        s.tab.peek.set(false);
+        if let Some(v) = &*s.tab.view.borrow() { v.place(&self.shell, None) }
+        if let Some(f) = s.frame { f.close() }
+        self.put_in(&s.tab, true);
+        self.select(s.tab.id);
+        self.shell.front();
+        sound::play(Sound::Tick);
+    }
+    pub fn end_peek(&self) {
+        let Some(id) = self.small.borrow().iter().find(|s| s.tab.peek.get()).map(|s| s.tab.id) else { return };
+        self.close_small(id, false);
+        sound::play(Sound::Up);
+    }
+    /// You pressed on the page behind it. What you typed in there, or what plays there, isn't closed for that.
+    pub fn beside_peek(&self, v: &View) {
+        let Some(t) = self.small.borrow().iter().find(|s| s.tab.peek.get()).map(|s| s.tab.clone()) else { return };
+        let Some(own) = t.view.borrow().clone().filter(|own| !own.same(v)) else { return };
+        let me = self.me.clone();
+        own.js(pages::IDLE_JS, true, move |r| if r == Ok(Value::Bool(true)) { if let Some(w) = me.upgrade().filter(|w| w.small_tab(t.id).is_some()) { w.end_peek() } });
+    }
+
     // ── small windows, for signing in ──
 
     /// A page is on its way somewhere. A window that a page opened a moment ago becomes a small one when it turns out to be for signing in.
@@ -396,7 +444,7 @@ impl Win {
         t.dots.take();
         t.bare.set(false);
         let frame = plat::Small::new(&self.shell, &v, size);
-        frame.name(&small_name(&t.url.borrow()));
+        frame.name(&small_name(t, &t.url.borrow()));
         if self.private && app::pref_on("private_hide") { frame.unseen(true) }
         if self.locked.get() { frame.hide(true) }
         if let Some(s) = self.small.borrow_mut().iter_mut().find(|s| s.tab.id == t.id) { s.frame = Some(frame) }
@@ -1202,6 +1250,7 @@ impl Win {
             "close" => self.leave_tab(id),
             // From the menu of a page.
             "link" => { let p = self.current().map(|t| t.profile.get()); self.new_tab_in(more, false, p); }
+            "peek" => if let Some(v) = self.small_front().or_else(|| self.current()).and_then(|t| t.view.borrow().clone()) { self.peek(more, &v) },
             "linkin" => drop(self.new_tab_in(more, false, Some(id))),
             "linkprivate" => app::open_private(more),
             "seek" => { let p = self.current().map(|t| t.profile.get()); self.new_tab_in(&crate::store::search(more, &self.engine()), true, p); }
@@ -1218,6 +1267,7 @@ impl Win {
         let mut m = vec![];
         if link.starts_with("http://") || link.starts_with("https://") {
             m.push(Item::act("Open Link in New Tab", &format!("link:0:{link}")));
+            m.push(Item::act("Peek at Link", &format!("peek:0:{link}")));
             if !self.private {
                 m.push(Item::act("Open Link in Private Window", &format!("linkprivate:0:{link}")));
                 let here = self.current().map_or(0, |t| t.profile.get());
@@ -1879,7 +1929,7 @@ impl Win {
         let Some(t) = self.tab_of(v) else { return };
         if self.small_tab(t.id).is_some() {
             // Only now, with the page itself: a name that was there before it could stand over another page.
-            self.frames(|f| f.name(&small_name(&v.url())), Some(t.id));
+            self.frames(|f| f.name(&small_name(&t, &v.url())), Some(t.id));
             // Its first page is here, and pages that send you on do that right away.
             if v.url().starts_with("http") { self.land_in(0.4, t.id) }
         }

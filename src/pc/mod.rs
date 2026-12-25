@@ -670,6 +670,11 @@ fn pressed(w: Option<Rc<Win>>, key: u32, again: bool) -> bool {
             if n >= 3 { later(0.0, app::erase_private); return true }
         } else { w.shell.escapes.set((0, None)) }
     }
+    // A page you only look at.
+    if let Some(w) = w.clone().filter(|w| w.peeks()) {
+        if k == VK_ESCAPE { later(0.0, move || w.end_peek()); return true }
+        if k == VK_O && down(VK_CONTROL) && !down(VK_MENU) && !down(VK_SHIFT) { later(0.0, move || w.keep_peek()); return true }
+    }
     // Tab, the arrows, Return, Space, Esc and F6 work in an open panel, unless you are typing in the bar.
     let key = match k { VK_TAB => Some(if down(VK_SHIFT) { Key::Back } else { Key::Next }), VK_DOWN => Some(Key::Down), VK_UP => Some(Key::Up), VK_RETURN | VK_SPACE => Some(Key::Go), VK_ESCAPE => Some(Key::Leave), VK_F6 => Some(Key::Into), _ => None };
     if let (Some(key), false) = (key, down(VK_CONTROL) || down(VK_MENU)) { if w.as_ref().is_some_and(|w| !w.locked.get() && !w.shell.writing() && w.key(key)) { return true } }

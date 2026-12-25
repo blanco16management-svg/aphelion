@@ -310,8 +310,10 @@ impl Small {
         let (mtm, main) = (shell.mtm(), shell.window.clone());
         let over = main.frame();
         let room = main.screen().map_or(over, |s| s.visibleFrame());
+        let peek = shell.bar.win().and_then(|w| w.tab_of(v)).is_some_and(|t| t.peek.get());
+        let (wide, high) = if peek { (1500.0, 1400.0) } else { (900.0, 900.0) };
         // A page may ask for anything. Smaller than this nobody can sign in, and larger it would pass for a whole window.
-        let (w, h) = (size.0.clamp(400.0, 900.0).min(room.size.width - 40.0), size.1.clamp(480.0, 900.0).min(room.size.height - 60.0));
+        let (w, h) = (size.0.clamp(400.0, wide).min(room.size.width - 40.0), size.1.clamp(480.0, high).min(room.size.height - 60.0));
         let style = NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Resizable;
         let window = unsafe { NSWindow::initWithContentRect_styleMask_backing_defer(NSWindow::alloc(mtm), rect(0.0, 0.0, w, h), style, NSBackingStoreType::Buffered, false) };
         unsafe { window.setReleasedWhenClosed(false) };

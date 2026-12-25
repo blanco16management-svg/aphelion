@@ -973,7 +973,9 @@ unsafe extern "system" fn cover_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
 pub struct Small { hwnd: HWND, view: View, main: HWND, stage: HWND }
 impl Small {
     pub fn new(shell: &Shell, v: &View, size: (f64, f64)) -> Small {
-        let style = WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN;
+        let peek = v.win().and_then(|w| w.tab_of(v)).is_some_and(|t| t.peek.get());
+        let style = WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN | if peek { WS_MAXIMIZEBOX } else { WINDOW_STYLE(0) };
+        let (wide, high) = if peek { (1500.0, 1400.0) } else { (900.0, 900.0) };
         let hwnd = window(w!("AphelionSmall"), "", style, WINDOW_EX_STYLE(0), Some(shell.hwnd));
         dwm(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
         unsafe {
@@ -982,7 +984,7 @@ impl Small {
             let _ = GetMonitorInfoW(MonitorFromWindow(shell.hwnd, MONITOR_DEFAULTTONEAREST), &mut m);
             let room = m.rcWork;
             // A page may ask for anything. Smaller than this nobody can sign in, and larger it would pass for a whole window.
-            let mut r = RECT { left: 0, top: 0, right: shell.px(size.0.clamp(400.0, 900.0)), bottom: shell.px(size.1.clamp(480.0, 900.0)) };
+            let mut r = RECT { left: 0, top: 0, right: shell.px(size.0.clamp(400.0, wide)), bottom: shell.px(size.1.clamp(480.0, high)) };
             let _ = AdjustWindowRectExForDpi(&mut r, style, false, WINDOW_EX_STYLE(0), GetDpiForWindow(shell.hwnd));
             let (w, h) = ((r.right - r.left).min(room.right - room.left), (r.bottom - r.top).min(room.bottom - room.top));
             let mid = |a: i32, b: i32, own: i32, low: i32, most: i32| (a + (b - a - own) / 2).min(most - own).max(low);
@@ -1025,7 +1027,7 @@ unsafe extern "system" fn small_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
             (*(lp.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: 360 * s / 96, y: 400 * s / 96 };
             return DONE;
         }
-        if !matches!(m, WM_SIZE | WM_MOVE | WM_SETFOCUS | WM_ACTIVATE | WM_DPICHANGED | WM_CLOSE) { return next() }
+        if !matches!(m, WM_SIZE | WM_MOVE | WM_SETFOCUS | WM_ACTIVATE | WM_DPICHANGED | WM_CLOSE) && !(m == WM_SYSCOMMAND && wp.0 as u32 & 0xfff0 == SC_MAXIMIZE) { return next() }
         let Some(w) = win_of(h) else { return next() };
         let it = w.small.borrow().iter().find_map(|s| s.frame.as_ref().filter(|f| f.hwnd == h).map(|f| (s.tab.id, f.clone())));
         match m {
@@ -1039,6 +1041,8 @@ unsafe extern "system" fn small_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                 WM_SIZE => if wp.0 as u32 != SIZE_MINIMIZED { f.fit(&w.shell) },
                 WM_MOVE => f.view.moved(),
                 WM_SETFOCUS => { f.view.focus(); return DONE }
+                // As large as it gets is a tab.
+                WM_SYSCOMMAND => { later(0.0, move || w.keep_peek()); return DONE }
                 _ => { later(0.0, move || { w.close_small(id, false); }); return DONE }
             } }
         }

@@ -128,6 +128,13 @@ pub fn right(w: &Rc<Win>, x: f64, y: f64) {
     later(0.10, || button(MOUSEEVENTF_RIGHTUP));
 }
 pub fn tap(w: &Rc<Win>, x: f64, y: f64) { mouse(w, &[(x, y)]) }
+/// A click with Shift held down.
+pub fn shift_tap(w: &Rc<Win>, x: f64, y: f64) {
+    let shift = |up| unsafe { SendInput(&[stroke(VK_SHIFT, up)], size_of::<INPUT>() as i32); };
+    shift(false);
+    tap(w, x, y);
+    later(0.3, move || shift(true));
+}
 fn stroke(k: VIRTUAL_KEY, up: bool) -> INPUT { INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: k, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } } } }
 fn send(k: &[VIRTUAL_KEY]) { let all: Vec<INPUT> = k.iter().map(|k| stroke(*k, false)).chain(k.iter().rev().map(|k| stroke(*k, true))).collect(); unsafe { SendInput(&all, size_of::<INPUT>() as i32); } }
 /// Takes the Mac's key numbers for Esc and Return.

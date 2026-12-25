@@ -18,7 +18,19 @@ pub fn write_find(w: &Win, t: &str) { w.shell.find.setStringValue(&NSString::fro
 pub fn write(w: &Win, t: &str) { w.shell.address.setStringValue(&NSString::from_str(t)); w.typed() }
 pub fn hardened() -> String { let p = unsafe { objc2_web_kit::WKPreferences::new(MainThreadMarker::new().unwrap()) }; super::tor::harden(&p).to_string() }
 pub fn rules() -> usize { crate::app::with(|a| a.plat.rules.borrow().len()) }
-pub fn press(_keys: &str) { println!("press: only on Windows") }
+/// "ctrl+o" is ⌘O here. Only the keys that a test needs so far.
+pub fn press(keys: &str) {
+    let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
+    let (mut flags, mut key) = (NSEventModifierFlags::empty(), None);
+    for k in keys.split('+') { match k { "ctrl" => flags |= NSEventModifierFlags::Command, "shift" => flags |= NSEventModifierFlags::Shift, "alt" => flags |= NSEventModifierFlags::Option, "esc" => key = Some((53, "\u{1b}")), "o" => key = Some((31, "o")), "w" => key = Some((13, "w")), _ => return println!("press: {k} only on Windows") } }
+    let (Some((code, c)), Some(at)) = (key, app.keyWindow()) else { return println!("press: nothing to press it in") };
+    for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
+        let e = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(kind, NSPoint::ZERO, flags, NSProcessInfo::processInfo().systemUptime(), at.windowNumber(), None, &NSString::from_str(c), &NSString::from_str(c), false, code);
+        if let Some(e) = e { app.postEvent_atStart(&e, false) }
+    }
+}
+/// A click with Shift held down.
+pub fn shift_tap(w: &Rc<Win>, x: f64, y: f64) { for k in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] { post_with(w, k, (x, y), NSEventModifierFlags::Shift) } }
 pub fn tap(w: &Win, x: f64, y: f64) { post(w, NSEventType::LeftMouseDown, (x, y)); post(w, NSEventType::LeftMouseUp, (x, y)) }
 
 pub fn film(w: &Rc<Win>, name: String, left: u32, n: u32) {
@@ -130,8 +142,9 @@ pub fn mouse(w: &Win, at: &[(f64, f64)]) {
     send(NSEventType::LeftMouseUp, *at.last().unwrap(), 1);
 }
 /// Straight into the event queue, so the app handles it exactly like a real click.
-fn post(w: &Win, kind: NSEventType, p: (f64, f64)) {
-    let e = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(kind, NSPoint::new(p.0, w.shell.window.frame().size.height - p.1), NSEventModifierFlags::empty(), NSProcessInfo::processInfo().systemUptime(), w.shell.window.windowNumber(), None, 1, 1, 1.0).unwrap();
+fn post(w: &Win, kind: NSEventType, p: (f64, f64)) { post_with(w, kind, p, NSEventModifierFlags::empty()) }
+fn post_with(w: &Win, kind: NSEventType, p: (f64, f64), flags: NSEventModifierFlags) {
+    let e = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(kind, NSPoint::new(p.0, w.shell.window.frame().size.height - p.1), flags, NSProcessInfo::processInfo().systemUptime(), w.shell.window.windowNumber(), None, 1, 1, 1.0).unwrap();
     NSApplication::sharedApplication(MainThreadMarker::new().unwrap()).postEvent_atStart(&e, false);
 }
 /// Straight to the page, so it also works while another window is in front.

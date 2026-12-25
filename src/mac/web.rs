@@ -369,7 +369,11 @@ impl View {
             l.setCornerRadius(round);
             l.setMasksToBounds(round > 0.0);
         }
-        if unsafe { v.superview() }.is_none() { shell.stage.addSubview(v) }
+        if unsafe { v.superview() }.is_none() {
+            // In a small window it grew along with that one.
+            v.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
+            shell.stage.addSubview(v)
+        }
         CATransaction::commit();
     }
     pub fn close(&self, shell: &Shell) {
@@ -693,6 +697,14 @@ define_class!(
     unsafe impl NSWindowDelegate for Delegate {
         #[unsafe(method(windowDidResize:))]
         fn resized(&self, n: &NSNotification) { if let Some(w) = self.win().filter(|w| self.is(n, &w.shell.window)) { w.shell.layout(); w.place(); } }
+        /// As large as it gets, a page you only look at is a tab.
+        #[unsafe(method(windowShouldZoom:toFrame:))]
+        fn grows(&self, n: &NSWindow, _to: NSRect) -> bool {
+            let look = self.win().filter(|w| w.small.borrow().iter().any(|s| s.tab.peek.get() && s.frame.as_ref().is_some_and(|f| std::ptr::eq(f.window(), n))));
+            let more = look.is_none();
+            if let Some(w) = look { super::later(0.0, move || w.keep_peek()) }
+            more
+        }
         #[unsafe(method(windowDidExitFullScreen:))]
         fn small(&self, _n: &NSNotification) { if let Some(w) = self.win() { w.shell.layout(); } }
         #[unsafe(method(windowDidBecomeKey:))]
@@ -911,6 +923,12 @@ impl Delegate {
                 let tools = main && w.dev_of(&self.view(v)).is_some();
                 if tools || (middle && kind == WKNavigationType::LinkActivated) {
                     w.new_tab(&text, tools || flags.contains(NSEventModifierFlags::Shift));
+                    return P::Cancel;
+                }
+                // Shift and a click: only a look.
+                if kind == WKNavigationType::LinkActivated && flags.contains(NSEventModifierFlags::Shift) && !flags.intersects(NSEventModifierFlags::Option | NSEventModifierFlags::Control) && !net::signs_in(&crate::store::host_of(&text)) {
+                    let me = self.view(v);
+                    super::later(0.0, move || w.peek(&text, &me));
                     return P::Cancel;
                 }
                 // A click on a link. Forms, redirects and everything a page does by itself stay in this profile.
