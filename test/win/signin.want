@@ -14,19 +14,19 @@ small []
 /door
 5 the page opens the app by itself
 ask Some(("Open 
-"127.0.0.1 wants to open this app.", ["Yes", "Yes, don
 js "Back to the app"
 ask None
 js "Back to the app"
-ask None
+ask Some(("Open 
 6 no, and then again because you pressed something
 ask Some(("Open 
 ask None
 ask Some(("Open 
 ask None
 7 a tab that was only on its way to the app
-"This page wants to open this app.", ["Yes", "No"]
-app got aphtest://login?code=a%20b&x=%201
+ask None
+app got aphtest://login
+app got aphtest://newer
 app got aphtest://again
 app got aphtest://again
 app got aphtest://sent

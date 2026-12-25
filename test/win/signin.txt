@@ -1,7 +1,7 @@
 size 1280 800
-wait 2.5
+wait 8
 new http://127.0.0.1:8931/signin
-wait 2
+wait 3
 say 1 sent on by the site
 click 160 122
 wait 3
@@ -43,15 +43,17 @@ wait 3
 ask
 shot signin-l-2.png
 js document.title
-js location='aphtest://second';1
-wait 1
 answer 0
-wait 3
+wait 4
 ask
 js document.title
-js location='aphtest://third';1
+js location='aphtest://older';1
+wait 1
+js location='aphtest://newer';1
 wait 1
 ask
+answer 0
+wait 2
 say 6 no, and then again because you pressed something
 go http://127.0.0.1:8931/signin
 wait 2

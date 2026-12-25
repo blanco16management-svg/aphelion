@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        names: ${{ fromJSON(inputs.names || '["home again-home keys", "dev side", "music logins", "split news", "tor big", "speed more", "kit", "ext ext-more", "smooth", "offline journey", "panels", "calm", "names frames", "crowd", "place you", "two", "two-soft", "look load", "read scenes", "profiles", "routes", "beat menu", "alone leave", "update update-bad", "signin logins", "stress1 stress2", "stress3 stress4"]') }}
+        names: ${{ fromJSON(inputs.names || '["home again-home keys", "dev side", "music logins", "split news", "tor big", "speed more", "kit", "ext ext-more", "smooth", "offline journey", "panels", "calm", "names frames", "crowd", "place you", "two", "two-soft", "look load", "read scenes", "profiles", "routes", "beat menu", "alone leave", "update update-bad", "signin logins", "perf", "stress1 stress2", "stress3 stress4"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
