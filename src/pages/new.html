@@ -31,7 +31,7 @@ if(p>=1&&phase==='go'){phase='rest';if(G){G.light=1;G.sit(to);G.spin=-.02}}}
 if(phase==='go')raf=requestAnimationFrame(frame)}
 function say(){const h=$('name').querySelector('h1'),c=()=>middle();$('name').classList.add('on');Dust?Dust.show(h,true,c,c):h.classList.add('solid')}
 // ── on ── Your picture, if you have an @handle and no picture yet. Then the home screen, which goes on with the same galaxy.
-let left=false;function on(){if(left)return;left=true;$('old').remove();$('dot').style.opacity=0;const cutShort=phase!=='rest';phase='done';cancelAnimationFrame(raf);const h=$('name').querySelector('h1');$('name').classList.remove('on');if(named)Dust?Dust.hide(h,true,null):h.classList.remove('solid');if(G){G.light=1;if(cutShort)G.sit(hello());G.wake()}
+let left=false;function on(){if(left)return;left=true;$('old')?.remove();$('dot').style.opacity=0;const cutShort=phase!=='rest';phase='done';cancelAnimationFrame(raf);const h=$('name').querySelector('h1');$('name').classList.remove('on');if(named)Dust?Dust.hide(h,true,null):h.classList.remove('solid');if(G){G.light=1;if(cutShort)G.sit(hello());G.wake()}
 if(D.you.me&&!D.you.me.face)setTimeout(()=>dressing($('ps'),{G,wear:m=>send('me',JSON.stringify(['wear',m.face||'',(m.badges||[]).join(','),m.type||''])),over:away}),named?350:0);else away()}
 function away(){if(!G||SERENE)return send('start');G.go(home(),2.3);setTimeout(()=>{try{sessionStorage.angle=G.angle}catch{}document.body.classList.add('gone');setTimeout(()=>send('start'),320)},900)}
 window.me=(d,what,r)=>{if(what!=='wear')return;if(r.error)$('named').textContent='That wasn’t saved. '+why(r.error,'')};
