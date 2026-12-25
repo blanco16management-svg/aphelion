@@ -705,7 +705,7 @@ fn clicked(name: &str) {
             w.select(tab);
             w.shell.front();
             NSApplication::sharedApplication(mtm()).activate();
-            if let Some(v) = t.view.borrow().clone() { v.run(&format!("__aphelion.click({})", serde_json::Value::from(id)), true) }
+            if let Some(v) = t.view.borrow().clone() { v.touch(&format!("__aphelion.click({})", serde_json::Value::from(id)), |_| {}) }
             return;
         }
     }

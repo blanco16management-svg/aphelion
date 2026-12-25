@@ -93,6 +93,18 @@ fn fills(v: View, left: u32) {
     v.info.broken.set(!there);
     v.info.filling.set(false);
 }
+/// Runs a script of Aphelion's own, apart from the page's. WebKit takes every script an app sends for a click of yours,
+/// and for a few seconds after that a page may open windows and other apps. Its own way to leave the click out is asked for first.
+pub fn quietly(web: &WKWebView, js: &str, frame: Option<&WKFrameInfo>, done: Option<&DynBlock<dyn Fn(*mut AnyObject, *mut NSError)>>) {
+    let (js, world) = (s(js), unsafe { WKContentWorld::worldWithName(&s("aphelion"), web.mtm()) });
+    unsafe {
+        if web.respondsToSelector(sel!(_evaluateJavaScript:asAsyncFunction:withSourceURL:withArguments:forceUserGesture:inFrame:inWorld:completionHandler:)) {
+            msg_send![web, _evaluateJavaScript: &*js, asAsyncFunction: false, withSourceURL: None::<&NSURL>, withArguments: None::<&NSDictionary>, forceUserGesture: false, inFrame: frame, inWorld: &*world, completionHandler: done]
+        } else if web.respondsToSelector(sel!(_evaluateJavaScript:withSourceURL:inFrame:inContentWorld:withUserGesture:completionHandler:)) {
+            msg_send![web, _evaluateJavaScript: &*js, withSourceURL: None::<&NSURL>, inFrame: frame, inContentWorld: &*world, withUserGesture: false, completionHandler: done]
+        } else { web.evaluateJavaScript_inFrame_inContentWorld_completionHandler(&js, frame, &world, done) }
+    }
+}
 impl View {
     /// There is no secure connection, so without one after all. Only in normal windows: private ones ask first.
     fn go_plain(&self) { if let Some(url) = self.info.plain.take() { app::let_plain(&url, false); self.load(&url) } }
@@ -279,10 +291,9 @@ impl View {
             block::more(e, &names, &spared[&url])
         }).flatten();
         let Some(a) = answer else { return };
-        unsafe { self.web.evaluateJavaScript_inFrame_inContentWorld_completionHandler(&s(&format!("__aphelionlook({a})")), Some(f), &WKContentWorld::worldWithName(&s("aphelion"), self.web.mtm()), None) }
+        quietly(&self.web, &format!("__aphelionlook({a})"), Some(f), None)
     }
     pub fn run(&self, js: &str, own: bool) { self.js(js, own, |_| {}) }
-    /// As if you had clicked in the page, which sound and voices wait for. WebKit always takes Aphelion's scripts that way.
     /// A real key press in the page: one letter, a new line, or one step back.
     pub fn type_in(&self, c: &str) {
         // The letters of a keyboard, by the number of their key.
@@ -297,9 +308,11 @@ impl View {
             if let Some(e) = e { if kind == NSEventType::KeyDown { self.web.keyDown(&e) } else { self.web.keyUp(&e) } }
         }
     }
-    pub fn touch(&self, js: &str, done: impl FnOnce(Value) + 'static) { self.js(js, true, |r| done(r.unwrap_or(Value::Null))) }
-    /// Runs a script and gives its value, or what went wrong.
-    pub fn js(&self, js: &str, own: bool, done: impl FnOnce(Result<Value, String>) + 'static) {
+    /// As if you had clicked in the page, which sound and voices wait for.
+    pub fn touch(&self, js: &str, done: impl FnOnce(Value) + 'static) { self.say(js, true, true, |r| done(r.unwrap_or(Value::Null))) }
+    /// Runs a script and gives its value, or what went wrong. `own`: apart from the page's own scripts, and the page doesn't get a click from it.
+    pub fn js(&self, js: &str, own: bool, done: impl FnOnce(Result<Value, String>) + 'static) { self.say(js, own, !own, done) }
+    fn say(&self, js: &str, own: bool, click: bool, done: impl FnOnce(Result<Value, String>) + 'static) {
         let mtm = self.web.mtm();
         let done = Cell::new(Some(done));
         let b = RcBlock::new(move |r: *mut AnyObject, e: *mut NSError| if let Some(f) = done.take() {
@@ -310,6 +323,7 @@ impl View {
                 None => Ok(value(unsafe { r.as_ref() })),
             })
         });
+        if own && !click { return quietly(&self.web, js, None, Some(&b)) }
         unsafe {
             let world = if own { WKContentWorld::worldWithName(&s("aphelion"), mtm) } else { WKContentWorld::pageWorld(mtm) };
             self.web.evaluateJavaScript_inFrame_inContentWorld_completionHandler(&s(js), None, &world, Some(&b));
