@@ -86,7 +86,7 @@ new http://127.0.0.1:8931/quiet
 wait 5
 dump
 say 9 the box of an ad is gone, in a frame too
-new http://127.0.0.1:8931/ad
+new http://ads.localhost:8931/ad
 wait 6
 dump
 wait 3

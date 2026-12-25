@@ -1,0 +1,45 @@
+name: Mac
+on:
+  push:
+    paths: ["src/**", "sounds/**", "app/**", "test/server.py", "test/mac/**", "Cargo.*", "build.rs", ".github/workflows/mac.yml"]
+  workflow_dispatch:
+    inputs:
+      names: { description: 'Only these, like ["kit", "names frames"]', required: false, default: "" }
+concurrency: { group: "mac-${{ github.sha }}", cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: macos-15
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "1", CARGO_INCREMENTAL: "0" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: test }
+      - run: cargo build --features drive
+      - uses: actions/upload-artifact@v5
+        with: { name: aphelion-mac, path: target/debug/aphelion, retention-days: 3 }
+  test:
+    runs-on: macos-15
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_INCREMENTAL: "0" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: unit }
+      - run: cargo test
+  try:
+    needs: build
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        names: ${{ fromJSON(inputs.names || '["signin", "feel panels", "home kit", "split leave"]') }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with: { name: aphelion-mac, path: exe }
+      - run: ./test/mac/run.sh exe/aphelion ${{ matrix.names }}
+      - if: always()
+        run: echo "NAME=$(echo '${{ matrix.names }}' | tr ' ' '-')" >> $GITHUB_ENV
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with: { name: "mac-${{ env.NAME }}", path: shots, retention-days: 3 }

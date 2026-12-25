@@ -1,0 +1,46 @@
+#!/bin/zsh
+# run.sh path/to/aphelion name…   Runs the test scripts with the test build, and keeps what they print and photograph in shots/.
+# The scripts are the ones for Windows, unless there is one with the same name here. No signing: this never leaves the computer that made it.
+setopt null_glob
+here=${0:A:h}; exe=${1:A}; shift; out=$PWD/shots; tmp=${RUNNER_TEMP:-$(mktemp -d)}; mkdir -p $out
+app=$tmp/AphelionTest.app; mkdir -p $app/Contents/MacOS; cp $exe $app/Contents/MacOS/aphelion; chmod +x $app/Contents/MacOS/aphelion; cp $here/../../app/Info.plist $app/Contents/Info.plist
+plutil -replace CFBundleIdentifier -string se.aphelion.test $app/Contents/Info.plist
+plutil -insert NSAppTransportSecurity.NSAllowsLocalNetworking -bool true $app/Contents/Info.plist
+codesign --force --sign - $app
+# A pretend app for links that start with aphtest: it writes down every link it gets.
+links=$tmp/links.txt; l=$tmp/Links.app
+osacompile -o $l -e 'on open location u' -e "do shell script \"echo \" & quoted form of u & \" >> '$links'\"" -e 'end open location'
+plutil -replace CFBundleIdentifier -string se.aphelion.test.links $l/Contents/Info.plist
+plutil -insert CFBundleURLTypes -json '[{"CFBundleURLName":"Test links","CFBundleURLSchemes":["aphtest"]}]' $l/Contents/Info.plist
+codesign --force --sign - $l
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f $l
+python3 $here/../server.py & server=$!
+sleep 1
+bad=0
+for n in $@; do
+  s=$here/../win/$n.txt; [[ -f $here/$n.txt ]] && s=$here/$n.txt; w=${s%.txt}.want; [[ -f $here/$n.want ]] && w=$here/$n.want
+  rm -f $links; log=$out/$n.log
+  # "again-x" opens what "x" left behind.
+  export APHELION_DATA=$tmp/data-${n#again-} APHELION_DRIVE=$s
+  if [[ $n == (beat|feel) ]]; then export APHELION_SOUND=1; else unset APHELION_SOUND; fi
+  (cd $out; exec $app/Contents/MacOS/aphelion > $log 2> $out/$n.err) & p=$!
+  for i in {1..90}; do kill -0 $p 2>/dev/null || break; sleep 1; done
+  if kill -0 $p 2>/dev/null; then sample $p 1 -file $out/$n.sample >/dev/null 2>&1; kill -9 $p; echo STUCK >> $log; fi
+  wait $p; code=$?; echo "exit $code" >> $log; (( code )) && bad=1
+  if [[ $n == signin ]]; then sleep 3; [[ -f $links ]] && sed 's/^/app got /' $links >> $log; fi
+  # In this order: every line of the list has to be in there, after the one before it.
+  if [[ -f $w ]]; then python3 - $log $w >> $log <<'PY' || bad=1
+import sys
+log=open(sys.argv[1],encoding='utf8',errors='replace').read().split('\n');at=0
+for w in open(sys.argv[2],encoding='utf8').read().split('\n'):
+    if not w: continue
+    while at<len(log) and w not in log[at]: at+=1
+    if at>=len(log): print('WRONG, missing:',w); sys.exit(1)
+    at+=1
+PY
+  fi
+  echo "=== $n"; cat $log $out/$n.err; [[ -f $out/$n.sample ]] && head -120 $out/$n.sample
+done
+kill $server
+for c in ~/Library/Logs/DiagnosticReports/aphelion*; do echo "=== $c"; head -c 9000 $c; done
+exit $bad
