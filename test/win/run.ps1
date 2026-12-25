@@ -63,4 +63,11 @@ foreach ($n in $Names -split ' ') {
   if (($drawn -or $n -in 'crowd', 'place', 'you', 'two') -and (Select-String -Quiet -Pattern 'WRONG|js error' "$out\$n.log")) { $bad++ }
   "=== $n"; Get-Content "$out\$n.log"; Get-Content "$out\$n.err"
 }
+# Some of the pictures, small, in the log itself: for whoever can read that and nothing else.
+Add-Type -AssemblyName System.Drawing
+foreach ($p in "$env:SHOW" -split ' ') {
+  if (-not $p -or -not (Test-Path "$out\$p")) { continue }
+  $a = [System.Drawing.Image]::FromFile("$out\$p"); $w = [Math]::Min(1100, $a.Width); $b = New-Object System.Drawing.Bitmap $a, $w, ([int]($a.Height * $w / $a.Width)); $m = New-Object System.IO.MemoryStream
+  $b.Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg); "PICTURE $p $([Convert]::ToBase64String($m.ToArray()))"
+}
 exit $bad

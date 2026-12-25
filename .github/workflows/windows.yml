@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       names: { description: 'Only these, like ["kit", "names frames"]', required: false, default: "" }
+      show: { description: "Pictures to print in the log, like peek-l-1.png", required: false, default: "" }
       against: { description: "The number of an older run, to race its build against this one", required: false, default: "" }
 concurrency: { group: "windows-${{ github.ref }}", cancel-in-progress: true }
 permissions: { contents: read, actions: read }
@@ -46,6 +47,7 @@ jobs:
         with: { name: aphelion-test, path: exe }
       - run: ./test/win/run.ps1 -Exe "$pwd\exe\aphelion.exe" -Names "${{ matrix.names }}"
         shell: pwsh
+        env: { SHOW: "${{ inputs.show }}" }
       - if: always()
         run: echo "NAME=$('${{ matrix.names }}'.Replace(' ', '-'))" >> $env:GITHUB_ENV
         shell: pwsh
