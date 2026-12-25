@@ -159,10 +159,15 @@ const S=[
   pick('lock_idle','Lock when nobody uses the computer','Not while something is playing.',[['1','After 1 minute'],['5','After 5 minutes'],['15','After 15 minutes'],['0','Never']])]:[]),
  part('Protection','',sw('private_prints','Make this computer harder to recognize','Sites get slightly different answers about your screen, graphics and sound in every private window. Turn it off if a site looks wrong.'),sw('private_hide','Hide in screenshots and shared screens','Others can’t see the window when you share your screen.'),sw('private_clip','Empty the clipboard at the end','When you close the last private window, what you copied there is gone too.')),
  part('Search and connection','',pick('private_engine','Search engine','',[['','Same as normal windows'],...D.engines.map(e=>[e,e])]),sw('private_tor','Always start with Tor','Hides your location from sites. Pages load slower.'))]],
-['sites','Site permissions','{{icon:switches 16}}','Sites have to ask before they open another app or use your camera, microphone or location'+(D.more?', or reach devices on your network.':'.'),()=>[
+['sites','Site permissions','{{icon:switches 16}}','Sites have to ask before they '+(D.more?'open another app, use your camera, microphone or location, or reach devices on your network.':'open another app or use your camera, microphone or location.'),()=>[
  part('Notifications','',sw('notify','Let sites ask to send notifications','You get them while Aphelion is open.')),list('Allowed and blocked sites','',perms,'No sites yet.')]],
 ['passwords','Passwords','{{icon:key 16}}','Saved in '+D.vault+'.',()=>[
- part('Saving','',sw('save_logins','Ask to save passwords'),sw('strong','Suggest strong passwords','When you make an account. They are saved with your other passwords.')),list('Saved passwords','',logins,'No saved passwords.')]],
+ part('Saving','',sw('save_logins','Ask to save passwords'),sw('strong','Suggest strong passwords','When you make an account. They are saved with your other passwords.')),...D.passkeys?[part('Passkeys','',row(...({
+  soon:['Use passkeys on websites','Apple has to approve Aphelion for this first. Until then, choose another way to sign in on the site, such as your password.',el('span','','Not yet')],
+  ask:['Use passkeys on websites','Sign in with Touch ID instead of a password. macOS asks you once.',btn('Turn on',()=>send('passkeys',''))],
+  on:['Use passkeys on websites','Sign in with Touch ID instead of a password.',el('span','','On')],
+  off:['Use passkeys on websites','You turned this off for Aphelion. It can be turned on again in System Settings, under Privacy & Security.',btn('Open System Settings',()=>send('passkeys',''))]})[D.passkeys]))]:[],
+ list('Saved passwords','',logins,'No saved passwords.')]],
 ['keys','Shortcuts','{{icon:keyboard 16}}','',()=>D.menus.map(([n,i])=>keys(n,i))],
 ['dev','Developer','{{icon:code 16}}','',()=>[
  part('Developer tools','Look at the code, network, storage and speed of a page.',row('Open developer tools','',el('kbd','',[...sym[2],'I'].join(D.mac?'':' + '))),pick('dock','Position','',[['bottom','Below the page'],['right','Next to the page']]))]],

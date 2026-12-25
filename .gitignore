@@ -10,5 +10,7 @@ design/*
 !design/mark.svg
 !design/logo.py
 dist
+# Apple's approval for passkeys, made for one developer account
+*.provisionprofile
 # What the Cloudflare tool keeps for itself
 .wrangler

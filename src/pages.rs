@@ -97,7 +97,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
             "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "accents": ui::ACCENTS.iter().map(|a| json!([a.0, hex(a.1)])).collect::<Vec<_>>(),
             "profiles": store.profiles().iter().map(|p| profile_json(store, p)).collect::<Vec<_>>(), "fixes": store.fixes().ok()?,
             "logins": store.all_accounts().ok()?, "allowed": store.all_allowed().ok()?, "open": store.open_sites().ok()?, "menus": app::MENUS,
-            "browsers": crate::store::browsers().iter().map(|o| json!([o.0, o.1])).collect::<Vec<_>>(), "version": VERSION, "home": HOMEPAGE, "mac": cfg!(target_os = "macos"), "locks": plat::locks(), "vault": plat::VAULT, "update": crate::update::look(), "default": plat::is_default(), "show": plat::SHOW_FILE,
+            "browsers": crate::store::browsers().iter().map(|o| json!([o.0, o.1])).collect::<Vec<_>>(), "version": VERSION, "home": HOMEPAGE, "mac": cfg!(target_os = "macos"), "locks": plat::locks(), "vault": plat::VAULT, "passkeys": passkeys(), "update": crate::update::look(), "default": plat::is_default(), "show": plat::SHOW_FILE,
         })),
         "wrapped" => ("Wrapped", include_str!("pages/wrapped.html"), json!({"year": store.year(), "you": crate::me::look(store), "galaxy": store.pref("home_galaxy"), "h24": store.pref("clock") != "12"})),
         "journey" => ("Journey", include_str!("pages/journey.html"), json!({"playing": playing, "was": store.pref("journey_was"), "beat": store.pref("home_beat"), "self": app::windows().iter().any(|w| w.on_journey() && w.alone.get())})),
@@ -209,6 +209,13 @@ pub fn agent_js() -> String { fill_in(include_str!("pages/agent.js")) }
 // The extensions. What they do is decided in kit.rs.
 /// `light`, `not`: sites where it is off. Part of own_js.
 pub fn kit_js(look: &Value, light: &[String]) -> String { include_str!("pages/kit.js").replace("%KIT%", &look.to_string().replace('<', "\\u003c")).replace("%LIGHT%", &sites(light)) }
+/// How it is going with passkeys, where Aphelion has a say in it. Windows takes care of them itself.
+fn passkeys() -> Option<&'static str> {
+    #[cfg(target_os = "macos")]
+    return Some(plat::passkeys::state());
+    #[cfg(not(target_os = "macos"))]
+    None
+}
 pub fn copy_js(not: &[String]) -> String { fill_in(include_str!("pages/copy.js")).replace("%NOT%", &sites(not)) }
 pub fn read_js() -> String { fill_in(include_str!("pages/read.js")).replace("%ARTICLE%", include_str!("pages/article.js")).replace("%VOLUME%", if crate::silent() { "0" } else { "1" }) }
 /// `token`: only the panel itself knows it, so no page can have keys pressed.

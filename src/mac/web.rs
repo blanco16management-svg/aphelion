@@ -530,6 +530,7 @@ define_class!(
         #[unsafe(method(webView:didCommitNavigation:))]
         unsafe fn commit(&self, v: &WKWebView, _n: Option<&WKNavigation>) {
             let me = self.view(v);
+            super::passkeys::at(&me.url());
             me.info.asked.set(false);
             me.info.shut.set(false);
             me.info.says.set((0, false));

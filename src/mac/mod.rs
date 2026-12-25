@@ -5,6 +5,7 @@ pub mod ext;
 #[cfg(feature = "drive")]
 pub mod hands;
 pub mod hear;
+pub mod passkeys;
 mod shell;
 mod tor;
 pub mod update;

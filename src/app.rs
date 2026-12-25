@@ -728,6 +728,8 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         "unlogin" => if let Ok([o, u]) = serde_json::from_str::<[String; 2]>(v) { vault::remove(&o, &u) },
         "wipe" => plat::wipe(w),
         "default" => plat::make_default(),
+        #[cfg(target_os = "macos")]
+        "passkeys" => { let v = view.clone(); plat::passkeys::ask(move || v.reload()) }
         "import" => {
             let Some(o) = crate::store::others().into_iter().find(|o| o.key == v) else { return };
             let (say, marks, visits) = match with(|a| a.store.borrow_mut().import(&o.dir)) { Ok((b, h)) => (format!("{b} bookmarks, {h} pages"), b, h), Err(e) => (e, 0, 0) };
