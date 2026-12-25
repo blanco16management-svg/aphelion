@@ -600,6 +600,7 @@ impl Panel {
         }
     }
     fn draw(&self, w: &Win) {
+        took!("panel drawn");
         // On its way out it stays as it was drawn last, whatever happens to what it was about.
         if !self.on.get() { return }
         let (at, scale) = (self.at.get(), self.scale());
@@ -622,6 +623,7 @@ impl Panel {
     }
     /// Puts the finished picture on screen. It springs down from its button, and is gone in a blink. It can turn around on the way.
     fn push(&self) {
+        took!("panel moved");
         let on = self.on.get();
         if let Some(b) = self.last.get() {
             let by = b.elapsed().as_secs_f64();
@@ -799,7 +801,7 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             WM_NCHITTEST => return through(h, &w, lp),
             WM_ERASEBKGND => return LRESULT(1),
             // Buttons come and go beside the address while you type in it.
-            WM_PAINT => { paint_in(h, |dc, at| s.paint_bar(&w, dc, at)); s.place_edit() }
+            WM_PAINT => { took!("bar drawn"); paint_in(h, |dc, at| s.paint_bar(&w, dc, at)); s.place_edit() }
             WM_CTLCOLOREDIT => return text_colors(&w, HDC(wp.0 as _), s.brush.get(), s.field.get()),
             WM_COMMAND if (wp.0 >> 16) as u32 == EN_CHANGE && !s.quiet.get() && s.typing.get() => w.typed(),
             WM_MOUSEMOVE => {
@@ -833,6 +835,7 @@ unsafe extern "system" fn stage_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
         match m {
             WM_ERASEBKGND => return LRESULT(1),
             WM_PAINT => paint_in(h, |dc, dirty| {
+                took!("stage drawn");
                 let (pw, ph) = client(h);
                 if s.is_full() { return flat(dc, pw, ph, DARK) }
                 if dirty.right <= dirty.left || dirty.bottom <= dirty.top { return }

@@ -204,6 +204,7 @@ impl View {
     /// One nobody sees, for work in a profile without an open page.
     pub fn unseen(shell: &Shell, profile: u32) -> View { View::build(shell, false, profile, ways::env(profile), None) }
     fn build(shell: &Shell, private: bool, profile: u32, env: Rc<Env>, popup: Option<Popup>) -> View {
+        took!("page made");
         let slot = window(w!("AphelionSlot"), "", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, WINDOW_EX_STYLE(0), Some(shell.stage));
         let v = View(Rc::new(Inner {
             slot, main: shell.hwnd, private, live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
@@ -236,6 +237,7 @@ impl View {
                     (_, Some(v), Some(c)) if !v.0.closed.get() => (v, c),
                     (_, _, c) => { if let Some(c) = c { let _ = c.Close(); } return Ok(()) }
                 };
+                took!("page set up");
                 let web = ctl.CoreWebView2()?;
                 let live = Live { web: web.clone(), ctl, env };
                 if let Err(e) = v.wire(&live) { eprintln!("aphelion: page setup: {e}") }
@@ -362,6 +364,7 @@ impl View {
     // ── scripts ──
 
     fn add_scripts(&self, web: &ICoreWebView2, done: impl FnOnce() + 'static) {
+        took!("scripts");
         let n = self.0.round.get() + 1;
         self.0.round.set(n);
         let signal = signal_js();
@@ -543,6 +546,7 @@ impl View {
         self.settle();
     }
     fn settle(&self) {
+        took!("page placed");
         let (slot, l) = (self.0.slot, self.0.live.borrow().clone());
         unsafe {
             let Some((r, round)) = self.0.at.get() else {
@@ -570,6 +574,7 @@ impl View {
     pub fn seen(&self, on: bool) { if let Some(l) = &*self.0.live.borrow() { unsafe { let _ = l.ctl.SetIsVisible(on); } } }
     pub fn moved(&self) { if let Some(l) = &*self.0.live.borrow() { unsafe { let _ = l.ctl.NotifyParentWindowPositionChanged(); } } }
     pub fn close(&self, _shell: &Shell) {
+        took!("page closed");
         self.0.closed.set(true);
         self.0.queue.take();
         unsafe {
@@ -594,7 +599,7 @@ impl View {
     /// Ends a closed page for good. Never from inside one of its own events.
     pub fn let_go(&self) {
         if !self.0.closed.get() { return }
-        if let Some(l) = self.0.live.take() { unsafe { let _ = l.ctl.SetIsVisible(false); } let v = self.clone(); later(0.0, move || { unsafe { let _ = l.ctl.Close(); } drop(v) }) }
+        if let Some(l) = self.0.live.take() { unsafe { let _ = l.ctl.SetIsVisible(false); } let v = self.clone(); later(0.0, move || { took!("engine closed"); unsafe { let _ = l.ctl.Close(); } drop(v) }) }
     }
 
     /// Cookies this page would send, including ones its scripts can't see.

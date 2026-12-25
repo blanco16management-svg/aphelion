@@ -268,6 +268,7 @@ pub fn save_soon() {
     plat::later(1.0, || { with(|a| a.saving.set(false)); save() });
 }
 pub fn save() {
+    took!("save");
     with(|a| {
         let wins: Vec<Value> = a.wins.borrow().iter().filter(|w| !w.private).map(|w| {
             let tabs: Vec<Value> = w.tabs.borrow().iter().filter(|t| *t.url.borrow() != JOURNEY).map(|t| json!({"u": *t.url.borrow(), "t": *t.title.borrow(), "g": *t.group.borrow(), "f": *t.fixed.borrow(), "p": t.pinned.get(), "o": t.profile.get()})).collect();

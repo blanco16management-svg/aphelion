@@ -506,6 +506,7 @@ impl Win {
     }
 
     pub fn select(&self, id: u32) {
+        took!("select");
         let Some(tab) = self.tab(id) else { return };
         if id != self.active.get() { self.show_site(false); self.show_kit(false) }
         crate::plat::later(0.2, crate::listen::look);
@@ -539,6 +540,7 @@ impl Win {
     }
 
     pub fn close_tab(&self, id: u32) {
+        took!("close_tab");
         if self.close_small(id, false) { return }
         let order = self.order();
         let Some(tab) = self.tab(id) else { return };
@@ -708,6 +710,7 @@ impl Win {
 
     pub fn drop_asks(&self) { let gone = self.asks.take(); drop(gone) }
     pub fn regroup(&self) {
+        took!("regroup");
         let tabs: Vec<Rc<Tab>> = self.tabs.borrow().clone();
         let on = app::pref_on("groups");
         // What isn't a website, or is pinned, stands on its own.
@@ -748,6 +751,7 @@ impl Win {
 
     /// Puts every page where it belongs. Coordinates start at the top left, under the bar.
     pub fn place(&self) {
+        took!("place");
         const GAP: f64 = ui::FRAME;
         let (w, full) = self.shell.stage();
         // A page that fills the screen has nothing around it.
@@ -1242,6 +1246,7 @@ impl Win {
     // ── address bar ──
 
     pub fn show_address(&self) {
+        took!("show_address");
         if self.shell.typing() { return }
         self.shell.set_address(&self.words());
         self.shell.redraw();
@@ -2246,6 +2251,7 @@ impl Win {
     }
     /// Something started, stopped or was muted: redraw it everywhere it shows.
     pub fn media_changed(&self) {
+        took!("media_changed");
         for w in app::windows() {
             w.shell.redraw();
             if w.player.get() {

@@ -4,6 +4,29 @@ use crate::plat::{hands, key_win, later};
 use crate::win::{FLOATS, Float, Win};
 use std::rc::Rc;
 
+/// How long parts of Aphelion took, and every message Windows had for it: that long the window couldn't do anything else.
+#[cfg(windows)]
+pub struct Took(&'static str, std::time::Instant);
+#[cfg(windows)]
+thread_local!(static SPENT: std::cell::RefCell<Vec<(&'static str, f64)>> = std::cell::RefCell::default());
+#[cfg(windows)]
+impl Took { pub fn new(n: &'static str) -> Took { Took(n, std::time::Instant::now()) } }
+#[cfg(windows)]
+impl Drop for Took { fn drop(&mut self) { let ms = self.1.elapsed().as_secs_f64() * 1000.0; SPENT.with_borrow_mut(|s| s.push((self.0, ms))) } }
+/// Since the last time: how long the window was busy in all, how often for longer than a picture takes, and with what.
+#[cfg(windows)]
+fn busy(what: &str) {
+    let all = SPENT.take();
+    let of = |n: &str| all.iter().filter(|a| a.0 == n).map(|a| a.1).collect::<Vec<_>>();
+    let (m, worst) = (of("message"), |l: &[f64]| l.iter().copied().fold(0.0, f64::max));
+    println!("busy {what}: {:.0} ms in all, {} over 8 ms, {} over 16 ms, longest {:.1} ms", m.iter().sum::<f64>(), m.iter().filter(|t| **t > 8.0).count(), m.iter().filter(|t| **t > 16.0).count(), worst(&m));
+    let mut names: Vec<&str> = all.iter().map(|a| a.0).filter(|n| *n != "message").collect();
+    names.sort(); names.dedup();
+    let mut l: Vec<_> = names.into_iter().map(|n| { let l = of(n); (l.iter().sum::<f64>(), n, l.len(), worst(&l)) }).collect();
+    l.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (sum, n, times, longest) in l { println!("  {n}: {times} times, {sum:.1} ms, longest {longest:.1}") }
+}
+
 pub fn start() {
     let Ok(text) = std::env::var("APHELION_DRIVE").and_then(|p| std::fs::read_to_string(p).map_err(|_| std::env::VarError::NotPresent)) else { return };
     let mut at = 0.5;
@@ -37,6 +60,9 @@ fn run(line: &str) {
         // sounds: every sound Aphelion made since the last time, in order.
         "sounds" => return println!("sounds {:?}", crate::sound::HEARD.take()),
         "erase" => return app::erase_private(),
+        // busy open tabs: what kept the window busy since the last time.
+        #[cfg(windows)]
+        "busy" => return busy(arg),
         // stalls: from now on, every time Aphelion itself stood still for longer than a picture takes.
         "stalls" => { let now = std::time::Instant::now(); return stalls(now, now) }
         // cost: how long each thing that Settings asks for takes, in milliseconds.
