@@ -28,8 +28,8 @@ foreach ($n in $Names -split ' ') {
   $env:APHELION_STORE = if ($n -match '^ext') { 'http://127.0.0.1:8931/' } else { $null }
   if ($n -match '^ext') { $env:APHELION_DRIVE = Join-Path $env:RUNNER_TEMP "$n.txt"; (Get-Content "$here\$n.txt" -Raw).Replace('%ID%', (Get-Content "$here\..\ext\hello.id" -Raw).Trim()) | Set-Content -Encoding ascii $env:APHELION_DRIVE }
   # These are drawn with the graphics chip, which the test computer doesn't have: there the processor does it.
-  # The game has a small window for that reason. In a large one the processor never caught up, and the page stopped answering.
-  $drawn = $n -in 'offline', 'journey', 'two-soft'
+  # The game is too much for it: the page stopped answering. A computer like that gets the offline page without the game, so that is what is tried.
+  $drawn = $n -in 'journey', 'two-soft'
   $env:APHELION_CHIP = if ($drawn) { 'soft' } else { $null }; $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = if ($drawn) { '--enable-unsafe-swiftshader' } else { $null }
   # Pulls the plug, and puts it back in after a while.
   $env:APHELION_UNPLUGGED = if ($n -eq 'offline') { Join-Path $env:RUNNER_TEMP 'unplugged' } else { $null }

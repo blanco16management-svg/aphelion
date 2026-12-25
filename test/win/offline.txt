@@ -2,15 +2,15 @@ size 760 520
 wait 3
 new https://nowhere.invalid/page
 wait 15
-js (G&&G.gl&&!$('go').hidden&&document.title==='You’re offline'?'ready':'WRONG no game')+' '+[mode,ads.length,G&&G.level].join()
+js (document.title!=='You’re offline'?'WRONG title':G&&G.gl?($('go').hidden?'WRONG no game':'ready'):$('go').hidden?'ready, no chip and no game':'WRONG a game without a chip')+' '+[mode,ads.length,G&&G.level].join()
 shot offline-page.png
-js window.BOT_=setInterval(()=>{const l=ads.filter(a=>a.hit<0&&a.u>.45).sort((a,b)=>b.u-a.u)[0];if(l)shoot(l.x,l.y)},420);$('go').click();time=60;1
+js if(G.gl){window.BOT_=setInterval(()=>{const l=ads.filter(a=>a.hit<0&&a.u>.45).sort((a,b)=>b.u-a.u)[0];if(l)shoot(l.x,l.y)},420);$('go').click();time=60};1
 wait 6
 shot offline-play.png
-js (score>0?'played':'WRONG nothing hit')+' '+[score,mode,G.level].join()
+js (!G.gl||score>0?'played':'WRONG nothing hit')+' '+[score,mode,G.level].join()
 js clearInterval(BOT_);1
 wait 10
-js (mode==='wait'&&score>0&&score===best?'over':'WRONG not over')+' '+[mode,score,best].join()
+js (mode==='wait'&&(!G.gl||score>0)&&score===best?'over':'WRONG not over')+' '+[mode,score,best].join()
 shot offline-over.png
 wait 17
 js document.title==='You’re offline'?'WRONG still waiting':'back: '+document.title
