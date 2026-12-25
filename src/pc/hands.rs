@@ -216,37 +216,52 @@ fn called(at: u64) -> String {
     }
 }
 pub fn watch() {
-    use windows::Win32::System::Diagnostics::{Debug::*, ToolHelp::*};
+    use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessInformation};
+    use windows::Win32::System::Diagnostics::Debug::*;
     use windows::Win32::System::Threading::*;
+    use windows::Win32::System::WindowsProgramming::{SYSTEM_PROCESS_INFORMATION, SYSTEM_THREAD_INFORMATION};
     let main = unsafe { GetCurrentThreadId() };
     std::thread::spawn(move || unsafe {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
         SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
         let _ = SymInitialize(GetCurrentProcess(), None, true);
-        let (mut told, mut times) = (0, 0);
+        let (mut told, mut times) = ((0, 0), 0);
         // Room for everyone, before somebody has the lock for memory.
-        let (mut all, mut own) = (Vec::with_capacity(400), Vec::with_capacity(400));
+        let mut room = vec![0u64; 1 << 18];
         loop {
             std::thread::sleep(std::time::Duration::from_millis(20));
             let since = BUSY.load(std::sync::atomic::Ordering::Relaxed);
-            if since == 0 || clock() - since < 250 || told == since || times > 5 { continue }
-            (told, times) = (since, times + 1);
+            if since == 0 || times > 11 { continue }
+            // After a quarter of a second, and then every second again.
+            let part = (clock() - since + 750) / 1000;
+            if part == 0 || told == (since, part) { continue }
+            (told, times) = ((since, part), times + 1);
             let mut at = [0; 40];
             let n = steps(main, &mut at);
-            // Everyone who isn't waiting for something, and everyone who is in Aphelion's own code.
-            if let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) {
-                let mut e = THREADENTRY32 { dwSize: size_of::<THREADENTRY32>() as u32, ..Default::default() };
-                let mut more = Thread32First(s, &mut e).is_ok();
-                while more { if e.th32OwnerProcessID == GetCurrentProcessId() && e.th32ThreadID != main && e.th32ThreadID != GetCurrentThreadId() { all.push((e.th32ThreadID, e.tpBasePri)) } more = Thread32Next(s, &mut e).is_ok(); }
-                let _ = CloseHandle(s);
-            }
-            for (id, first) in all.drain(..) { let mut at = [0; 40]; let n = steps(id, &mut at); own.push((id, first, at, n)); }
+            let seen = clock() - since;
             let _ = SymRefreshModuleList(GetCurrentProcess());
-            println!("standing still for {} ms: {}", clock() - since, at[..n].iter().map(|a| called(*a)).collect::<Vec<_>>().join(" < "));
-            for (id, first, at, n) in own.drain(..) {
-                let l: Vec<String> = at[..n].iter().map(|a| called(*a)).collect();
-                let waits = l.first().is_none_or(|f| ["Wait", "RemoveIo", "GetMessage", "Delay"].iter().any(|w| f.contains(w)));
-                if !waits || l.iter().take(8).any(|f| f.contains("Heap") || f.contains("CriticalSection")) { println!("  thread {id}, turn {first}: {}", l[..l.len().min(14)].join(" < ")) }
+            println!("standing still for {seen} ms: {}", at[..n].iter().map(|a| called(*a)).collect::<Vec<_>>().join(" < "));
+            // How everyone is, without touching them: one that can't get a turn can't be stopped either.
+            if NtQuerySystemInformation(SystemProcessInformation, room.as_mut_ptr().cast(), (room.len() * 8) as u32, &mut 0).is_err() { continue }
+            let mut p = room.as_ptr() as *const u8;
+            loop {
+                let one = std::ptr::read_unaligned(p as *const SYSTEM_PROCESS_INFORMATION);
+                let own = one.UniqueProcessId.0 as usize as u32 == GetCurrentProcessId();
+                let all: Vec<SYSTEM_THREAD_INFORMATION> = (0..one.NumberOfThreads as usize).map(|i| std::ptr::read_unaligned((p as *const SYSTEM_THREAD_INFORMATION).byte_add(size_of::<SYSTEM_PROCESS_INFORMATION>() + i * size_of::<SYSTEM_THREAD_INFORMATION>()))).collect();
+                let name = if one.ImageName.Buffer.is_null() { "idle".into() } else { String::from_utf16_lossy(std::slice::from_raw_parts(one.ImageName.Buffer.0, one.ImageName.Length as usize / 2)) };
+                // 1: wants a turn and has none, 2: has one, 5: waits for something, and for what.
+                let mut turns: Vec<String> = all.iter().filter(|t| t.ThreadState != 5 && name != "idle").map(|t| format!("{}{}", ["new ", "WANTS ", "has ", "next ", "ended ", "waits ", "moves ", "WANTS "][t.ThreadState.min(7) as usize], t.Priority)).collect();
+                turns.sort();
+                if !turns.is_empty() { println!("  {name} {}: {}", one.UniqueProcessId.0 as usize, turns.join(", ")) }
+                if own {
+                    for t in &all {
+                        let id = t.ClientId.UniqueThread.0 as usize as u32;
+                        if id == main { println!("  the window: state {}, waits for {}, turn {}", t.ThreadState, t.WaitReason, t.Priority) }
+                        else if t.ThreadState != 5 && id != GetCurrentThreadId() { println!("  thread {id}: state {}, turn {} of {}, began at {}", t.ThreadState, t.Priority, t.BasePriority, called(t.StartAddress as u64)) }
+                    }
+                }
+                if one.NextEntryOffset == 0 { break }
+                p = p.byte_add(one.NextEntryOffset as usize);
             }
         }
     });
