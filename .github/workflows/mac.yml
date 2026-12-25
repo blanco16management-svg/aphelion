@@ -32,12 +32,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        names: ${{ fromJSON(inputs.names || '["signin", "feel panels", "home kit", "split leave"]') }}
+        names: ${{ fromJSON(inputs.names || '["signin", "feel panels", "two home", "kit split"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6
         with: { name: aphelion-mac, path: exe }
       - run: ./test/mac/run.sh exe/aphelion ${{ matrix.names }}
+        env: { SHOW: "home-1.png panels-site.png signin-l-1.png signin-l-2.png two-home.png" }
       - if: always()
         run: echo "NAME=$(echo '${{ matrix.names }}' | tr ' ' '-')" >> $GITHUB_ENV
       - if: always()

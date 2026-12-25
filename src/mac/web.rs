@@ -739,8 +739,9 @@ impl Delegate {
     }
     pub fn bind(&self, w: Weak<Win>) { let _ = self.ivars().set(w); }
     fn win(&self) -> Option<Rc<Win>> { self.ivars().get()?.upgrade() }
-    fn is<T>(&self, n: &NSNotification, f: &T) -> bool {
-        n.object().is_some_and(|o| std::ptr::eq(Retained::as_ptr(&o) as *const u8, f as *const _ as *const u8))
+    /// The thing itself, never the pointer to it that Aphelion holds: with that one nothing is ever the same.
+    fn is(&self, n: &NSNotification, f: &AnyObject) -> bool {
+        n.object().is_some_and(|o| std::ptr::eq(Retained::as_ptr(&o), f))
     }
     /// Aphelion's own handle for a WebKit view.
     fn view(&self, v: &WKWebView) -> View {
