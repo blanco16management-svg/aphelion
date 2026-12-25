@@ -144,11 +144,40 @@ pub const DOORS: &[&str] = &[
 ];
 pub fn signs_in(host: &str) -> bool {
     // Google has one for every country as well: accounts.google.se.
+    // The test server plays one of them.
+    if cfg!(feature = "drive") && host == "login.localhost" { return true }
     DOORS.contains(&host) || host.strip_prefix("accounts.").is_some_and(|s| s.starts_with("google.") && site(host) == s)
+}
+/// Whether a window that `by` opens with this address may be on its way to one of them. Most start empty, or at an address of
+/// the site itself or one that says what it is for, and are sent on from there.
+pub fn may_sign_in(url: &str, by: &str) -> bool {
+    let Some(u) = url::Url::parse(url).ok().filter(|u| u.scheme().starts_with("http")) else { return true };
+    let host = u.host_str().unwrap_or_default();
+    let low = format!("{host}{}", u.path()).to_ascii_lowercase();
+    signs_in(host) || site(host) == site(by) || ["auth", "login", "signin", "sign-in", "sign_in", "sso"].iter().any(|w| low.contains(w))
 }
 /// The same for scripts: the page around everything, or this frame itself, is one of them.
 pub fn door_js() -> String {
     format!("(()=>{{const l={},is=h=>!!l[h]||/^accounts\\.google\\.[a-z]{{2,3}}(\\.[a-z]{{2}})?$/.test(h),a=location.ancestorOrigins;let t='';try{{t=a&&a.length?new URL(a[a.length-1]).hostname:''}}catch{{}}return is(location.hostname)||is(t)}})()", crate::pages::sites(&DOORS.iter().map(|d| d.to_string()).collect::<Vec<_>>()))
+}
+
+// ── links that open another app ──
+
+/// These never leave the browser, whoever asks: they are the browser's own, or known ways to start something on a computer that nobody asked for.
+const SHUT: &[&str] = &[
+    "http", "https", "ws", "wss", "ftp", "about", "blob", "data", "javascript", "vbscript", "file", "filesystem", "view-source", "chrome", "edge", "chrome-extension", "aphelion", "aphelion-invite",
+    "afp", "smb", "cifs", "nfs", "disk", "disks", "hcp", "ie.http", "its", "mhtml", "mk", "ms-help", "ms-its", "ms-itss", "ms-msdt", "ms-officecmd", "search", "search-ms", "res", "shell", "nntp", "vnd.ms.radio", "applescript", "x-man-page",
+];
+/// The kind of link, when it is one that belongs to another app: claude in claude://login.
+pub fn for_app(url: &str) -> Option<String> {
+    let kind = url.split_once(':')?.0.to_ascii_lowercase();
+    let good = kind.starts_with(|c: char| c.is_ascii_lowercase()) && kind.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c));
+    (good && kind.len() <= 60 && !SHUT.contains(&&*kind)).then_some(kind)
+}
+/// The link with everything taken out that could end it early in the command that starts the app: quotes, spaces and signs of the command line.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+pub fn for_command(url: &str) -> String {
+    url.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.!~*();/?:@&=+$,#[]%".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 // ── codes that only follow you around ──
@@ -216,6 +245,18 @@ mod tests {
     fn sign_in_pages_are_known_by_their_whole_name() {
         for h in ["accounts.google.com", "accounts.google.se", "accounts.google.co.uk", "login.live.com", "appleid.apple.com"] { assert!(signs_in(h), "{h}") }
         for h in ["google.com", "mail.google.com", "accounts.google.com.evil.example", "accounts.google.evil.example", "accounts.googled.com", "myaccounts.google.com", "accounts.spotify.com", ""] { assert!(!signs_in(h), "{h}") }
+    }
+    #[test]
+    fn windows_that_may_be_for_signing_in() {
+        for u in ["", "about:blank", "https://accounts.google.com/o/oauth2/v2/auth?client_id=1", "https://shop.se/connect/google", "https://app.shop.se/x", "https://demo.firebaseapp.com/__/auth/handler?x=1", "https://login.other.se/", "https://x.supabase.co/auth/v1/authorize"] { assert!(may_sign_in(u, "www.shop.se"), "{u}") }
+        for u in ["https://www.facebook.com/sharer/sharer.php?u=login", "https://paypal.com/checkout", "https://notshop.se/"] { assert!(!may_sign_in(u, "www.shop.se"), "{u}") }
+    }
+    #[test]
+    fn links_for_other_apps() {
+        for (u, k) in [("claude://login?code=a", "claude"), ("Slack://x", "slack"), ("mailto:a@b.se", "mailto"), ("com.googleusercontent.apps.1-a:/oauth", "com.googleusercontent.apps.1-a"), ("vscode://x", "vscode"), ("ms-settings:", "ms-settings")] { assert_eq!(for_app(u).as_deref(), Some(k), "{u}") }
+        for u in ["https://a.se", "HTTP://a.se", "javascript:alert(1)", "file:///etc/passwd", "aphelion://settings", "search-ms:query=x", "ms-msdt:/id", "smb://a/b", "about:blank", "", "claude", "://x", "1a://x", "a b://x", "a\"b://x"] { assert_eq!(for_app(u), None, "{u}") }
+        assert_eq!(for_command("claude://a/b?c=d&e=%20f#g"), "claude://a/b?c=d&e=%20f#g");
+        assert_eq!(for_command("x:a\" --run \\\\b\\c |<>^`'å"), "x:a%22%20--run%20%5C%5Cb%5Cc%20%7C%3C%3E%5E%60%27%C3%A5");
     }
     #[test]
     fn companies() {

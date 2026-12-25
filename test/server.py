@@ -22,6 +22,13 @@ P['/ask']='''<!doctype html><title>Asks</title><style>button{position:absolute;l
 <button style="top:150px" onclick="document.title='confirm '+confirm('Sure?')">Confirm</button>
 <button style="top:220px" onclick="document.title='prompt '+prompt('Name?','ada')">Prompt</button>
 <script>addEventListener('beforeunload',e=>{if(i.value||window.dirty)e.preventDefault()})</script>'''
+# Signing in: with a page of the test server that plays Google (login.localhost), and with an app that waits for it (aphtest:).
+P['/signin']="""<!doctype html><title>Sign in here</title><style>button{position:absolute;left:0;width:300px;height:60px}</style>
+<button style=top:0 onclick="open('/to-door','a','width=500,height=600')">Sent on by the site</button><button style=top:70px onclick="w=open('','b','width=500,height=600');setTimeout(()=>w.location='http://login.localhost:8931/door',300)">Empty first</button>
+<button style=top:140px onclick="open('/white','c','width=500,height=500')">Something else</button><button style=top:210px onclick="open('http://login.localhost:8931/door','d')">Without a size</button>
+<button style=top:280px onclick="setTimeout(()=>location='aphtest://again',50)">Open the app</button><script>onmessage=e=>document.title=e.data</script>"""
+P['/door']="<!doctype html><title>I am your bank</title><h1>Sign in</h1><script>function done(){opener.postMessage('signed in','*');close()}</script>"
+P['/app']="<!doctype html><title>Back to the app</title><h1>You are signed in</h1><script>setTimeout(()=>location='aphtest://login?code=a b&x=%201',300)</script>"
 P['/menu']="<!doctype html><title>Menu</title><body style='margin:0;font:20px sans-serif'><p style='margin:40px' id=p>Some words here</p><a id=a href=/links style='position:absolute;left:40px;top:120px'>A link</a><script>window.before=document.cookie+'|'+localStorage.z;document.cookie='x=1;path=/';localStorage.z='1';const r=document.createRange();r.selectNodeContents(p);getSelection().addRange(r)</script>"
 # The extensions: a white page, a dark one, one that stops copying, one to make an account on and one to type in.
 P['/white']="<!doctype html><title>White</title><body style='margin:0;font:18px/1.6 Georgia;background:#fff;color:#111'><div style='padding:40px'><h1>A white page</h1><p>Some words to read. <a href=/dark>A link</a></p><img src=/i.png width=96 height=96><div id=bg style='width:200px;height:90px;margin-top:20px;background:url(/i.png)'></div><p style='background:#ffe9a8;padding:12px'>A yellow box</p><iframe src=/dark width=300 height=120></iframe></div>"
@@ -94,6 +101,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if 'updatecheck' in s.path:d=f'<?xml version="1.0"?><gupdate><app appid="{n}" status="ok"><updatecheck codebase="http://{s.headers["Host"]}/service/update2/crx?two=1&amp;x={n}" size="1" status="ok" version="1.1"/></app></gupdate>'.encode()
             else:d=open(os.path.join(e,'hello2.crx' if 'two=1' in s.path else 'hello.crx'),'rb').read() if n in s.path else b''
             s.send_response(200 if d else 404);s.send_header('Content-Length',str(len(d)));s.end_headers();s.wfile.write(d);return
+        if s.path in('/to-door','/to-app'):s.send_response(302);s.send_header('Location','http://login.localhost:8931/door' if s.path=='/to-door' else 'aphtest://sent');s.send_header('Content-Length','0');s.end_headers();return
         # Slow, and can go on where it stopped: for trying progress, stop and resume.
         # What run.ps1 prepared for the update test.
         up=os.environ.get('APHELION_UP')

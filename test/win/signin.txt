@@ -1,0 +1,84 @@
+size 1280 800
+wait 2.5
+new http://127.0.0.1:8931/signin
+wait 2
+say 1 sent on by the site
+click 160 122
+wait 3
+small
+dump
+shot signin-l-1.png
+small js document.title+'|'+!!opener
+wait 0.5
+small js setTimeout(done,50);1
+wait 1.5
+small
+js document.title
+js document.title='x';1
+say 2 empty first
+click 160 192
+wait 3
+small
+small close
+wait 1
+small
+say 3 something else becomes a tab
+click 160 262
+wait 3
+small
+dump
+js close();1
+wait 1
+dump
+say 4 without a size stays a tab
+click 160 332
+wait 3
+small
+dump
+js close();1
+wait 1
+say 5 the page opens the app by itself
+go http://127.0.0.1:8931/app
+wait 3
+ask
+shot signin-l-2.png
+js document.title
+js location='aphtest://second';1
+wait 1
+answer 0
+wait 3
+ask
+js document.title
+js location='aphtest://third';1
+wait 1
+ask
+say 6 no, and then again because you pressed something
+go http://127.0.0.1:8931/signin
+wait 2
+click 160 402
+wait 1.5
+ask
+answer 2
+wait 0.5
+ask
+click 160 402
+wait 1.5
+ask
+answer 1
+wait 3
+click 160 402
+wait 3
+ask
+say 7 a tab that was only on its way to the app
+dump
+new http://127.0.0.1:8931/to-app
+wait 3
+ask
+answer 0
+wait 1
+dump
+new aphelion://settings#sites
+wait 1.5
+shot signin-l-3.png
+wait 3
+quit

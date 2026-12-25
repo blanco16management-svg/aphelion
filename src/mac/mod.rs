@@ -13,7 +13,7 @@ mod web;
 pub mod widgets;
 
 pub use draw::Icon;
-pub use shell::Shell;
+pub use shell::{Shell, Small};
 pub use ways::{changed as route_changed, drop_profile};
 pub use web::{Saved, View};
 
@@ -192,11 +192,19 @@ pub fn copy(t: &str) {
 }
 pub fn open_file(path: &str) { NSWorkspace::sharedWorkspace().openURL(&NSURL::fileURLWithPath(&s(path))); }
 pub fn reveal(path: &str) { NSWorkspace::sharedWorkspace().selectFile_inFileViewerRootedAtPath(Some(&s(path)), ns_string!("")); }
+/// The app that opens this kind of link, as Finder calls it. None when no app does, or only Aphelion itself.
+pub fn opener(url: &str) -> Option<String> {
+    let app = NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&*NSURL::URLWithString(&s(url))?)?.path()?;
+    if NSBundle::mainBundle().bundleURL().path().is_some_and(|me| me == app) { return None }
+    let name = NSFileManager::defaultManager().displayNameAtPath(&app).to_string();
+    Some(name.strip_suffix(".app").map_or(name.clone(), String::from))
+}
+pub fn open_app(url: &str) -> bool { NSURL::URLWithString(&s(url)).is_some_and(|u| NSWorkspace::sharedWorkspace().openURL(&u)) }
 /// Macs keep running without windows.
 pub fn no_windows() {}
 pub fn key_win() -> Option<Rc<Win>> {
     let wins = app::windows();
-    wins.iter().find(|w| w.shell.window.isKeyWindow()).or(wins.iter().find(|w| w.shell.window.isMainWindow())).or(wins.last()).cloned()
+    wins.iter().find(|w| w.shell.window.isKeyWindow() || w.small_front().is_some()).or(wins.iter().find(|w| w.shell.window.isMainWindow())).or(wins.last()).cloned()
 }
 pub fn is_default() -> bool {
     let Some(u) = NSURL::URLWithString(ns_string!("https://example.com")) else { return false };
@@ -275,7 +283,7 @@ pub fn ask_unlock(w: &Rc<Win>) {
 fn saw(v: &WKWebView, url: String) {
     let first = with(|a| { let mut l = a.plat.seen.borrow_mut(); if l.len() < 2000 { l.push((v as *const _ as usize, url)) } l.len() == 1 });
     if first { later(0.3, || for (at, url) in with(|a| a.plat.seen.take()) {
-        let hit = app::windows().into_iter().find_map(|w| { let v = w.tabs.borrow().iter().filter_map(|t| t.view.borrow().clone()).find(|v| Retained::as_ptr(&v.web) as usize == at); v.map(|v| (w, v)) });
+        let hit = app::windows().into_iter().find_map(|w| { let v = w.views().into_iter().find(|v| Retained::as_ptr(&v.web) as usize == at); v.map(|v| (w, v)) });
         if let Some((w, v)) = hit { w.seen(&v, &url, true) }
     }) }
 }

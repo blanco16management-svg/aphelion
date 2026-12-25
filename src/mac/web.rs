@@ -582,10 +582,10 @@ define_class!(
 
     unsafe impl WKUIDelegate for Delegate {
         #[unsafe(method_id(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
-        unsafe fn create(&self, v: &WKWebView, c: &WKWebViewConfiguration, a: &WKNavigationAction, _f: &WKWindowFeatures) -> Option<Retained<WKWebView>> { self.opened(v, c, a) }
+        unsafe fn create(&self, v: &WKWebView, c: &WKWebViewConfiguration, a: &WKNavigationAction, f: &WKWindowFeatures) -> Option<Retained<WKWebView>> { self.opened(v, c, a, f) }
         #[unsafe(method(webViewDidClose:))]
         unsafe fn closed(&self, v: &WKWebView) {
-            if let Some(w) = self.win() { if let Some(t) = w.tab_of(&self.view(v)) { w.close_tab(t.id); } }
+            if let Some(w) = self.win() { if let Some(t) = w.tab_of(&self.view(v)) { w.closes_itself(t.id); } }
         }
         #[unsafe(method(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:))]
         unsafe fn alert(&self, v: &WKWebView, m: &NSString, f: &WKFrameInfo, done: &DynBlock<dyn Fn()>) {
@@ -677,7 +677,7 @@ define_class!(
 
     unsafe impl NSWindowDelegate for Delegate {
         #[unsafe(method(windowDidResize:))]
-        fn resized(&self, _n: &NSNotification) { if let Some(w) = self.win() { w.shell.layout(); w.place(); } }
+        fn resized(&self, n: &NSNotification) { if let Some(w) = self.win().filter(|w| self.is(n, &w.shell.window)) { w.shell.layout(); w.place(); } }
         #[unsafe(method(windowDidExitFullScreen:))]
         fn small(&self, _n: &NSNotification) { if let Some(w) = self.win() { w.shell.layout(); } }
         #[unsafe(method(windowDidBecomeKey:))]
@@ -685,7 +685,13 @@ define_class!(
         #[unsafe(method(windowDidResignKey:))]
         fn away(&self, _n: &NSNotification) { if let Some(w) = self.win() { app::left(&w); w.end_picks(); w.close_panels(None); } }
         #[unsafe(method(windowWillClose:))]
-        fn closing(&self, _n: &NSNotification) { if let Some(w) = self.win() { app::closed(&w); } }
+        fn closing(&self, n: &NSNotification) {
+            let Some(w) = self.win() else { return };
+            if self.is(n, &w.shell.window) { return app::closed(&w) }
+            // You closed a small one. When Aphelion did, it is no longer in there.
+            let id = w.small.borrow().iter().find(|s| s.frame.as_ref().is_some_and(|f| self.is(n, f.window()))).map(|s| s.tab.id);
+            if let Some(id) = id { super::later(0.0, move || { w.close_small(id, false); }) }
+        }
     }
 
     unsafe impl NSControlTextEditingDelegate for Delegate {
@@ -718,25 +724,27 @@ impl Delegate {
     }
     pub fn bind(&self, w: Weak<Win>) { let _ = self.ivars().set(w); }
     fn win(&self) -> Option<Rc<Win>> { self.ivars().get()?.upgrade() }
-    fn is(&self, n: &NSNotification, f: &NSTextField) -> bool {
+    fn is<T>(&self, n: &NSNotification, f: &T) -> bool {
         n.object().is_some_and(|o| std::ptr::eq(Retained::as_ptr(&o) as *const u8, f as *const _ as *const u8))
     }
     /// Aphelion's own handle for a WebKit view.
     fn view(&self, v: &WKWebView) -> View {
-        let known = self.win().and_then(|w| w.tabs.borrow().iter().flat_map(|t| [t.view.borrow().clone(), t.dev.borrow().clone()]).flatten().find(|x| std::ptr::eq(&*x.web, v)));
+        let known = self.win().and_then(|w| w.views().into_iter().chain(w.tabs.borrow().iter().filter_map(|t| t.dev.borrow().clone())).find(|x| std::ptr::eq(&*x.web, v)));
         known.unwrap_or_else(|| View { web: unsafe { Retained::retain(v as *const _ as *mut WKWebView) }.unwrap(), info: Rc::default() })
     }
 
-    fn opened(&self, v: &WKWebView, c: &WKWebViewConfiguration, a: &WKNavigationAction) -> Option<Retained<WKWebView>> {
+    fn opened(&self, v: &WKWebView, c: &WKWebViewConfiguration, a: &WKNavigationAction, f: &WKWindowFeatures) -> Option<Retained<WKWebView>> {
         let url = unsafe { a.request() }.URL().and_then(|u| u.absoluteString()).map(|u| u.to_string()).unwrap_or_default();
         let w = self.win().filter(|_| !url.starts_with("aphelion:") && !url.starts_with("file:"))?;
         let old = self.view(v);
+        // A link for another app needs no tab.
+        if net::for_app(&url).is_some() { self.to_app(&w, v, a, url, true); return None }
         // Links in Aphelion's own pages and tools open as normal tabs.
         if old.url().starts_with("aphelion:") || old.info.ext { w.new_tab(&url, true); return None }
         let from = crate::profile::get(old.info.profile);
-        let v = w.popup(&url, |shell| View::make(shell, w.tor.get(), &from, Some(c), false));
-        // It stays with the page that opened it, also when another tab was in front.
-        if let Some(t) = w.tab_of(&v) { t.profile.set(from.id) }
+        // One that comes with a size isn't meant to be a tab.
+        let size = match unsafe { (f.width(), f.height()) } { (None, None) => None, (w, h) => Some((w.map_or(500.0, |n| n.as_f64()), h.map_or(650.0, |n| n.as_f64()))) };
+        let v = w.popup(&url, &old, size, from.id, |shell| View::make(shell, w.tor.get(), &from, Some(c), false));
         Some(v.web)
     }
 
@@ -836,7 +844,7 @@ impl Delegate {
         let Some(t) = w.tab_of(&me) else { return };
         let (win, id, host) = (Rc::downgrade(&w), t.id, host.to_string());
         let site = host.clone();
-        w.permission(Some(id), &host, net::LOCAL, Box::new(move |yes| if let Some(t) = win.upgrade().filter(|_| yes).and_then(|w| w.tab(id)) {
+        w.permission(Some(id), &host, net::LOCAL, Box::new(move |yes| if let Some(t) = win.upgrade().filter(|_| yes).and_then(|w| w.any_tab(id)) {
             net::let_home(&site);
             // Only when you are still there.
             let url = t.url.borrow().clone();
@@ -908,6 +916,7 @@ impl Delegate {
                     super::later(0.0, move || unsafe { me.web.loadHTMLString_baseURL(&s(&pages::shut(&text, left)), NSURL::URLWithString(&s(&text)).as_deref()); });
                     return P::Cancel;
                 }
+                if main { w.heads(&self.view(v), &text) }
                 P::Allow
             }
             // Someone's page, open right here. Only a click counts.
@@ -916,13 +925,24 @@ impl Delegate {
                 P::Cancel
             }
             "about" | "blob" | "data" | "javascript" => if unsafe { a.shouldPerformDownload() } { P::Download } else { P::Allow },
+            // A link for another app. Pages where you sign in for an app send you on by themselves, so that counts as much as a click.
             _ => {
-                if main && kind == WKNavigationType::LinkActivated && w.shell.ask("Open another app?", &format!("{} wants to open a {scheme} link.", unsafe { v.URL() }.and_then(|u| u.host()).map(|h| h.to_string()).unwrap_or("This page".into())), "Open") {
-                    NSWorkspace::sharedWorkspace().openURL(&url);
-                }
+                self.to_app(&w, v, a, text, main);
                 P::Cancel
             }
         }
+    }
+    /// The page wants to open another app. A frame from somewhere else may only ask when you clicked in it.
+    fn to_app(&self, w: &Rc<Win>, v: &WKWebView, a: &WKNavigationAction, url: String, main: bool) {
+        // WebKit knows about more than clicks on links: a button that sends the page somewhere counts too.
+        let clicked = unsafe { a.navigationType() } == WKNavigationType::LinkActivated || a.respondsToSelector(sel!(_isUserInitiated)) && unsafe { msg_send![a, _isUserInitiated] };
+        // The page that asks, not the one on its way in: otherwise a page could borrow the name of another. There is none when you typed the address.
+        let from: Option<Retained<WKFrameInfo>> = unsafe { msg_send![a, sourceFrame] };
+        let here = unsafe { v.URL() }.and_then(|u| u.host()).map(|h| h.to_string().to_lowercase()).unwrap_or_default();
+        let who = from.map(|f| unsafe { f.securityOrigin().host() }.to_string().to_lowercase()).filter(|h| !h.is_empty()).unwrap_or_else(|| here.clone());
+        if !main && !clicked && net::site(&who) != net::site(&here) { return }
+        let (me, win) = (self.view(v), Rc::downgrade(w));
+        super::later(0.0, move || if let Some(w) = win.upgrade() { w.open_app(&me, &who, &url, clicked) });
     }
 
     fn received(&self, m: &WKScriptMessage) {

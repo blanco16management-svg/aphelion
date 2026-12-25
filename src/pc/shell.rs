@@ -93,6 +93,7 @@ pub fn classes() {
     class(w!("AphelionFind"), Some(find_proc), false);
     class(w!("AphelionCover"), Some(cover_proc), true);
     class(w!("AphelionSlot"), Some(slot_proc), false);
+    class(w!("AphelionSmall"), Some(small_proc), false);
 }
 pub fn window(name: PCWSTR, title: &str, style: WINDOW_STYLE, ex: WINDOW_EX_STYLE, parent: Option<HWND>) -> HWND {
     unsafe { CreateWindowExW(ex, name, &hstr(title), style, CW_USEDEFAULT, 0, 10, 10, parent, None, Some(GetModuleHandleW(None).unwrap().into()), None).expect("window") }
@@ -959,6 +960,85 @@ unsafe extern "system" fn cover_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
 }
 
 /// Holds one web page.
+/// A small window over the main one, with one page in it and the name of its site above that. Windows keeps it in front of the
+/// main one, and puts it away together with it.
+#[derive(Clone)]
+pub struct Small { hwnd: HWND, view: View, main: HWND, stage: HWND }
+impl Small {
+    pub fn new(shell: &Shell, v: &View, size: (f64, f64)) -> Small {
+        let style = WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN;
+        let hwnd = window(w!("AphelionSmall"), "", style, WINDOW_EX_STYLE(0), Some(shell.hwnd));
+        dwm(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
+        unsafe {
+            let (mut over, mut m) = (RECT::default(), MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() });
+            let _ = GetWindowRect(shell.hwnd, &mut over);
+            let _ = GetMonitorInfoW(MonitorFromWindow(shell.hwnd, MONITOR_DEFAULTTONEAREST), &mut m);
+            let room = m.rcWork;
+            // A page may ask for anything. Smaller than this nobody can sign in, and larger it would pass for a whole window.
+            let mut r = RECT { left: 0, top: 0, right: shell.px(size.0.clamp(400.0, 900.0)), bottom: shell.px(size.1.clamp(480.0, 900.0)) };
+            let _ = AdjustWindowRectExForDpi(&mut r, style, false, WINDOW_EX_STYLE(0), GetDpiForWindow(shell.hwnd));
+            let (w, h) = ((r.right - r.left).min(room.right - room.left), (r.bottom - r.top).min(room.bottom - room.top));
+            let mid = |a: i32, b: i32, own: i32, low: i32, most: i32| (a + (b - a - own) / 2).min(most - own).max(low);
+            let _ = SetWindowPos(hwnd, None, mid(over.left, over.right, w, room.left, room.right), mid(over.top, over.bottom, h, room.top, room.bottom), w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        if let Some(w) = shell.win.get() { WINS.with(|m| m.borrow_mut().insert(hwnd.0 as isize, w.clone())); }
+        let me = Small { hwnd, view: v.clone(), main: shell.hwnd, stage: shell.stage };
+        v.move_to(hwnd);
+        me.fit(shell);
+        me.hide(false);
+        me
+    }
+    /// The page fills it.
+    fn fit(&self, shell: &Shell) {
+        let ((w, h), k) = (client(self.hwnd), unsafe { GetDpiForWindow(self.hwnd) } as f64 / 96.0);
+        self.view.place(shell, Some((r(0.0, 0.0, w as f64 / k, h as f64 / k), 0.0)));
+    }
+    pub fn name(&self, name: &str) { unsafe { let _ = SetWindowTextW(self.hwnd, &hstr(name)); } }
+    #[cfg(feature = "drive")]
+    pub fn called(&self) -> String { let mut b = [0u16; 300]; let n = unsafe { GetWindowTextW(self.hwnd, &mut b) }; String::from_utf16_lossy(&b[..n.max(0) as usize]) }
+    pub fn is_front(&self) -> bool { unsafe { GetForegroundWindow() == self.hwnd } }
+    pub fn front(&self) { unsafe { let _ = SetForegroundWindow(self.hwnd); } self.view.focus() }
+    pub fn unseen(&self, on: bool) { unsafe { if SetWindowDisplayAffinity(self.hwnd, if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }).is_err() && on { let _ = SetWindowDisplayAffinity(self.hwnd, WDA_MONITOR); } } }
+    pub fn hide(&self, on: bool) { unsafe { let _ = ShowWindow(self.hwnd, if on { SW_HIDE } else { SW_SHOWNOACTIVATE }); } }
+    pub fn close(&self) {
+        // The page may have a download to finish, and would go away together with the window it is in.
+        self.view.move_to(self.stage);
+        // The main window comes to the front first. Otherwise Windows may pick one of another program.
+        unsafe { if self.is_front() { let _ = SetForegroundWindow(self.main); } let _ = DestroyWindow(self.hwnd); }
+        WINS.with(|m| m.borrow_mut().remove(&(self.hwnd.0 as isize)));
+    }
+}
+unsafe extern "system" fn small_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        let next = || DefWindowProcW(h, m, wp, lp);
+        if m == WM_ERASEBKGND { return LRESULT(1) }
+        if m == WM_PAINT { paint(h, |dc| { let (a, b) = client(h); flat(dc, a, b, DARK) }); return DONE }
+        if m == WM_GETMINMAXINFO {
+            let s = GetDpiForWindow(h) as i32;
+            (*(lp.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: 360 * s / 96, y: 400 * s / 96 };
+            return DONE;
+        }
+        if !matches!(m, WM_SIZE | WM_MOVE | WM_SETFOCUS | WM_ACTIVATE | WM_DPICHANGED | WM_CLOSE) { return next() }
+        let Some(w) = win_of(h) else { return next() };
+        let it = w.small.borrow().iter().find_map(|s| s.frame.as_ref().filter(|f| f.hwnd == h).map(|f| (s.tab.id, f.clone())));
+        match m {
+            WM_ACTIVATE => if low(wp) == WA_INACTIVE { app::left(&w) } else { app::came(&w) },
+            WM_DPICHANGED => {
+                let r = &*(lp.0 as *const RECT);
+                let _ = SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                return DONE;
+            }
+            _ => if let Some((id, f)) = it { match m {
+                WM_SIZE => if wp.0 as u32 != SIZE_MINIMIZED { f.fit(&w.shell) },
+                WM_MOVE => f.view.moved(),
+                WM_SETFOCUS => { f.view.focus(); return DONE }
+                _ => { later(0.0, move || { w.close_small(id, false); }); return DONE }
+            } }
+        }
+        next()
+    }
+}
+
 unsafe extern "system" fn slot_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match m {

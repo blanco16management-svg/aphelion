@@ -12,7 +12,7 @@ mod ways;
 mod web;
 
 pub use draw::Icon;
-pub use shell::Shell;
+pub use shell::{Shell, Small};
 pub use ways::{changed as route_changed, drop_profile, wipe};
 pub use web::{Saved, View};
 
@@ -330,6 +330,17 @@ pub fn reveal(path: &str) {
 /// Files from the web carry Windows' own mark, so it still warns about programs.
 pub fn open_file(path: &str) { open_outside(path) }
 fn open_outside(url: &str) { unsafe { ShellExecuteW(None, w!("open"), &hstr(url), None, None, SW_SHOWNORMAL); } }
+
+/// The app that opens this kind of link, as Windows calls it. None when no app does, or only Aphelion itself.
+pub fn opener(url: &str) -> Option<String> {
+    let kind = hstr(url.split_once(':')?.0);
+    let ask = |what: ASSOCSTR| { let (mut b, mut n) = ([0u16; 520], 520); unsafe { AssocQueryStringW(ASSOCF_IS_PROTOCOL, what, &kind, None, Some(PWSTR(b.as_mut_ptr())), &mut n) }.is_ok().then(|| String::from_utf16_lossy(&b[..(n as usize).clamp(1, 520) - 1])).filter(|s| !s.is_empty()) };
+    let path = ask(ASSOCSTR_EXECUTABLE);
+    if let (Some(p), Ok(me)) = (&path, std::env::current_exe()) { if me.to_string_lossy().eq_ignore_ascii_case(p) { return None } }
+    let name = ask(ASSOCSTR_FRIENDLYAPPNAME).or_else(|| Path::new(path.as_ref()?).file_stem().map(|n| n.to_string_lossy().into_owned()))?;
+    Some(name.strip_suffix(".exe").map_or(name.clone(), String::from))
+}
+pub fn open_app(url: &str) -> bool { unsafe { ShellExecuteW(None, w!("open"), &hstr(&crate::net::for_command(url)), None, None, SW_SHOWNORMAL).0 as isize > 32 } }
 
 thread_local!(static LAST: Cell<isize> = const { Cell::new(0) });
 /// Remembers the window you used last.

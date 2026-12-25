@@ -37,6 +37,12 @@ foreach ($n in $Names -split ' ') {
   # Only the song may be heard, by Aphelion itself.
   $env:APHELION_SOUND = if ($n -eq 'beat') { '1' } else { $null }
   $env:APHELION_UPDATE = if ($n -match '^update') { "http://127.0.0.1:8931/up/$n.json" } else { $null }; Remove-Item $ran -ErrorAction SilentlyContinue
+  # A pretend app for links that start with aphtest: it writes down every link it gets.
+  $links = Join-Path $env:TEMP 'aphelion-links.txt'; Remove-Item $links -ErrorAction SilentlyContinue
+  if ($n -eq 'signin') {
+    $k = 'HKCU:\Software\Classes\aphtest'; New-Item -Force "$k\shell\open\command" | Out-Null; New-ItemProperty -Force $k 'URL Protocol' -Value '' | Out-Null
+    Set-Item "$k\shell\open\command" "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$here\link.ps1`" `"%1`""
+  }
   $p = Start-Process $Exe -WorkingDirectory $out -RedirectStandardOutput "$out\$n.log" -RedirectStandardError "$out\$n.err" -PassThru
   $null = $p.Handle
   if (-not $p.WaitForExit(90000)) { $p.Kill(); "STUCK" | Add-Content "$out\$n.log" }
@@ -47,6 +53,12 @@ foreach ($n in $Names -split ' ') {
     if (($n -eq 'update') -ne ($got -match '/UPDATE=1 /RELAUNCH=1')) { "WRONG" | Add-Content "$out\$n.log"; $bad++ }
   }
   if ($p.ExitCode -ne 0) { $bad++ }
+  if ($n -eq 'signin') {
+    Start-Sleep 3; Get-Content $links -ErrorAction SilentlyContinue | ForEach-Object { "app got $_" } | Add-Content "$out\$n.log"
+    # In this order: every line of the list has to be in there, after the one before it.
+    $log = @(Get-Content "$out\$n.log"); $at = 0
+    foreach ($w in Get-Content "$here\signin.want") { while ($at -lt $log.Count -and -not $log[$at].Contains($w)) { $at++ }; if ($at -ge $log.Count) { "WRONG, missing: $w" | Add-Content "$out\$n.log"; $bad++; break }; $at++ }
+  }
   # What a page of these says is wrong counts as well, not only a crash.
   if (($drawn -or $n -in 'crowd', 'place', 'you', 'two') -and (Select-String -Quiet -Pattern 'WRONG|js error' "$out\$n.log")) { $bad++ }
   "=== $n"; Get-Content "$out\$n.log"; Get-Content "$out\$n.err"

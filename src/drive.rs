@@ -90,6 +90,12 @@ fn run(line: &str) {
         } }
         "ask" => println!("ask {:?}", w.asking(|a| (a.title.clone(), a.sub.clone(), a.acts.iter().map(|a| a.0).collect::<Vec<_>>()))),
         "answer" => w.answer(arg.parse().unwrap()),
+        // small: the small windows, and whose name stands over each. small close: as if you closed the one in front. small js 1+1: runs that in it.
+        "small" => { let all: Vec<_> = w.small.borrow().iter().map(|s| (s.tab.clone(), s.frame.clone())).collect(); match arg.split_once(' ').unwrap_or((arg, "")) {
+            ("", _) => println!("small {:?}", all.iter().map(|(t, f)| (t.host(), f.as_ref().map(|f| (f.called(), f.is_front())))).collect::<Vec<_>>()),
+            ("close", _) => for (t, _) in &all { w.close_small(t.id, false); },
+            (_, js) => match all.first().and_then(|a| a.0.view.borrow().clone()) { Some(v) => v.js(js, false, say("small js")), None => println!("no small window") },
+        } }
         "mute" => w.mute(w.active.get()),
         "media" => app::media(w.private, arg),
         // hear 124 minor: a made-up song instead of the page's own. hear off.

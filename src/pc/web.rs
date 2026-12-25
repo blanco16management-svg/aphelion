@@ -171,6 +171,8 @@ pub struct Inner {
     /// Stopped requests that weren't handed over yet, and every address where something was.
     stops: RefCell<Vec<String>>,
     stopped: RefCell<HashSet<String>>,
+    /// The last link that was for another app. The engine says about each of those that it failed.
+    away: Cell<u64>,
     env: Rc<Env>,
 }
 impl Drop for Inner { fn drop(&mut self) { unsafe { let _ = DestroyWindow(self.slot); } } }
@@ -206,7 +208,7 @@ impl View {
         let v = View(Rc::new(Inner {
             slot, main: shell.hwnd, private, live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
             agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), download: Cell::new(false), spared: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None),
-            profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), cleaned: RefCell::default(), plain: RefCell::default(), warn: RefCell::default(), shut: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), env: env.clone(),
+            profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), cleaned: RefCell::default(), plain: RefCell::default(), warn: RefCell::default(), shut: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), away: Cell::new(0), env: env.clone(),
         }));
         let me = Rc::downgrade(&v.0);
         env.with(move |env| if let Some(v) = me.upgrade().map(View) { if let Err(e) = v.create(env, popup, 0) { missing(&e) } });
@@ -285,6 +287,7 @@ impl View {
             if crate::silent() { web.cast::<ICoreWebView2_8>()?.SetIsMuted(true)? }
 
             on!(self, web, add_NavigationStarting, NavigationStartingEventHandler, |v, a| { v.starting(&a) });
+            if let Ok(w) = web.cast::<ICoreWebView2_18>() { on!(self, w, add_LaunchingExternalUriScheme, LaunchingExternalUriSchemeEventHandler, |v, a| { a.SetCancel(true)?; v.leaving(&a) }); }
             on!(self, web, add_FrameNavigationStarting, NavigationStartingEventHandler, |_v, a| { let u = text(|p| a.Uri(p)); if u.starts_with("aphelion:") || u.starts_with("file:") { a.SetCancel(true)? } });
             on!(self, web, add_SourceChanged, SourceChangedEventHandler, |v| { v.moved_to() });
             on!(self, web, add_HistoryChanged, HistoryChangedEventHandler, |v| { v.moved_to() });
@@ -314,7 +317,7 @@ impl View {
             });
             on!(self, web, add_NewWindowRequested, NewWindowRequestedEventHandler, |v, a| { v.opened(a)? });
             on!(self, web, add_WindowCloseRequested, WindowCloseRequestedEventHandler, |v| {
-                later(0.0, move || if let Some(w) = v.win() { if let Some(t) = w.tab_of(&v) { w.close_tab(t.id) } });
+                later(0.0, move || if let Some(w) = v.win() { if let Some(t) = w.tab_of(&v) { w.closes_itself(t.id) } });
             });
             on!(self, web, add_PermissionRequested, PermissionRequestedEventHandler, |v, a| { v.permission(a)? });
             if let Ok(web) = web.cast::<ICoreWebView2_11>() { on!(self, web, add_ContextMenuRequested, ContextMenuRequestedEventHandler, |v, a| { v.menu(&a)? }); }
@@ -580,6 +583,13 @@ impl View {
             }
         }
     }
+    /// Into another window, a small one or back.
+    pub fn move_to(&self, to: HWND) {
+        let slot = self.0.slot;
+        unsafe { let _ = SetParent(slot, Some(to)); }
+        // The engine looks up which window it is in only when it is told to.
+        self.when(move |l| unsafe { let _ = l.ctl.SetParentWindow(slot); let _ = l.ctl.NotifyParentWindowPositionChanged(); });
+    }
     pub fn belongs(&self, main: HWND) -> bool { self.0.main == main }
     /// Ends a closed page for good. Never from inside one of its own events.
     pub fn let_go(&self) {
@@ -673,6 +683,13 @@ impl View {
                 if flag(|p| a.IsUserInitiated(p)) { later(0.0, move || crate::me::invited(&by)) }
                 return;
             }
+            // Meant for another app, which `leaving` hears about next. The page stays what it is, so nothing here may change.
+            if net::for_app(&url).is_some() {
+                self.0.away.set(num(|p| a.NavigationId(p)));
+                // The engine only passes on links that some app opens. You clicked, so you hear about the others too.
+                if flag(|p| a.IsUserInitiated(p)) && super::opener(&url).is_none() { let v = self.clone(); later(0.0, move || if !v.0.closed.get() { w.open_app(&v, &host(&now), &url, true) }) }
+                return;
+            }
             if url.starts_with("aphelion:") || url.starts_with("file:") {
                 // Only Aphelion itself (the address bar and its own pages) may open aphelion:// or local files.
                 let mine = now.is_empty() || now == "about:blank" || now.starts_with("aphelion:") || *self.0.asked.borrow() == url || kind != COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT;
@@ -734,6 +751,7 @@ impl View {
                     return;
                 }
             }
+            if url.starts_with("http") { w.heads(self, &url) }
             if *self.0.warn.borrow() != url { self.0.warn.borrow_mut().clear() }
             if url.starts_with("http") { net::opened(&url::Url::parse(&url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default()) }
             self.0.wants_home.set(false);
@@ -750,6 +768,14 @@ impl View {
             *self.0.heading.borrow_mut() = raw.split('#').next().unwrap_or("").into();
             w.on_loading(self, true, 0.15);
         }
+    }
+    /// The page wants to open another app. The engine already stopped frames from somewhere else that you didn't click in.
+    fn leaving(&self, a: &ICoreWebView2LaunchingExternalUriSchemeEventArgs) {
+        let (url, from, clicked) = unsafe { (text(|p| a.Uri(p)), text(|p| a.InitiatingOrigin(p)), flag(|p| a.IsUserInitiated(p))) };
+        // Empty when you typed the address yourself.
+        let who = if from.starts_with("http") { host(&from) } else { host(&self.url()) };
+        let v = self.clone();
+        later(0.0, move || if let Some(w) = v.win().filter(|_| !v.0.closed.get()) { w.open_app(&v, &who, &url, clicked) });
     }
     fn moved_to(&self) {
         let Some(l) = self.0.live.borrow().clone() else { return };
@@ -773,6 +799,7 @@ impl View {
             self.0.cleaned.borrow_mut().clear();
             return w.on_finish(self);
         }
+        if num::<u64>(|p| unsafe { a.NavigationId(p) }) == self.0.away.get() { return }
         if self.0.download.get() || why == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED { return }
         let ends = matches!(why, COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED | COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED);
         let lost = why == COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED;
@@ -846,17 +873,25 @@ impl View {
             // Windows nobody clicked for stay closed.
             if !flag(|p| a.IsUserInitiated(p)) && !crate::ext::is_page(&self.url()) || url.starts_with("aphelion:") || url.starts_with("file:") { return Ok(()) }
             let Some(w) = self.win() else { return Ok(()) };
+            // A link for another app needs no tab. A frame asks in its own name.
+            if net::for_app(&url).is_some() {
+                let from = a.cast::<ICoreWebView2NewWindowRequestedEventArgs3>().and_then(|a| a.OriginalSourceFrameInfo()).map(|f| text(|p| f.Source(p))).unwrap_or_default();
+                let (v, who) = (self.clone(), if from.starts_with("http") { host(&from) } else { host(&self.url()) });
+                later(0.0, move || if !v.0.closed.get() { w.open_app(&v, &who, &url, true) });
+                return Ok(());
+            }
             let (ctrl, shift) = (GetKeyState(VK_CONTROL.0 as i32) < 0, GetKeyState(VK_SHIFT.0 as i32) < 0);
             let behind = ctrl || w.shell.middle.take().is_some_and(|t| t.elapsed().as_millis() < 1500);
             if behind || self.url().starts_with("aphelion:") || crate::ext::is_page(&self.url()) {
                 later(0.0, move || drop(w.new_tab(&url, !behind || shift)));
                 return Ok(());
             }
+            // One that comes with a size isn't meant to be a tab.
+            let size = a.WindowFeatures().ok().filter(|f| flag(|p| f.HasSize(p))).map(|f| (num::<u32>(|p| f.Width(p)) as f64, num::<u32>(|p| f.Height(p)) as f64));
+            let me = self.clone();
             let (p, from) = (Popup { wait: a.GetDeferral()?, args: a, env: self.0.env.clone() }, crate::profile::get(self.0.profile));
             later(0.0, move || {
-                let v = w.popup(&url, |shell| View::make(shell, w.tor.get(), &from, Some(p)));
-                // It stays with the page that opened it, also when another tab was in front.
-                if let Some(t) = w.tab_of(&v) { t.profile.set(from.id) }
+                w.popup(&url, &me, size, from.id, |shell| View::make(shell, w.tor.get(), &from, Some(p)));
             });
             Ok(())
         }

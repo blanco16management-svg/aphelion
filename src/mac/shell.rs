@@ -302,6 +302,55 @@ impl Shell {
     }
 }
 
+/// A small window over the main one, with one page in it and the name of its site above that. It moves along with the main one.
+#[derive(Clone)]
+pub struct Small { window: Retained<NSWindow>, main: Retained<NSWindow> }
+impl Small {
+    pub fn new(shell: &Shell, v: &View, size: (f64, f64)) -> Small {
+        let (mtm, main) = (shell.mtm(), shell.window.clone());
+        let over = main.frame();
+        let room = main.screen().map_or(over, |s| s.visibleFrame());
+        // A page may ask for anything. Smaller than this nobody can sign in, and larger it would pass for a whole window.
+        let (w, h) = (size.0.clamp(400.0, 900.0).min(room.size.width - 40.0), size.1.clamp(480.0, 900.0).min(room.size.height - 60.0));
+        let style = NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Resizable;
+        let window = unsafe { NSWindow::initWithContentRect_styleMask_backing_defer(NSWindow::alloc(mtm), rect(0.0, 0.0, w, h), style, NSBackingStoreType::Buffered, false) };
+        unsafe { window.setReleasedWhenClosed(false) };
+        window.setAppearance(NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }).as_deref());
+        window.setTabbingMode(NSWindowTabbingMode::Disallowed);
+        window.setMinSize(NSSize::new(360.0, 400.0));
+        window.setRestorable(false);
+        let all = window.frame().size;
+        let mid = |from: f64, long: f64, own: f64, low: f64, most: f64| (from + (long - own) / 2.0).min(low + most - own).max(low);
+        window.setFrameOrigin(NSPoint::new(mid(over.origin.x, over.size.width, all.width, room.origin.x, room.size.width), mid(over.origin.y, over.size.height, all.height, room.origin.y, room.size.height)));
+        let root = window.contentView().unwrap();
+        // As a tab it had round corners.
+        if let Some(l) = v.web.layer() { l.setCornerRadius(0.0); l.setMasksToBounds(false) }
+        v.web.setFrame(root.bounds());
+        v.web.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+        root.addSubview(&v.web);
+        window.setInitialFirstResponder(Some(&v.web));
+        window.setDelegate(Some(ProtocolObject::from_ref(&*shell.delegate)));
+        let me = Small { window, main };
+        me.hide(false);
+        me
+    }
+    pub fn name(&self, name: &str) { self.window.setTitle(&s(name)); }
+    pub fn window(&self) -> &NSWindow { &self.window }
+    #[cfg(feature = "drive")]
+    pub fn called(&self) -> String { self.window.title().to_string() }
+    pub fn is_front(&self) -> bool { self.window.isKeyWindow() }
+    pub fn front(&self) { self.window.makeKeyAndOrderFront(None); }
+    pub fn unseen(&self, on: bool) { self.window.setSharingType(if on { NSWindowSharingType::None } else { NSWindowSharingType::ReadOnly }) }
+    pub fn hide(&self, on: bool) {
+        if on { self.main.removeChildWindow(&self.window); self.window.orderOut(None) } else { unsafe { self.main.addChildWindow_ordered(&self.window, NSWindowOrderingMode::Above) } }
+    }
+    pub fn close(&self) {
+        self.main.removeChildWindow(&self.window);
+        self.window.close();
+        self.window.setDelegate(None);
+    }
+}
+
 pub fn inside(r: NSRect, p: NSPoint) -> bool { p.x >= r.origin.x && p.x < r.origin.x + r.size.width && p.y >= r.origin.y && p.y < r.origin.y + r.size.height }
 pub fn alert(mtm: MainThreadMarker, title: &str, text: &str) -> Retained<NSAlert> {
     let p = NSAlert::new(mtm);

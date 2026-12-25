@@ -607,7 +607,7 @@ pub fn set_pref(k: &str, v: &str) {
         "home_beat" => if v == "1" { crate::listen::again() },
         #[cfg(target_os = "macos")]
         "clock" | "accent" | "home_dates" | "weather_place" | "weather_unit" => plat::widgets::tell(),
-        "private_hide" => for w in windows().iter().filter(|w| w.private) { w.shell.unseen(v == "1") },
+        "private_hide" => for w in windows().iter().filter(|w| w.private) { w.shell.unseen(v == "1"); w.frames(|f| f.unseen(v == "1"), None) },
         k if k.starts_with("x_") => kit::changed(k),
         _ => {}
     }
@@ -816,8 +816,12 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
     };
     // A locked private window accepts nothing but closing.
     if w.locked.get() && tag != 6 { return }
-    let v = w.web();
-    let zoom = |f: &dyn Fn(f64) -> f64| if let (Some(v), Some(t)) = (w.web(), w.current()) {
+    // In a small window the keys are about the page in it. What only a whole window can do happens in the one behind it.
+    let small = w.small_front();
+    if let Some(t) = &small { match tag { 5 | 6 => { w.close_small(t.id, false); return } 8 | 10 | 14..=16 | 18 | 20 | 21 => {} _ => w.shell.front() } }
+    let cur = small.or_else(|| w.current());
+    let v = cur.as_ref().and_then(|t| t.view.borrow().clone());
+    let zoom = |f: &dyn Fn(f64) -> f64| if let (Some(v), Some(t)) = (v.clone(), cur.clone()) {
         let z = f(v.zoom()).clamp(0.4, 4.0);
         v.set_zoom(z);
         if t.web() && w.private { w.zooms.borrow_mut().insert(t.host(), z); } else if t.web() { with(|a| a.store.borrow().set(&format!("zoom:{}", t.host()), &format!("{z:.2}")).ok()); }
