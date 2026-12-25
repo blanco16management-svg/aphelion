@@ -1,7 +1,6 @@
 1 shift and a click
 small [("127.0.0.1", Some(("Not secure: 127.0.0.1   ·   
 sounds [Down]
-*
 ] Links | http://127.0.0.1:8931/links
 2 esc closes it
 small []
@@ -16,7 +15,10 @@ small [("127.0.0.1", Some((
 small []
 5 not when you typed something in there
 small [("127.0.0.1", Some((
-6 a click without shift
+6 another tab, and it goes
+small [("127.0.0.1", Some((
+small []
+7 a click without shift
 small []
 ] A story 1 | http://127.0.0.1:8931/peeked
 exit 0

@@ -768,7 +768,7 @@ fn start() {
         if let Some(w) = find(ev).filter(|w| !w.locked.get() && !w.shell.covered(ev.locationInWindow())) {
             let p = w.shell.stage.convertPoint_fromView(ev.locationInWindow(), None);
             let hit = w.tabs.borrow().iter().filter_map(|t| t.view.borrow().clone()).find(|v| unsafe { v.web.superview() }.is_some() && shell::inside(v.web.frame(), p));
-            if let Some(v) = hit.filter(|_| shell::inside(w.shell.stage.bounds(), p)) { w.page_clicked(&v); w.beside_peek(&v) }
+            if let Some(v) = hit.filter(|_| shell::inside(w.shell.stage.bounds(), p)) { w.page_clicked(&v); w.beside_peek(Some(&v)) }
         }
         e.as_ptr()
     });

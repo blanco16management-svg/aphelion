@@ -364,20 +364,22 @@ impl Win {
     // ── a look at a link ──
 
     /// Shift and a click on a link: the page lies over this one, for a look. Nothing in here moves for it.
-    pub fn peek(&self, url: &str, by: &View) {
+    /// `make`: the engine has it ready, along with what a form sent.
+    pub fn peek(&self, url: &str, by: &View, make: Option<(u32, Box<dyn FnOnce(&Shell) -> View>)>) {
         let Some(from) = self.tab_of(by).filter(|_| !self.locked.get()) else { return };
         let from = if self.tab(from.id).is_some() { from.id } else { from.from };
         self.close_smalls(|t| t.peek.get());
         let mut t = self.blank(url, "", true);
         t.from = from;
-        if !self.private { if let Some(p) = profile::of(&t.host()) { t.profile.set(p) } }
+        match &make { Some((p, _)) => t.profile.set(*p), None => if !self.private { if let Some(p) = profile::of(&t.host()) { t.profile.set(p) } } }
         t.peek.set(true);
         // The page you came from stays in sight on every side.
         let (w, h) = self.shell.stage();
         t.wanted.set(Some(((w * 0.76, h * 0.88), std::time::Instant::now())));
         let t = Rc::new(t);
+        if let Some((_, make)) = make { let v = make(&self.shell); *t.view.borrow_mut() = Some(v) }
         self.small.borrow_mut().push(Small { tab: t.clone(), frame: None });
-        self.wake(&t);
+        if t.view.borrow().is_none() { self.wake(&t) }
         self.lift(&t);
         sound::play(Sound::Down);
     }
@@ -405,9 +407,9 @@ impl Win {
         });
     }
     /// You pressed on the page behind it. What you typed in there, or what plays there, isn't closed for that.
-    pub fn beside_peek(&self, v: &View) {
+    pub fn beside_peek(&self, v: Option<&View>) {
         let Some(t) = self.small.borrow().iter().find(|s| s.tab.peek.get()).map(|s| s.tab.clone()) else { return };
-        let Some(own) = t.view.borrow().clone().filter(|own| !own.same(v)) else { return };
+        let Some(own) = t.view.borrow().clone().filter(|own| v.is_none_or(|v| !own.same(v))) else { return };
         let me = self.me.clone();
         own.js(pages::IDLE_JS, true, move |r| if r == Ok(Value::Bool(true)) { if let Some(w) = me.upgrade().filter(|w| w.small_tab(t.id).is_some()) { w.end_peek() } });
     }
@@ -562,7 +564,7 @@ impl Win {
     pub fn select(&self, id: u32) {
         took!("select");
         let Some(tab) = self.tab(id) else { return };
-        if id != self.active.get() { self.show_site(false); self.show_kit(false) }
+        if id != self.active.get() { self.show_site(false); self.show_kit(false); self.beside_peek(None) }
         crate::plat::later(0.2, crate::listen::look);
         if let Some(old) = self.current() {
             // Whoever goes to another tab has left the journey.
@@ -1256,7 +1258,7 @@ impl Win {
             "close" => self.leave_tab(id),
             // From the menu of a page.
             "link" => { let p = self.current().map(|t| t.profile.get()); self.new_tab_in(more, false, p); }
-            "peek" => if let Some(v) = self.small_front().or_else(|| self.current()).and_then(|t| t.view.borrow().clone()) { self.peek(more, &v) },
+            "peek" => if let Some(v) = self.small_front().or_else(|| self.current()).and_then(|t| t.view.borrow().clone()) { self.peek(more, &v, None) },
             "linkin" => drop(self.new_tab_in(more, false, Some(id))),
             "linkprivate" => app::open_private(more),
             "seek" => { let p = self.current().map(|t| t.profile.get()); self.new_tab_in(&crate::store::search(more, &self.engine()), true, p); }

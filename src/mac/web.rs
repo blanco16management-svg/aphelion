@@ -928,7 +928,7 @@ impl Delegate {
                 // Shift and a click: only a look.
                 if kind == WKNavigationType::LinkActivated && flags.contains(NSEventModifierFlags::Shift) && !flags.intersects(NSEventModifierFlags::Option | NSEventModifierFlags::Control) && !net::signs_in(&crate::store::host_of(&text)) {
                     let me = self.view(v);
-                    super::later(0.0, move || w.peek(&text, &me));
+                    super::later(0.0, move || w.peek(&text, &me, None));
                     return P::Cancel;
                 }
                 // A click on a link. Forms, redirects and everything a page does by itself stay in this profile.

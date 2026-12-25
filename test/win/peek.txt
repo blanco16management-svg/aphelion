@@ -43,7 +43,16 @@ wait 1.5
 small
 small close
 wait 1
-say 6 a click without shift is as always
+say 6 another tab, and it goes
+shiftclick 160 122
+wait 2.5
+small
+cmd 40
+wait 1.5
+small
+cmd 41
+wait 1
+say 7 a click without shift is as always
 click 160 122
 wait 2
 small

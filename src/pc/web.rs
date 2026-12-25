@@ -971,7 +971,7 @@ impl View {
                 ("pc", "down") => {
                     if m.v == "1" { w.shell.middle.set(Some(std::time::Instant::now())) }
                     w.page_clicked(&v);
-                    w.beside_peek(&v);
+                    w.beside_peek(Some(&v));
                 }
                 ("pc", "tint") if main => w.on_tint(&v, hex(&m.v)),
                 ("aphelionwatch", what @ ("look" | "names")) => v.hide(frame, what, &m.v),
@@ -1004,7 +1004,12 @@ impl View {
             let sized = a.WindowFeatures().is_ok_and(|f| flag(|p| f.HasSize(p)));
             if shift && !behind && !sized && url.starts_with("http") && !net::signs_in(&host(&url)) {
                 let me = self.clone();
-                later(0.0, move || w.peek(&url, &me));
+                // From a website the engine goes on with its own request, with what a form sent in it.
+                let made = if self.url().starts_with("http") { Some((Popup { wait: a.GetDeferral()?, args: a, env: self.0.env.clone() }, crate::profile::get(self.0.profile))) } else { None };
+                later(0.0, move || {
+                    let tor = w.tor.get();
+                    w.peek(&url, &me, made.map(|(p, from)| (from.id, Box::new(move |shell: &Shell| View::make(shell, tor, &from, Some(p))) as Box<dyn FnOnce(&Shell) -> View>)));
+                });
                 return Ok(());
             }
             if behind || self.url().starts_with("aphelion:") || crate::ext::is_page(&self.url()) {
