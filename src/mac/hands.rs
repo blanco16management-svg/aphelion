@@ -30,7 +30,7 @@ pub fn press(keys: &str) {
     }
 }
 /// A click with Shift held down.
-pub fn shift_tap(w: &Rc<Win>, x: f64, y: f64) { for k in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] { post_with(w, k, (x, y), NSEventModifierFlags::Shift) } }
+pub fn shift_tap(w: &Win, x: f64, y: f64) { for k in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] { post_with(w, k, (x, y), NSEventModifierFlags::Shift) } }
 pub fn tap(w: &Win, x: f64, y: f64) { post(w, NSEventType::LeftMouseDown, (x, y)); post(w, NSEventType::LeftMouseUp, (x, y)) }
 
 pub fn film(w: &Rc<Win>, name: String, left: u32, n: u32) {

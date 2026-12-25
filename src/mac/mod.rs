@@ -713,6 +713,8 @@ fn clicked(name: &str) {
 
 thread_local!(static HIDDEN: Cell<bool> = const { Cell::new(false) });
 /// It was started for an AI agent, without a window. Now you want to use it yourself.
+/// A tap in the trackpad. The system only gives it while a finger is on there, and not at all when you turned it off.
+pub fn tap() { NSHapticFeedbackManager::defaultPerformer().performFeedbackPattern_performanceTime(NSHapticFeedbackPattern::Alignment, NSHapticFeedbackPerformanceTime::Now) }
 fn wake() {
     if !HIDDEN.replace(false) { return }
     NSApplication::sharedApplication(mtm()).setActivationPolicy(NSApplicationActivationPolicy::Regular);
@@ -775,8 +777,10 @@ fn start() {
     for (mask, b) in [(NSEventMask::KeyDown, &keys), (NSEventMask::LeftMouseDown, &clicks)] {
         if let Some(m) = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, b) } { std::mem::forget(m) }
     }
+    // Started by a script it isn't the front app, and then gets no keys and no first click.
     #[cfg(feature = "drive")]
-    crate::drive::start();
+    #[allow(deprecated)]
+    { NSApplication::sharedApplication(mtm()).activateIgnoringOtherApps(true); crate::drive::start() }
 }
 
 fn mods(m: u8) -> NSEventModifierFlags {

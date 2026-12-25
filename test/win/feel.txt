@@ -34,7 +34,24 @@ sounds
 erase
 wait 2
 sounds
-say 5 in settings
+say 5 a tab trades places, and the middle of two pages can be felt
+dump
+drag tab2 20 tab3 20
+wait .8
+dump
+sounds
+cmd 17
+wait 1
+sounds
+drag mid 400 400 400
+wait .8
+sounds
+drag 400 400 880 400
+wait .8
+sounds
+cmd 17
+wait .5
+say 6 in settings
 new aphelion://settings#look
 wait 2.5
 sounds
@@ -46,7 +63,7 @@ wait 1
 new http://127.0.0.1:8931/white
 wait 1
 sounds
-say 6 how the bar moves
+say 7 how the bar moves
 film feel 30
 cmd 40
 wait 3

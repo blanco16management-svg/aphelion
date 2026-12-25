@@ -690,6 +690,8 @@ fn pressed(w: Option<Rc<Win>>, key: u32, again: bool) -> bool {
 
 // ── start and end ──
 
+/// Only a Mac's trackpad can do that.
+pub fn tap() {}
 /// Menus follow Windows' light theme unless the program asks for dark ones. There is no official way yet.
 fn dark_menus() {
     unsafe {

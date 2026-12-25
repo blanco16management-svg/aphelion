@@ -154,6 +154,9 @@ fn run(line: &str) {
         "ask" => println!("ask {:?}", w.asking(|a| (a.title.clone(), a.sub.clone(), a.acts.iter().map(|a| a.0).collect::<Vec<_>>()))),
         "answer" => w.answer(arg.parse().unwrap()),
         // small: the small windows, and whose name stands over each. small close: as if you closed the one in front. small js 1+1: runs that in it.
+        // Whether it is the front app: without that a Mac sends it no keys.
+        #[cfg(target_os = "macos")]
+        "active" => println!("active {}", objc2_app_kit::NSApplication::sharedApplication(objc2::MainThreadMarker::new().unwrap()).isActive()),
         "small" => { let all: Vec<_> = w.small.borrow().iter().map(|s| (s.tab.clone(), s.frame.clone())).collect(); match arg.split_once(' ').unwrap_or((arg, "")) {
             ("", _) => println!("small {:?}", all.iter().map(|(t, f)| (t.host(), f.as_ref().map(|f| (f.called(), f.is_front())))).collect::<Vec<_>>()),
             ("close", _) => for (t, _) in &all { w.close_small(t.id, false); },
@@ -242,7 +245,14 @@ fn run(line: &str) {
 }
 
 /// "mid" is the middle of the window, where the divider of a split starts.
-fn spots(w: &crate::win::Win, s: &str) -> Vec<f64> { nums(&s.replace("mid", &format!("{:.0}", w.shell.stage().0 / 2.0))) }
+/// mid: halfway. tab2: the middle of the second tab.
+fn spots(w: &crate::win::Win, s: &str) -> Vec<f64> {
+    let mut s = s.replace("mid", &format!("{:.0}", w.shell.stage().0 / 2.0));
+    for (i, t) in w.order().iter().enumerate().rev() {
+        if let Some(q) = w.motion.places.borrow().iter().find(|q| q.0 == crate::ui::Slot::Tab(t.id)) { s = s.replace(&format!("tab{}", i + 1), &format!("{:.0}", q.1.x + q.1.w / 2.0)) }
+    }
+    nums(&s)
+}
 fn nums(s: &str) -> Vec<f64> { s.split(' ').map(|n| n.parse().unwrap()).collect() }
 
 fn pace(w: &Rc<Win>, left: usize, mut all: Vec<(f64, f64)>, last: std::time::Instant) {

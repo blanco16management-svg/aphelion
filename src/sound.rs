@@ -55,6 +55,8 @@ thread_local!(pub static HEARD: RefCell<Vec<Sound>> = RefCell::default());
 
 /// Your hand is on its way to something: the loudspeaker wakes up now, so the sound comes right with the press.
 pub fn soon() { if AWAKE.get() && !crate::silent() && app::pref_on("sounds") { speaker().send((&[], 0.0)).ok(); } }
+/// Something you are holding falls into place: a soft key, and on a Mac you feel it in the trackpad.
+pub fn snap() { crate::plat::tap(); play(Sound::Tick) }
 pub fn play(s: Sound) { if AWAKE.get() && app::pref_on("sounds") { play_now(s, 1.0) } }
 /// `hard`: 1 is as usual.
 pub fn hit(hard: f32) { if AWAKE.get() && app::pref_on("sounds") { play_now(Sound::Tick, hard * 1.6) } }

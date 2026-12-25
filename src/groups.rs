@@ -107,6 +107,7 @@ impl Win {
         self.regroup();
         self.lay();
         self.shell.draw_now();
+        crate::sound::snap();
     }
     /// The same for a whole group, held by its name.
     pub fn carry_group(&self, key: &str, x: f64) {
@@ -118,6 +119,7 @@ impl Win {
         self.move_group(key, all[k..].iter().find_map(|q| q.id));
         self.lay();
         self.shell.draw_now();
+        crate::sound::snap();
     }
     /// Where everything will be the next time the bar is drawn. The mouse may be further by then, and counts from there.
     fn lay(&self) {

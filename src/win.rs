@@ -916,7 +916,10 @@ impl Win {
             Grip::Split => {
                 let wide = self.cards.borrow().iter().map(|c| c.0).filter(|c| c.y == 0.0).fold(0.0_f64, |a, c| a.max(c.x + c.w));
                 let wide = if self.current().is_some_and(|t| t.dev.borrow().is_some()) && app::pref("dock") == "right" { wide - app::pref("dock_width").parse::<f64>().unwrap_or(0.0) - GAP } else { wide };
-                self.ratio.set(((x - GAP * 1.5) / (wide - GAP * 2.0)).clamp(0.2, 0.8));
+                let at = ((x - GAP * 1.5) / (wide - GAP * 2.0)).clamp(0.2, 0.8);
+                // The middle pulls a little, and you notice when you are there.
+                let at = if ((at - 0.5) * wide).abs() < 12.0 { 0.5 } else { at };
+                if self.ratio.replace(at) != at && at == 0.5 { sound::snap() }
             }
             Grip::Dev => {
                 let (k, n) = if app::pref("dock") != "right" { ("dock_size", h - y - GAP * 1.5) } else { ("dock_width", w - x - GAP * 1.5) };
@@ -936,6 +939,7 @@ impl Win {
             self.right.set(false);
             self.ratio.set(0.5);
         }
+        sound::play(if self.split.get().is_some() { Sound::Down } else { Sound::Up });
         self.place();
     }
 
@@ -1084,6 +1088,8 @@ impl Win {
         if !d.moved && (x - d.from).abs() < 6.0 && y < BAR { return }
         self.drag.set(Some(Drag { moved: true, ..d }));
         let down = y > BAR + 20.0;
+        // From here on, letting go puts it beside the other page, or back up it is a tab again.
+        if down != (d.moved && self.motion.drag.get().is_none()) { sound::snap() }
         self.shell.carrying(down);
         self.motion.drag.set((!down).then_some((d.id, x - d.grab)));
         self.shell.redraw();

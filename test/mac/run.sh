@@ -14,6 +14,8 @@ plutil -replace CFBundleIdentifier -string se.aphelion.test.links $l/Contents/In
 plutil -insert CFBundleURLTypes -json '[{"CFBundleURLName":"Test links","CFBundleURLSchemes":["aphtest"]}]' $l/Contents/Info.plist
 codesign --force --sign - $l
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f $l
+# Windows finds these by itself. Only where nobody has to type a password for it.
+grep -q login.localhost /etc/hosts || echo "127.0.0.1 login.localhost ads.localhost" | sudo -n tee -a /etc/hosts >/dev/null
 python3 $here/../server.py & server=$!
 sleep 1
 bad=0
