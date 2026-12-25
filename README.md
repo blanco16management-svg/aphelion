@@ -14,11 +14,27 @@
 
 ### A home screen with nothing to sell
 
-No news and no ads. Only the time, your favorites, a search field,<br>and a galaxy you can turn with the mouse.<br>It follows the beat, tempo and key of your music.
+No news and no ads. Only a clock of stardust, your favorites, a search field,<br>and a galaxy you can turn with the mouse.<br>Add the weather, countdowns or your own numbers. The galaxy follows the beat, tempo and key of your music.
 
 <br>
 
-<img src=".github/media/home.webp" width="100%" alt="The home screen: a colored galaxy, a clock, a search field and favorites">
+<img src=".github/media/home.webp" width="100%" alt="The home screen: a colored galaxy, a clock made of stardust, a search field and favorites">
+
+<br><br>
+
+### Aphelion Wrapped
+
+From December to February, look back on your year. Scroll, fall into a black hole,<br>and a galaxy made from your numbers comes out. Everything is counted on your computer.
+
+<br>
+
+<img src=".github/media/wrapped.webp" width="100%" alt="Aphelion Wrapped: a purple galaxy with six arms, made from a year of browsing">
+
+<br><br>
+
+### Your @handle
+
+Choose a name, a picture and your badges, without an email or a password.<br>Your invite link opens a page of your own. You never have to have one.
 
 <br><br>
 
@@ -118,10 +134,12 @@ Elements, console, network, sources, storage and a page report, made for Aphelio
 
 ## What Aphelion knows about you
 
-Nothing. There is no account, no statistics and no server. These are the only things Aphelion fetches by itself:
+What you do in Aphelion is not collected. There is no account and there are no statistics. A small server knows your @handle and what you show on its page, but only if you choose one. These are the only things Aphelion fetches by itself:
 
 - new block lists, once a day, from the people who make them
 - a new version of Aphelion, every six hours, from GitHub. It is checked before it goes in, and you can turn it off
+- how many friends have used your invite, at most once a day, if you have an @handle
+- the weather, if you add it and type a city
 - icons and covers for sites you visit or save as favorites
 - the Tor network, when you ask for it
 - the addresses of sites from Quad9, Mullvad or Cloudflare, only for profiles with encrypted lookups
@@ -144,7 +162,7 @@ Aphelion is Hush with a new name. Download it once by hand, because Hush can't u
 - Apple has checked the Mac download, so it opens like any other app.
 - The Windows download isn't signed yet, so Windows says it doesn't know the maker. Choose **More info**, then **Run anyway**.
 - Extensions from others can read a lot, sometimes everything on every page. Only add the ones you trust. They stay out of pages that go through Tor. Some that Chrome runs don't work in Aphelion.
-- An iPhone version is coming, and so is the Microsoft Store. The iPhone code is in [ios](ios).
+- The iPhone version is in open beta on [TestFlight](https://testflight.apple.com/join/12z9z2F6), and its code is in [ios](ios). The Microsoft Store is coming.
 - Google turns most Tor visitors away, so those windows search with DuckDuckGo.
 
 ## Build it
