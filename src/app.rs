@@ -738,6 +738,8 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         },
         "isdefault" => view.run(&format!("isdefault({})", plat::is_default()), false),
         "start" => w.go(HOME),
+        // The note about the new version has been read, or sent away.
+        "noted" => with(|a| drop(a.store.borrow().set("note", ""))),
         _ => {}
     }
 }

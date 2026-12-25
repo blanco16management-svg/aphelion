@@ -1,66 +1,42 @@
 <style>
-html{overflow:hidden}body{overflow:hidden;height:100vh}#g{position:fixed;inset:0;width:100%;height:100%;transition:opacity .5s ease-in}body.gone #g{opacity:0}
-section{position:fixed;left:24px;right:24px;top:clamp(150px,43vh,430px);display:flex;flex-direction:column;align-items:center;text-align:center;visibility:hidden}section.on{visibility:visible}#hello{top:55vh;--late:.1s}
-h1{font-size:clamp(32px,4vw,52px);font-weight:590;line-height:1.1;letter-spacing:-.032em;text-wrap:balance}#hello h1{font-size:clamp(52px,7.4vw,96px);letter-spacing:-.042em}
-section>p{font-size:16px;line-height:1.55;color:var(--mid);max-width:520px;margin-top:14px;text-wrap:balance}
-/*FILMCSS*/
-/*HANDLECSS*/
-section.hs{inset:0;display:block}
-.show{height:96px;margin-top:26px;display:flex;align-items:center;justify-content:center;position:relative;width:min(560px,100%)}
-/* every tab in the bar */
-.bar{display:flex;gap:4px;width:min(520px,100%);height:32px}.bar i{flex:1 1 0;min-width:0;height:32px;border-radius:16px;background:var(--card);display:flex;align-items:center;gap:7px;padding:0 9px;overflow:hidden;animation:tabin .3s cubic-bezier(.2,.8,.2,1);transition:background .2s}@keyframes tabin{from{flex-grow:.001;opacity:0}}.bar i:before{content:"";flex:none;width:14px;height:14px;border-radius:4px;background:var(--c)}.bar i:after{content:"";flex:0 1 74px;height:6px;border-radius:3px;background:#ffffff2e}.bar i:last-child{background:#2c2d31}
-/* a group */
-.grp{display:flex;align-items:center;gap:10px;height:40px;padding:0 18px;border-radius:20px;background:var(--card2);font-size:16px;font-weight:510;color:var(--text)}.grp i{width:12px;height:12px;border-radius:50%;background:var(--c);transition:background .3s}.grp b{font-weight:inherit}.grp b.on:after{content:"";display:inline-block;width:2px;height:18px;margin-left:2px;vertical-align:-3px;background:var(--text)}
-/* galaxies and widgets */
-.dots{display:flex;gap:20px}.dots i{width:34px;height:34px;border-radius:50%;background:radial-gradient(circle,var(--m) 12%,var(--c) 66%);transition:transform .4s cubic-bezier(.2,1.3,.4,1),box-shadow .3s}.dots .on{transform:scale(1.18);box-shadow:0 0 0 3px #08090a,0 0 0 5px #fff}
-.wid{display:flex;gap:56px}.wid div{opacity:0;transform:translateY(8px);transition:opacity .4s,transform .5s cubic-bezier(.2,.8,.2,1)}.wid div.on{opacity:1;transform:none}.wid b{display:flex;align-items:center;justify-content:center;gap:9px;font-size:26px;font-weight:590;letter-spacing:-.02em;height:36px}.wid span{color:var(--dim);font-size:14px}
-/* the address */
-.isle{height:36px;border-radius:18px;background:#000;box-shadow:inset 0 0 0 1px rgb(255 255 255/.16);display:grid;place-items:center;font-size:14px;width:150px;transition:width .5s cubic-bezier(.2,.9,.2,1);overflow:hidden;white-space:nowrap}.isle.wide{width:min(420px,100%)}
-.typed{font-size:21px;letter-spacing:-.012em;color:var(--text);min-height:32px}.typed:after{content:"";display:inline-block;width:2px;height:22px;margin-left:2px;vertical-align:-4px;background:var(--text);animation:blink 1.1s steps(2,jump-none) infinite}@keyframes blink{to{opacity:0}}
-.video{width:170px;height:96px;border-radius:8px;background:#1e1f22;display:grid;place-items:center;transition:transform .8s cubic-bezier(.22,.8,.2,1)}.video svg{width:22px;fill:#fff}.side{position:absolute;right:calc(50% - 210px);top:0;display:grid;gap:8px;transition:opacity .5s,transform .7s cubic-bezier(.4,0,.8,.4)}.side i{display:block;width:92px;height:26px;border-radius:5px;background:#1e1f22}.show:not(.calm) .video{transform:translateX(-62px)}.show.calm .side{opacity:0;transform:translateX(26px)}.show .side{right:calc(50% - 148px)}
-#foot{position:fixed;left:0;right:0;bottom:30px;display:flex;flex-direction:column;align-items:center;gap:26px}#foot button{height:40px;border-radius:20px;padding:0 24px;font-size:14px;transition:background .1s,transform .1s}#foot button:active{transform:scale(.97)}#foot nav{display:grid;grid-template-columns:1fr 200px 1fr;align-items:center;gap:22px;width:100%;height:24px;transition:opacity .4s}#foot nav.none{opacity:0;padding:0;pointer-events:none}#foot nav button{height:24px;padding:0;font-size:13px;border-radius:0}#back{justify-self:end}#skip{justify-self:start}#foot .come i,#foot .come:after{transition-duration:1.1s;transition-timing-function:cubic-bezier(.22,.8,.2,1)}
-.show.at{height:120px;margin-top:30px}.show.at .reel{top:50%}
-@media(max-height:640px){section{top:30vh}#hello{top:44vh}.show{height:84px;margin-top:14px}}
+html,body{overflow:hidden;height:100vh}body{background:#08090a;user-select:none;-webkit-user-select:none}#g{position:fixed;inset:0;width:100%;height:100%;transition:opacity .5s ease-in}body.gone #g{opacity:0}#dust{position:fixed;left:0;top:0;pointer-events:none;z-index:3}
+/* The home screen as it was, for as long as it takes to say goodbye to it. */
+#old{position:fixed;inset:0;z-index:2;pointer-events:none}#old>*{position:absolute;left:0;right:0;margin:auto;width:max-content;max-width:90vw;will-change:transform}#old .t{top:58vh;font-size:88px;font-weight:590;letter-spacing:-.045em;line-height:1;font-variant-numeric:tabular-nums}#old .l{top:calc(58vh + 104px);font-size:22px;font-weight:590;letter-spacing:-.018em}#old .q{top:calc(58vh + 154px);width:min(520px,80vw);height:44px;border-radius:8px;background:#17181a;color:var(--dim);text-align:left;font-size:15px;line-height:44px;padding:0 16px}#old .f{top:calc(58vh + 218px);display:flex;gap:26px;color:var(--mid);font-size:13px;font-weight:510;white-space:nowrap}#old .f span{display:flex;align-items:center;gap:8px}#old .f i{display:grid;place-items:center;width:16px;height:16px;border-radius:4px;overflow:hidden;background:#222326;font-style:normal;font-size:10px}#old .f img{width:16px;height:16px;display:block}
+#dot{position:fixed;z-index:2;left:0;top:0;width:240px;height:240px;margin:-120px 0 0 -120px;border-radius:50%;pointer-events:none;opacity:0;background:radial-gradient(closest-side,#fff,#fffc 6%,#cfe0ff59 18%,#9db8ff1f 42%,#0000)}
+#name{position:fixed;left:24px;right:24px;top:63vh;z-index:2;text-align:center;pointer-events:none}#name h1{font-size:clamp(52px,8.6vw,132px);font-weight:590;letter-spacing:-.045em;line-height:1.12;opacity:0}#name h1.solid{opacity:1;transition:opacity .34s ease-out}#name p{font-size:15px;color:var(--mid);margin-top:10px;opacity:0;transition:opacity .5s}#name.on p{opacity:1;transition-delay:.7s}
+/*PICKSCSS*/
 </style>
-<canvas id=g aria-hidden=true></canvas><main id=m></main><section id=hs></section>
-<div id=foot><button id=go type=button class=primary>Continue</button><nav id=at class=none><button id=back type=button class=quiet>Back</button><div class=come aria-hidden=true><i></i></div><button id=skip type=button class=quiet>Skip</button></nav></div>
-<script>/*GALAXY*/</script>
-<script>/*FILM*/</script><script>/*DIAL*/</script><script>/*NAMES*/</script><script>/*WORDS*/</script><script>/*HANDLE*/</script>
+<canvas id=g aria-hidden=true></canvas><div id=old aria-hidden=true></div><div id=dot></div><section id=name aria-live=polite><h1>Aphelion Two</h1><p></p></section><section id=ps class=dressing></section>
+<script>/*GALAXY*/</script><script>/*FILM*/</script><script>/*NAMES*/</script><script>/*WORDS*/</script><script>/*FACES*/</script><script>/*PICKS*/</script>
 <script>
-const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e},nap=s=>new Promise(r=>setTimeout(r,s*1000));
-const large=D.version.split('.').slice(0,2).join('.');
-// ── what is new, and something small that shows it ──
-// `go` runs each time its page comes in, for as long as `here()`.
-const COLORS=['#ff6b5e','#ffb340','#5ac8fa','#34c77b','#a78bfa','#ff7eb6'],css=c=>'rgb('+c.map(v=>Math.round(255*v**(1/2.2)))+')';
-const ITEMS=[
-{id:'hello',title:'Aphelion '+large,text:'Here is what’s new.',seat:'hello'},
-...D.mac?[{id:'isle',title:'A bar with less in it',text:'The address is only as wide as what is in it, and opens up when you type. A thin line of light runs around it while a page loads.',seat:'engine2',show(b){const a=el('div','isle','example.com');b.append(a);return async here=>{a.classList.remove('wide');await nap(1.5);if(here())a.classList.add('wide')}}}]:[],
-{id:'tabs',title:'Every tab in view',text:'All your tabs are in the bar. The more you open, the narrower they get, and nothing hides at the side.'+(D.mac?' Dragging a tab moves the tab again, and not the window.':''),seat:'engine',show(b){const r=el('div','bar');b.append(r);const add=n=>{const i=el('i');i.style.setProperty('--c',COLORS[n%6]);r.append(i)};return async here=>{r.replaceChildren();for(let n=0;n<3;n++)add(n);await nap(1);for(let n=3;n<19;n++){if(!here())return;add(n);await nap(.13)}}}},
-{id:'groups',title:'Groups with a name and a color',text:'Click a group to name it and choose its color. All Groups shows them side by side, and you drag tabs between them.',seat:'favorites',show(b){const g=el('div','grp'),n=el('b');g.append(el('i'),n);b.append(g);return async here=>{g.style.setProperty('--c',COLORS[2]);n.textContent='Tokyo';n.className='';await nap(1.2);n.className='on';for(const c of ' in spring'){if(!here())return;n.textContent+=c;await nap(.07)}await nap(.5);if(!here())return;n.className='';for(const c of[4,3,1]){if(!here())return;g.style.setProperty('--c',COLORS[c]);await nap(.55)}}}},
-{id:'yours',title:'A home screen of your own',text:'Give the galaxy your colors and your shape, or choose a picture instead. The button in the corner of the home screen also moves the clock and changes the greeting.',seat:'home2',show(b){const d=el('div','dots');for(const[a,m]of Object.values(INKS)){const i=el('i');i.style.setProperty('--c',css(a));i.style.setProperty('--m',css(m));d.append(i)}b.append(d);return async here=>{const all=[...d.children];for(let k=0;here()&&k<all.length*2;k++){all.forEach((x,j)=>x.classList.toggle('on',j===k%all.length));await nap(.7)}}}},
-{id:'widgets',title:'Weather, calendar and countdowns',text:'Turn them on with the same button. You type your city, and nobody asks where you are.'+(D.mac?' They are also widgets for your Mac desktop.':''),seat:'import',show(b){const w=el('div','wid');for(const[t,s]of[['12°','Partly cloudy'],['Thu 24','December'],['7 days','to New Year']]){const d=el('div');d.append(el('b','',t),el('span','',s));w.append(d)}b.append(w);return async here=>{for(const d of w.children)d.classList.remove('on');for(const d of w.children){await nap(.35);if(!here())return;d.classList.add('on')}}}},
-...D.mac?[{id:'agents',title:'For your AI agents',text:'An agent like Claude Code can search the web and read pages with Aphelion, out of sight and without your logins. Settings has the line to paste, under AI agents.',seat:'lock'}]:[],
-...D.you.me?[]:[{id:'name',title:'A name of your own',text:'Now you can have an @handle, with a member number and a page. Invite one friend for a name with 3 characters, and five for one with 2.',seat:'done',show(b){const r=reel(b);r.sign(true);r.size(76,520);b.classList.add('at');r.tint(WHITE,0);return async here=>{for(const n of['stargazer','nova','sky','io']){if(!here())return;r.set(n);r.tint(WHITE,0);r.caret(n.length);await nap(1.5)}}}}]];
-const SHOW=ITEMS.map(i=>{const s=el('section');s.id=i.id;const h=el('h1');spell(h,i.title);s.append(h,el('p','',i.text));if(i.show){const b=el('div','show');b.setAttribute('aria-hidden',true);s.append(b);i.play=i.show(b)}$('m').append(s);return s});
-// ── the camera ──
-let at=-1,turn=0;const LAST=ITEMS.length-1,view=()=>{const S=seats(innerWidth,innerHeight),k=ITEMS[Math.max(0,at)].seat;return k==='engine2'?{...S.engine,around:4.6,roll:-.12,above:.38,far:88}:k==='home2'?{...S.engine,around:2.1,roll:.1,above:.5,far:104}:S[k]};
-const G=galaxy($('g'),{ready(){if(G&&!SERENE)G.pour(view(),true)}});if(G)G.spin=-.03;
-function place(){if(!G)return;G.size(innerWidth,innerHeight,Math.min(devicePixelRatio||1,2));G.sit(view())}
-addEventListener('resize',()=>{place();if(naming)G?.sit(handleSeat('name'))});addEventListener('pointermove',e=>G?.lean(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),{passive:true});
-$('g').onpointerdown=e=>{$('g').setPointerCapture(e.pointerId);G?.touch(e.clientX,e.clientY);$('g').onpointermove=e=>G?.touch(e.clientX,e.clientY)};$('g').onpointerup=$('g').onpointercancel=()=>{$('g').onpointermove=null;G?.release()};
-const DUST=starry(G);
-function show(i){if(i<0||i>LAST||i===at)return;const ahead=i>at;const old=SHOW[at],now=SHOW[i],first=at<0;document.body.classList.toggle('back',i<at);at=i;const mine=++turn;
-if(old){DUST?.hide(old,ahead);old.classList.remove('on');old.classList.add('off');setTimeout(()=>old.classList.remove('off'),360)}
-setTimeout(()=>{if(mine!==turn)return;now.classList.add('on');DUST?.show(now,ahead,!i);if(i<LAST)DUST?.soon(SHOW[i+1]);ITEMS[i].play?.(()=>mine===turn)},old?190:0);
-if(!first){swoop(G,view(),document.body.classList.contains('back'));if(i===LAST)setTimeout(()=>G?.ring(1.4),700)}
-$('at').classList.toggle('none',i<1);$('at').inert=i<1;$('at').querySelector('.come').style.setProperty('--at',i/LAST*100+'%');$('skip').style.visibility=i===LAST?'hidden':'';$('go').textContent=i<LAST?'Continue':H?'Choose your @handle':'Start browsing'}
-let gone=false;function depart(){if(gone)return;gone=true;turn++;const d=SHOW[at];d?.classList.remove('on');d?.classList.add('off');$('foot').style.cssText='opacity:0;transition:opacity .3s';if(!G||SERENE)return send('start');clearTimeout(bend);G.go(seats(innerWidth,innerHeight).home,2.3);setTimeout(()=>{try{sessionStorage.angle=G.angle}catch{}document.body.classList.add('gone');setTimeout(()=>send('start'),320)},900)}
-// The last page goes straight over into choosing it. Skipped once, it doesn't come back by itself.
-let naming=false;const H=D.you.me?null:handle($('hs'),G,{by:D.you.by,grains:DUST?.D,seat:handleSeat,over:()=>depart()});window.me=(d,what,r)=>H?.me(d,what,r);window.named=(n,r)=>H?.named(n,r);
-function choose(){if(naming)return;naming=true;turn++;const d=SHOW[at];DUST?.hide(d,true);d.classList.remove('on');d.classList.add('off');$('foot').style.cssText='opacity:0;pointer-events:none;transition:opacity .3s';$('foot').inert=true;setTimeout(()=>H.open(),380)}
-$('go').onclick=()=>at<0?show(0):at<LAST?show(at+1):H?choose():depart();$('back').onclick=()=>show(at-1);$('skip').onclick=depart;
-addEventListener('keydown',e=>{if(at<0)return show(0);if(naming)return;if(e.key==='Escape')depart();else if(['ArrowRight','ArrowDown','PageDown'].includes(e.key))show(at+1);else if(['ArrowLeft','ArrowUp','PageUp'].includes(e.key))show(at-1);else if(e.key==='Enter'&&!e.target.closest('button')&&!e.repeat)$('go').click()});
-// A turn of the wheel is one step.
-let rolled=0;addEventListener('wheel',e=>{if(at<0||naming||Math.abs(e.deltaY)<18||performance.now()-rolled<900)return;rolled=performance.now();show(at+Math.sign(e.deltaY))},{passive:true});
-place();setTimeout(()=>{if(at<0)show(0)},SERENE?200:2100);
+// The one big moment, once after the update. The home screen as it was falls into a point, it is dark for a moment, and the new one bursts out of it.
+// 0 it stands still, .6 it collapses, 2.1 dark, 2.6 it bursts, the name, 6.1 on. A click or a key goes on at once.
+{let up=false;const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e},cut=t=>Math.min(1,Math.max(0,t)),lerp=(a,b,t)=>a+(b-a)*t;
+$('name').lastElementChild.textContent='Version '+D.version;
+const now=new Date,time=(D.h24?String(now.getHours()).padStart(2,'0'):now.getHours()%12||12)+':'+String(now.getMinutes()).padStart(2,'0'),favs=el('div','f');for(const f of D.favs.slice(0,6)){const s=el('span'),i=el('i');if(f.icon){const m=new Image;m.src=f.icon;i.append(m)}else i.textContent=(f.title||'?')[0].toUpperCase();s.append(i,f.title);favs.append(s)}
+$('old').append(el('div','t',time),el('div','l','Back again. Good taste.'),el('div','q','Search or type a site'),favs);
+const G=galaxy($('g'),{shape:shapeOf(mineOf(D.galaxy)),part:.11,ready(){up=true;size()}}),Dust=SERENE?null:words();let W=0,H=0,off=[],raf=0,t0=0,last=0,T=-1,phase='wait',rung=false,named=false;
+const START=.6,FALL=1.5,DARK=.5,BURST=1.5,NAME=2,OUT=START+FALL+DARK,END=OUT+BURST+NAME,home=()=>seats(W,H).home,hello=()=>{const s=seats(W,H).hello;return{...s,sy:H*.40,wy:H*.80,wh:H*.34,calm:.6}},middle=()=>[W/2,H*.42];
+function size(){W=innerWidth;H=innerHeight;G?.size(W,H,Math.min(devicePixelRatio||1,2));Dust?.forget();if(phase==='wait'||phase==='go'&&T<START){G?.sit(home());const h=home();off=[...$('old').children].map(e=>{const r=e.getBoundingClientRect();return[e,r.left+r.width/2-h.sx,r.top+r.height/2-h.sy]})}else if(phase==='rest')G?.sit(hello())}
+const dot=(at,s,o)=>{$('dot').style.cssText=`transform:translate(${at[0]}px,${at[1]}px) scale(${s.toFixed(4)});opacity:${o.toFixed(3)}`};
+function frame(t){raf=0;const dt=Math.min(.05,(t-last)/1000||.016);last=t;if(phase!=='go')return;T+=dt;const h=home(),m=middle();
+if(T<START){G?.wake()}
+else if(T<OUT){const p=cut((T-START)/FALL),e=p*p*p*(p*.4+.6),q=cut(p*1.5),sy=lerp(h.sy,m[1],p*p);
+for(let i=0;i<off.length;i++){const[b,x,y]=off[i],k=cut((p-i*.05)/(1-off.length*.05)),f=k*k*k,a=f*2.6,r=1-f,c=Math.cos(a)*r,s=Math.sin(a)*r,nx=x*c-y*s,ny=x*s+y*c+(sy-h.sy)*f;b.style.transform=`translate(${(nx-x).toFixed(2)}px,${(ny-y).toFixed(2)}px) rotate(${(a*28).toFixed(2)}deg) scale(${Math.max(0,r).toFixed(4)})`;b.style.opacity=r<.06?0:1}
+if(G){G.still=false;G.place({...h,sy,zoom:h.zoom*Math.max(.002,Math.pow(1-e,1.35)),around:h.around-e*7,above:lerp(h.above,1.35,e),calm:(h.calm||0)*(1-q),sky:Math.pow(1-q,2)});G.light=p<1?1+e*.8:0;G.wake()}
+const g=cut((p-.72)/.28);dot([h.sx,sy],g*(1-Math.pow(g,6))*.55,g*(1-Math.pow(g,10)))}
+else{const p=cut((T-OUT)/BURST),e=1-Math.pow(2,-9*p),to=hello(),f=cut((T-OUT)/.55);if(G){const z=p<1?e/(1-Math.pow(2,-9)):1;G.light=1+1.4*Math.pow(1-p,3);G.place({...to,sy:lerp(m[1],to.sy,z),zoom:to.zoom*Math.max(.002,z*(1+.07*Math.sin(Math.PI*cut(p*1.15)))),around:to.around+(1-z)*5-(1-p)*(1-p)*.5,above:lerp(1.45,to.above,z),calm:to.calm*cut(p*1.4-.4),sky:cut(p*1.5-.5)});if(!rung&&p>.10){rung=true;G.ring(2)}G.wake()}
+dot(m,.2+f*7,Math.pow(1-f,2.4));if(!named&&T>OUT+.42){named=true;say()}
+if(p>=1&&phase==='go'){phase='rest';if(G){G.light=1;G.sit(to);G.spin=-.02}}}
+if(phase==='go')raf=requestAnimationFrame(frame)}
+function say(){const h=$('name').querySelector('h1'),c=()=>middle();$('name').classList.add('on');Dust?Dust.show(h,true,c,c):h.classList.add('solid')}
+// ── on ── Your picture, if you have an @handle and no picture yet. Then the home screen, which goes on with the same galaxy.
+let left=false;function on(){if(left)return;left=true;$('old').remove();$('dot').style.opacity=0;const cutShort=phase!=='rest';phase='done';cancelAnimationFrame(raf);const h=$('name').querySelector('h1');$('name').classList.remove('on');if(named)Dust?Dust.hide(h,true,null):h.classList.remove('solid');if(G){G.light=1;if(cutShort)G.sit(hello());G.wake()}
+if(D.you.me&&!D.you.me.face)setTimeout(()=>dressing($('ps'),{G,wear:m=>send('me',JSON.stringify(['wear',m.face||'',(m.badges||[]).join(','),m.type||''])),over:away}),named?350:0);else away()}
+function away(){if(!G||SERENE)return send('start');G.go(home(),2.3);setTimeout(()=>{try{sessionStorage.angle=G.angle}catch{}document.body.classList.add('gone');setTimeout(()=>send('start'),320)},900)}
+window.me=(d,what,r)=>{if(what!=='wear')return;if(r.error)$('named').textContent='That wasn’t saved. '+why(r.error,'')};
+addEventListener('pointerdown',e=>{if(!left)on()});addEventListener('keydown',e=>{if(!left&&!e.repeat&&!e.metaKey&&!e.ctrlKey){e.preventDefault();on()}});addEventListener('resize',size);
+size();const start=()=>{if(left||phase!=='wait')return;if(SERENE){$('old').remove();phase='rest';G?.sit(hello());say();return setTimeout(on,3200)}phase='go';T=0;last=performance.now();raf=requestAnimationFrame(frame);setTimeout(()=>on(),END*1000)};
+// Not before the galaxy is there, and not while nobody can see it.
+const seen=()=>document.fonts.load('590 60px Aphelion').finally(()=>{Dust?.soon?.($('name').querySelector('h1'));let n=0;const w=setInterval(()=>{if(up||!G||++n>50){clearInterval(w);setTimeout(start,300)}},60)});document.hidden?document.addEventListener('visibilitychange',seen,{once:true}):seen()}
 </script>

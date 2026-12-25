@@ -8,12 +8,15 @@ use std::cell::{Cell, RefCell};
 /// What is new, shown once after an update.
 pub const PAGE: &str = "aphelion://new";
 /// The version that page is about. Smaller ones that only repair something don't open it.
-const NEWS: &str = "1.5.0";
+pub const NEWS: &str = "2.0.0";
 /// Whether to show what is new: Aphelion was here before, and that was an older one.
 pub fn news() -> bool {
     let was = app::with(|a| { let s = a.store.borrow(); let was = s.get("version"); s.set("version", pages::VERSION).ok(); was });
     // Versions before this one didn't write down which they are.
-    newer(NEWS, was.as_deref().unwrap_or("1.2.1")) && (!cfg!(feature = "drive") || std::env::var_os("APHELION_NEWS").is_some())
+    let new = newer(NEWS, was.as_deref().unwrap_or("1.2.1")) && (!cfg!(feature = "drive") || std::env::var_os("APHELION_NEWS").is_some());
+    // The home screen has a small note about it, until you have read it or sent it away.
+    if new { app::with(|a| a.store.borrow().set("note", NEWS).ok()); }
+    new
 }
 use std::path::PathBuf;
 
