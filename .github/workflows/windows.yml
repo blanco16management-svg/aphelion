@@ -8,7 +8,7 @@ on:
       names: { description: 'Only these, like ["kit", "names frames"]', required: false, default: "" }
       show: { description: "Pictures to print in the log, like peek-l-1.png", required: false, default: "" }
       against: { description: "The number of an older run, to race its build against this one", required: false, default: "" }
-concurrency: { group: "windows-${{ github.ref }}", cancel-in-progress: true }
+concurrency: { group: "windows-${{ github.ref }}-${{ inputs.names }}-${{ inputs.against }}", cancel-in-progress: true }
 permissions: { contents: read, actions: read }
 jobs:
   build:
@@ -58,11 +58,13 @@ jobs:
     if: inputs.against != ''
     needs: build
     runs-on: windows-latest
+    # Three computers, each with both builds on it: faster than one after the other, and one odd computer shows.
+    strategy: { fail-fast: false, matrix: { computer: [1, 2, 3] } }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6
         with: { name: aphelion-test, path: exe }
       - uses: actions/download-artifact@v6
         with: { name: aphelion-test, path: old, run-id: "${{ inputs.against }}", github-token: "${{ github.token }}" }
-      - run: ./test/win/duel.ps1 -Old "$pwd\old\aphelion.exe" -New "$pwd\exe\aphelion.exe"
+      - run: ./test/win/duel.ps1 -Old "$pwd\old\aphelion.exe" -New "$pwd\exe\aphelion.exe" -Rounds 1
         shell: pwsh
