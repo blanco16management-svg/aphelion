@@ -139,7 +139,7 @@ fn stroke(k: VIRTUAL_KEY, up: bool) -> INPUT { INPUT { r#type: INPUT_KEYBOARD, A
 fn send(k: &[VIRTUAL_KEY]) { let all: Vec<INPUT> = k.iter().map(|k| stroke(*k, false)).chain(k.iter().rev().map(|k| stroke(*k, true))).collect(); unsafe { SendInput(&all, size_of::<INPUT>() as i32); } }
 /// Takes the Mac's key numbers for Esc and Return.
 pub fn key(_w: &Win, code: u16, chars: &str) {
-    match code { 53 => send(&[VK_ESCAPE]), 36 => send(&[VK_RETURN]), _ => for c in chars.chars() { send(&[VIRTUAL_KEY(unsafe { VkKeyScanW(c as u16) } as u16 & 0xff)]) } }
+    match code { 53 => send(&[VK_ESCAPE]), 36 => send(&[VK_RETURN]), 125 => send(&[VK_DOWN]), _ => for c in chars.chars() { send(&[VIRTUAL_KEY(unsafe { VkKeyScanW(c as u16) } as u16 & 0xff)]) } }
 }
 /// "ctrl+shift+i"
 pub fn press(keys: &str) {
