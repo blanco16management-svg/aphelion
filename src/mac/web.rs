@@ -589,7 +589,7 @@ define_class!(
             let real = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
             let known = match me.info.route { Route::Lookups => lookup::why(&real), _ => None };
             if known == Some(lookup::Why::Local) { self.ask_local(v, &host) }
-            let why = match me.info.route { Route::Normal => None, Route::Lookups => known.map(|k| k.text()), Route::Tor if crate::net::is_local(&real) => Some("Tor doesn’t reach your own network. Open it in a normal window instead.".into()), Route::Tor => crate::tor::why().map(String::from) }.unwrap_or_else(|| why.into());
+            let why = match me.info.route { Route::Normal => None, Route::Lookups => known.map(|k| k.text()), Route::Tor if crate::net::is_local(&real) => Some("Tor doesn’t reach your own network. Open it in a normal window instead.".into()), Route::Tor => crate::tor::why().or_else(|| net::is_onion(&real).then_some(crate::tor::NO_ONION)).map(String::from) }.unwrap_or_else(|| why.into());
             if let Some(t) = self.win().and_then(|w| w.tab_of(&me)) { t.failed.set(true) }
             if crate::meter::cut_off(&me, &url, me.info.private, me.info.route == Route::Normal) { return }
             let look = me.info.route == Route::Normal && matches!(e.code(), -1009 | -1006..=-1003 | -1001 | -1200) && crate::meter::helps(&url);
@@ -958,6 +958,16 @@ impl Delegate {
                     me.info.shut.set(true);
                     if let Some(t) = w.tab_of(&me) { t.failed.set(true) }
                     super::later(0.0, move || unsafe { me.web.loadHTMLString_baseURL(&s(&pages::shut(&text, left)), NSURL::URLWithString(&s(&text)).as_deref()); });
+                    return P::Cancel;
+                }
+                // Only Tor finds this one. Its own page has the same address, so that one may pass, once, and a click on its button goes to Tor.
+                if main && !self.view(v).tor() && net::to_onion(&text) {
+                    let me = self.view(v);
+                    if me.info.shut.take() { return P::Allow }
+                    if kind == WKNavigationType::LinkActivated && net::to_onion(&me.url()) { super::later(0.0, move || app::with_tor(&text)); return P::Cancel }
+                    me.info.shut.set(true);
+                    if let Some(t) = w.tab_of(&me) { t.failed.set(true) }
+                    super::later(0.0, move || { unsafe { me.web.loadHTMLString_baseURL(&s(&pages::onion(&text)), NSURL::URLWithString(&s(&text)).as_deref()); } });
                     return P::Cancel;
                 }
                 if main {

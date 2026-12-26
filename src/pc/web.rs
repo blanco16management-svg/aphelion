@@ -852,6 +852,21 @@ impl View {
                 });
                 return;
             }
+            // Only Tor finds this one. A click on the button of the page that says so goes there.
+            if !self.tor() && net::to_onion(&url) {
+                let _ = a.SetCancel(true);
+                let asked = flag(|p| a.IsUserInitiated(p)) && net::to_onion(&self.0.shut.borrow());
+                let v = self.clone();
+                later(0.0, move || {
+                    if asked { return app::with_tor(&url) }
+                    let Some(w) = v.win().filter(|_| !v.0.closed.get()) else { return };
+                    if let Some(t) = w.tab_of(&v) { t.failed.set(true) }
+                    *v.0.shut.borrow_mut() = url.clone();
+                    w.on_url(&v, url.clone());
+                    v.when(move |l| { let _ = l.web.NavigateToString(&hstr(&pages::onion(&url))); });
+                });
+                return;
+            }
             if url.starts_with("http") { self.0.shut.borrow_mut().clear() }
             if url.starts_with("http:") && kind == COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT && !sends(a) && *self.0.warn.borrow() != url {
                 // "Open anyway" on the page that says there is no secure connection.
@@ -942,7 +957,7 @@ impl View {
         let known = if self.0.env.route == Route::Lookups { lookup::why(&real) } else { None };
         if known == Some(lookup::Why::Local) { self.ask_local() }
         let look = look && self.0.env.route == Route::Normal && crate::meter::helps(&to);
-        let why = match self.0.env.route { Route::Normal => None, Route::Lookups => known.map(|k| k.text()), Route::Tor => crate::tor::why().map(String::from) }.unwrap_or_else(|| why.into());
+        let why = match self.0.env.route { Route::Normal => None, Route::Lookups => known.map(|k| k.text()), Route::Tor => crate::tor::why().or_else(|| net::is_onion(&real).then_some(crate::tor::NO_ONION)).map(String::from) }.unwrap_or_else(|| why.into());
         // Going somewhere else cuts off the page before it. That isn't an error, and its message would land on the new page.
         let (id, to, v) = (unsafe { num::<u64>(|p| a.NavigationId(p)) }, to, self.clone());
         later(0.12, move || if v.0.nav.get() == id && !v.0.closed.get() { if crate::meter::cut_off(&v, &to, v.0.private, v.0.env.route == Route::Normal) { return } v.failed(&to, &why, look); if look { crate::meter::explain(&v, &to, lost, v.0.private) } });

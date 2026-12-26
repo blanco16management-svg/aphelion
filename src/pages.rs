@@ -147,6 +147,8 @@ fn own_font() -> String { format!("@font-face{{font-family:Aphelion;src:url(data
 pub fn plain(url: &str) -> String {
     said("This site isn’t secure", url, "It has no encrypted connection. Others on the network can see what you do there, and change it.", "Open anyway", "btn", "")
 }
+/// One of Tor's own sites, in a tab without Tor. The button is a link to the same address, and the tab knows what it means.
+pub fn onion(url: &str) -> String { said("This site needs Tor", url, "It can only be reached through Tor. It opens in a private window.", "Open with Tor", "btn primary", "") }
 /// A site that Focus keeps closed.
 pub fn shut(url: &str, left: i64) -> String { said("Closed for now", url, &format!("Focus is on for {} more.", crate::kit::minutes(left)), "Try again", "btn", "") }
 /// `look`: Aphelion is finding out where the problem is, and says so here in a moment.
@@ -159,7 +161,10 @@ fn without_net(url: &str, why: &str, best: u32, name: &str, accent: &str) -> Str
 }
 fn esc(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;") }
 fn said(title: &str, url: &str, reason: &str, act: &str, look: &str, more: &str) -> String {
-    format!(include_str!("pages/error.html"), CSP = CSP, CSS = CSS, accent = hex(app::accent()), font = own_font(), host = esc(&crate::store::host_of(url)), reason = esc(reason), url = esc(url), title = title, act = act, look = look, more = more)
+    // A .onion name is a row of 56 letters nobody reads.
+    let host = crate::store::host_of(url);
+    let host = if crate::net::is_onion(&host) && host.is_ascii() && host.len() > 34 { format!("{}…{}", &host[..12], &host[host.len() - 14..]) } else { host };
+    format!(include_str!("pages/error.html"), CSP = CSP, CSS = CSS, accent = hex(app::accent()), font = own_font(), host = esc(&host), reason = esc(reason), url = esc(url), title = title, act = act, look = look, more = more)
 }
 
 // ── scripts for websites ──
@@ -177,7 +182,7 @@ pub fn sites(l: &[String]) -> String {
     format!("({{__proto__:null{}}})", l.iter().map(|s| format!(",{}:1", Value::from(s.as_str()))).collect::<String>()).replace('<', "\\u003c")
 }
 /// Offers to save a password you type. Part of own_js, and all there is on a page where you sign in.
-pub fn login_js(private: bool) -> String { if private { String::new() } else { fill_in(&format!("{}\n;{}", crate::vault::CATCH_JS, crate::vault::NEW_JS)) } }
+pub fn login_js(private: bool) -> String { if private { String::new() } else { fill_in(&crate::vault::page_js()) } }
 /// Runs in Aphelion's own isolated world where the system has one: websites can't see it.
 pub fn own_js(private: bool) -> String {
     let perms: serde_json::Map<String, Value> = if private || !app::pref_on("notify") { Default::default() } else {

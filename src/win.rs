@@ -59,6 +59,8 @@ pub struct Tab {
     pub progress: Cell<f64>,
     /// A login that was just sent: site, name, password. Offered for saving once it seems to have worked.
     pub login: RefCell<Option<(String, String, String)>>,
+    /// The name you gave on the page before: many sites only ask for the password on the next one. The site, and the name.
+    pub called: RefCell<Option<(String, String)>>,
     /// The site, name and password of an account you are making, when Aphelion chose the password.
     pub made: RefCell<Option<(String, String, String)>>,
     /// The engine says sound is coming out.
@@ -119,10 +121,15 @@ impl Tab {
     pub fn loud(&self) -> bool { self.noise.get() || self.media.borrow().as_ref().is_some_and(|m| m.playing) }
 }
 
+/// How a saved login looks in a list: its name, and where it was saved when that isn't right here.
+fn login_row(a: &vault::Saved, url: &str) -> (String, String) {
+    (if a.1.is_empty() { "No username".into() } else { a.1.clone() }, if vault::origin(url).as_ref() == Some(&a.0) { String::new() } else { host_of(&a.0) })
+}
+
 /// What stands over a page in a small window: always whose it is, never what the page calls itself.
 fn small_name(t: &Tab, url: &str) -> String {
     let host = host_of(url);
-    let name = if host.is_empty() { "Sign in".into() } else if url.starts_with("http:") { format!("Not secure: {host}") } else { host };
+    let name = if host.is_empty() { "Sign in".into() } else if url.starts_with("http:") && !net::is_onion(&host) { format!("Not secure: {host}") } else { host };
     if t.peek.get() { format!("{name}   ·   {} keeps it as a tab", if cfg!(windows) { "Ctrl+O" } else { "⌘O" }) } else { name }
 }
 
@@ -157,13 +164,18 @@ pub enum Grip { Split, Dev }
 
 /// What floats over the page, from the lowest to the topmost.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Float { Find, Shelf, Player, Site, Vpn, Kit, Group, Note, Drop }
+pub enum Float { Fill, Find, Shelf, Player, Site, Vpn, Kit, Group, Note, Drop }
 /// Keys for a panel: to the next or the last button, use it, away from it, and to the panel in the first place.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Key { Next, Back, Down, Up, Go, Leave, Into }
-pub const FLOATS: [Float; 9] = [Float::Find, Float::Shelf, Float::Player, Float::Site, Float::Vpn, Float::Kit, Float::Group, Float::Note, Float::Drop];
+pub const FLOATS: [Float; 10] = [Float::Fill, Float::Find, Float::Shelf, Float::Player, Float::Site, Float::Vpn, Float::Kit, Float::Group, Float::Note, Float::Drop];
 /// The one text field for panels, and where it lies in those that have it: what you look for on the page, or the name of a group.
 pub fn field_in(f: Float) -> Option<R> { match f { Float::Find => Some(ui::FIND_TEXT), Float::Group => Some(ui::GROUP_TEXT), _ => None } }
+
+/// Your saved logins, under the field of a page that you are in.
+pub struct Logins { tab: u32, field: R, all: Vec<vault::Saved>, picked: Option<usize>, first: f64 }
+/// As many as show at once.
+const LOGINS: usize = 6;
 
 /// One line under the address, and where it leads.
 #[derive(Clone)]
@@ -237,6 +249,7 @@ pub struct Win {
     peek: Cell<u64>,
     /// The panel under the name of a group, while it is open. `telling`: the page with all groups hears about something in a moment.
     pub fold: RefCell<Option<crate::groups::Fold>>,
+    fields: RefCell<Option<Logins>>,
     pub telling: Cell<bool>,
     /// The panel about the site is open. `whole`: with all companies, scrolled this far. `soon`: news is on its way to it.
     pub site: Cell<bool>,
@@ -272,7 +285,7 @@ impl Win {
         Rc::new_cyclic(|me| Win {
             me: me.clone(), shell, private, tor: Cell::new(false), tabs: RefCell::default(), small: RefCell::default(), active: Cell::new(0), split: Cell::new(None), right: Cell::new(false), ratio: Cell::new(0.5),
             sorted: Cell::new(0), dotted: RefCell::default(), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), heard: RefCell::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
-            asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), fold: RefCell::default(), telling: Cell::new(false), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
+            asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), fold: RefCell::default(), fields: RefCell::default(), telling: Cell::new(false), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
         })
     }
     fn rc(&self) -> Rc<Win> { self.me.upgrade().expect("window alive") }
@@ -312,7 +325,7 @@ impl Win {
         let tab = Tab {
             id: app::next_id(), view: RefCell::default(), url: RefCell::new(url.into()), title: RefCell::new(title.into()),
             about: RefCell::default(), fixed: RefCell::default(), rests: RefCell::default(), group: RefCell::default(), from: cur.as_ref().filter(|t| near && t.web()).map_or(0, |t| t.id),
-            used: Cell::new(now()), saved: RefCell::default(), asleep: Cell::new(false), tint: Cell::new(None), icon: RefCell::default(), loading: Cell::new(false), progress: Cell::new(0.0), login: RefCell::default(),
+            used: Cell::new(now()), saved: RefCell::default(), asleep: Cell::new(false), tint: Cell::new(None), icon: RefCell::default(), loading: Cell::new(false), progress: Cell::new(0.0), login: RefCell::default(), called: RefCell::default(),
             noise: Cell::new(false), muted: Cell::new(false), media: RefCell::default(), art: RefCell::default(), heard: Cell::new(0), pinned: Cell::new(false), reader: Cell::new(None), video: Cell::new(false), empty: Cell::new(true), failed: Cell::new(false), plain: RefCell::default(), bare: Cell::new(false), peek: Cell::new(false), dots: RefCell::default(), at: Cell::default(), fixing: Cell::new(false), made: RefCell::default(), tuned: Default::default(), profile: Cell::new(0), report: RefCell::default(), tried: RefCell::default(), wanted: Cell::new(None), dev: RefCell::default(), device: Cell::new(None),
         };
         // Aphelion's own pages belong to no profile, so they start in Everyday.
@@ -582,7 +595,7 @@ impl Win {
     pub fn select(&self, id: u32) {
         took!("select");
         let Some(tab) = self.tab(id) else { return };
-        if id != self.active.get() { self.show_site(false); self.show_kit(false); self.beside_peek(None) }
+        if id != self.active.get() { self.end_field(); self.show_site(false); self.show_kit(false); self.beside_peek(None) }
         crate::plat::later(0.2, crate::listen::look);
         if let Some(old) = self.current() {
             // Whoever goes to another tab has left the journey.
@@ -982,7 +995,8 @@ impl Win {
     /// Clicking the other half of a split makes it the active one.
     pub fn page_clicked(&self, v: &View) {
         if let Some(t) = self.tab_of(v).filter(|t| Some(t.id) == self.split.get()) { self.select(t.id) }
-        self.close_panels(None);
+        // The page itself says when you leave a field.
+        self.close_panels(Some(Float::Fill));
         if let Some((f, ..)) = self.focus.take() { self.show(f) }
     }
 
@@ -1023,8 +1037,8 @@ impl Win {
         ui::BarLook {
             alone: url == WELCOME && self.tabs.borrow().len() == 1 && !self.shell.typing(), tabs, active: self.active.get(), groups, half: self.split.get(), back_drop: self.backdrop(), private: self.private, accent: app::accent(), start, caption, zoomed,
             back: v.as_ref().is_some_and(|v| v.can_back()), forward: v.as_ref().is_some_and(|v| v.can_forward()), loading: t.as_ref().is_some_and(|t| t.loading.get()), progress: t.as_ref().map_or(0.0, |t| t.progress.get()), light: app::pref_on("light"),
-            web, empty: url.is_empty() || url == HOME, insecure: url.starts_with("http:") && !matches!(host.as_str(), "localhost" | "127.0.0.1"), starred, open_shield,
-            login: web && !self.private && vault::origin(&url).is_some_and(|o| !vault::accounts(&o).is_empty()),
+            web, empty: url.is_empty() || url == HOME, insecure: url.starts_with("http:") && !net::is_onion(&host) && !matches!(host.as_str(), "localhost" | "127.0.0.1"), starred, open_shield,
+            login: web && !self.private && !vault::offers(&url).is_empty(),
             reader: t.as_ref().and_then(|t| t.reader.get()), video: web && t.as_ref().is_some_and(|t| t.video.get()),
             words: self.words(), held: self.site.get(), isle, near,
             typing: self.shell.typing(), listing: self.listing.get(), tor, vpn,
@@ -1201,22 +1215,80 @@ impl Win {
     /// One saved login fills straight away; several show a list.
     pub fn logins(&self) {
         let small = self.small_front();
-        let names = small.clone().or_else(|| self.current()).filter(|_| !self.private).and_then(|t| vault::origin(&t.url.borrow())).map(|o| vault::accounts(&o)).unwrap_or_default();
-        match &names[..] {
+        let Some(t) = small.clone().or_else(|| self.current()).filter(|_| !self.private) else { return };
+        let url = t.url.borrow().clone();
+        let all = vault::offers(&url);
+        let name = |a: &vault::Saved| match login_row(a, &url) { (n, side) if side.is_empty() => n, (n, side) => format!("{n}, {side}") };
+        match &all[..] {
             [] => {}
-            [one] => self.fill(one),
-            all => self.shell.menu(&all.iter().map(|n| Item::act(if n.is_empty() { "No username" } else { n }, &format!("fill:0:{n}"))).collect::<Vec<_>>(), if small.is_some() { None } else { Some((self.shell.stage().0 - 220.0, BAR - 4.0)) }),
+            [one] => self.fill(&t, one),
+            all => self.shell.menu(&all.iter().map(|a| Item::act(&name(a), &format!("fill:{}:{}\n{}", t.id, a.0, a.1))).collect::<Vec<_>>(), if small.is_some() { None } else { Some((self.shell.stage().0 - 220.0, BAR - 4.0)) }),
         }
     }
 
     /// Only ever called by a click or a menu choice.
-    fn fill(&self, user: &str) {
-        let Some(t) = self.small_front().or_else(|| self.current()) else { return };
-        let Some(v) = t.view.borrow().clone() else { return };
-        let Some(origin) = vault::origin(&t.url.borrow()) else { return };
-        if let Some(pass) = plat::secret(&origin, user) {
-            v.run(&vault::fill_js(&origin, user, &pass), true);
+    fn fill(&self, t: &Tab, login: &vault::Saved) {
+        let (Some(v), url) = (t.view.borrow().clone(), t.url.borrow().clone()) else { return };
+        // The page may have gone somewhere else since.
+        let Some(here) = vault::origin(&url).filter(|_| !self.private && vault::offers(&url).contains(login)) else { return };
+        match plat::secret(&login.0, &login.1) {
+            Some(pass) => v.run(&vault::fill_js(&here, &login.1, &pass), true),
+            None if plat::refused(&login.0, &login.1) => self.shell.tell("Couldn’t get the password", "macOS didn’t hand it out. Try again, and allow it when macOS asks."),
+            None => self.shell.tell("Couldn’t get the password", &format!("It is no longer in {}. Log in once more to save it again.", plat::VAULT)),
         }
+    }
+    /// The page says you are in a field for a login, and where that is. `first`: you just went there. Otherwise it only moved. Nothing: you left.
+    fn field(&self, v: &View, at: &str, first: bool) {
+        let Some(t) = self.tab_of(v) else { return };
+        let was = self.fields.borrow().as_ref().is_some_and(|f| f.tab == t.id);
+        let n: Vec<f64> = at.split(' ').filter_map(|n| n.parse().ok()).filter(|n: &f64| n.is_finite()).collect();
+        let [x, y, w, h] = n[..] else { if was { self.end_field() } return };
+        let shown = t.id == self.active.get() || self.split.get() == Some(t.id);
+        if self.private || self.locked.get() || !shown || self.small_tab(t.id).is_some() || self.shell.typing() { return if was { self.end_field() } }
+        let (z, on) = (v.zoom(), t.at.get());
+        let field = r(on.x + x * z, BAR + on.y + y * z, w * z, h * z);
+        if first {
+            let all = vault::offers(&v.url());
+            if all.is_empty() { return if was { self.end_field() } }
+            *self.fields.borrow_mut() = Some(Logins { tab: t.id, field, all, picked: None, first: 0.0 });
+        } else if was { if let Some(f) = &mut *self.fields.borrow_mut() { f.field = field } } else { return }
+        self.show(Float::Fill);
+    }
+    #[cfg(feature = "drive")]
+    pub fn offered(&self) -> String {
+        let Some((names, picked)) = self.fields.borrow().as_ref().map(|f| (f.all.iter().map(|a| format!("{} at {}", a.1, a.0)).collect::<Vec<_>>(), f.picked)) else { return "nothing".into() };
+        let a = self.float_at(Float::Fill);
+        format!("{names:?} picked {picked:?} at {:.0},{:.0} {:.0}x{:.0}", a.x, a.y, a.w, a.h)
+    }
+    pub fn end_field(&self) { if self.fields.take().is_some() { self.show(Float::Fill) } }
+    /// Which of them can be seen.
+    fn logins_shown(&self) -> std::ops::Range<usize> { self.fields.borrow().as_ref().map_or(0..0, |f| { let a = f.first.clamp(0.0, f.all.len().saturating_sub(LOGINS) as f64) as usize; a..(a + LOGINS).min(f.all.len()) }) }
+    fn use_login(&self, i: usize) {
+        let Some(f) = self.fields.take() else { return };
+        self.show(Float::Fill);
+        if let (Some(t), Some(l)) = (self.tab(f.tab), f.all.get(i)) { self.fill(&t, l) }
+    }
+    /// The arrows go through the list, Return takes the one you are on. Everything else belongs to the page you are typing in.
+    fn field_key(&self, k: Key) -> bool {
+        let shown = self.logins_shown();
+        let picked = {
+            let mut f = self.fields.borrow_mut();
+            let Some(f) = &mut *f else { return false };
+            let n = f.all.len();
+            match (k, f.picked) {
+                (Key::Down | Key::Up, i) => {
+                    let to = match (k, i) { (Key::Down, None) => 0, (Key::Down, Some(i)) => (i + 1) % n, (_, i) => (i.unwrap_or(0) + n - 1) % n };
+                    f.picked = Some(to);
+                    if to < shown.start { f.first = to as f64 } else if to >= shown.end { f.first = (to + 1 - shown.len()) as f64 }
+                    None
+                }
+                (Key::Go, Some(i)) => Some(i),
+                (Key::Leave, _) => None,
+                _ => return false,
+            }
+        };
+        match picked { Some(i) => self.use_login(i), None if k == Key::Leave => self.end_field(), None => self.show(Float::Fill) }
+        true
     }
 
     /// A new tab in a profile of your choice, and the way to make one.
@@ -1271,7 +1343,7 @@ impl Win {
             "extset" | "extprivate" | "extshow" | "extoff" | "extgone" => self.ext_chose(what, more),
             "run" => app::command(id as i32, Some(self.rc())),
             "split" => self.split_with(id, false),
-            "fill" => self.fill(more),
+            "fill" => if let (Some(t), Some((from, user))) = (self.any_tab(id), more.split_once('\n')) { self.fill(&t, &(from.into(), user.into())) },
             "mute" => self.mute(id),
             "pin" => if let Some(t) = self.tab(id) { self.pin(id, !t.pinned.get()) },
             "pop" => self.pop_video(id),
@@ -1504,6 +1576,7 @@ impl Win {
 
     fn is_on(&self, f: Float) -> bool {
         match f {
+            Float::Fill => self.fields.borrow().is_some(),
             Float::Drop => self.listing.get() || !self.picks.borrow().is_empty(),
             Float::Find => self.finding.get(),
             Float::Shelf => self.shelf.get(),
@@ -1517,6 +1590,7 @@ impl Win {
     }
     /// A key was pressed that a panel may want. True when it did.
     pub fn key(&self, k: Key) -> bool {
+        if self.is_on(Float::Fill) && self.field_key(k) { return true }
         let open = |f: Float| self.is_on(f) && f != Float::Drop && f != Float::Find;
         // Keys belong to a panel you opened yourself, or went to. One that came by itself leaves them to the page.
         let mine = self.focus.get().map(|q| q.0).filter(|f| open(*f)).or_else(|| [Float::Site, Float::Vpn, Float::Kit, Float::Group, Float::Player, Float::Shelf].into_iter().find(|f| open(*f) && (*f != Float::Shelf || self.peek.get() == 0)));
@@ -1561,7 +1635,7 @@ impl Win {
     fn heard(&self, f: Float) {
         let on = self.is_on(f);
         let was = { let mut l = self.heard.borrow_mut(); let was = l.contains(&f); if on && !was { l.push(f) } else if !on { l.retain(|x| *x != f) } was };
-        if on != was && f != Float::Drop { sound::play(match (f, on) { (Float::Note, true) => Sound::Ask, (_, true) => Sound::Tick, _ => Sound::Tock }) }
+        if on != was && !matches!(f, Float::Drop | Float::Fill) { sound::play(match (f, on) { (Float::Note, true) => Sound::Ask, (_, true) => Sound::Tick, _ => Sound::Tock }) }
     }
     /// Shows, hides or repaints it, and moves the ones around it out of the way.
     pub fn show(&self, f: Float) {
@@ -1585,6 +1659,14 @@ impl Win {
         let under = |h: Hit, wide: f64| { let b = self.hits.borrow().iter().find(|q| q.1 == h).map_or(w - 12.0, |q| q.0.x + q.0.w + 6.0); (b - wide).clamp(8.0, (w - wide - 16.0).max(8.0)) };
         let below = |all: &[(Float, f64)]| all.iter().filter(|q| self.is_on(q.0)).map(|q| q.1 + 10.0).sum::<f64>();
         match f {
+            // Under the field, or above it where there is no room.
+            Float::Fill => {
+                let (n, a) = (self.logins_shown().len(), self.fields.borrow().as_ref().map(|f| f.field).unwrap_or_default());
+                let (wide, tall, end) = (a.w.clamp(260.0, 420.0).min(w - 16.0), ui::drop_height(n, false), BAR + self.shell.stage().1 - 8.0);
+                let under = a.y + a.h + 6.0;
+                let y = if under + tall > end && a.y - 6.0 - tall > BAR { a.y - 6.0 - tall } else { under };
+                r(a.x.clamp(8.0, (w - wide - 8.0).max(8.0)).round(), y.round(), wide.round(), tall)
+            }
             Float::Drop => {
                 let a = ui::address_most(&self.look(), w);
                 let wide = a.w.max(460.0).min(w - 16.0);
@@ -1601,7 +1683,7 @@ impl Win {
             // In the middle, below whatever is open there.
             Float::Note => {
                 let x = ((w - ui::NOTE) / 2.0).max(8.0);
-                let y = FLOATS.into_iter().filter(|q| *q != Float::Note && self.is_on(*q)).map(|q| self.float_at(q)).filter(|q| q.x < x + ui::NOTE + 10.0 && q.x + q.w > x - 10.0).map(|q| q.y + q.h + 10.0).fold(top, f64::max);
+                let y = FLOATS.into_iter().filter(|q| !matches!(q, Float::Note | Float::Fill) && self.is_on(*q)).map(|q| self.float_at(q)).filter(|q| q.x < x + ui::NOTE + 10.0 && q.x + q.w > x - 10.0).map(|q| q.y + q.h + 10.0).fold(top, f64::max);
                 r(x, y, ui::NOTE, self.asking(|a| ui::note_height(&a.sub, a.bar.is_some())).unwrap_or(0.0))
             }
         }
@@ -1613,6 +1695,12 @@ impl Win {
     }
     fn float_draw(&self, f: Float, p: &dyn ui::Paint, w: f64, over: ui::At) -> Vec<Spot> {
         match f {
+            Float::Fill => {
+                let (on, f) = (self.logins_shown(), self.fields.borrow());
+                let Some((f, url)) = f.as_ref().and_then(|f| Some((f, self.tab(f.tab)?.url.borrow().clone()))) else { return vec![] };
+                let rows: Vec<ui::Row> = f.all[on.clone()].iter().map(|a| { let (title, side) = login_row(a, &url); ui::Row { title, side, sign: "key", ..Default::default() } }).collect();
+                ui::drop(p, &rows, f.picked.and_then(|i| i.checked_sub(on.start)), w, over, None, (on.start > 0, on.end < f.all.len()))
+            }
             Float::Drop => {
                 let (on, picks) = (self.shown(), self.picks.borrow());
                 let rows: Vec<ui::Row> = picks[on.clone()].iter().map(|p| p.row.clone()).collect();
@@ -1644,7 +1732,7 @@ impl Win {
     }
     /// What the mouse is on, so a panel only repaints when that changes.
     pub fn float_under(&self, f: Float, hits: &[Spot], x: f64, y: f64) -> (usize, usize) {
-        let row = if f == Float::Drop { ui::drop_row(y, self.shown().len(), self.listing.get()).map_or(0, |i| i + 1) } else { 0 };
+        let row = match f { Float::Drop => ui::drop_row(y, self.shown().len(), self.listing.get()), Float::Fill => ui::drop_row(y, self.logins_shown().len(), false), _ => None }.map_or(0, |i| i + 1);
         (row, hits.iter().rposition(|h| h.0.has(x, y)).map_or(0, |i| i + 1))
     }
     /// Where the mouse is, as the panel is drawn. `held`: what was pressed and not let go of yet.
@@ -1654,6 +1742,7 @@ impl Win {
     pub fn float_press(&self, f: Float, hits: &[Spot], x: f64, y: f64) {
         let hit = hits.iter().rev().find(|h| h.0.has(x, y)).copied();
         match (f, hit) {
+            (Float::Fill, _) => if let Some(i) = ui::drop_row(y, self.logins_shown().len(), false) { self.use_login(self.logins_shown().start + i) },
             (Float::Drop, Some((_, i, "close"))) => {
                 let at = self.shown().start + i;
                 let to = self.picks.borrow().get(at).map(|p| p.to.clone());
@@ -1705,6 +1794,10 @@ impl Win {
     pub fn float_wheel(&self, f: Float, by: f64) {
         if f == Float::Site && self.whole.get() { self.down.set(self.down.get() + by / ui::PARTY); self.show(Float::Site) }
         if f == Float::Group { self.group_wheel(by) }
+        if f == Float::Fill {
+            if let Some(f) = &mut *self.fields.borrow_mut() { f.first = (f.first + by / PICK).clamp(0.0, f.all.len().saturating_sub(LOGINS) as f64) }
+            self.show(f)
+        }
         if f == Float::Drop && self.listing.get() { self.first.set(self.first.get() + by / PICK); self.show(Float::Drop) }
     }
 
@@ -1719,6 +1812,7 @@ impl Win {
     /// Only one panel is open at a time, and a click anywhere else closes it.
     pub fn close_panels(&self, but: Option<Float>) -> bool {
         let open = [Float::Player, Float::Shelf, Float::Site, Float::Vpn, Float::Kit, Float::Group].into_iter().any(|f| Some(f) != but && self.is_on(f));
+        if but != Some(Float::Fill) { self.end_field() }
         if but != Some(Float::Player) { self.show_player(false) }
         if but != Some(Float::Shelf) { self.show_shelf(false) }
         if but != Some(Float::Site) { self.show_site(false) }
@@ -1991,6 +2085,7 @@ impl Win {
             if v.url().starts_with("http") { self.land_in(0.4, t.id) }
         }
         self.known_icon(&t);
+        if self.fields.borrow().as_ref().is_some_and(|f| f.tab == t.id) { self.end_field() }
         *t.media.borrow_mut() = None;
         *t.report.borrow_mut() = Default::default();
         t.tried.borrow_mut().clear();
@@ -2075,6 +2170,8 @@ impl Win {
                 "store" if main && host == ext::STORE_HOST => if x.is_empty() { ext::told(v) } else { ext::add(&self.rc(), x) },
                 "failed" if !self.private => app::count(x, self.tab_of(v).is_some_and(|t| self.via_tor(&t))),
                 "login" if main => self.login(v, x),
+                "name" if main && !self.private => if let (Some(t), Some(o)) = (self.tab_of(v), vault::origin(&v.url())) { *t.called.borrow_mut() = Some((o, x.chars().take(300).collect())) },
+                "field" | "moved" if main => self.field(v, x, a == "field"),
                 "media" => self.media_message(v, x),
                 "newpass" => self.new_pass(v),
                 "type" if main => self.press_key(v, x),
@@ -2273,6 +2370,12 @@ impl Win {
         let (Some(t), Ok([user, pass])) = (self.tab_of(v), serde_json::from_str::<[String; 2]>(x)) else { return };
         let Some(origin) = vault::origin(&v.url()) else { return };
         if self.private || pass.is_empty() || app::with(|a| !a.store.borrow().on("save_logins") || a.store.borrow().is_never(&origin)) { return }
+        self.end_field();
+        // The page didn't show the name: it was on the page before, or this is the only login you have here.
+        let user = if user.is_empty() {
+            let before = t.called.borrow().clone().filter(|c| vault::same_site(&c.0, &origin)).map(|c| c.1);
+            before.or_else(|| match &vault::accounts(&origin)[..] { [one] => Some(one.clone()), _ => None }).unwrap_or_default()
+        } else { user };
         // The one Aphelion made, now with the name you really chose. Nothing to ask.
         let made = t.made.borrow().clone().filter(|m| m.0 == origin && m.2 == pass);
         if let Some((_, was, _)) = made {
@@ -2286,7 +2389,8 @@ impl Win {
         }
         *t.login.borrow_mut() = Some((origin, user, pass));
         let (me, id) = (self.me.clone(), t.id);
-        plat::later(2.5, move || if let Some(w) = me.upgrade() { w.check_login(id) });
+        // Some sites take their time to let you in, and don't load a new page for it.
+        for after in [2.5, 6.0, 12.0, 25.0] { let me = me.clone(); plat::later(after, move || if let Some(w) = me.upgrade() { w.check_login(id) }) }
     }
     /// You are about to choose a password for a new account.
     fn new_pass(&self, v: &View) {
@@ -2312,7 +2416,7 @@ impl Win {
         let Some(t) = self.any_tab(id).filter(|t| t.login.borrow().is_some()) else { return };
         let Some(v) = t.view.borrow().clone() else { return };
         let me = self.me.clone();
-        v.js(vault::STILL_JS, true, move |r| {
+        v.js(&vault::still_js(), true, move |r| {
             let Some((w, t)) = me.upgrade().and_then(|w| w.any_tab(id).map(|t| (w, t))).filter(|_| r == Ok(Value::Bool(false))) else { return };
             let l = t.login.take();
             if let Some(l) = l { w.offer_login(l) }
@@ -2323,6 +2427,8 @@ impl Win {
         let old = plat::secret(&origin, &user);
         // It may be missing from the list, after starting over with an empty one.
         if old.as_deref() == Some(&pass) { app::with(|a| a.store.borrow().add_account(&origin, &user).ok()); return self.shell.redraw() }
+        // Filled in from another part of the same site, so it is saved there.
+        if old.is_none() && vault::offers(&origin).iter().any(|a| a.1 == user && plat::secret(&a.0, &a.1).as_deref() == Some(&pass)) { return }
         let o = origin.clone();
         self.ask(Ask {
             bar: None, title: format!("{} for {}?", if old.is_some() { "Update password" } else { "Save password" }, host_of(&origin)),

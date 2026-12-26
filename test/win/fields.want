@@ -1,0 +1,13 @@
+ask Some(("Save password for 127.0.0.1?", "ann@a.se"
+offered nothing
+offered nothing
+offered ["ann@a.se at http://127.0.0.1:8931"]
+offered ["ann@a.se at http://127.0.0.1:8931"]
+js "ann@a.se,pass-1,ann@a.se,pass-1"
+offered nothing
+offered ["ann@a.se at http://127.0.0.1:8931"]
+offered nothing
+ask Some(("Save password for 127.0.0.1?", "bo@a.se"
+offered ["ann@a.se at http://127.0.0.1:8931", "bo@a.se at http://127.0.0.1:8931"] picked None
+picked Some(1)
+js "bo@a.se,pass-2,/shop"

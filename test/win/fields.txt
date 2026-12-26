@@ -1,0 +1,58 @@
+size 1100 760
+wait 2.5
+say a login gets saved with its name
+new http://127.0.0.1:8931/shop
+wait 1.5
+js put(u,'ann@a.se');put(p,'pass-1');1
+click 200 386
+wait 3.5
+ask
+answer 0
+wait .5
+say nothing under the search and the newsletter, the list under the two fields
+go http://127.0.0.1:8931/shop
+wait 1
+click 200 166
+wait .4
+offered
+click 200 216
+wait .4
+offered
+click 200 336
+wait .4
+offered
+click 200 286
+wait .5
+offered
+shot fields-one.png
+offered 0
+wait .5
+js [u.value,p.value,state.u,state.p].join()
+offered
+say the list goes when you leave the field
+click 200 336
+wait .4
+offered
+click 700 600
+wait .4
+offered
+say a second login, and the arrows
+js put(u,'bo@a.se');put(p,'pass-2');1
+click 200 386
+wait 3.5
+ask
+answer 0
+go http://127.0.0.1:8931/shop
+wait 1
+click 200 286
+wait .5
+offered
+shot fields-two.png
+key 125
+key 125
+wait .3
+offered
+key 36
+wait .5
+js [state.u,state.p,location.pathname].join()
+quit

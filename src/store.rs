@@ -434,6 +434,10 @@ impl Store {
     pub fn accounts(&self, origin: &str) -> rusqlite::Result<Vec<String>> {
         Ok(self.known("accounts", origin, || self.db.prepare_cached("SELECT user FROM accounts WHERE origin=?1 ORDER BY user").and_then(|mut q| q.query_map([origin], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()).unwrap_or_default()))
     }
+    /// Everything saved at this address or at any other secure one, for whoever knows which of those are the same site.
+    pub fn site_accounts(&self, origin: &str) -> Vec<(String, String)> {
+        self.known("offers", origin, || self.db.prepare_cached("SELECT origin,user FROM accounts WHERE origin=?1 OR origin LIKE 'https:%' ORDER BY user,origin").and_then(|mut q| q.query_map([origin], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(String, String)>>>()).unwrap_or_default())
+    }
     pub fn all_accounts(&self) -> rusqlite::Result<Vec<(String, String)>> {
         let mut q = self.db.prepare_cached("SELECT origin,user FROM accounts ORDER BY origin,user")?;
         q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
@@ -672,9 +676,11 @@ pub fn resolve(typed: &str, engine: &str) -> String {
     let bare = host.rsplit_once(':').filter(|(_, p)| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())).map_or(host, |(h, _)| h);
     let is_ip = bare.parse::<std::net::Ipv4Addr>().is_ok();
     let local = bare == "localhost" || is_ip;
+    // Tor's own sites are encrypted by Tor, and most have no other address than this.
+    let onion = crate::net::is_onion(bare);
     let tld_ok = bare.rsplit_once('.').is_some_and(|(h, tld)| !h.is_empty() && !h.starts_with('.') && tld.len() >= 2 && tld.chars().all(char::is_alphabetic));
     if !t.contains(char::is_whitespace) && !t.contains('@') && (local || tld_ok) {
-        return format!("{}://{t}", if local { "http" } else { "https" });
+        return format!("{}://{t}", if local || onion { "http" } else { "https" });
     }
     search(t, engine)
 }
@@ -788,6 +794,9 @@ mod tests {
         assert_eq!(resolve("youtube.com", "Google"), "https://youtube.com");
         assert_eq!(resolve("localhost:3000/a", "Google"), "http://localhost:3000/a");
         assert_eq!(resolve("127.0.0.1", "Google"), "http://127.0.0.1");
+        assert_eq!(resolve("abcdef.onion/a", "Google"), "http://abcdef.onion/a");
+        assert_eq!(resolve("www.abcdef.ONION", "Google"), "http://www.abcdef.ONION");
+        assert_eq!(resolve("https://abcdef.onion", "Google"), "https://abcdef.onion");
         assert_eq!(resolve("hur gör man å", "Google"), "https://www.google.com/search?q=hur+g%C3%B6r+man+%C3%A5");
         for q in ["what is 3.5", "node.js tutorial", "3.14", "me@mail.com", "hello", "javascript:alert(1)"] {
             assert!(resolve(q, "DuckDuckGo").starts_with("https://duckduckgo.com/?q="), "{q} → {}", resolve(q, ""));

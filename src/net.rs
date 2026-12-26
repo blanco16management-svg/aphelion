@@ -111,11 +111,15 @@ pub fn is_private(ip: IpAddr) -> bool {
 pub fn is_own_name(host: &str) -> bool { !host.contains('.') && !host.contains(':') || ["localhost", "local", "lan", "home", "internal", "home.arpa"].iter().any(|e| host.strip_suffix(e).is_some_and(|h| h.ends_with('.'))) }
 /// `host` as it is in an address, so with brackets around the long kind of number.
 pub fn is_local(host: &str) -> bool { host.trim_matches(['[', ']']).parse::<IpAddr>().map_or_else(|_| is_own_name(host), is_private) }
+/// One of Tor's own sites. Nothing but Tor can find them, and asking anyone else would only tell where you wanted to go.
+pub fn is_onion(host: &str) -> bool { host.trim_end_matches('.').to_ascii_lowercase().ends_with(".onion") }
+/// The same for a whole address.
+pub fn to_onion(url: &str) -> bool { url.starts_with("http") && url::Url::parse(url).ok().is_some_and(|u| u.host_str().is_some_and(is_onion)) }
 /// The secure address of a page that was asked for without one. None for your own network and for Tor's own sites, which are secure by themselves.
 pub fn secure(url: &str) -> Option<String> {
     let mut u = url::Url::parse(url).ok().filter(|u| u.scheme() == "http" && u.port().is_none())?;
     let host = u.host_str()?.to_string();
-    if is_local(&host) || host.ends_with(".onion") || host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok() { return None }
+    if is_local(&host) || is_onion(&host) || host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok() { return None }
     u.set_scheme("https").ok()?;
     Some(u.into())
 }

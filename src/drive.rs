@@ -151,6 +151,8 @@ fn run(line: &str) {
         "lists" => app::update_lists(),
         "shield" => app::toggle_shield(&w),
         "fill" => w.logins(),
+        // offered: the logins under the field you are in. offered 1: a real click on the second one.
+        "offered" => { println!("offered {}", w.offered()); if let Ok(i) = arg.parse::<f64>() { let a = w.float_at(Float::Fill); hands::mouse(&w, &[(a.x + 60.0, a.y + 6.0 + crate::ui::PICK * (i + 0.5))]) } }
         // ext add <id>, folder <path>, use/on/off/private/remove/options <id>, look, list, menu <what:0:id>.
         "ext" => { let (what, x) = arg.split_once(' ').unwrap_or((arg, "")); match what {
             "add" => crate::ext::add(&w, x), "folder" => crate::ext::add_folder(&w, x), "use" => w.use_ext(x), "on" => crate::ext::turn(x, true), "off" => crate::ext::turn(x, false),

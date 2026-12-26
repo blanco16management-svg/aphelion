@@ -330,6 +330,14 @@ pub fn private(url: &str) {
     // Never without it in silence.
     if failed { w.shell.tell("Tor isn’t ready yet", "This window doesn’t use Tor. Turn it on in the window in a few seconds.") }
 }
+/// One of Tor's own sites: in the window that uses Tor already, or in a new one. Never anywhere else.
+pub fn with_tor(url: &str) {
+    if let Some(w) = windows().into_iter().rev().find(|w| w.private && w.tor.get() && !w.locked.get()) { w.new_tab(url, true); return w.shell.front() }
+    let w = window(true);
+    let ok = w.begin_with_tor();
+    w.new_tab(if ok { url } else { HOME }, true);
+    if !ok { w.shell.tell("Tor isn’t ready yet", "Try again in a few seconds. Nothing was sent to the site.") }
+}
 /// In the private window that is open, or in a new one.
 pub fn open_private(url: &str) {
     match windows().into_iter().rev().find(|w| w.private && !w.locked.get()) { Some(w) => { w.new_tab(url, true); w.shell.front() } None => private(url) }
