@@ -852,10 +852,11 @@ impl View {
                 });
                 return;
             }
-            // Only Tor finds this one. A click on the button of the page that says so goes there.
+            // Only Tor finds this one. A click on the button of the page that says so goes there, and only to the address on that page:
+            // the engine sometimes also takes an address you type for a click.
             if !self.tor() && net::to_onion(&url) {
                 let _ = a.SetCancel(true);
-                let asked = flag(|p| a.IsUserInitiated(p)) && net::to_onion(&self.0.shut.borrow());
+                let asked = flag(|p| a.IsUserInitiated(p)) && *self.0.shut.borrow() == url;
                 let v = self.clone();
                 later(0.0, move || {
                     if asked { return app::with_tor(&url) }

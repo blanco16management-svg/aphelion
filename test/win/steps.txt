@@ -2,7 +2,7 @@ size 1100 760
 wait 2.5
 say the name on one page, the password on the next, and a slow site
 new http://127.0.0.1:8931/step
-wait 8
+wait 12
 js put(u,'cy@a.se');1
 click 200 216
 wait .6
@@ -10,6 +10,7 @@ js put(p,'pass-3');1
 click 200 216
 wait 7
 js box.innerText
+wait .5
 ask
 answer 0
 wait .5
@@ -20,12 +21,14 @@ wait .5
 offered 0
 wait .5
 js state.u
+wait .5
 click 200 216
 wait .8
 offered
 offered 0
 wait .5
 js state.p
+wait .5
 say fields that are building blocks, and a password that is shown
 new http://127.0.0.1:8931/parts
 wait 1.5
@@ -33,9 +36,11 @@ js put(u.i,'di@a.se');put(p.i,'pass-4');1
 click 200 266
 wait .4
 js p.i.type
+wait .5
 click 200 316
 wait 3.5
 js sessionStorage.got
+wait .5
 ask
 answer 0
 wait .5

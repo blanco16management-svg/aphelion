@@ -1,22 +1,33 @@
 pref private_hide 0
 pref lock_idle 0
 size 1100 760
-wait 3
-new http://127.0.0.1:8931/dark
 wait 1
+new http://127.0.0.1:8931/dark
+wait 10
 say without Tor, a .onion address gets a page with a button
 go duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion
 wait 1.5
 js document.title+' | '+document.querySelector('a.btn').textContent
+wait .5
+say another address gets that page too, and not Tor by itself
+go http://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczaa.onion/
+wait 1
+js document.title+' | '+document.querySelector('a.btn').href.slice(0,70)
+wait .5
+torstate
+go duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion
+wait 1
 shot onion-page.png
 say the button opens it in a private window with Tor
 click 550 459
-wait 35
+wait 42
 torstate
 js document.title+' | '+location.href
+wait .5
 shot onion-tor.png
 say an address that isn't there
 go http://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczaa.onion/
 wait 15
 js document.body.innerText
+wait .5
 quit
