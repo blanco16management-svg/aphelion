@@ -154,6 +154,8 @@ impl Shell {
 
     /// In the address or in the find field.
     pub fn writing(&self) -> bool { self.typing() || self.find.currentEditor().is_some() }
+    /// Only Windows needs this: here every key passes Aphelion first.
+    pub fn hold_return(&self, _on: bool) {}
     pub fn typing(&self) -> bool { self.address.currentEditor().is_some() }
     pub fn address(&self) -> String { self.address.stringValue().to_string() }
     pub fn set_address(&self, t: &str) {

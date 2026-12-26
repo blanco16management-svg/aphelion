@@ -53,6 +53,8 @@ pub struct Shell {
     win: OnceCell<Weak<Win>>,
     text: RefCell<String>,
     typing: Cell<bool>,
+    /// Return comes to Aphelion instead of the page.
+    holding: Cell<bool>,
     /// Aphelion itself is changing the text, nobody is typing.
     quiet: Cell<bool>,
     field: Cell<COLORREF>,
@@ -135,7 +137,7 @@ impl Shell {
         dwm(find, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0 as u32);
         let s = Shell {
             hwnd, bar, stage, edit, find, find_edit, kept: RefCell::default(), cover, shade, shaded: Cell::default(), tips, floats: FLOATS.map(|f| Panel::new(f, hwnd)), private,
-            env: RefCell::new(private.then(|| super::ways::private(false))), win: OnceCell::new(), text: RefCell::default(), typing: Cell::new(false), quiet: Cell::new(false),
+            env: RefCell::new(private.then(|| super::ways::private(false))), win: OnceCell::new(), text: RefCell::default(), typing: Cell::new(false), holding: Cell::new(false), quiet: Cell::new(false),
             pulled: Cell::new(false), placing: Cell::new(false), field: Cell::new(COLORREF(0xffffffff)), brush: Cell::default(), font: Cell::default(), line: Cell::new(19), grips: Default::default(), dragging: Cell::new(None), hot: Cell::new(None), hint: RefCell::default(), full: Cell::new(None), zoomed: Cell::new(false), leaving: Cell::new(false),
             caption: RefCell::default(), escapes: Cell::new((0, None)), middle: Cell::new(None), keeping: Cell::new(false),
         };
@@ -354,6 +356,12 @@ impl Shell {
         String::from_utf16_lossy(&b[..n])
     }
     pub fn typing(&self) -> bool { self.typing.get() }
+    /// The engine keeps Return to itself, and the page would send its form. A script in the page could stop that, but then the page
+    /// could also pretend you pressed it, and get a password you never chose. So Windows holds it, only while you are on a saved login.
+    pub fn hold_return(&self, on: bool) {
+        if self.holding.replace(on) == on { return }
+        unsafe { if !on { let _ = UnregisterHotKey(Some(self.hwnd), 1); } else if RegisterHotKey(Some(self.hwnd), 1, MOD_NOREPEAT, VK_RETURN.0 as u32).is_err() { self.holding.set(false) } }
+    }
     /// In the address or in the find field.
     pub fn writing(&self) -> bool { let f = unsafe { GetFocus() }; f == self.edit || f == self.find_edit }
     pub fn address(&self) -> String { if self.typing.get() { self.read(self.edit) } else { self.text.borrow().clone() } }
@@ -762,6 +770,7 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             WM_ACTIVATE if low(wp) != WA_INACTIVE => { super::touched(h); app::came(&w) }
             WM_ACTIVATE => { app::left(&w); if win_of(HWND(lp.0 as _)).is_none() { w.end_picks(); w.close_panels(None); } }
+            WM_HOTKEY => { if GetForegroundWindow() == h { w.returned() } return DONE }
             WM_ACTIVATEAPP if wp.0 == 0 => w.lock(),
             // Given to the page, it would count as a click there and close the panel that asked for it.
             WM_SETFOCUS if s.keeping.get() => return DONE,

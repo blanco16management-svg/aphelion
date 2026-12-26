@@ -2,7 +2,7 @@ size 1100 760
 wait 2.5
 say the name on one page, the password on the next, and a slow site
 new http://127.0.0.1:8931/step
-wait 1.5
+wait 8
 js put(u,'cy@a.se');1
 click 200 216
 wait .6
@@ -49,4 +49,5 @@ key 125
 key 36
 wait .5
 js [state.u,state.p].join()
+wait .5
 quit

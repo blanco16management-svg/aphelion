@@ -2,7 +2,7 @@ size 1100 760
 wait 2.5
 say a login gets saved with its name
 new http://127.0.0.1:8931/shop
-wait 1.5
+wait 8
 js put(u,'ann@a.se');put(p,'pass-1');1
 click 200 386
 wait 3.5
@@ -55,4 +55,9 @@ offered
 key 36
 wait .5
 js [state.u,state.p,location.pathname].join()
+say with the list gone, Return is for the page again
+key 36
+wait 1.5
+js location.pathname
+wait .5
 quit

@@ -1268,6 +1268,9 @@ impl Win {
         self.show(Float::Fill);
         if let (Some(t), Some(l)) = (self.tab(f.tab), f.all.get(i)) { self.fill(&t, l) }
     }
+    /// Return, while you are on one of them and this window is the one in front (Windows).
+    #[cfg(windows)]
+    pub fn returned(&self) { if !self.locked.get() && !self.shell.writing() { self.field_key(Key::Go); } }
     /// The arrows go through the list, Return takes the one you are on. Everything else belongs to the page you are typing in.
     fn field_key(&self, k: Key) -> bool {
         let shown = self.logins_shown();
@@ -1642,6 +1645,7 @@ impl Win {
         self.heard(f);
         if !self.is_on(f) && self.focus.get().is_some_and(|q| q.0 == f) { self.focus.set(None) }
         self.shell.float(f, self.is_on(f));
+        if f == Float::Fill { self.shell.hold_return(self.fields.borrow().as_ref().is_some_and(|f| f.picked.is_some())) }
         if f != Float::Note && self.is_on(Float::Note) { self.shell.float(Float::Note, true) }
         // The last panel closed: the page gets the keyboard back, unless something else took it by then.
         if !self.is_on(f) && self.shell.has_keys() && let Some(v) = self.web() {
