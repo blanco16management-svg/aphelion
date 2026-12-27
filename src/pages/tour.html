@@ -1,7 +1,7 @@
 <style>
 html,body{overflow:hidden;height:100vh}body{background:#08090a;user-select:none;-webkit-user-select:none}#g{position:fixed;inset:0;width:100%;height:100%;transition:opacity .5s ease-in}body.gone #g{opacity:0}
 section{position:fixed;left:24px;right:24px;display:flex;flex-direction:column;align-items:center;text-align:center;visibility:hidden}section.on{visibility:visible}
-#hello{top:55vh;--late:.1s}.step{top:var(--text,62vh)}#channel{top:30vh}#done{top:55vh}
+#hello{top:55vh;--late:.1s}.step{top:var(--text,62vh)}#channel{top:clamp(150px,39vh,400px)}#done{top:55vh}
 h1{font-size:clamp(28px,3vw,38px);font-weight:590;line-height:1.12;letter-spacing:-.028em;text-wrap:balance}#hello h1,#done h1{font-size:clamp(44px,5.6vw,72px);letter-spacing:-.036em}
 section>p{font-size:15px;line-height:1.55;color:var(--dim);max-width:520px;margin-top:10px;text-wrap:balance;white-space:pre-line}
 /*FILMCSS*/
@@ -46,7 +46,7 @@ $('hello').querySelector('p').textContent='Aphelion '+D.version+' is steadier. I
 // ── the galaxy ── Behind everything, and a little further on with every step.
 const SEAT_OF={hello:'hello',edges:'engine',again:'favorites',stuck:'import',device:'lock',channel:'engine',done:'done'},view=()=>seats(innerWidth,innerHeight)[SEAT_OF[STEPS[Math.max(0,at)]]]||seats(innerWidth,innerHeight).hello;
 const G=galaxy($('g'),{shape:shapeOf(mineOf(D.galaxy)),part:.11,ready(){size()}});if(G)G.spin=-.02;
-function size(glide){const w=innerWidth,h=innerHeight,W=Math.max(250,Math.min(960,w*.84,(h-330)/.6)),top=Math.max(20,Math.min(h*.15,(h-W*.6-270)/2)),s=document.documentElement.style;s.setProperty('--k',W/620);s.setProperty('--top',top+'px');s.setProperty('--text',top+W*.6+30+'px');
+function size(glide){const w=innerWidth,h=innerHeight,W=Math.max(250,Math.min(960,w*.84,(h-360)/.6)),top=Math.max(18,Math.min(h*.15,(h-W*.6-290)/2)),s=document.documentElement.style;s.setProperty('--k',W/620);s.setProperty('--top',top+'px');s.setProperty('--text',top+W*.6+30+'px');
 if(!G)return;if(glide)return swoop(G,view(),document.body.classList.contains('back'),STEPS[at]==='done'?.22:.5);G.size(w,h,Math.min(devicePixelRatio||1,2));G.sit(view())}
 addEventListener('resize',()=>size());addEventListener('pointermove',e=>G?.lean(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),{passive:true});
 // ── the small Aphelion ──

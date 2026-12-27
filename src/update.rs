@@ -8,6 +8,7 @@ use std::cell::{Cell, RefCell};
 
 /// What is new, shown once after an update.
 pub const PAGE: &str = "aphelion://new";
+pub const TOUR: &str = "aphelion://tour";
 /// The version the walkthrough (pages/tour.html) is about. Smaller ones that only repair something don't open it.
 pub const NEWS: &str = "2.2.3";
 /// The page that shows what is new, if Aphelion was here before and that was an older one. Someone from before Two sees the large moment instead.
