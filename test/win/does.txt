@@ -53,4 +53,7 @@ shot does-l-4.png
 js document.querySelector('#tips button').click();1
 wait 2.5
 wins
+wait 5
+say and a little later
+wins
 quit
