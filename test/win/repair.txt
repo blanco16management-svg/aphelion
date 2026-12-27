@@ -30,7 +30,7 @@ wait 3
 die 4
 wait 3
 dump
-hit Tab(4)
+hit #4
 wait 4
 dump
 quit

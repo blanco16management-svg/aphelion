@@ -270,12 +270,15 @@ fn run(line: &str) {
         }
         // fall panic, fall fault: Aphelion itself stops, in one way or the other.
         "fall" => crate::crash::fall(arg),
-        // die: the engine under the page you see stops, die 3: under tab 3.
-        "die" => { let t = arg.parse().ok().and_then(|id| w.tab(id)).or_else(|| w.current()); if let Some(v) = t.and_then(|t| t.view.borrow().clone()) { v.cut_short() } }
+        // die: the engine under the page you see stops, die 3: under the third tab.
+        "die" => { let t = arg.parse::<usize>().ok().and_then(|n| w.tabs.borrow().get(n - 1).cloned()).or_else(|| w.current()); if let Some(v) = t.and_then(|t| t.view.borrow().clone()) { v.cut_short() } }
         "tap" => { let p = nums(arg); hands::tap(&w, p[0], p[1]) }
         "shiftclick" => { let p = nums(arg); hands::shift_tap(&w, p[0], p[1]) }
         // hit Shield, or: hit Kit dark. A real click on a button of the bar, or of a panel.
         "hit" => {
+            // hit #3: the third tab, whatever its number is.
+            let nth = arg.strip_prefix('#').and_then(|n| n.parse::<usize>().ok()).and_then(|n| w.tabs.borrow().get(n - 1).map(|t| format!("Tab({})", t.id)));
+            let arg = nth.as_deref().unwrap_or(arg);
             let at = match arg.split_once(' ') {
                 Some((f, what)) => FLOATS.into_iter().find(|x| format!("{x:?}") == f).and_then(|f| { let a = w.float_at(f); w.shell.spots(f).iter().find(|h| h.2 == what).map(|h| (a.x + h.0.x + h.0.w / 2.0, a.y + h.0.y + h.0.h / 2.0)) }),
                 None => w.hits.borrow().iter().find(|h| format!("{:?}", h.1) == arg).map(|h| (h.0.x + h.0.w / 2.0, h.0.y + h.0.h / 2.0)),

@@ -7,4 +7,6 @@
 ] This page keeps stopping | http://127.0.0.1:8931/peeked
 ] A story 1 | http://127.0.0.1:8931/peeked
 4 one in the back waits until you come to it
+] Dark | http://127.0.0.1:8931/dark | asleep
+] Dark | http://127.0.0.1:8931/dark | awake
 exit 0

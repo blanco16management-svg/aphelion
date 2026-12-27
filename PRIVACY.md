@@ -1,8 +1,8 @@
 # Privacy policy
 
-This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: December 24, 2026.
+This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: December 27, 2026.
 
-**What you do in Aphelion is not collected.** You need no account, and there are no statistics. Aphelion for Mac and Windows has a small server for two things you can choose to use: an @handle, and the weather. If you use neither, it hears nothing from you. This page says exactly what it keeps.
+**What you do in Aphelion is not collected.** You need no account, and there are no statistics. Aphelion for Mac and Windows has a small server for three things you can choose to use: an @handle, the weather, and reports when Aphelion closed by itself. If you use none of them, it hears nothing from you. This page says exactly what it keeps.
 
 ## @handles and invites, on Mac and Windows
 
@@ -78,6 +78,7 @@ On the pages where you sign in to Google, Microsoft or Apple, Aphelion for Mac a
 | The speed test | Apple (mensura.cdn-apple.com) and Cloudflare (speed.cloudflare.com) | Only when you start it. It gets and sends test files, and never goes through Tor. The results are kept on your computer |
 | Optimize in the speed test | Quad9, Mullvad and Cloudflare | Only when you press it. It asks them for the addresses of a few well-known sites to see who is fastest. They aren't told which sites you visit |
 | @handles and weather | Aphelion's own server (api.aphelionbrowser.com) | Only if you use them, as it says above |
+| A report when Aphelion closed by itself | Aphelion's own server (aphelionbrowser.com) | Only when you press Send report. It says the version, Mac or Windows, and the place in the code where it stopped. It has nothing about you, your websites or what you typed, and the server doesn't keep your IP address |
 | Extensions you added | Google (clients2.google.com) | When you add one, and once a day for new versions. Google sees which ones you have. You can turn the daily check off |
 
 They see your IP address, like any site does. Except for your @handle on Aphelion's own server, Aphelion doesn't tell them who you are.

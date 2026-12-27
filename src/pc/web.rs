@@ -416,7 +416,7 @@ impl View {
             if let Ok(web) = web.cast::<ICoreWebView2_14>() {
                 on!(self, web, add_ServerCertificateErrorDetected, ServerCertificateErrorDetectedEventHandler, |v, a| {
                     let ok = app::trusted(&text(|p| a.RequestUri(p)), v.0.private);
-                    a.SetAction(if ok { COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_ALWAYS_ALLOW } else { COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL })?
+                    a.SetAction(if ok { COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_ALWAYS_ALLOW } else { COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_DEFAULT })?
                 });
             }
             on!(self, web, add_WebResourceRequested, WebResourceRequestedEventHandler, |v, a| { v.requested(&a)? });
