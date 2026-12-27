@@ -28,11 +28,15 @@ shot glide-page-3.png
 wait 1
 say 2 quickly back and forth
 hit #4
+wait 0.15
 hit #3
+wait 0.15
 hit #2
+wait 0.15
 hit #3
+wait 0.15
 hit #4
-wait 0.1
+wait 0.15
 hit #2
 wait 1
 dump
