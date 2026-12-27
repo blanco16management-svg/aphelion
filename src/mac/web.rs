@@ -201,7 +201,7 @@ unsafe fn hear(c: &WKUserContentController, d: &Delegate) {
         c.addScriptMessageHandler_contentWorld_name(ProtocolObject::from_ref(d), &WKContentWorld::worldWithName(&s("aphelion"), c.mtm()), &s("aphelionwatch"));
     }
 }
-/// Only for bench/: APHELION_WITHOUT=scripts,lists,ext leaves those out, to see what each of them costs.
+/// Only for measuring: APHELION_WITHOUT=scripts,lists,ext leaves those out, to see what each of them costs. nowait and pool: the old way.
 fn without(what: &str) -> bool { cfg!(feature = "drive") && std::env::var("APHELION_WITHOUT").is_ok_and(|v| v.split(',').any(|w| w == what)) }
 /// What all pages share. Apple says this has no effect any more, but every pool finds out for itself which fonts there are, and
 /// that takes a while in which nothing else happens. With one of its own that was so for every new tab. Tor keeps to itself.
