@@ -328,8 +328,12 @@ fn restore(all: bool) -> bool {
 
 // ── windows ──
 
-pub fn window(private: bool) -> Rc<Win> {
+pub fn window(private: bool) -> Rc<Win> { window_at(private, |_| {}) }
+/// As large as `from`, with its first tab under the mouse, which is at `at` in `from` and holds the tab `grab` from its left edge.
+pub fn window_like(from: &Win, at: (f64, f64), grab: f64) -> Rc<Win> { window_at(false, |s| s.land_at(&from.shell, at, (s.frame().0 + grab, 22.0))) }
+fn window_at(private: bool, place: impl FnOnce(&plat::Shell)) -> Rc<Win> {
     let w = Win::new(plat::Shell::new(private), private);
+    place(&w.shell);
     w.shell.bind(&w);
     if private { w.shell.unseen(pref_on("private_hide")) }
     with(|a| a.wins.borrow_mut().push(w.clone()));

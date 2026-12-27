@@ -219,7 +219,8 @@ pub struct Inner {
     under: Cell<bool>,
     /// When somebody asked for it, until something of the page is there.
     born: Cell<Option<std::time::Instant>>,
-    main: HWND,
+    /// The window it is in. A tab can be moved to another one.
+    main: Cell<HWND>,
     private: bool,
     live: RefCell<Option<Live>>,
     queue: RefCell<Vec<Todo>>,
@@ -306,7 +307,7 @@ impl View {
         took!("page made");
         let slot = window(w!("AphelionSlot"), "", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, WINDOW_EX_STYLE(0), Some(shell.stage));
         let v = View(Rc::new(Inner {
-            slot, told: Cell::new(None), outline: Cell::new(None), bounds: Cell::new(None), stale: Cell::new(false), under: Cell::new(false), born: Cell::new(Some(std::time::Instant::now())), main: shell.hwnd, private, live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
+            slot, told: Cell::new(None), outline: Cell::new(None), bounds: Cell::new(None), stale: Cell::new(false), under: Cell::new(false), born: Cell::new(Some(std::time::Instant::now())), main: Cell::new(shell.hwnd), private, live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
             agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), download: Cell::new(false), spared: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None),
             profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), cleaned: RefCell::default(), plain: RefCell::default(), warn: RefCell::default(), own: RefCell::default(), shut: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), away: Cell::new(0), env: env.clone(),
         }));
@@ -358,7 +359,7 @@ impl View {
             })))
         }
     }
-    pub fn win(&self) -> Option<Rc<Win>> { win_of(self.0.main) }
+    pub fn win(&self) -> Option<Rc<Win>> { win_of(self.0.main.get()) }
     pub fn engine(&self) -> &Rc<Env> { &self.0.env }
     pub fn profile(&self) -> u32 { self.0.profile }
     pub fn with_web(&self, f: impl FnOnce(&ICoreWebView2) + 'static) { self.when(move |l| f(&l.web)) }
@@ -776,7 +777,16 @@ impl View {
         // The engine looks up which window it is in only when it is told to.
         self.when(move |l| unsafe { let _ = l.ctl.SetParentWindow(slot); let _ = l.ctl.NotifyParentWindowPositionChanged(); });
     }
-    pub fn belongs(&self, main: HWND) -> bool { self.0.main == main }
+    /// From one window to another, while it goes on with whatever it does.
+    pub fn adopt(&self, _from: &Shell, to: &Shell) {
+        self.0.main.set(to.hwnd);
+        self.0.at.set(None);
+        self.0.outline.set(None);
+        self.0.bounds.set(None);
+        unsafe { let _ = ShowWindow(self.0.slot, SW_HIDE); }
+        self.move_to(to.stage);
+    }
+    pub fn belongs(&self, main: HWND) -> bool { self.0.main.get() == main }
     /// Ends a closed page for good. Never from inside one of its own events.
     pub fn let_go(&self) {
         if !self.0.closed.get() { return }

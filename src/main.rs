@@ -17,6 +17,7 @@ mod drive;
 mod ext;
 mod group;
 mod groups;
+mod hand;
 mod icons;
 mod kit;
 mod faster;

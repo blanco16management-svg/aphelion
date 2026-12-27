@@ -107,6 +107,21 @@ impl Shell {
     /// Leaves the window out of screenshots and shared screens.
     pub fn unseen(&self, on: bool) { self.window.setSharingType(if on { NSWindowSharingType::None } else { NSWindowSharingType::ReadOnly }) }
     pub fn front(&self) { self.window.makeKeyAndOrderFront(None); }
+    /// Where a point of this window is on the screen, both from the top left of the window.
+    fn on_screen(&self, x: f64, y: f64) -> NSPoint { let f = self.window.frame(); NSPoint::new(f.origin.x + x, f.origin.y + f.size.height - y) }
+    /// The same point, from the top left of another window.
+    pub fn point_in(&self, other: &Shell, x: f64, y: f64) -> (f64, f64) { let (p, o) = (self.on_screen(x, y), other.on_screen(0.0, 0.0)); (p.x - o.x, o.y - p.y) }
+    /// As large as `from`, with its own point `to` where `at` is in that window. All of it stays on the screen.
+    pub fn land_at(&self, from: &Shell, at: (f64, f64), to: (f64, f64)) {
+        let p = from.on_screen(at.0, at.1);
+        let screen = NSScreen::screens(self.mtm()).into_iter().find(|s| inside(s.frame(), p)).or_else(|| from.window.screen());
+        let room = screen.map_or(from.window.frame(), |s| s.visibleFrame());
+        let size = if from.frame().2 || from.window.isZoomed() { NSSize::new(1320.0, 860.0) } else { from.window.frame().size };
+        let (w, h) = (size.width.min(room.size.width), size.height.min(room.size.height));
+        let x = (p.x - to.0).min(room.origin.x + room.size.width - w).max(room.origin.x);
+        let y = (p.y + to.1 - h).min(room.origin.y + room.size.height - h).max(room.origin.y);
+        self.window.setFrame_display(rect(x, y, w, h), false);
+    }
     pub fn close(&self) { self.window.close(); }
     pub fn minimize(&self) { self.window.performMiniaturize(None); }
     pub fn zoom(&self) { self.window.performZoom(None); }
@@ -223,7 +238,7 @@ impl Shell {
     /// The mouse is on it.
     pub fn over(&self, f: Float) -> bool { self.at(f).on() && self.at(f).panel.ivars().over.get().is_some() }
     pub fn tip(&self, t: Option<String>) { self.bar.setToolTip(t.map(|t| s(&t)).as_deref()); }
-    pub fn carrying(&self, on: bool) { if on { NSCursor::dragCopyCursor().set() } else { NSCursor::arrowCursor().set() } }
+    pub fn carrying(&self, on: bool) { if on { NSCursor::closedHandCursor().set() } else { NSCursor::arrowCursor().set() } }
     pub fn grip(&self, g: Grip, at: Option<R>) {
         let v = &self.grips[g as usize];
         match at {
@@ -678,7 +693,7 @@ impl Base {
 struct Floating { base: Retained<Base>, panel: Retained<Panel> }
 impl Floating {
     fn new(mtm: MainThreadMarker, f: Float) -> Floating {
-        let (base, panel) = (Base::new(mtm, f == Float::Card), Panel::new(mtm, Kind::Float(f)));
+        let (base, panel) = (Base::new(mtm, matches!(f, Float::Card | Float::Held)), Panel::new(mtm, Kind::Float(f)));
         base.setHidden(true);
         base.setWantsLayer(true);
         if let Some(l) = base.layer() {

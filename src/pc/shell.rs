@@ -204,6 +204,31 @@ impl Shell {
             let _ = SetWindowPos(self.hwnd, None, m.rcWork.left + (sw - w) / 2, m.rcWork.top + (sh - h) / 2, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
         }
     }
+    fn on_screen(&self, x: f64, y: f64) -> POINT { let mut p = POINT { x: self.px(x), y: self.px(y) }; unsafe { let _ = ClientToScreen(self.hwnd, &mut p); } p }
+    /// The same point, from the top left of another window.
+    pub fn point_in(&self, other: &Shell, x: f64, y: f64) -> (f64, f64) {
+        let mut p = self.on_screen(x, y);
+        unsafe { let _ = ScreenToClient(other.hwnd, &mut p); }
+        (p.x as f64 / other.scale(), p.y as f64 / other.scale())
+    }
+    /// As large as `from`, with its own point `to` where `at` is in that window. All of it stays on the screen.
+    pub fn land_at(&self, from: &Shell, at: (f64, f64), to: (f64, f64)) {
+        let p = from.on_screen(at.0, at.1);
+        self.zoomed.set(false);
+        unsafe {
+            let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let _ = GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mut m);
+            let mut old = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+            let _ = GetWindowPlacement(from.hwnd, &mut old);
+            let (o, room) = (old.rcNormalPosition, m.rcWork);
+            let (w, h) = ((o.right - o.left).min(room.right - room.left), (o.bottom - o.top).min(room.bottom - room.top));
+            // The frame around it can't be seen, and may lie outside.
+            let e = edge(self.hwnd);
+            let x = (p.x - self.px(to.0) - e).min(room.right - w + e).max(room.left - e);
+            let y = (p.y - self.px(to.1)).min(room.bottom - h + e).max(room.top);
+            let _ = SetWindowPos(self.hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
     fn remember_place(&self) {
         let mut p = self.full.get().unwrap_or(WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() });
         if self.private || (self.full.get().is_none() && unsafe { GetWindowPlacement(self.hwnd, &mut p) }.is_err()) { return }
@@ -719,10 +744,10 @@ impl Panel {
     fn show(&self, w: &Win, on: bool) {
         let was = self.on.replace(on);
         unsafe {
-            // Clicks go through it once it is on its way out, and always through the card under a tab.
+            // Clicks go through it once it is on its way out, and always through the card under a tab and the note at a tab in your hand.
             if on != was {
                 let style = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
-                SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, if on && self.kind != Float::Card { style & !(WS_EX_TRANSPARENT.0 as isize) } else { style | WS_EX_TRANSPARENT.0 as isize });
+                SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, if on && !matches!(self.kind, Float::Card | Float::Held) { style & !(WS_EX_TRANSPARENT.0 as isize) } else { style | WS_EX_TRANSPARENT.0 as isize });
                 self.over.set(None);
                 self.held.set(None);
                 // The find panel is there at once, because its text box can't fade along.

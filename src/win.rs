@@ -175,11 +175,11 @@ fn notch(at: f64) -> i32 { (at / 28.0).round() as i32 }
 
 /// What floats over the page, from the lowest to the topmost.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Float { Fill, Find, Shelf, Player, Site, Vpn, Kit, Group, Note, Drop, Card }
+pub enum Float { Fill, Find, Shelf, Player, Site, Vpn, Kit, Group, Note, Drop, Card, Held }
 /// Keys for a panel: to the next or the last button, use it, away from it, and to the panel in the first place.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Key { Next, Back, Down, Up, Go, Leave, Into }
-pub const FLOATS: [Float; 11] = [Float::Fill, Float::Find, Float::Shelf, Float::Player, Float::Site, Float::Vpn, Float::Kit, Float::Group, Float::Note, Float::Drop, Float::Card];
+pub const FLOATS: [Float; 12] = [Float::Fill, Float::Find, Float::Shelf, Float::Player, Float::Site, Float::Vpn, Float::Kit, Float::Group, Float::Note, Float::Drop, Float::Card, Float::Held];
 /// The one text field for panels, and where it lies in those that have it: what you look for on the page, or the name of a group.
 pub fn field_in(f: Float) -> Option<R> { match f { Float::Find => Some(ui::FIND_TEXT), Float::Group => Some(ui::GROUP_TEXT), _ => None } }
 
@@ -241,6 +241,8 @@ pub struct Win {
     heard: RefCell<Vec<Float>>,
     ticking: Cell<bool>,
     pub card: crate::card::Card,
+    /// The tab in your hand off the row, where the mouse is, and what happens when you let go.
+    pub held: Cell<Option<(u32, f64, f64, crate::hand::Drop)>>,
     drag: Cell<Option<Drag>>,
     /// What the tabs were like when they were last sorted.
     sorted: Cell<u64>,
@@ -304,7 +306,7 @@ impl Win {
         Rc::new_cyclic(|me| Win {
             me: me.clone(), shell, private, tor: Cell::new(false), tabs: RefCell::default(), small: RefCell::default(), active: Cell::new(0), split: Cell::new(None), right: Cell::new(false), ratio: Cell::new(0.5), notch: Cell::new(0), travel: Default::default(),
             sorted: Cell::new(0), dotted: RefCell::default(), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), heard: RefCell::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
-            touch: Default::default(), tall: Default::default(), card: Default::default(), asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), fold: RefCell::default(), fields: RefCell::default(), telling: Cell::new(false), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
+            touch: Default::default(), tall: Default::default(), card: Default::default(), held: Cell::new(None), asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), fold: RefCell::default(), fields: RefCell::default(), telling: Cell::new(false), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
         })
     }
     /// A tab or a group is in your hand.
@@ -518,6 +520,19 @@ impl Win {
         if front && !self.locked.get() { self.shell.front() }
         if let Some(l) = sent { self.offer_login(l) }
         true
+    }
+    /// Its page goes to another window: questions about it, small windows it opened and its developer tools don't come along.
+    pub fn forget_page(&self, t: &Rc<Tab>) {
+        let id = t.id;
+        self.close_smalls(|s| s.from == id);
+        if let Some(d) = t.dev.take() { d.close(&self.shell) }
+        let gone: Vec<Ask> = { let mut a = self.asks.borrow_mut(); let (g, k) = a.drain(..).partition(|x| x.tab == Some(id)); *a = k; g };
+        drop(gone);
+    }
+    /// A tab from another window, in front.
+    pub fn receive(&self, t: &Rc<Tab>) {
+        self.put_in(t, false);
+        self.select(t.id);
     }
     fn close_smalls(&self, which: impl Fn(&Tab) -> bool) {
         let ids: Vec<u32> = self.small.borrow().iter().filter(|s| which(&s.tab)).map(|s| s.tab.id).collect();
@@ -1198,9 +1213,11 @@ impl Win {
         // Off the bar, into your hand.
         if !d.moved { sound::hit(0.5) }
         self.drag.set(Some(Drag { moved: true, ..d }));
-        let down = y > BAR + 20.0;
-        // From here on, letting go puts it beside the other page, or back up it is a tab again.
-        if down != (d.moved && self.motion.drag.get().is_none()) { sound::snap() }
+        let to = self.drops(d.id, x, y);
+        let down = to != crate::hand::Drop::Row;
+        // From here on, letting go does something else. Back up it is a tab in the row again.
+        if to != self.held.get().map_or(crate::hand::Drop::Row, |h| h.3) { sound::snap() }
+        self.hold(Some((d.id, x, y, to)));
         self.shell.carrying(down);
         self.motion.drag.set((!down).then_some((d.id, x - d.grab)));
         self.shell.redraw();
@@ -1213,10 +1230,12 @@ impl Win {
         let held = self.motion.down.take();
         self.motion.group.take();
         self.shell.redraw();
-        if let Some(Drag { id, moved: true, .. }) = self.drag.take() {
+        self.hold(None);
+        if let Some(Drag { id, moved: true, grab, .. }) = self.drag.take() {
             self.shell.carrying(false);
             self.shell.redraw();
-            if id != 0 && y > BAR + 20.0 { self.split_with(id, x < self.shell.stage().0 / 2.0); return app::save_soon() }
+            let to = if id == 0 { crate::hand::Drop::Row } else { self.drops(id, x, y) };
+            if to != crate::hand::Drop::Row { return self.drop_tab(id, x, y, grab, to) }
             sound::play(Sound::Tock);
             // Where you let go of it is where pages like it belong. A group has no such place.
             if let Some(g) = self.tab(id).and_then(|t| t.fixed.borrow().clone()).filter(|g| !g.is_empty()) { self.teach(id, &g) }
@@ -1394,6 +1413,7 @@ impl Win {
         let mut items = vec![act(if t.pinned.get() { "Unpin Tab" } else { "Pin Tab" }, "pin")];
         if t.video.get() { items.push(act("Pop Out Video", "pop")) }
         items.extend([act(if t.muted.get() { "Unmute Tab" } else { "Mute Tab" }, "mute"), act("Mute All Other Tabs", "muteothers"), Item::Line, act("Open Side by Side", "split"), act("Duplicate", "copy")]);
+        if !self.private && self.tabs.borrow().len() > 1 { items.push(act("Move to Own Window", "out")) }
         if t.web() && !t.pinned.get() { if t.group.borrow().is_some() { sub.push(Item::Line); sub.push(Item::act("No Group", &format!("group:{id}:"))) } items.push(Item::Sub("Move to Group".into(), sub)) }
         let all = if self.private { vec![] } else { profile::all() };
         if all.len() > 1 {
@@ -1421,6 +1441,7 @@ impl Win {
             "extset" | "extprivate" | "extshow" | "extoff" | "extgone" => self.ext_chose(what, more),
             "run" => app::command(id as i32, Some(self.rc())),
             "split" => self.split_with(id, false),
+            "out" => self.take_out(id, None),
             "fill" => if let (Some(t), Some((from, user))) = (self.any_tab(id), more.split_once('\n')) { self.fill(&t, &(from.into(), user.into())) },
             "mute" => self.mute(id),
             "pin" => if let Some(t) = self.tab(id) { self.pin(id, !t.pinned.get()) },
@@ -1666,6 +1687,7 @@ impl Win {
             Float::Group => self.fold.borrow().is_some(),
             Float::Note => self.now_asking().is_some(),
             Float::Card => self.card.tab.get().is_some(),
+            Float::Held => self.held.get().is_some(),
         }
     }
     /// A key was pressed that a panel may want. True when it did.
@@ -1715,7 +1737,7 @@ impl Win {
     fn heard(&self, f: Float) {
         let on = self.is_on(f);
         let was = { let mut l = self.heard.borrow_mut(); let was = l.contains(&f); if on && !was { l.push(f) } else if !on { l.retain(|x| *x != f) } was };
-        if on != was && !matches!(f, Float::Drop | Float::Fill | Float::Card) { sound::play(match (f, on) { (Float::Note, true) => Sound::Ask, (_, true) => Sound::Tick, _ => Sound::Tock }) }
+        if on != was && !matches!(f, Float::Drop | Float::Fill | Float::Card | Float::Held) { sound::play(match (f, on) { (Float::Note, true) => Sound::Ask, (_, true) => Sound::Tick, _ => Sound::Tock }) }
     }
     /// Shows, hides or repaints it, and moves the ones around it out of the way.
     pub fn show(&self, f: Float) {
@@ -1726,9 +1748,9 @@ impl Win {
         if !self.is_on(f) { self.touch[f as usize].0.take(); self.tall[f as usize].0.set(None); }
         self.shell.float(f, self.is_on(f));
         if f == Float::Fill { self.shell.hold_return(self.fields.borrow().as_ref().is_some_and(|f| f.picked.is_some())) }
-        if !matches!(f, Float::Note | Float::Card) && self.is_on(Float::Note) { self.shell.float(Float::Note, true) }
+        if !matches!(f, Float::Note | Float::Card | Float::Held) && self.is_on(Float::Note) { self.shell.float(Float::Note, true) }
         // The last panel closed: the page gets the keyboard back, unless something else took it by then.
-        if f != Float::Card && !self.is_on(f) && self.shell.has_keys() && let Some(v) = self.web() {
+        if !matches!(f, Float::Card | Float::Held) && !self.is_on(f) && self.shell.has_keys() && let Some(v) = self.web() {
             plat::later(0.0, move || if let Some(w) = app::windows().into_iter().find(|w| w.tab_of(&v).is_some()) {
                 let open = [Float::Site, Float::Vpn, Float::Kit, Float::Group, Float::Player, Float::Shelf, Float::Note].into_iter().any(|f| w.is_on(f));
                 if !open && w.shell.has_keys() { v.focus() }
@@ -1777,10 +1799,11 @@ impl Win {
             Float::Kit => { let n = ext::here(self.private).len(); let fits = self.kit_fits(n); r(under(Hit::Kit, ui::KIT), top, ui::KIT, ui::kit_height(fits, n - fits)) }
             Float::Group => self.group_at(),
             Float::Card => self.card_at(),
+            Float::Held => self.held_at(),
             // In the middle, below whatever is open there.
             Float::Note => {
                 let x = ((w - ui::NOTE) / 2.0).max(8.0);
-                let y = FLOATS.into_iter().filter(|q| !matches!(q, Float::Note | Float::Fill | Float::Card) && self.is_on(*q)).map(|q| self.float_at(q)).filter(|q| q.x < x + ui::NOTE + 10.0 && q.x + q.w > x - 10.0).map(|q| q.y + q.h + 10.0).fold(top, f64::max);
+                let y = FLOATS.into_iter().filter(|q| !matches!(q, Float::Note | Float::Fill | Float::Card | Float::Held) && self.is_on(*q)).map(|q| self.float_at(q)).filter(|q| q.x < x + ui::NOTE + 10.0 && q.x + q.w > x - 10.0).map(|q| q.y + q.h + 10.0).fold(top, f64::max);
                 r(x, y, ui::NOTE, self.asking(|a| ui::note_height(&a.sub, a.bar.is_some())).unwrap_or(0.0))
             }
         }
@@ -1831,6 +1854,7 @@ impl Win {
             Float::Kit => self.kit_look(|k| ui::kit(p, k, app::accent(), over)),
             Float::Group => self.group_draw(p, over),
             Float::Card => { self.card_draw(p); vec![] }
+            Float::Held => { self.held_draw(p); vec![] }
             Float::Note => self.asking(|a| { let names: Vec<&str> = a.acts.iter().map(|a| a.0).collect(); ui::note(p, &a.title, &a.sub, a.bar.as_ref().map(|b| b.get()), &names, over) }).unwrap_or_default(),
         }
     }

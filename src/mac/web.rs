@@ -157,6 +157,30 @@ pub fn quietly(web: &WKWebView, js: &str, frame: Option<&WKFrameInfo>, done: Opt
         } else { web.evaluateJavaScript_inFrame_inContentWorld_completionHandler(&js, frame, &world, done) }
     }
 }
+/// Everything the page and its engine tell the window goes to this one from now on.
+/// SAFETY for these three: the window outlives the page, or unties it first.
+unsafe fn tie(web: &WKWebView, d: &Delegate) {
+    unsafe {
+        web.setNavigationDelegate(Some(ProtocolObject::from_ref(d)));
+        web.setUIDelegate(Some(ProtocolObject::from_ref(d)));
+        if web.respondsToSelector(sel!(_setFindDelegate:)) { let _: () = msg_send![web, _setFindDelegate: d]; }
+        for k in KEYS { web.addObserver_forKeyPath_options_context(d, &s(k), NSKeyValueObservingOptions::New, std::ptr::null_mut()) }
+    }
+}
+unsafe fn untie(web: &WKWebView, d: &Delegate) {
+    unsafe {
+        for k in KEYS { web.removeObserver_forKeyPath(d, &s(k)) }
+        web.setNavigationDelegate(None);
+        web.setUIDelegate(None);
+        if web.respondsToSelector(sel!(_setFindDelegate:)) { let _: () = msg_send![web, _setFindDelegate: std::ptr::null::<AnyObject>()]; }
+    }
+}
+unsafe fn hear(c: &WKUserContentController, d: &Delegate) {
+    unsafe {
+        c.addScriptMessageHandler_name(ProtocolObject::from_ref(d), &s("aphelion"));
+        c.addScriptMessageHandler_contentWorld_name(ProtocolObject::from_ref(d), &WKContentWorld::worldWithName(&s("aphelion"), c.mtm()), &s("aphelionwatch"));
+    }
+}
 /// Only for bench/: APHELION_WITHOUT=scripts,lists,ext leaves those out, to see what each of them costs.
 fn without(what: &str) -> bool { cfg!(feature = "drive") && std::env::var("APHELION_WITHOUT").is_ok_and(|v| v.split(',').any(|w| w == what)) }
 impl View {
@@ -174,9 +198,7 @@ impl View {
             let own = WKWebViewConfiguration::new(mtm);
             let c = popup.unwrap_or(&own);
             let control = WKUserContentController::new(mtm);
-            let world = WKContentWorld::worldWithName(&s("aphelion"), mtm);
-            control.addScriptMessageHandler_name(ProtocolObject::from_ref(&**d), &s("aphelion"));
-            control.addScriptMessageHandler_contentWorld_name(ProtocolObject::from_ref(&**d), &world, &s("aphelionwatch"));
+            hear(&control, d);
             app::with(|a| {
                 if !without("lists") { for (_, r) in a.plat.rules.borrow().iter() { control.addContentRuleList(r) } }
                 if let Some(g) = a.plat.guard.borrow().as_ref().filter(|_| tor) { control.addContentRuleList(g) }
@@ -201,15 +223,12 @@ impl View {
                 match route { Route::Tor => super::tor::harden(&p), Route::Lookups => super::tor::no_lookups(&p), Route::Normal => 0 };
             }
             let web = WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), shell.stage.bounds(), c);
-            web.setNavigationDelegate(Some(ProtocolObject::from_ref(&**d)));
-            web.setUIDelegate(Some(ProtocolObject::from_ref(&**d)));
             web.setCustomUserAgent(Some(&s(&user_agent(false))));
             web.setAllowsBackForwardNavigationGestures(true);
             web.setAllowsMagnification(true);
             web.setInspectable(true);
             web.setUnderPageBackgroundColor(Some(&super::draw::color((0.035, 0.04, 0.052, 1.0))));
-            if web.respondsToSelector(sel!(_setFindDelegate:)) { let _: () = msg_send![&web, _setFindDelegate: &**d]; }
-            for k in KEYS { web.addObserver_forKeyPath_options_context(d, &s(k), NSKeyValueObservingOptions::New, std::ptr::null_mut()) }
+            tie(&web, d);
             let v = View { web, info };
             v.scripts();
             // Tests stay silent, and also run behind a locked screen where pages would act as if hidden.
@@ -481,13 +500,19 @@ impl View {
         }
         CATransaction::commit();
     }
+    /// From one window to another, while it goes on with whatever it does.
+    pub fn adopt(&self, from: &Shell, to: &Shell) {
+        unsafe {
+            untie(&self.web, &from.delegate);
+            self.web.removeFromSuperview();
+            if !self.info.ext { let c = self.control(); c.removeAllScriptMessageHandlers(); hear(&c, &to.delegate); }
+            tie(&self.web, &to.delegate);
+        }
+    }
     pub fn close(&self, shell: &Shell) {
         let v = &self.web;
         unsafe {
-            for k in KEYS { v.removeObserver_forKeyPath(&shell.delegate, &s(k)) }
-            v.setNavigationDelegate(None);
-            v.setUIDelegate(None);
-            if v.respondsToSelector(sel!(_setFindDelegate:)) { let _: () = msg_send![v, _setFindDelegate: std::ptr::null::<AnyObject>()]; }
+            untie(v, &shell.delegate);
             v.stopLoading();
             v.pauseAllMediaPlaybackWithCompletionHandler(None);
             self.control().removeAllScriptMessageHandlers();
@@ -834,7 +859,7 @@ define_class!(
 
     unsafe impl WKURLSchemeHandler for Delegate {
         #[unsafe(method(webView:startURLSchemeTask:))]
-        unsafe fn start(&self, _v: &WKWebView, t: &ProtocolObject<dyn WKURLSchemeTask>) { self.serve(t); }
+        unsafe fn start(&self, v: &WKWebView, t: &ProtocolObject<dyn WKURLSchemeTask>) { self.serve(v, t); }
         #[unsafe(method(webView:stopURLSchemeTask:))]
         unsafe fn stop(&self, _v: &WKWebView, _t: &ProtocolObject<dyn WKURLSchemeTask>) {}
     }
@@ -1204,12 +1229,14 @@ impl Delegate {
         w.on_message(&self.view(&web), own, unsafe { f.isMainFrame() }, host.trim_start_matches("www."), &unsafe { m.name() }.to_string(), &get("a"), &get("v"));
     }
 
-    fn serve(&self, t: &ProtocolObject<dyn WKURLSchemeTask>) {
+    /// The engine keeps asking the window a page was made in, also when the page is in another one by now.
+    fn serve(&self, v: &WKWebView, t: &ProtocolObject<dyn WKURLSchemeTask>) {
+        let win = app::windows().into_iter().find(|w| w.views().iter().any(|x| std::ptr::eq(&*x.web, v))).or_else(|| self.win());
         let req = unsafe { t.request() };
         let Some(url) = req.URL() else { return };
         let doc = req.mainDocumentURL().and_then(|u| u.scheme()).is_none_or(|s| s.to_string() == "aphelion");
         let name = url.host().map(|h| h.to_string()).unwrap_or_default();
-        let (private, tor, stopped) = self.win().map_or((true, false, 0), |w| (w.private && name != "dev", w.tor.get(), w.stopped.get()));
+        let (private, tor, stopped) = win.map_or((true, false, 0), |w| (w.private && name != "dev", w.tor.get(), w.stopped.get()));
         if doc && name == "font" { return Self::answer(t, &url, "font/ttf", crate::ui::FONT) }
         if doc && name == "picture" && !private && let Ok(d) = std::fs::read(pages::picture_at()) { return Self::answer(t, &url, "image/jpeg", &d) }
         let playing = if matches!(&*name, "newtab" | "journey") { app::playing_json(private) } else { Value::Null };

@@ -252,6 +252,17 @@ fn run(line: &str) {
         // over Site fix, or: down Site fix. How a button looks under the mouse, and while it is pressed.
         "over" | "down" => { let (f, what) = arg.split_once(' ').unwrap(); w.shell.point_for_test(FLOATS.into_iter().find(|x| format!("{x:?}") == f).unwrap(), what, cmd == "down") }
         "card" => println!("card {}", w.card_words()),
+        // grip tab2 20 640 400: takes hold there and moves here, without letting go. let 640 400: lets go.
+        "grip" => { let p = spots(&w, arg); w.press(p[0], p[1]); w.pull(p[2], p[3]); println!("held {:?}", w.held.get().map(|h| h.3)) }
+        "let" => { let p = spots(&w, arg); w.release(p[0], p[1]) }
+        // over there 400: the first tab of this window into the row of the other one, that far from its left edge.
+        "there" => if let Some(o) = app::windows().into_iter().find(|o| !Rc::ptr_eq(o, &w)) {
+            let (from, to) = (spots(&w, "tab1 20"), o.shell.point_in(&w.shell, arg.parse().unwrap(), 20.0));
+            w.press(from[0], from[1]);
+            w.pull(to.0, to.1);
+            println!("held {:?}", w.held.get().map(|h| h.3));
+            w.release(to.0, to.1);
+        },
         "panels" => println!("panels {:?}", w.shell.seen_for_test()),
         "press_on" => { let (f, what) = arg.split_once(' ').unwrap(); let f = FLOATS.into_iter().find(|x| format!("{x:?}") == f).unwrap(); w.shell.press_for_test(f, what) }
         "state" => println!("state reader {:?} video {} found {:?} shelf {:?}", w.current().and_then(|t| t.reader.get()), w.current().is_some_and(|t| t.video.get()), w.found(), app::shelf(w.private).iter().map(|d| { let l = d.look(); (l.name, l.line, l.state) }).collect::<Vec<_>>()),

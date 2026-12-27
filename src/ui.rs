@@ -1319,6 +1319,15 @@ pub fn card(p: &dyn Paint, title: &[String], site: &str, uses: Option<&str>) {
     p.text(site, line(0.0, 0.0), 13.0, Regular, GREY, Left);
     if let Some(u) = uses { p.text(u, line(1.0, 0.0), 13.0, Regular, GREY, Left) }
 }
+/// The tab in your hand, and what happens when you let go.
+pub const HELD: (f64, f64) = (228.0, 62.0);
+pub fn held(p: &dyn Paint, name: &str, icon: Option<&crate::plat::Icon>, says: &str) {
+    sheet(p, r(0.0, 0.0, HELD.0, HELD.1));
+    let pic = r(16.0, 14.0, 16.0, 16.0);
+    match icon { Some(i) => site_icon(p, i, pic), None => p.letter(name, pic) }
+    p.text(name, r(42.0, 12.0, HELD.0 - 58.0, 20.0), 13.5, Medium, INK, Left);
+    p.text(says, r(42.0, 32.0, HELD.0 - 58.0, 20.0), 13.0, Regular, GREY, Left);
+}
 /// Cut between words into two lines at most. What doesn't fit in the second one stays there, for the drawing to cut.
 pub fn two_lines(s: &str, room: f64, wide: impl Fn(&str) -> f64) -> Vec<String> {
     let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
