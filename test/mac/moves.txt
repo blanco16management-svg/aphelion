@@ -87,10 +87,20 @@ say 5 into a window of its own
 grip tab3 20 640 400
 wait 0.6
 let 640 400
+wait 0.05
+screen moves-own-1.png
 wait 1.5
+screen moves-own-2.png
 js 'front '+location.pathname
 wait 3
 dump
+say 6 a new window
+cmd 2
+wait 0.05
+screen moves-new-1.png
+wait 1.5
+screen moves-new-2.png
+wins
 pace
 wait 3
 quit

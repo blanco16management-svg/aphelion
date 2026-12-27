@@ -9,4 +9,6 @@ front /dark
 5 into a window of its own
 held Some(Own)
 front /dark
+6 a new window
+windows [(false, 
 exit 0
