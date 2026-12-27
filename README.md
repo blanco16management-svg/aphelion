@@ -14,7 +14,7 @@
 
 ### A home screen with nothing to sell
 
-No news and no ads. Only a clock of stardust, your favorites, a search field,<br>and a galaxy you can turn with the mouse.<br>Add the weather, countdowns or your own numbers. The galaxy follows the beat, tempo and key of your music.
+No news and no ads. Only a clock of stardust, your favorites, a search field,<br>and a galaxy in your own colors and shape.<br>Add the weather, countdowns or your own numbers. Turn on Move with the music, and the galaxy follows the beat, tempo and key of what you play.
 
 <br>
 
