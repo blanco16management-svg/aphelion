@@ -1271,6 +1271,11 @@ pub fn drop(p: &dyn Paint, rows: &[Row], picked: Option<usize>, w: f64, over: At
     hits
 }
 
+#[cfg(any(windows, test))]
+mod menu;
+#[cfg(any(windows, test))]
+pub use menu::*;
+
 pub const NOTE: f64 = 380.0;
 pub fn note_height(sub: &str, bar: bool) -> f64 { 98.0 + 20.0 * sub.lines().count() as f64 + if bar { 18.0 } else { 0.0 } }
 /// How far something is: a line of light that grows, with a star at its tip.

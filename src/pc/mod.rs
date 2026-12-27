@@ -5,6 +5,7 @@ pub mod ext;
 #[cfg(feature = "drive")]
 pub mod hands;
 pub mod hear;
+mod menu;
 mod shell;
 pub mod shop;
 pub mod update;
@@ -686,6 +687,7 @@ fn command_for(w: Option<&Rc<Win>>, k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt
 fn pressed(w: Option<Rc<Win>>, key: u32, again: bool) -> bool {
     let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
     let k = VIRTUAL_KEY(key as u16);
+    if menu::is_open() && menu::key(k) { return true }
     // Esc three times within a second, in a private window only.
     if let Some(w) = w.as_ref().filter(|w| w.private) {
         if k == VK_ESCAPE {

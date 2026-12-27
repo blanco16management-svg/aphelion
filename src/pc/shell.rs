@@ -1,5 +1,6 @@
 //! The Windows window around the pages: its bar, floating panels, menus and dialogs.
-use super::draw::{Canvas, font_name};
+use super::draw::{Brush, Canvas, font_name};
+use super::menu::{self, Line, Place, What};
 use super::web::{Env, View};
 use super::{hstr, later};
 use crate::app::{self, Item};
@@ -13,6 +14,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::DataExchange::IsClipboardFormatAvailable;
 use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::HiDpi::*;
@@ -23,7 +25,7 @@ use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
 const DARK: ui::C = (0.031, 0.035, 0.039, 1.0);
 /// Space around a floating panel for its shadow.
-const SHADE: f64 = 40.0;
+pub(super) const SHADE: f64 = 40.0;
 /// What the find field lies on; the same as the panel around it.
 const SHEET: ui::C = ui::PANEL;
 
@@ -102,6 +104,7 @@ pub fn classes() {
     class(w!("AphelionBar"), Some(bar_proc), true);
     class(w!("AphelionStage"), Some(stage_proc), false);
     class(w!("AphelionPanel"), Some(panel_proc), false);
+    class(w!("AphelionMenu"), Some(menu::proc), false);
     class(w!("AphelionFind"), Some(find_proc), false);
     class(w!("AphelionCover"), Some(cover_proc), true);
     class(w!("AphelionSlot"), Some(slot_proc), false);
@@ -560,6 +563,12 @@ impl Shell {
     // ── menus and dialogs ──
 
     pub fn menu(&self, items: &[Item], at: Option<(f64, f64)>) {
+        if read_aloud() { return self.menu_of_windows(items, at) }
+        let Some(w) = self.win() else { return };
+        let me = Rc::downgrade(&w);
+        menu::open(&w, Line::all(items), at.map_or(Place::Mouse, |(x, y)| Place::Under(x, y)), move |what| if let (Some(What::Act(cmd)), Some(w)) = (what, me.upgrade()) { later(0.0, move || w.chose(&cmd)) });
+    }
+    fn menu_of_windows(&self, items: &[Item], at: Option<(f64, f64)>) {
         fn build(items: &[Item], all: &mut Vec<String>) -> HMENU {
             unsafe {
                 let m = CreatePopupMenu().unwrap_or_default();
@@ -591,6 +600,28 @@ impl Shell {
             n.0 as usize
         };
         if let (Some(cmd), Some(w)) = (picked.checked_sub(1).and_then(|i| all.get(i).cloned()), self.win.get().cloned()) { later(0.0, move || if let Some(w) = w.upgrade() { w.chose(&cmd) }) }
+    }
+    /// Of the address and of the find field. `keyboard`: asked for with a key, so it is not where the mouse is.
+    fn text_menu(&self, w: &Rc<Win>, h: HWND, keyboard: bool) {
+        const GO: u32 = 1;
+        let (mut a, mut b, mut at) = (0u32, 0u32, RECT::default());
+        let (undo, paste) = unsafe {
+            SendMessageW(h, EM_GETSEL, Some(WPARAM(&mut a as *mut _ as usize)), Some(LPARAM(&mut b as *mut _ as isize)));
+            let _ = GetWindowRect(h, &mut at);
+            // Text that a clipboard has (CF_UNICODETEXT).
+            (SendMessageW(h, EM_CANUNDO, None, None).0 != 0, IsClipboardFormatAvailable(13).is_ok())
+        };
+        let (some, any, address) = (a != b, !self.read(h).is_empty(), h == self.edit);
+        let line = |t: &str, k: &str, on: bool, m: u32| Line::new(t, k, on, What::Edit(m));
+        let mut all = vec![line("Undo", "Ctrl+Z", undo, EM_UNDO), Line::gap(), line("Cut", "Ctrl+X", some, WM_CUT), line("Copy", "Ctrl+C", some, WM_COPY), line("Paste", "Ctrl+V", paste, WM_PASTE)];
+        if address { all.push(line("Paste and Go", "", paste, GO)) }
+        all.extend([Line::gap(), line("Select All", "Ctrl+A", any, EM_SETSEL)]);
+        let me = Rc::downgrade(w);
+        menu::open(w, all, if keyboard { Place::At(POINT { x: at.left, y: at.bottom }) } else { Place::Mouse }, move |what| unsafe {
+            let (Some(What::Edit(m)), Some(w)) = (what, me.upgrade()) else { return };
+            let all = || SendMessageW(h, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
+            match m { EM_SETSEL => { all(); } GO => { all(); SendMessageW(h, WM_PASTE, None, None); later(0.0, move || w.submit()) } m => { SendMessageW(h, m, None, None); } }
+        });
     }
     fn dialog(&self, title: &str, text: &str, yes: Option<&str>) -> bool {
         let (t, b, y) = (hstr(title), hstr(text), hstr(yes.unwrap_or("")));
@@ -711,10 +742,7 @@ impl Panel {
         let side = |v: f64| ((v + SHADE * 2.0) * scale).ceil() as i32;
         let made = Canvas::paint(side(at.w), side(at.h), scale, |p| {
             p.shift(SHADE, SHADE);
-            // From far out to the edge. Each layer adds just what is missing there, so it gets lighter without a line where it ends.
-            const LAYERS: usize = 20;
-            let dark = |i: usize| 0.3 * (1.0 - i as f64 / LAYERS as f64).powi(2);
-            for i in (0..LAYERS).rev() { let d = i as f64 * 1.5; p.fill(r(-d, 10.0 - d, at.w + 2.0 * d, at.h + 2.0 * d), ui::SHEET + d, (0.0, 0.0, 0.0, 1.0 - (1.0 - dark(i)) / (1.0 - dark(i + 1)))) }
+            shadow(p, at.w, at.h);
             hits = w.float_paint(self.kind, p, at.w, over);
         });
         *self.hits.borrow_mut() = hits;
@@ -762,11 +790,19 @@ impl Panel {
         w.float_press(self.kind, &hits, x, y);
     }
 }
+/// Under a panel or a menu. From far out to the edge: each layer adds just what is missing there, so it gets lighter without a line where it ends.
+pub(super) fn shadow(p: &Brush, w: f64, h: f64) {
+    const LAYERS: usize = 20;
+    let dark = |i: usize| 0.3 * (1.0 - i as f64 / LAYERS as f64).powi(2);
+    for i in (0..LAYERS).rev() { let d = i as f64 * 1.5; p.fill(r(-d, 10.0 - d, w + 2.0 * d, h + 2.0 * d), ui::SHEET + d, (0.0, 0.0, 0.0, 1.0 - (1.0 - dark(i)) / (1.0 - dark(i + 1)))) }
+}
+/// Someone has the screen read to them. The menus Windows draws can be read aloud, ours can't.
+pub(super) fn read_aloud() -> bool { let mut on = BOOL(0); unsafe { let _ = SystemParametersInfoW(SPI_GETSCREENREADER, 0, Some((&mut on as *mut BOOL).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); } on.as_bool() }
 /// Off when Windows is set to show fewer animations.
-fn moves() -> bool { let mut on = BOOL(1); unsafe { let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&mut on as *mut BOOL).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); } on.as_bool() }
+pub(super) fn moves() -> bool { let mut on = BOOL(1); unsafe { let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&mut on as *mut BOOL).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); } on.as_bool() }
 
 /// How far to go for a turn of the wheel: three lines a notch. Wheels that tilt count to the right.
-fn turned(wp: WPARAM) -> f64 { -((wp.0 >> 16) as i16 as f64) / WHEEL_DELTA as f64 * 72.0 }
+pub(super) fn turned(wp: WPARAM) -> f64 { -((wp.0 >> 16) as i16 as f64) / WHEEL_DELTA as f64 * 72.0 }
 /// A taskbar that hides itself comes up when the mouse touches the edge it is behind. A window over the whole screen would keep it
 /// from ever noticing, so a maximized one leaves a line free there.
 fn leave_for_taskbar(h: HWND, at: &mut RECT) {
@@ -779,7 +815,7 @@ fn leave_for_taskbar(h: HWND, at: &mut RECT) {
     if bar(ABE_RIGHT) { at.right = at.right.min(m.rcMonitor.right - LINE) }
     if bar(ABE_TOP) { at.top = at.top.max(m.rcMonitor.top + LINE) }
 }
-fn watch_leave(h: HWND) { unsafe { let _ = TrackMouseEvent(&mut TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 }); } }
+pub(super) fn watch_leave(h: HWND) { unsafe { let _ = TrackMouseEvent(&mut TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 }); } }
 /// One page covers nearly the whole area, so only the strips around it are worth painting.
 fn around(cards: &[(R, bool)], w: f64, h: f64) -> Vec<R> {
     let all = r(0.0, 0.0, w, h);
@@ -815,6 +851,8 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
         let Some(w) = win_of(h) else { return next() };
         let s = &w.shell;
         let max = low(wp) == HTMAXBUTTON;
+        // A menu belongs to a place, and to the window you are in.
+        if matches!(m, WM_SIZE | WM_MOVE | WM_CLOSE | WM_DPICHANGED | WM_ENDSESSION) || m == WM_ACTIVATE && low(wp) == WA_INACTIVE || m == WM_ACTIVATEAPP && wp.0 == 0 { menu::close() }
         match m {
             WM_NCHITTEST => {
                 let old = next();
@@ -851,7 +889,7 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             }
             WM_ACTIVATE if low(wp) != WA_INACTIVE => { super::touched(h); app::came(&w) }
             WM_ACTIVATE => { app::left(&w); if win_of(HWND(lp.0 as _)).is_none() { w.end_picks(); w.close_panels(None); } }
-            WM_HOTKEY => { if GetForegroundWindow() == h { w.returned() } return DONE }
+            WM_HOTKEY => { if menu::is_open() { menu::key(VK_RETURN); } else if GetForegroundWindow() == h { w.returned() } return DONE }
             WM_ACTIVATEAPP if wp.0 == 0 => w.lock(),
             // Given to the page, it would count as a click there and close the panel that asked for it.
             WM_SETFOCUS if s.keeping.get() => return DONE,
@@ -1227,6 +1265,7 @@ unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id
                 }
                 return DONE;
             }
+            WM_CONTEXTMENU if !read_aloud() => { s.text_menu(&w, h, lp.0 == -1); return DONE }
             // Older mice and settings send the wheel here instead of to the list under the mouse.
             WM_MOUSEWHEEL if !finding => { w.float_wheel(Float::Drop, turned(wp)); return DONE }
             // Handled above; the field would beep at them.

@@ -149,8 +149,14 @@ pub fn press(keys: &str) {
         k => VIRTUAL_KEY(k.to_ascii_uppercase().as_bytes()[0] as u16),
     }).collect::<Vec<_>>());
 }
-pub fn menus() { println!("menus: only on the Mac") }
-pub fn menu(_title: &str) { println!("menu: only on the Mac") }
+/// What the open menu says, and a real click on one of its lines.
+pub fn menus() { println!("open {}", super::menu::told()) }
+pub fn menu(title: &str) {
+    let Some(p) = super::menu::spot(title) else { return println!("WRONG: no line {title} in {}", super::menu::told()) };
+    unsafe { let _ = SetCursorPos(p.x, p.y); }
+    later(0.10, || button(MOUSEEVENTF_LEFTDOWN));
+    later(0.15, || button(MOUSEEVENTF_LEFTUP));
+}
 pub fn panel(_press: &str) { println!("panel: only on the Mac") }
 /// What Windows says when someone locks the computer. Only told to Aphelion.
 pub fn dark() { unsafe { let _ = PostMessageW(Some(super::hub()), WM_WTSSESSION_CHANGE, WPARAM(WTS_SESSION_LOCK as usize), LPARAM(0)); } }

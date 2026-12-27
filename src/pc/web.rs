@@ -1,5 +1,6 @@
 //! One web page on Windows (WebView2), and what the engine reports back.
 //! Pages start in the background, so everything asked of one before it exists waits in a queue.
+use super::menu::{self, Line, Place, What};
 use super::shell::{Shell, win_of, window};
 use super::{hstr, later, ways};
 use crate::app;
@@ -793,15 +794,34 @@ impl View {
                 if matches!(name.as_str(), "openLinkInNewWindow" | "webSearch" | "share" | "webCapture" | "createQrCode" | "copyLinkToHighlight" | "inspectElement") || own && matches!(name.as_str(), "reload" | "saveAs" | "print" | "back" | "forward") { all.RemoveValueAtIndex(i)?; }
             }
             let ours = w.page_menu(&link, &selected.chars().take(400).collect::<String>());
+            if !super::shell::read_aloud() {
+                let mut lines = Line::all(&ours);
+                lines.push(Line::gap());
+                lines.extend(engine_lines(&all)?);
+                #[cfg(feature = "drive")]
+                println!("menu {:?}", lines.iter().map(|l| l.look.title.as_str()).collect::<Vec<_>>());
+                // The engine waits with its own part until it hears what you chose.
+                let (a, wait, mut p, mut on, mut h) = (a.clone(), a.GetDeferral()?, POINT::default(), RECT::default(), HWND::default());
+                a.SetHandled(true)?;
+                a.Location(&mut p)?;
+                l.ctl.Bounds(&mut on)?;
+                l.ctl.ParentWindow(&mut h)?;
+                p = POINT { x: p.x + on.left, y: p.y + on.top };
+                let _ = ClientToScreen(h, &mut p);
+                let me = Rc::downgrade(&w);
+                later(0.0, move || {
+                    let Some(w) = me.upgrade() else { let _ = wait.Complete(); return };
+                    menu::open(&w, lines, Place::At(p), move |what| {
+                        if let Some(What::Engine(id)) = what { let _ = a.SetSelectedCommandId(id); }
+                        let _ = wait.Complete();
+                        if let (Some(What::Act(cmd)), Some(w)) = (what, me.upgrade()) { later(0.0, move || w.chose(&cmd)) }
+                    });
+                });
+                return Ok(());
+            }
             let env = l.env.cast::<ICoreWebView2Environment9>()?;
             if !ours.is_empty() && num::<u32>(|p| all.Count(p)) > 0 { all.InsertValueAtIndex(0, &env.CreateContextMenuItem(w!(""), None, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR)?)? }
-            self.put(&env, &all, &ours)?;
-            #[cfg(feature = "drive")]
-            {
-                println!("menu {:?}", (0..num::<u32>(|p| all.Count(p))).map(|i| text(|p| all.GetValueAtIndex(i)?.Label(p))).collect::<Vec<_>>());
-                a.SetHandled(true)?;
-            }
-            Ok(())
+            self.put(&env, &all, &ours)
         }
     }
     fn put(&self, env: &ICoreWebView2Environment9, into: &ICoreWebView2ContextMenuItemCollection, items: &[app::Item]) -> Result<()> {
@@ -1325,3 +1345,29 @@ fn broke(why: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON) -> &'static str {
     }
 }
 fn dpi(h: HWND) -> f64 { unsafe { windows::Win32::UI::HiDpi::GetDpiForWindow(h) as f64 / 96.0 } }
+
+/// What the engine offers for this place, in Aphelion's words where it has some. The rest keeps the name the engine gave it.
+fn engine_lines(all: &ICoreWebView2ContextMenuItemCollection) -> Result<Vec<Line>> {
+    let mut out = vec![];
+    unsafe {
+        for i in 0..num::<u32>(|p| all.Count(p)) {
+            let m = all.GetValueAtIndex(i)?;
+            let kind = num(|p| m.Kind(p));
+            if kind == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR { out.push(Line::gap()); continue }
+            let name = text(|p| m.Name(p));
+            let own = ENGINE.iter().find(|e| e.0 == name).map(|e| e.1.to_string());
+            let title = own.unwrap_or_else(|| menu::plain(&text(|p| m.Label(p))));
+            if title.is_empty() { continue }
+            let what = if kind == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SUBMENU { What::Sub(engine_lines(&m.Children()?)?) } else { What::Engine(num(|p| m.CommandId(p))) };
+            let mut l = Line::new(&title, &text(|p| m.ShortcutKeyDescription(p)), flag(|p| m.IsEnabled(p)), what);
+            l.look.check = flag(|p| m.IsChecked(p));
+            out.push(l);
+        }
+    }
+    Ok(out)
+}
+const ENGINE: &[(&str, &str)] = &[
+    ("back", "Back"), ("forward", "Forward"), ("reload", "Reload"), ("saveAs", "Save Page As…"), ("print", "Print…"), ("undo", "Undo"), ("redo", "Redo"), ("cut", "Cut"), ("copy", "Copy"), ("paste", "Paste"),
+    ("pasteAndMatchStyle", "Paste as Plain Text"), ("selectAll", "Select All"), ("emoji", "Emoji"), ("copyLinkLocation", "Copy Link"), ("saveLinkAs", "Save Link As…"), ("copyImage", "Copy Image"), ("copyImageLocation", "Copy Image Address"),
+    ("saveImageAs", "Save Image As…"), ("copyVideoFrame", "Copy Video Frame"), ("saveMediaAs", "Save As…"), ("loop", "Loop"), ("showAllControls", "Show Controls"), ("addToDictionary", "Add to Dictionary"),
+];

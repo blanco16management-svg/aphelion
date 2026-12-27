@@ -1,0 +1,90 @@
+size 1280 800
+wait 4
+new http://127.0.0.1:8931/moon
+wait 1
+new http://127.0.0.1:8931/menu
+wait 2
+say 1 the main menu
+hit Menu
+wait .5
+menus
+shot menus-1-main.png
+press down
+press down
+press down
+wait .2
+menus
+press right
+wait .4
+menus
+shot menus-2-sub.png
+press left
+wait .3
+menus
+press esc
+wait .3
+menus
+say 2 the button closes it again
+hit Menu
+wait .4
+menus
+hit Menu
+wait .4
+menus
+say 3 a click on a line
+hit Menu
+wait .4
+menu Bookmarks
+wait 1.5
+dump
+menus
+say 4 a tab, and a menu inside the menu
+rclick 200 20
+wait .6
+menus
+shot menus-3-tab.png
+menu Move to Group
+wait .6
+menus
+shot menus-4-groups.png
+menu Code
+wait .8
+groups
+say 5 a click beside it goes through
+hit Menu
+wait .4
+click 90 20
+wait .8
+menus
+dump
+say 6 a page
+hit #2
+wait .5
+rclick 110 130
+wait .8
+menus
+shot menus-5-page.png
+press esc
+wait .3
+menus
+rclick 70 210
+wait .8
+menus
+rclick 110 130
+wait .8
+menus
+menu Copy Link
+wait .6
+say 7 the address
+press ctrl+l
+wait .4
+rclick 640 58
+wait .5
+menus
+shot menus-6-address.png
+menu Paste
+wait .4
+state
+press esc
+wait .3
+quit
