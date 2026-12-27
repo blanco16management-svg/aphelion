@@ -3,7 +3,7 @@
 <script>
 const $=i=>document.getElementById(i),K=D.kind,el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const W={history:['History','No history yet','Pages you visit show up here.'],bookmarks:['Bookmarks','No bookmarks yet','Click the star in the address field to save a page.']}[K];
-$('h').textContent=W[0];document.title=W[0];const host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch{return''}};
+lamp($('l'),'.row');$('h').textContent=W[0];document.title=W[0];const host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch{return''}};
 const now=new Date(),same=(a,b)=>a.toDateString()===b.toDateString(),day=d=>same(d,now)?'Today':same(d,new Date(now-864e5))?'Yesterday':d.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long',year:d.getFullYear()===now.getFullYear()?undefined:'numeric'});
 let room=250,box;const part=s=>{const p=el('div','part'),d=el('div');d.append(el('h3','',s));box=el('div');p.append(d,box);return p};
 function show(){const f=$('q').value.trim().toLowerCase(),L=$('l');L.replaceChildren();let was='',n=0;box=null;

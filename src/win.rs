@@ -161,6 +161,8 @@ impl Drop for Ask {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Grip { Split, Dev }
+/// Which click of a divider this is: one every 28 points.
+fn notch(at: f64) -> i32 { (at / 28.0).round() as i32 }
 
 /// What floats over the page, from the lowest to the topmost.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -207,6 +209,9 @@ pub struct Win {
     /// The active tab is the right half of the split.
     pub right: Cell<bool>,
     pub ratio: Cell<f64>,
+    pub travel: crate::travel::Travel,
+    /// The last click of the divider in your hand.
+    notch: Cell<i32>,
     /// What was closed in a private window, the newest last. It ends with the window. Normal windows share one list in `App`.
     pub closed: RefCell<Vec<Shut>>,
     /// How far you zoomed in on sites in a private window. Normal windows keep that in the store.
@@ -261,6 +266,10 @@ pub struct Win {
     /// The extensions panel is open, and where the knobs of its switches are.
     pub kit: Cell<bool>,
     pub knobs: Cell<[f64; 3]>,
+    /// What moves on each panel under the mouse, and whether that panel is about to be drawn again.
+    touch: [(RefCell<ui::Touch>, Cell<bool>); FLOATS.len()],
+    /// How high each open panel is while it grows or shrinks, and whether it is about to go on.
+    tall: [(Cell<Option<ui::Tall>>, Cell<bool>); FLOATS.len()],
     /// The VPN panel, its ball and the country that was picked.
     pub vpn: Cell<bool>,
     globe: RefCell<Option<ui::Swirl>>,
@@ -283,9 +292,9 @@ pub struct Win {
 impl Win {
     pub fn new(shell: Shell, private: bool) -> Rc<Win> {
         Rc::new_cyclic(|me| Win {
-            me: me.clone(), shell, private, tor: Cell::new(false), tabs: RefCell::default(), small: RefCell::default(), active: Cell::new(0), split: Cell::new(None), right: Cell::new(false), ratio: Cell::new(0.5),
+            me: me.clone(), shell, private, tor: Cell::new(false), tabs: RefCell::default(), small: RefCell::default(), active: Cell::new(0), split: Cell::new(None), right: Cell::new(false), ratio: Cell::new(0.5), notch: Cell::new(0), travel: Default::default(),
             sorted: Cell::new(0), dotted: RefCell::default(), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), heard: RefCell::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
-            asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), fold: RefCell::default(), fields: RefCell::default(), telling: Cell::new(false), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
+            touch: Default::default(), tall: Default::default(), asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), fold: RefCell::default(), fields: RefCell::default(), telling: Cell::new(false), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
         })
     }
     fn rc(&self) -> Rc<Win> { self.me.upgrade().expect("window alive") }
@@ -595,7 +604,7 @@ impl Win {
     pub fn select(&self, id: u32) {
         took!("select");
         let Some(tab) = self.tab(id) else { return };
-        if id != self.active.get() { self.end_field(); self.show_site(false); self.show_kit(false); self.beside_peek(None) }
+        if id != self.active.get() { self.end_trip(); self.end_field(); self.show_site(false); self.show_kit(false); self.beside_peek(None) }
         crate::plat::later(0.2, crate::listen::look);
         if let Some(old) = self.current() {
             // Whoever goes to another tab has left the journey.
@@ -944,6 +953,9 @@ impl Win {
         plat::frame(1.0 / 60.0, move || if let Some(w) = me.upgrade() { w.turning.set(false); w.turn() });
     }
 
+    /// Something you drag along a line clicks as it goes, like the wheel of a good tool. `at`: how far it is, in points.
+    fn ratchet(&self, at: f64) { let n = notch(at); if self.notch.replace(n) != n { sound::hit(0.45) } }
+
     /// A divider was dragged to this point under the bar.
     pub fn dragged_grip(&self, g: Grip, x: f64, y: f64) {
         const GAP: f64 = ui::FRAME;
@@ -955,11 +967,13 @@ impl Win {
                 let at = ((x - GAP * 1.5) / (wide - GAP * 2.0)).clamp(0.2, 0.8);
                 // The middle pulls a little, and you notice when you are there.
                 let at = if ((at - 0.5) * wide).abs() < 12.0 { 0.5 } else { at };
-                if self.ratio.replace(at) != at && at == 0.5 { sound::snap() }
+                let was = self.ratio.replace(at);
+                if was != at && [0.2, 0.5, 0.8].contains(&at) { sound::snap(); self.notch.set(notch(at * wide)) } else { self.ratchet(at * wide) }
             }
             Grip::Dev => {
                 let (k, n) = if app::pref("dock") != "right" { ("dock_size", h - y - GAP * 1.5) } else { ("dock_width", w - x - GAP * 1.5) };
                 app::with(|a| a.store.borrow().set(k, &format!("{:.0}", n.max(160.0))).ok());
+                self.ratchet(n.max(160.0));
             }
         }
         self.place();
@@ -1116,6 +1130,7 @@ impl Win {
         let group = self.motion.down.borrow().as_ref().and_then(|h| if let Hit::Group(g) = h { Some(g.clone()) } else { None });
         if let Some(g) = group {
             if !d.moved && (x - d.from).abs() < 6.0 { return }
+            if !d.moved { sound::hit(0.5) }
             self.drag.set(Some(Drag { moved: true, ..d }));
             self.show_group(None, false);
             *self.motion.group.borrow_mut() = Some((g.clone(), x - d.grab));
@@ -1123,6 +1138,8 @@ impl Win {
             return self.carry_group(&g, x - d.grab);
         }
         if !d.moved && (x - d.from).abs() < 6.0 && y < BAR { return }
+        // Off the bar, into your hand.
+        if !d.moved { sound::hit(0.5) }
         self.drag.set(Some(Drag { moved: true, ..d }));
         let down = y > BAR + 20.0;
         // From here on, letting go puts it beside the other page, or back up it is a tab again.
@@ -1142,9 +1159,10 @@ impl Win {
         if let Some(Drag { id, moved: true, .. }) = self.drag.take() {
             self.shell.carrying(false);
             self.shell.redraw();
-            if id != 0 && y > BAR + 20.0 { self.split_with(id, x < self.shell.stage().0 / 2.0) }
-            // Where you let go of it is where pages like it belong.
-            else if let Some(g) = self.tab(id).and_then(|t| t.fixed.borrow().clone()).filter(|g| !g.is_empty()) { self.teach(id, &g) }
+            if id != 0 && y > BAR + 20.0 { self.split_with(id, x < self.shell.stage().0 / 2.0); return app::save_soon() }
+            sound::play(Sound::Tock);
+            // Where you let go of it is where pages like it belong. A group has no such place.
+            if let Some(g) = self.tab(id).and_then(|t| t.fixed.borrow().clone()).filter(|g| !g.is_empty()) { self.teach(id, &g) }
             return app::save_soon();
         }
         let v = self.web();
@@ -1159,8 +1177,8 @@ impl Win {
             Hit::Sound(id) => self.mute(id),
             Hit::New => drop(self.new_tab(HOME, true)),
             Hit::Group(g) => { let open = self.group_open().as_ref() == Some(&g); self.show_group((!open).then_some(&g), false) }
-            Hit::Back => if let Some(v) = v { v.back() },
-            Hit::Forward => if let Some(v) = v { v.forward() },
+            Hit::Back => self.travel(true),
+            Hit::Forward => self.travel(false),
             Hit::Reload => if let Some(v) = v { if self.current().is_some_and(|t| t.loading.get()) { v.stop() } else { v.reload() } },
             Hit::Star => app::bookmark(self),
             Hit::Split => self.toggle_split(),
@@ -1644,6 +1662,8 @@ impl Win {
     pub fn show(&self, f: Float) {
         self.heard(f);
         if !self.is_on(f) && self.focus.get().is_some_and(|q| q.0 == f) { self.focus.set(None) }
+        // Opened again, nothing on it is lit from the last time.
+        if !self.is_on(f) { self.touch[f as usize].0.take(); self.tall[f as usize].0.set(None); }
         self.shell.float(f, self.is_on(f));
         if f == Float::Fill { self.shell.hold_return(self.fields.borrow().as_ref().is_some_and(|f| f.picked.is_some())) }
         if f != Float::Note && self.is_on(Float::Note) { self.shell.float(Float::Note, true) }
@@ -1656,6 +1676,17 @@ impl Win {
         }
     }
     /// Where it goes, from the window's top left.
+    /// Where a panel is right now. One that gets more or fewer rows grows or shrinks to that, and one that opens has its size at once.
+    pub fn float_now(&self, f: Float) -> R {
+        let (at, (tall, soon)) = (self.float_at(f), &self.tall[f as usize]);
+        let q = tall.get().filter(|_| !self.shell.calm()).map_or_else(|| ui::Tall::new(at.h), |q| q.towards(at.h));
+        tall.set(Some(q));
+        if q.h != at.h && !soon.replace(true) {
+            let me = self.me.clone();
+            plat::frame(0.008, move || if let Some(w) = me.upgrade() { w.tall[f as usize].1.set(false); if w.is_on(f) { w.shell.float(f, true) } });
+        }
+        R { h: q.h, ..at }
+    }
     pub fn float_at(&self, f: Float) -> R {
         let (w, _) = self.shell.stage();
         let top = BAR + 8.0;
@@ -1693,7 +1724,13 @@ impl Win {
         }
     }
     pub fn float_paint(&self, f: Float, p: &dyn ui::Paint, w: f64, over: ui::At) -> Vec<Spot> {
-        let hits = self.float_draw(f, p, w, over);
+        let (touch, soon) = &self.touch[f as usize];
+        touch.borrow_mut().tall = self.tall[f as usize].0.get().map(|q| q.h);
+        let (hits, again) = ui::touching(touch, self.shell.calm(), || self.float_draw(f, p, w, over));
+        if again && !soon.replace(true) {
+            let me = self.me.clone();
+            plat::frame(0.008, move || if let Some(w) = me.upgrade() { w.touch[f as usize].1.set(false); w.shell.refresh(f) });
+        }
         if let Some((_, i, what)) = self.focus.get().filter(|q| q.0 == f) { if let Some(s) = hits.iter().find(|h| (h.1, h.2) == (i, what)) { ui::focus(p, s, app::accent()) } }
         hits
     }
@@ -2055,6 +2092,8 @@ impl Win {
     pub fn on_url(&self, v: &View, url: String) {
         let Some(t) = self.tab_of(v).filter(|_| url != "about:blank" && !url.is_empty()) else { return };
         let host = host_of(&url);
+        // Back to another part of the same page: nothing loads for that, so this is all there is to hear of it.
+        if t.id == self.active.get() { let me = self.me.clone(); plat::later(0.02, move || if let Some(w) = me.upgrade().filter(|w| w.current().is_some_and(|t| !t.loading.get())) { w.landed() }) }
         // A site that swaps pages without loading: the article is another one now, or gone.
         if !t.loading.get() && t.reader.get() != Some(true) && url.split('#').next() != t.url.borrow().split('#').next() && url.starts_with("http") {
             let (me, v, id) = (self.me.clone(), v.clone(), t.id);
@@ -2089,6 +2128,7 @@ impl Win {
             if v.url().starts_with("http") { self.land_in(0.4, t.id) }
         }
         self.known_icon(&t);
+        if t.id == self.active.get() { self.landed() }
         if self.fields.borrow().as_ref().is_some_and(|f| f.tab == t.id) { self.end_field() }
         *t.media.borrow_mut() = None;
         *t.report.borrow_mut() = Default::default();
@@ -2175,6 +2215,8 @@ impl Win {
                 "failed" if !self.private => app::count(x, self.tab_of(v).is_some_and(|t| self.via_tor(&t))),
                 "login" if main => self.login(v, x),
                 "name" if main && !self.private => if let (Some(t), Some(o)) = (self.tab_of(v), vault::origin(&v.url())) { *t.called.borrow_mut() = Some((o, x.chars().take(300).collect())) },
+                #[cfg(windows)]
+                "drag" if main => self.drag(v, x),
                 "field" | "moved" if main => self.field(v, x, a == "field"),
                 "media" => self.media_message(v, x),
                 "newpass" => self.new_pass(v),
@@ -2569,6 +2611,8 @@ impl Win {
     pub fn lock_now(&self) -> bool {
         if !self.private || !plat::can_unlock() { return false }
         if self.locked.get() { return true }
+        // The picture of a page would lie over the lock.
+        self.end_trip();
         self.close_panels(None);
         self.find_bar(false);
         self.end_picks();

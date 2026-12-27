@@ -31,7 +31,14 @@ thread_local!(static WINS: RefCell<HashMap<isize, Weak<Win>>> = RefCell::default
 pub fn win_of(h: HWND) -> Option<Rc<Win>> { WINS.with(|w| w.borrow().get(&(h.0 as isize)).and_then(|w| w.upgrade())) }
 pub fn root(h: HWND) -> HWND { unsafe { GetAncestor(h, GA_ROOTOWNER) } }
 
+/// The picture of a page that slides away, and the shadow over the one below. Both are windows over the page, and gone when this is.
+/// `at`: where they are on the screen.
+/// `under`: the page you go to, as it looked the last time. Only where your fingers pull: a button waits for the page itself.
+struct Sheet { sheet: HWND, dark: HWND, under: Cell<Option<HWND>>, picture: Rc<Canvas>, at: POINT }
+impl Drop for Sheet { fn drop(&mut self) { for h in [Some(self.sheet), Some(self.dark), self.under.get()].into_iter().flatten() { unsafe { let _ = DestroyWindow(h); } } } }
+
 pub struct Shell {
+    trip: RefCell<Option<Sheet>>,
     pub hwnd: HWND,
     pub bar: HWND,
     pub stage: HWND,
@@ -136,6 +143,7 @@ impl Shell {
         dwm(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
         dwm(find, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0 as u32);
         let s = Shell {
+            trip: RefCell::default(),
             hwnd, bar, stage, edit, find, find_edit, kept: RefCell::default(), cover, shade, shaded: Cell::default(), tips, floats: FLOATS.map(|f| Panel::new(f, hwnd)), private,
             env: RefCell::new(private.then(|| super::ways::private(false))), win: OnceCell::new(), text: RefCell::default(), typing: Cell::new(false), holding: Cell::new(false), quiet: Cell::new(false),
             pulled: Cell::new(false), placing: Cell::new(false), field: Cell::new(COLORREF(0xffffffff)), brush: Cell::default(), font: Cell::default(), line: Cell::new(19), grips: Default::default(), dragging: Cell::new(None), hot: Cell::new(None), hint: RefCell::default(), full: Cell::new(None), zoomed: Cell::new(false), leaving: Cell::new(false),
@@ -294,6 +302,55 @@ impl Shell {
         let me = self.win.get().cloned();
         super::frame(0.0, move || if let Some(w) = me.and_then(|w| w.upgrade()) { w.shell.dimming() });
     }
+    /// A page is about to leave: its picture lies where it is.
+    pub fn sheet(&self, picture: Rc<Canvas>, at: R, _v: &View, back: bool) {
+        let mut p = POINT { x: self.px(at.x), y: self.px(at.y) };
+        let (sheet, dark) = (self.pane(), self.pane());
+        unsafe {
+            let _ = ClientToScreen(self.stage, &mut p);
+            let round = self.px(ui::ROUND * 2.0);
+            SetWindowRgn(dark, Some(CreateRoundRectRgn(0, 0, picture.w + 1, picture.h + 1, round, round)), false);
+            // Under the panels, and the shadow under the sheet.
+            let _ = SetWindowPos(sheet, Some(self.floats[0].hwnd), p.x, p.y, picture.w, picture.h, SWP_NOACTIVATE);
+            let _ = SetWindowPos(dark, Some(sheet), p.x, p.y, picture.w, picture.h, SWP_NOACTIVATE);
+        }
+        *self.trip.borrow_mut() = Some(Sheet { sheet, dark, under: Cell::new(None), picture, at: p });
+        self.slide_sheet(0.0, back);
+        if let Some(q) = &*self.trip.borrow() { unsafe { let _ = ShowWindow(q.sheet, SW_SHOWNOACTIVATE); let _ = ShowWindow(q.dark, SW_SHOWNOACTIVATE); } }
+    }
+    /// `x`: how far it is, from 0 to 1. Back it goes to the right, forward to the left. Only what is still over the page is shown.
+    pub fn slide_sheet(&self, x: f64, back: bool) {
+        let q = self.trip.borrow();
+        let Some(q) = &*q else { return };
+        let gone = ((x * q.picture.w as f64).round() as i32).clamp(0, q.picture.w - 1);
+        let (at, from) = if back { (POINT { x: q.at.x + gone, y: q.at.y }, POINT::default()) } else { (q.at, POINT { x: gone, y: 0 }) };
+        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+        unsafe {
+            let _ = SetLayeredWindowAttributes(q.dark, COLORREF(0), (82.0 * (1.0 - x)) as u8, LWA_ALPHA);
+            let _ = UpdateLayeredWindow(q.sheet, None, Some(&at), Some(&SIZE { cx: q.picture.w - gone, cy: q.picture.h }), Some(q.picture.dc), Some(&from), COLORREF(0), Some(&blend), ULW_ALPHA);
+        }
+    }
+    pub fn no_sheet(&self) { self.trip.take(); }
+    /// A window that only shows a picture, and that the mouse goes right through.
+    fn pane(&self) -> HWND { window(w!("AphelionShade"), "", WS_POPUP, WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, Some(self.hwnd)) }
+    /// What lies below the sheet while your fingers pull it. Nothing: an empty page.
+    pub fn under(&self, seen: Option<Rc<Canvas>>) {
+        let q = self.trip.borrow();
+        let Some(q) = &*q else { return };
+        let (w, h) = (q.picture.w, q.picture.h);
+        // The window had another size then, so that picture would not fit.
+        let Some(c) = seen.filter(|c| (c.w, c.h) == (w, h)).or_else(|| if q.under.get().is_some() { None } else { Canvas::paint(w, h, 1.0, |b| b.fill(R { x: 0.0, y: 0.0, w: w as f64, h: h as f64 }, self.px(ui::ROUND) as f64, (0.067, 0.071, 0.078, 1.0))).map(Rc::new) }) else { return };
+        let u = q.under.get().unwrap_or_else(|| { let u = self.pane(); q.under.set(Some(u)); u });
+        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+        unsafe {
+            let _ = UpdateLayeredWindow(u, None, Some(&q.at), Some(&SIZE { cx: w, cy: h }), Some(c.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA);
+            let _ = SetWindowPos(u, Some(q.dark), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        }
+    }
+    /// The page that is on its way out, as it looked.
+    pub fn top(&self) -> Option<Rc<Canvas>> { self.trip.borrow().as_ref().map(|q| q.picture.clone()) }
+    /// It has left. What lies below stays a moment longer.
+    pub fn no_top(&self) { if let Some(q) = &*self.trip.borrow() { for h in [q.sheet, q.dark] { unsafe { let _ = ShowWindow(h, SW_HIDE); } } } }
     fn place_find(&self) {
         // It lies in whichever panel with a field is open.
         let Some((at, t)) = [Float::Find, Float::Group].into_iter().find_map(|f| Some((self.at(f), field_in(f)?)).filter(|q| q.0.on.get())).map(|q| (q.0.at.get(), q.1)) else { return };
@@ -418,7 +475,7 @@ impl Shell {
         let Some(w) = self.win() else { return };
         let p = self.at(f);
         let was = p.on.get();
-        if on { p.at.set(w.float_at(f)) }
+        if on { p.at.set(w.float_now(f)) }
         p.show(&w, on);
         if field_in(f).is_none() { return }
         unsafe {
@@ -435,7 +492,8 @@ impl Shell {
             }
         }
     }
-    pub fn refresh_player(&self) { let p = self.at(Float::Player); if let (true, Some(w)) = (p.on.get(), self.win()) { p.draw(&w) } }
+    /// Draws a panel again where it is.
+    pub fn refresh(&self, f: Float) { let p = self.at(f); if let (true, Some(w)) = (p.on.get(), self.win()) { p.draw(&w) } }
     /// The window isn't put away.
     pub fn seen(&self) -> bool { unsafe { IsWindowVisible(self.hwnd).as_bool() && !IsIconic(self.hwnd).as_bool() } }
     /// What can be used on a panel right now.
@@ -671,10 +729,11 @@ impl Panel {
         let on = self.on.get();
         if let Some(b) = self.last.get() {
             let by = b.elapsed().as_secs_f64();
-            self.shown.set((self.shown.get() + if on { by / 0.07 } else { -by / 0.1 }).clamp(0.0, 1.0));
+            self.shown.set((self.shown.get() + if on { by / 0.08 } else { -by / ui::FOLD.1 }).clamp(0.0, 1.0));
             let (mut x, mut v) = self.away.get();
-            ui::swing(&mut x, &mut v, if on { 0.0 } else { 0.5 }, ui::UNFOLD.0, by.min(0.05));
-            self.away.set(if on && x.abs() < 0.02 && v.abs() < 0.4 { (0.0, 0.0) } else { (x, v) });
+            // On its way out it follows how much of it is left. Opened again halfway, it springs back from there.
+            if on { ui::swing(&mut x, &mut v, 0.0, ui::UNFOLD.0, by.min(0.05)) } else { (x, v) = (x.max(ui::folded(1.0 - self.shown.get())), 0.0) }
+            self.away.set(if on && x.abs() < 0.004 && v.abs() < 0.1 { (0.0, 0.0) } else { (x, v) });
             self.last.set(Some(Instant::now()));
         }
         let t = self.shown.get();
@@ -683,8 +742,12 @@ impl Panel {
         if t == 0.0 && !on { unsafe { let _ = ShowWindow(self.hwnd, SW_HIDE); } self.picture.take(); return }
         let pic = self.picture.borrow();
         let Some(c) = &*pic else { return };
-        let (at, scale) = (self.at.get(), self.scale());
-        let mut p = POINT { x: ((at.x - SHADE) * scale).round() as i32, y: ((at.y - SHADE - 1.6 * ui::UNFOLD.2 * self.away.get().0) * scale).round() as i32 };
+        let (at, scale, away) = (self.at.get(), self.scale(), self.away.get().0);
+        // Smaller around the point its button is at. A little past its goal it is a little larger, and the shadow leaves room for that.
+        let side = match self.kind { Float::Shelf | Float::Player | Float::Vpn | Float::Kit => 0.92, _ => 0.5 };
+        let small = (away.abs() > 0.002).then(|| c.scaled(1.0 - (1.0 - ui::UNFOLD.1) * away, (SHADE + at.w * side) * scale, SHADE * scale)).flatten();
+        let c = small.as_ref().unwrap_or(c);
+        let mut p = POINT { x: ((at.x - SHADE) * scale).round() as i32, y: ((at.y - SHADE - ui::UNFOLD.2 * away) * scale).round() as i32 };
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (t * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
         unsafe {
             let _ = ClientToScreen(self.owner, &mut p);

@@ -58,7 +58,18 @@ fn busy(what: &str) {
     println!("  database: {} questions, most often {:?}", asked.len(), by.iter().take(6).collect::<Vec<_>>())
 }
 
+/// APHELION_LIVE: a file that commands are still being written to. For bench/, which can't know beforehand how long a page takes.
+fn follow(path: String, mut at: usize) {
+    let text = std::fs::read(&path).unwrap_or_default();
+    if let Some(end) = text.get(at..).and_then(|t| t.iter().rposition(|b| *b == b'\n')) {
+        for line in String::from_utf8_lossy(&text[at..at + end]).lines().filter(|l| !l.is_empty()) { run(line) }
+        at += end + 1;
+    }
+    later(0.1, move || follow(path, at));
+}
+
 pub fn start() {
+    if let Ok(path) = std::env::var("APHELION_LIVE") { return later(0.1, move || follow(path, 0)) }
     let Ok(text) = std::env::var("APHELION_DRIVE").and_then(|p| std::fs::read_to_string(p).map_err(|_| std::env::VarError::NotPresent)) else { return };
     let mut at = 0.5;
     for line in text.lines().map(String::from).filter(|l| !l.is_empty()) {

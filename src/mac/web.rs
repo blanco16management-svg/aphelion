@@ -107,6 +107,8 @@ pub fn quietly(web: &WKWebView, js: &str, frame: Option<&WKFrameInfo>, done: Opt
         } else { web.evaluateJavaScript_inFrame_inContentWorld_completionHandler(&js, frame, &world, done) }
     }
 }
+/// Only for bench/: APHELION_WITHOUT=scripts,lists,ext leaves those out, to see what each of them costs.
+fn without(what: &str) -> bool { cfg!(feature = "drive") && std::env::var("APHELION_WITHOUT").is_ok_and(|v| v.split(',').any(|w| w == what)) }
 impl View {
     /// There is no secure connection, so without one after all. Only in normal windows: private ones ask first.
     fn go_plain(&self) { if let Some(url) = self.info.plain.take() { app::let_plain(&url, false); self.load(&url) } }
@@ -126,13 +128,13 @@ impl View {
             control.addScriptMessageHandler_name(ProtocolObject::from_ref(&**d), &s("aphelion"));
             control.addScriptMessageHandler_contentWorld_name(ProtocolObject::from_ref(&**d), &world, &s("aphelionwatch"));
             app::with(|a| {
-                for (_, r) in a.plat.rules.borrow().iter() { control.addContentRuleList(r) }
+                if !without("lists") { for (_, r) in a.plat.rules.borrow().iter() { control.addContentRuleList(r) } }
                 if let Some(g) = a.plat.guard.borrow().as_ref().filter(|_| tor) { control.addContentRuleList(g) }
             });
             if !ext { c.setUserContentController(&control) }
             if popup.is_none() {
                 // Extensions stay out of everything that goes through Tor.
-                if !tor { super::ext::join(c) }
+                if !tor && !without("ext") { super::ext::join(c) }
                 c.setWebsiteDataStore(&data);
                 c.setURLSchemeHandler_forURLScheme(Some(ProtocolObject::from_ref(&**d)), &s("aphelion"));
                 let p = c.preferences();
@@ -164,7 +166,8 @@ impl View {
             #[cfg(feature = "drive")]
             {
                 v.set_muted(true);
-                if v.web.respondsToSelector(sel!(_setWindowOcclusionDetectionEnabled:)) { let _: () = msg_send![&v.web, _setWindowOcclusionDetectionEnabled: false]; }
+                // bench/ wants the app as people have it, and there pages rest while nobody sees them. WITHOUT=hiding: also behind a locked screen.
+                if (std::env::var_os("APHELION_LIVE").is_none() || without("hiding")) && v.web.respondsToSelector(sel!(_setWindowOcclusionDetectionEnabled:)) { let _: () = msg_send![&v.web, _setWindowOcclusionDetectionEnabled: false]; }
             }
             v
         }
@@ -172,7 +175,7 @@ impl View {
     fn control(&self) -> Retained<WKUserContentController> { unsafe { self.web.configuration().userContentController() } }
 
     pub fn scripts(&self) {
-        if self.info.ext { return }
+        if self.info.ext || without("scripts") { return }
         let mtm = self.web.mtm();
         let start = WKUserScriptInjectionTime::AtDocumentStart;
         unsafe {
@@ -232,6 +235,24 @@ impl View {
     pub fn stop(&self) { unsafe { self.web.stopLoading() } }
     pub fn back(&self) { unsafe { self.web.goBack() }; }
     pub fn forward(&self) { unsafe { self.web.goForward() }; }
+    /// What the page looks like right now, for the moment it slides away.
+    pub fn picture(&self, f: impl FnOnce(Option<Retained<NSImage>>) + 'static) {
+        let f = Cell::new(Some(f));
+        let done = RcBlock::new(move |i: *mut NSImage, _: *mut NSError| if let Some(f) = f.take() { f(unsafe { Retained::retain(i) }) });
+        unsafe {
+            let c = WKSnapshotConfiguration::new(self.web.mtm());
+            // As it is. Waiting for the next picture of the page would take a moment that you'd feel.
+            c.setAfterScreenUpdates(false);
+            self.web.takeSnapshotWithConfiguration_completionHandler(Some(&c), &done);
+        }
+    }
+    /// `f` runs when what the page is now has been drawn.
+    pub fn drawn(&self, f: impl FnOnce() + 'static) {
+        if !self.web.respondsToSelector(sel!(_doAfterNextPresentationUpdate:)) { return super::later(0.05, f) }
+        let f = Cell::new(Some(f));
+        let done = RcBlock::new(move || if let Some(f) = f.take() { f() });
+        let _: () = unsafe { msg_send![&self.web, _doAfterNextPresentationUpdate: &*done] };
+    }
     pub fn can_back(&self) -> bool { unsafe { self.web.canGoBack() } }
     pub fn can_forward(&self) -> bool { unsafe { self.web.canGoForward() } }
     pub fn url(&self) -> String { unsafe { self.web.URL() }.and_then(|u| u.absoluteString()).map(|u| u.to_string()).unwrap_or_default() }

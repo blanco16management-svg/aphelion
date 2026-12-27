@@ -26,6 +26,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, Interface, PCWSTR, PWSTR, Result, w};
 
 const EXTRA_JS: &str = include_str!("../pages/extra.js");
+const DRAG_JS: &str = include_str!("../pages/drag.js");
 const PHONE: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1";
 
 fn text(f: impl FnOnce(*mut PWSTR) -> Result<()>) -> String { let mut p = PWSTR::null(); if f(&mut p).is_ok() { take_pwstr(p) } else { String::new() } }
@@ -56,6 +57,8 @@ impl Env {
             // Everything goes through the door, names included. Nothing may connect or look up a name by itself.
             args = format!("--proxy-server=socks5://127.0.0.1:{port} --proxy-bypass-list=<-loopback> --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1\" --disable-quic --disable-background-networking --disable-component-update --dns-prefetch-disable");
         }
+        // Two fingers to the side move the page itself (pages/drag.js). The engine would draw an arrow for the same thing.
+        args += " --disable-features=TouchpadOverscrollHistoryNavigation";
         if route == Route::Tor { args += " --force-webrtc-ip-handling-policy=disable_non_proxied_udp --webrtc-ip-handling-policy=disable_non_proxied_udp" }
         if cfg!(feature = "drive") { args += " --autoplay-policy=no-user-gesture-required --mute-audio" }
         e.start(args, 0);
@@ -440,7 +443,7 @@ impl View {
         // Another one for every private window. Its engine leaves with it, so the number does too.
         let prints = if self.0.private && app::pref_on("private_prints") { pages::prints_js(&format!("{}{:p}", crate::tor::token(), Rc::as_ptr(&self.0.env))) } else { String::new() };
         // Where you sign in nothing is added but the offer to save the password.
-        let mut js = format!("if({door}){{{}\n}}else{{{}\n}}\n;{}\n;{}\n;if(!{door}){{{}\n;{signal}\n;{prints}\n}}", pages::login_js(self.0.private), pages::own_js(self.0.private), pages::page_js(self.tor(), self.0.private), if self.0.env.route == Route::Lookups { lookup::GUARD_JS } else { "" }, EXTRA_JS.replace("%POST%", super::POST_JS), door = net::door_js());
+        let mut js = format!("if({door}){{{}\n}}else{{{}\n}}\n;{}\n;{}\n;if(!{door}){{{}\n;{signal}\n;{prints}\n}}", pages::login_js(self.0.private), pages::own_js(self.0.private), pages::page_js(self.tor(), self.0.private), if self.0.env.route == Route::Lookups { lookup::GUARD_JS } else { "" }, EXTRA_JS.replace("%POST%", super::POST_JS) + ";" + &DRAG_JS.replace("%POST%", super::POST_JS), door = net::door_js());
         took!("scripts sent");
         *self.0.signal.borrow_mut() = signal;
         if self.0.agent.get() { js += &format!("\n;if(top===window){{{}}}", pages::agent_js()) }
@@ -575,6 +578,21 @@ impl View {
     pub fn stop(&self) { self.when(|l| unsafe { let _ = l.web.Stop(); }) }
     pub fn back(&self) { self.when(|l| unsafe { let _ = l.web.GoBack(); }) }
     pub fn forward(&self) { self.when(|l| unsafe { let _ = l.web.GoForward(); }) }
+    /// What the page looks like right now, for the moment it slides away.
+    pub fn picture(&self, f: impl FnOnce(Option<Rc<super::draw::Canvas>>) + 'static) { took!("picture"); f(super::draw::Canvas::of(self.0.slot, crate::ui::ROUND * dpi(self.0.slot)).map(Rc::new)) }
+    /// The address of the page before this one, or after it.
+    pub fn beyond(&self, back: bool, f: impl FnOnce(String) + 'static) {
+        self.when(move |l| unsafe {
+            let _ = l.web.CallDevToolsProtocolMethod(w!("Page.getNavigationHistory"), w!("{}"), &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |_, r| {
+                let r = serde_json::from_str::<Value>(&r).unwrap_or(Value::Null);
+                let i = r["currentIndex"].as_u64().unwrap_or(0) as usize;
+                if let Some(u) = (if back { i.checked_sub(1) } else { Some(i + 1) }).and_then(|i| r["entries"][i]["url"].as_str()) { f(tidy(u.into())) }
+                Ok(())
+            })));
+        })
+    }
+    /// `f` runs when what the page is now has been drawn. The engine doesn't say so, but answers a script only once it is that far.
+    pub fn drawn(&self, f: impl FnOnce() + 'static) { self.js("1", true, move |_| later(0.04, f)) }
     pub fn can_back(&self) -> bool { self.0.can.get().0 }
     pub fn can_forward(&self) -> bool { self.0.can.get().1 }
     pub fn url(&self) -> String { self.0.url.borrow().clone() }
@@ -904,6 +922,11 @@ impl View {
                 let _ = c.SetDefaultBackgroundColor(if url.starts_with("aphelion:") { COREWEBVIEW2_COLOR { A: 255, R: 9, G: 10, B: 13 } } else { COREWEBVIEW2_COLOR { A: 255, R: 255, G: 255, B: 255 } });
             }
             *self.0.heading.borrow_mut() = raw.split('#').next().unwrap_or("").into();
+            // How it looks now, for whoever pulls it back in with two fingers. The new page doesn't wait for that.
+            if super::touchpad() && !flag(|p| a.IsRedirected(p)) && !now.is_empty() {
+                let (v, w) = (self.clone(), w.clone());
+                later(0.0, move || if !v.0.closed.get() && v.url() == now { w.leaving(&v) });
+            }
             w.on_loading(self, true, 0.15);
         }
     }

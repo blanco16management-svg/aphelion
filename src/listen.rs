@@ -127,7 +127,7 @@ fn tick(n: u32) {
     if let Some(s) = heard {
         let js = format!("window.beat&&beat({})", s.list());
         for v in homes { v.run(&js, false) }
-        for w in wins { w.sound.set(Some(s)); w.shell.refresh_player() }
+        for w in wins { w.sound.set(Some(s)); w.shell.refresh(crate::win::Float::Player) }
     }
     // A minute of nothing at all, while something plays: it isn't allowed to.
     if n == 30 * 60 && !HEARD.load(Ordering::Relaxed) {
@@ -143,7 +143,7 @@ pub fn stop() {
     *OUT.lock().unwrap() = None;
     if !DEAF.get() { watch() }
     IN.lock().unwrap().1.clear();
-    for w in app::windows() { if w.sound.take().is_some() { w.shell.refresh_player() } }
+    for w in app::windows() { if w.sound.take().is_some() { w.shell.refresh(crate::win::Float::Player) } }
 }
 /// Turned on in the settings or on the home screen: it may try again.
 pub fn again() { DEAF.set(false); look() }

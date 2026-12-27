@@ -1,0 +1,45 @@
+size 1280 800
+wait 6
+say 1 two pages
+new http://127.0.0.1:8931/white
+wait 1.5
+go http://127.0.0.1:8931/dark
+wait 1.5
+dump
+say 2 slowly to a third, and let go
+js (()=>{const l=Array(45).fill(-9);const go=()=>{const d=l.shift();if(d===undefined)return;document.body.dispatchEvent(new WheelEvent('wheel',{deltaX:d,bubbles:true,composed:true,cancelable:true}));setTimeout(go,16)};go();return l.length})()
+wait .8
+shot fingers-half.png
+wait 1.6
+dump
+shot fingers-again.png
+say 3 a flick goes back
+js (()=>{const l=[...Array(6).fill(-34),...Array.from({length:50},(_,i)=>Math.round(-34*.93**i)).filter(Boolean)];const go=()=>{const d=l.shift();if(d===undefined)return;document.body.dispatchEvent(new WheelEvent('wheel',{deltaX:d,bubbles:true,composed:true,cancelable:true}));setTimeout(go,16)};go();return l.length})()
+wait .3
+shot fingers-flick.png
+wait 2
+dump
+say 4 and a flick the other way goes forward
+js (()=>{const l=[...Array(6).fill(34),...Array.from({length:50},(_,i)=>Math.round(34*.93**i)).filter(Boolean)];const go=()=>{const d=l.shift();if(d===undefined)return;document.body.dispatchEvent(new WheelEvent('wheel',{deltaX:d,bubbles:true,composed:true,cancelable:true}));setTimeout(go,16)};go();return l.length})()
+wait .3
+shot fingers-forward.png
+wait 2
+dump
+say 5 the first page of a tab has nothing before it
+new http://127.0.0.1:8931/links
+wait 1.5
+js (()=>{const l=[...Array(6).fill(-34),...Array.from({length:50},(_,i)=>Math.round(-34*.93**i)).filter(Boolean)];const go=()=>{const d=l.shift();if(d===undefined)return;document.body.dispatchEvent(new WheelEvent('wheel',{deltaX:d,bubbles:true,composed:true,cancelable:true}));setTimeout(go,16)};go();return l.length})()
+wait 2
+dump
+say 6 another tab in the middle of it
+new http://127.0.0.1:8931/white
+wait 1.5
+go http://127.0.0.1:8931/dark
+wait 1.5
+js (()=>{const l=Array(60).fill(-9);const go=()=>{const d=l.shift();if(d===undefined)return;document.body.dispatchEvent(new WheelEvent('wheel',{deltaX:d,bubbles:true,composed:true,cancelable:true}));setTimeout(go,16)};go();return l.length})()
+wait .4
+new http://127.0.0.1:8931/links
+wait 1.5
+shot fingers-other.png
+dump
+quit

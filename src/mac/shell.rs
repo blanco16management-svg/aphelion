@@ -18,7 +18,11 @@ use std::rc::{Rc, Weak};
 fn s(v: &str) -> Retained<NSString> { NSString::from_str(v) }
 type Link = OnceCell<Weak<Win>>;
 
+/// The picture of a page that slides away, the shadow over the one below, and the page itself. `wide`: how far there is to go.
+struct Sheet { sheet: Retained<CALayer>, dark: Retained<CALayer>, page: Retained<CALayer>, wide: f64 }
+
 pub struct Shell {
+    trip: RefCell<Option<Sheet>>,
     pub window: Retained<NSWindow>,
     pub bar: Retained<Bar>,
     pub stage: Retained<Panel>,
@@ -85,7 +89,7 @@ impl Shell {
         }
         window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         let grips = [GripView::new(mtm, Grip::Split), GripView::new(mtm, Grip::Dev)];
-        Shell { window, bar, stage, address, find, kept: RefCell::default(), delegate, data: RefCell::new(store_for(private, mtm)), private, floats, cover, shade: OnceCell::new(), grips, escapes: Cell::new((0, 0.0)) }
+        Shell { trip: RefCell::default(), window, bar, stage, address, find, kept: RefCell::default(), delegate, data: RefCell::new(store_for(private, mtm)), private, floats, cover, shade: OnceCell::new(), grips, escapes: Cell::new((0, 0.0)) }
     }
     pub fn bind(&self, w: &Rc<Win>) {
         let me = || Rc::downgrade(w);
@@ -191,7 +195,7 @@ impl Shell {
     pub fn float(&self, f: Float, on: bool) {
         let v = self.at(f);
         let Some(w) = self.bar.win().filter(|_| on) else { return v.show(false) };
-        let a = w.float_at(f);
+        let a = w.float_now(f);
         let h = self.bar.frame().origin.y + self.bar.frame().size.height;
         v.place(rect(a.x, h - a.y - a.h, a.w, a.h));
         if !v.on() {
@@ -206,7 +210,8 @@ impl Shell {
         v.show(true);
         v.panel.setNeedsDisplay(true);
     }
-    pub fn refresh_player(&self) { let v = self.at(Float::Player); if v.on() { v.panel.setNeedsDisplay(true) } }
+    /// Draws a panel again where it is.
+    pub fn refresh(&self, f: Float) { let v = self.at(f); if v.on() { v.panel.setNeedsDisplay(true) } }
     /// Any part of the window can be seen.
     pub fn seen(&self) -> bool { self.window.occlusionState().contains(NSWindowOcclusionState::Visible) }
     /// What can be used on a panel right now.
@@ -249,6 +254,44 @@ impl Shell {
         CATransaction::begin();
         CATransaction::setAnimationDuration(if self.calm() { 0.0 } else if on { 0.24 } else { 0.16 });
         l.setOpacity(if on { 0.45 } else { 0.0 });
+        CATransaction::commit();
+    }
+    /// A page is about to leave: its picture `p` lies where it is, over the page or, on the way forward, under it.
+    pub fn sheet(&self, p: Retained<NSImage>, at: R, v: &View, back: bool) {
+        self.stage.setWantsLayer(true);
+        let (Some(under), Some(page)) = (self.stage.layer(), v.web.layer()) else { return };
+        let (sheet, dark) = (CALayer::new(), CALayer::new());
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        for l in [&sheet, &dark] { l.setFrame(page.frame()); l.setCornerRadius(ui::ROUND); l.setMasksToBounds(true); under.addSublayer(l) }
+        unsafe { sheet.setContents(Some(&p)) };
+        dark.setBackgroundColor(Some(&color((0.0, 0.0, 0.0, 1.0)).CGColor()));
+        dark.setOpacity(0.0);
+        // The pages themselves are at 0. Below that is what the stage draws, so on the way forward the page goes up instead.
+        (if back { [(&dark, 900.0), (&sheet, 901.0)] } else { [(&sheet, 898.0), (&dark, 899.0)] }).into_iter().for_each(|(l, z)| l.setZPosition(z));
+        if !back { page.setZPosition(900.0) }
+        *self.trip.borrow_mut() = Some(Sheet { sheet, dark, page, wide: at.x * 2.0 + at.w });
+        self.slide_sheet(0.0, back);
+        CATransaction::commit();
+    }
+    /// `x`: how far it is, from 0 to 1.
+    pub fn slide_sheet(&self, x: f64, back: bool) {
+        let q = self.trip.borrow();
+        let Some(q) = &*q else { return };
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        let to = |x: f64| CATransform3D::new_translation((x * q.wide).round(), 0.0, 0.0);
+        if back { q.sheet.setTransform(to(x)); q.dark.setOpacity(0.32 * (1.0 - x) as f32) } else { q.page.setTransform(to(1.0 - x)); q.dark.setOpacity(0.32 * x as f32) }
+        CATransaction::commit();
+    }
+    pub fn no_sheet(&self) {
+        let Some(q) = self.trip.take() else { return };
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        q.page.setTransform(CATransform3D::new_scale(1.0, 1.0, 1.0));
+        q.page.setZPosition(0.0);
+        q.sheet.removeFromSuperlayer();
+        q.dark.removeFromSuperlayer();
         CATransaction::commit();
     }
     pub fn cover(&self, on: bool) {
@@ -457,8 +500,8 @@ fn slide(v: &NSView, on: bool, side: f64) -> f64 {
     let from = unsafe { l.animationForKey(&s("opacity")).and_then(|_| l.presentationLayer()) }.map_or(1.0 - to, |p| p.opacity() as f64);
     v.setAlphaValue(to);
     if NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() { l.removeAllAnimations(); return 0.0 }
-    let takes = if on { 0.07 } else { 0.1 };
     let ((pull, held), small, near) = ui::UNFOLD;
+    let takes = if on { 0.08 } else { ui::FOLD.1 };
     let (size, down) = (v.bounds().size, unsafe { v.superview() }.is_some_and(|s| s.isFlipped()));
     // Smaller around the point its button is at, wherever the layer itself is held.
     let away = |k: f64| {
@@ -481,7 +524,8 @@ fn slide(v: &NSView, on: bool, side: f64) -> f64 {
         l.addAnimation_forKey(&a, Some(&s("unfold")));
     } else {
         let a = CABasicAnimation::animationWithKeyPath(Some(&s("transform")));
-        unsafe { a.setFromValue(Some(&value(start))); a.setToValue(Some(&value(away(0.4)))) };
+        unsafe { a.setFromValue(Some(&value(start))); a.setToValue(Some(&value(away(ui::FOLD.0)))) };
+        a.setTimingFunction(Some(&CAMediaTimingFunction::functionWithControlPoints(0.5, 0.0, 0.9, 0.6)));
         a.setDuration(takes);
         l.addAnimation_forKey(&a, Some(&s("unfold")));
     }

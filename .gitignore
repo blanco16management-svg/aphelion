@@ -14,3 +14,4 @@ dist
 *.provisionprofile
 # What the Cloudflare tool keeps for itself
 .wrangler
+bench/results/

@@ -1,6 +1,6 @@
 //! The Windows version: the app itself, its shortcuts, blocker, notifications, saved logins and small helpers.
 pub mod agents;
-mod draw;
+pub mod draw;
 pub mod ext;
 #[cfg(feature = "drive")]
 pub mod hands;
@@ -104,6 +104,25 @@ pub fn week_starts() -> u32 {
     char::from_u32(b[0] as u32).and_then(|c| c.to_digit(10)).map_or(1, |d| (d + 1) % 7)
 }
 /// Also runs while a menu is open or the window is being moved.
+/// Whether this computer has a touchpad that tells Windows about every finger. Test builds always have one.
+pub fn touchpad() -> bool {
+    use windows::Win32::UI::Input::*;
+    static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HAS.get_or_init(|| cfg!(feature = "drive") || unsafe {
+        let (mut n, one) = (0, size_of::<RAWINPUTDEVICELIST>() as u32);
+        GetRawInputDeviceList(None, &mut n, one);
+        let mut all = vec![RAWINPUTDEVICELIST::default(); n as usize];
+        let got = GetRawInputDeviceList(Some(all.as_mut_ptr()), &mut n, one);
+        all.truncate(if got == u32::MAX { 0 } else { got as usize });
+        all.iter().any(|d| {
+            let mut i = RID_DEVICE_INFO { cbSize: size_of::<RID_DEVICE_INFO>() as u32, ..Default::default() };
+            let mut len = i.cbSize;
+            let ok = GetRawInputDeviceInfoW(Some(d.hDevice), RIDI_DEVICEINFO, Some((&mut i as *mut RID_DEVICE_INFO).cast()), &mut len);
+            // Digitizer, touchpad.
+            ok != u32::MAX && i.dwType == RIM_TYPEHID && (i.Anonymous.hid.usUsagePage, i.Anonymous.hid.usUsage) == (0x0d, 0x05)
+        })
+    })
+}
 pub fn later(secs: f64, f: impl FnOnce() + 'static) {
     let id = app::next_id() as usize;
     JOBS.with(|j| j.borrow_mut().insert(id, Box::new(f)));

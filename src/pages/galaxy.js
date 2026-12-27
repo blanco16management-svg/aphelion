@@ -202,7 +202,7 @@ let W=1,H=1,scale=1,goal=seat(SEAT),first=goal,v1=goal.map(()=>0),second=goal,v2
 // What this computer managed the last time, so the next one starts right and doesn't stutter first. Once a week it may try more.
 const KEEP=key,THRIFT=/Windows/.test(navigator.userAgent),learned=(()=>{try{const[l,t]=JSON.parse(KEEP&&localStorage[KEEP]);return Math.max(0,Math.min(least,l)-(Date.now()-t>6048e5?1:0))}catch{return 0}})();
 const learn=()=>{if(KEEP)try{localStorage[KEEP]=JSON.stringify([level,Date.now()])}catch{}};
-let raf=0,last=0,seen=performance.now(),pace=1,slow=0,level=learned,odd=0,tick=0,gap=16.7,dims=null;
+let raf=0,last=0,seen=performance.now(),pace=1,slow=0,level=learned,tick=0,gap=16.7,dims=null;
 let weak=false;
 const eyes=s=>{const c=Math.cos(s.above),q=[c*Math.sin(s.around),Math.sin(s.above),c*Math.cos(s.around)],f=q.map(v=>-v),r=[Math.cos(s.around),0,-Math.sin(s.around)],u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]],a=Math.cos(s.roll),b=Math.sin(s.roll);return{eye:[s.x+q[0]*s.far,s.y+q[1]*s.far,s.z+q[2]*s.far],right:r.map((v,i)=>v*a+u[i]*b),up:u.map((v,i)=>v*a-r[i]*b),front:f}};
 const now=()=>{const s=open(second);s.around+=lx*.05;s.above+=ly*.035;const M=me.music;if(M&&M.on){s.zoom*=1+.075*M.lift*M.level+.012*M.pulse;s.above-=.05*M.lift*M.level;s.gas*=1+.18*M.lift*M.level}return s};
@@ -234,12 +234,14 @@ if(s.sky>.002){use(P.far);g.drawArrays(g.POINTS,0,2600)}if(me.over){me.over(U);g
 function loop(t){raf=0;if(dead||document.hidden||!up||me.still||weak)return;const quiet=resting();
 // Sixty a second is enough, also on a screen that could show twice as many.
 gap+=(Math.min(40,t-tick)-gap)*.1;tick=t;if(gap<12&&t-last<15.8-gap/2){raf=requestAnimationFrame(loop);return}
-// Turning slowly needs only every other picture.
-if(quiet&&(odd^=1)&&t-last<30){raf=requestAnimationFrame(loop);return}
+// Turning slowly needs only thirty.
+if(quiet&&t-last<26){raf=requestAnimationFrame(loop);return}
 const dt=Math.min(.1,(t-last)/1000||.016);last=t;pace+=((performance.now()-seen<(THRIFT?20000:75000)||me.energy||me.busy||me.music?.on?1:0)-pace)*Math.min(1,dt*.8);me.before?.(dt,t);step(dt);draw();
 // Too slow for a while: fewer stars. Still too slow with the fewest: it stands still.
 if(!quiet||dt>.045){if(dt>.028&&performance.now()-began>900){if((slow+=dt<.1?1:3)>20){slow=0;if(level<least){level++;learn();if(dims)me.size(...dims)}else if(dt>.045){weak=true;return wake()}}}else if(slow)slow--}
-if(pace>.01||!resting())raf=requestAnimationFrame(loop)}
+if(!resting())raf=requestAnimationFrame(loop);else if(pace>.01)nap()}
+// Between two slow pictures nothing asks the screen for the next one: every question wakes the page, Aphelion and the graphics chip.
+function nap(){raf=1;setTimeout(()=>{raf=dead?0:requestAnimationFrame(loop)},24)}
 function wake(){seen=performance.now();if(!up||dead)return;if(me.still||calm||weak){first=goal;second=goal;v1=goal.map(()=>0);v2=v1;form=-1;was=null;shine(9);draw();return}if(!raf&&!document.hidden){last=performance.now();raf=requestAnimationFrame(loop)}}
 document.addEventListener('visibilitychange',wake);
 const under=(x,y)=>{const s=now(),e=eyes(s),k=1/(s.zoom*s.far),d=e.front.map((v,i)=>v+e.right[i]*(x-s.sx)*k+e.up[i]*(s.sy-y)*k);if(d[1]*e.eye[1]>=-1e-6)return null;const t=e.eye[1]/d[1];return[e.eye[0]-d[0]*t,e.eye[2]-d[2]*t]};

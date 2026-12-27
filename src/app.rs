@@ -125,7 +125,7 @@ fn minute() {
         tidy();
         // Focus shows how much is left.
         if kit::left().is_some() { for w in windows() { if w.kit.get() { w.show(crate::win::Float::Kit) } } }
-        let m = pref("sleep").parse().unwrap_or(30);
+        let m = pref("sleep").parse().unwrap_or(10);
         // When the computer runs short of memory, tabs sleep sooner.
         let m = if m > 0 && plat::cramped() { m.min(2) } else { m };
         if m > 0 { for w in windows() { w.sleep_old(m) } }
@@ -874,8 +874,8 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
         17 => w.toggle_split(),
         18 => w.logins(),
         19 => w.mute(w.active.get()),
-        20 => if let Some(v) = v { v.back() },
-        21 => if let Some(v) = v { v.forward() },
+        20 => w.travel(true),
+        21 => w.travel(false),
         22 => w.page("history"),
         23 => w.page("downloads"),
         24 => w.read(),

@@ -245,6 +245,8 @@ pub struct Motion {
     order: RefCell<Vec<(Slot, Option<TabLook>)>>,
     /// How far each tab is on its way to being the active one, .
     front: RefCell<HashMap<Slot, f64>>,
+    /// How far each tab has been picked up, from 0 to 1.
+    lift: RefCell<HashMap<Slot, f64>>,
     /// The island: how wide it is and how fast that changes, and how near the mouse is.
     wide: Cell<(f64, f64)>,
     near: Cell<f64>,
@@ -282,7 +284,19 @@ fn bounce(x: &mut f64, v: &mut f64, to: f64, dt: f64) { swing(x, v, to, (420.0, 
 pub type Spring = (f64, f64);
 // These come from Material 3 Expressive, what Android moves with: https://m3.material.io/styles/motion/overview
 /// A panel that opens. It starts this much smaller, and this many points nearer to its button.
-pub const UNFOLD: (Spring, f64, f64) = ((800.0, 0.8), 0.94, 10.0);
+pub const UNFOLD: (Spring, f64, f64) = ((460.0, 0.78), 0.84, 8.0);
+/// How far it goes back towards its button while it closes, and how many seconds until nothing of it is left.
+pub const FOLD: (f64, f64) = (0.6, 0.13);
+/// Where it is on that way, from 0 to 1. It leaves slowly and gets faster.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn folded(k: f64) -> f64 { let k = k.clamp(0.0, 1.0); FOLD.0 * k * k }
+/// How fast a hand moves what it holds, in points a second. What you let go of goes on that fast, and lands from there.
+fn thrown(was: Option<&Card>, x: f64, dt: f64) -> f64 {
+    let Some(c) = was else { return 0.0 };
+    // The bar is also drawn between two pictures of the screen, and then hardly any time has passed.
+    let now = (x - c.x) / dt.max(0.004);
+    (c.vx + (now - c.vx) * (1.0 - (-dt * 45.0).exp())).clamp(-1400.0, 1400.0)
+}
 pub fn swing(x: &mut f64, v: &mut f64, to: f64, (pull, held): Spring, dt: f64) {
     let (mut left, brake) = (dt, 2.0 * held * pull.sqrt());
     while left > 0.0 { let h = left.min(0.004); *v += ((to - *x) * pull - *v * brake) * h; *x += *v * h; left -= h }
@@ -661,7 +675,13 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         mine.then(|| inside(*x, spots[last].0 + spots[last].1 - spots[head].0) + spots[i].0 - spots[head].0)
     };
     let shown: Vec<R> = slots.iter().zip(&spots).enumerate().map(|(i, (s, to))| {
-        if let Some(x) = hand(i) { let c = Card { x: x - from, w: to.1, ..Card::default() }; seen.borrow_mut().insert(s.clone(), c); return r(x, Y, to.1, H) }
+        if let Some(x) = hand(i) {
+            let vx = if still { 0.0 } else { thrown(was.get(s), x - from, m.dt.get()) };
+            // Drawn on until the hand really rests, or a tab you hold still for a while would fly off.
+            if vx.abs() > 12.0 { m.moving.set(true) }
+            seen.borrow_mut().insert(s.clone(), Card { x: x - from, w: to.1, vx, vw: 0.0 });
+            return r(x, Y, to.1, H)
+        }
         // A group grows out of its first tab.
         let new = row[i].0.and_then(|g| l.tabs.iter().find(|t| t.group.as_deref() == Some(names[g]) && was.contains_key(&Slot::Tab(t.id)))).map(|t| (was[&Slot::Tab(t.id)].x, 0.0));
         let (x, w) = glide(s.clone(), *to, new);
@@ -702,7 +722,11 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         let (own, closing, sound) = (lit(&Hit::Tab(t.id)), lit(&Hit::Close(t.id)), lit(&Hit::Sound(t.id)));
         let hover = own.max(closing).max(sound).min(1.0);
         // In your hand, or passing over others: solid, so nothing shines through.
-        if lifted > 0.0 { p.fill(at.inset(-0.5 * lifted), PILL + 0.5, (0.1 + 0.03 * lifted, 0.102 + 0.031 * lifted, 0.108 + 0.032 * lifted, lifted.min(1.0))) }
+        if lifted > 0.0 {
+            // It comes off the bar a little, so it throws a shadow.
+            for d in [3.0, 2.0, 1.0] { p.fill(r(at.x - d, at.y + 1.0 - d * 0.5, at.w + 2.0 * d, at.h + d * 1.5), PILL + d, (0.0, 0.0, 0.0, 0.11 * lifted.min(1.0))) }
+            p.fill(at.inset(-0.8 * lifted), PILL + 0.8, (0.1 + 0.03 * lifted, 0.102 + 0.031 * lifted, 0.108 + 0.032 * lifted, lifted.min(1.0)))
+        }
         let rest = (if half { 0.08_f64 } else { 0.0 }).max(0.055 * hover);
         // It comes and goes softly. Only getting narrower changes nothing about that.
         let life = (at.w / to.w.min(fit.tab).clamp(1.0, 60.0)).clamp(0.0, 1.0);
@@ -710,7 +734,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         p.dim(life);
         // One you hold gives a little.
         let held = m.act(&Hit::Tab(t.id), over).press.0;
-        let body = at.inset(0.9 * held.clamp(-1.0, 1.0));
+        let body = at.inset(0.9 * held.clamp(-1.0, 1.0) * (1.0 - lifted));
         // In your hand it carries its own light. Otherwise that runs from tab to tab, and is under all of them already.
         let own = if tray_held.get() { front } else { front * lifted };
         let under = rest * (1.0 - front);
@@ -840,6 +864,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         hits.push((reach(i), h));
     };
     let mut last = None;
+    let lift = |id: u32, up: bool| m.ease(&m.lift, &Slot::Tab(id), up as u8 as f64, 0.0, if up { 40.0 } else { 16.0 });
     for (i, (g, t)) in row.iter().enumerate() {
         // The group in your hand comes last, on top of the others.
         if last_group.is_some_and(|c| *g == Some(c) || t.is_some_and(|t| t.group.as_deref() == Some(names[c]))) { continue }
@@ -849,8 +874,8 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         if m.drag.get().is_some_and(|d| d.0 == t.id) { last = Some((*t, at, to, i)); continue }
         let away = (at.x - to.x).abs();
         if m.landing.get() == Some(t.id) { if away > 0.5 { last = Some((*t, at, to, i)); continue } m.landing.set(None) }
-        // One that goes a long way passes over the others instead of through them.
-        tab(t, at, (away / (fit.active * 0.6) - 0.6).clamp(0.0, 1.0), &mut hits, to, reach(i));
+        // One that goes a long way passes over the others instead of through them. One you set down sinks back into the bar.
+        tab(t, at, (away / (fit.active * 0.6) - 0.6).clamp(0.0, 1.0).max(lift(t.id, false)), &mut hits, to, reach(i));
     }
     if let Some(c) = last_group {
         tray(c, true);
@@ -860,7 +885,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
             if let Some(t) = t.filter(|t| t.group.as_deref() == Some(names[c])) { tab(t, shown[i], 0.0, &mut hits, r(left + spots[i].0, Y, spots[i].1, H), reach(i)) }
         }
     }
-    if let Some((t, at, to, i)) = last { tab(t, at, 1.0, &mut hits, to, reach(i)) }
+    if let Some((t, at, to, i)) = last { tab(t, at, lift(t.id, true), &mut hits, to, reach(i)) }
     p.unclip();
     if let Some((id, x)) = held_pin { seen.borrow_mut().insert(Slot::Tab(id), Card { x, w: PIN, ..Card::default() }); }
     *m.seen.borrow_mut() = seen.into_inner();
@@ -1024,8 +1049,100 @@ pub type Spot = (R, usize, &'static str);
 /// Where the mouse is on a panel, and whether it holds down what is there.
 pub type At = Option<(f64, f64, bool)>;
 fn on(over: At, at: &R) -> bool { over.is_some_and(|(x, y, _)| at.has(x, y)) }
-/// As `Motion::lit`, for panels, where it changes at once.
-fn glow(over: At, at: &R) -> f64 { match over { Some((x, y, held)) if at.has(x, y) => if held { PRESSED } else { 1.0 }, _ => 0.0 } }
+
+// ── how a panel answers the mouse ──
+
+/// One button or row: how lit it is, how far it gives way under a press and how fast that changes, and whether it was in this picture.
+#[derive(Clone, Copy, Default)]
+struct Felt { lit: f64, press: (f64, f64), seen: bool }
+/// A light that runs from row to row. `a` and `b`: how far its upper and its lower end still are from that row, and how fast that changes. `k`: how bright it is.
+#[derive(Clone, Copy)]
+struct Runner { at: R, to: R, a: (f64, f64), b: (f64, f64), k: f64 }
+/// Everything that moves on one panel. What stands somewhere is known by its place.
+#[derive(Default)]
+pub struct Touch { felt: HashMap<(i32, i32), Felt>, run: [Option<Runner>; 2], last: Option<Instant>, dt: f64, moving: bool, /// How high the panel is right now, when that isn't what it is going to be.
+    pub tall: Option<f64> }
+// The one of the panel that is being drawn right now. Without one everything changes at once.
+thread_local! { static TOUCH: RefCell<Option<Touch>> = const { RefCell::new(None) }; }
+/// Draws a panel that moves with `mine`, and says whether it has to be drawn again soon.
+pub fn touching<T>(mine: &RefCell<Touch>, calm: bool, draw: impl FnOnce() -> T) -> (T, bool) {
+    let mut t = mine.take();
+    if calm { return (draw(), false) }
+    let was = t.last.replace(Instant::now()).filter(|_| t.moving);
+    t.dt = was.map_or(1.0 / 60.0, |l| l.elapsed().as_secs_f64().min(0.05));
+    t.moving = false;
+    for q in t.felt.values_mut() { q.seen = false }
+    TOUCH.set(Some(t));
+    let out = draw();
+    let mut t = TOUCH.take().unwrap_or_default();
+    t.felt.retain(|_, q| q.seen && (q.lit, q.press) != (0.0, (0.0, 0.0)));
+    let again = t.moving;
+    mine.replace(t);
+    (out, again)
+}
+/// How lit a place is, as `Motion::lit`, and how far it gives way under a press.
+fn felt(over: At, at: &R) -> (f64, f64) {
+    let to = match over { Some((x, y, held)) if at.has(x, y) => if held { PRESSED } else { 1.0 }, _ => 0.0 };
+    let down = (to > 1.0) as u8 as f64;
+    TOUCH.with_borrow_mut(|t| {
+        let Some(t) = t else { return (to, down) };
+        let q = t.felt.entry((at.x.round() as i32, at.y.round() as i32)).or_default();
+        if !q.seen {
+            q.seen = true;
+            q.lit += (to - q.lit) * (1.0 - (-t.dt * if to > q.lit { 45.0 } else { 18.0 }).exp());
+            if (q.lit - to).abs() < 0.02 { q.lit = to } else { t.moving = true }
+            swing(&mut q.press.0, &mut q.press.1, down, if down > 0.0 { (1600.0, 1.0) } else { (700.0, 0.42) }, t.dt);
+            if (q.press.0 - down).abs() < 0.004 && q.press.1.abs() < 0.08 { q.press = (down, 0.0) } else { t.moving = true }
+        }
+        (q.lit, q.press.0)
+    })
+}
+fn glow(over: At, at: &R) -> f64 { felt(over, at).0 }
+/// A panel that gets higher or lower: how high it is, how fast that changes, and when that was.
+#[derive(Clone, Copy)]
+pub struct Tall { pub h: f64, v: f64, last: Instant }
+impl Tall {
+    pub fn new(h: f64) -> Tall { Tall { h, v: 0.0, last: Instant::now() } }
+    /// One step further towards `to`.
+    pub fn towards(self, to: f64) -> Tall {
+        let (now, mut q) = (Instant::now(), self);
+        // After a rest the first step is one picture long.
+        let dt = if (q.h, q.v) == (to, 0.0) { 0.0 } else { (now - q.last).as_secs_f64() };
+        swing(&mut q.h, &mut q.v, to, (540.0, 0.86), if dt > 0.1 { 1.0 / 60.0 } else { dt.min(0.05) });
+        if (q.h - to).abs() < 0.3 && q.v.abs() < 8.0 { (q.h, q.v) = (to, 0.0) }
+        q.last = now;
+        q
+    }
+}
+/// The light behind one row of many. To another row it runs, and the end that goes first is the one on the side it goes to.
+/// `who`: 0 for the row under the mouse, 1 for the one that is picked.
+fn run(p: &dyn Paint, who: usize, to: Option<R>, round: f64, bright: f64) {
+    let q = TOUCH.with_borrow_mut(|t| {
+        let Some(t) = t else { return to.map(|at| (at, 1.0)) };
+        let mut q = match (t.run[who], to) {
+            (None, None) => return None,
+            // Nearly out: it comes up where it is needed now.
+            (q, Some(at)) if q.is_none_or(|q| q.k < 0.1) => Runner { at, to: at, a: (0.0, 0.0), b: (0.0, 0.0), k: q.map_or(0.0, |q| q.k) },
+            (Some(q), Some(at)) if q.to != at => Runner { to: at, a: (q.at.y - at.y, q.a.1), b: (q.at.y + q.at.h - at.y - at.h, q.b.1), ..q },
+            (Some(q), _) => q,
+            (None, Some(_)) => unreachable!(),
+        };
+        let down = q.a.0 + q.b.0 < 0.0;
+        let (first, second) = ((900.0, 0.86), (480.0, 0.84));
+        for (e, s) in [(&mut q.a, if down { second } else { first }), (&mut q.b, if down { first } else { second })] {
+            swing(&mut e.0, &mut e.1, 0.0, s, t.dt);
+            if e.0.abs() < 0.25 && e.1.abs() < 6.0 { *e = (0.0, 0.0) } else { t.moving = true }
+        }
+        let want = to.is_some() as u8 as f64;
+        q.k += (want - q.k) * (1.0 - (-t.dt * if want > q.k { 40.0 } else { 16.0 }).exp());
+        if (q.k - want).abs() < 0.02 { q.k = want } else { t.moving = true }
+        let y = q.to.y + q.a.0;
+        q.at = r(q.to.x, y, q.to.w, (q.to.y + q.to.h + q.b.0 - y).max(q.to.h * 0.6));
+        t.run[who] = Some(q).filter(|q| q.k > 0.0);
+        Some((q.at, q.k))
+    });
+    if let Some((at, k)) = q.filter(|q| q.1 > 0.0) { p.fill(at, round, white(bright * k)) }
+}
 
 /// The keyboard is here.
 pub fn focus(p: &dyn Paint, s: &Spot, accent: Rgb) {
@@ -1042,13 +1159,16 @@ pub fn focus(p: &dyn Paint, s: &Spot, accent: Rgb) {
 }
 
 pub const SHEET: f64 = 10.0;
+/// While the panel grows or shrinks it is as high as it is right now, and what is on it is already all there.
 fn sheet(p: &dyn Paint, b: R) {
-    p.fill(b, SHEET, PANEL);
+    let h = TOUCH.with_borrow(|t| t.as_ref().and_then(|t| t.tall)).unwrap_or(b.h);
+    p.fill(R { h, ..b }, SHEET, PANEL);
 }
 fn small_button(p: &dyn Paint, name: &str, at: R, over: At, c: C) {
-    let k = glow(over, &at);
-    if k > 0.0 { p.fill(at.mid(28.0, 28.0), 14.0, white(0.07 * k)) }
-    p.sign(name, at, 16.0, if k > 0.0 { INK } else { c });
+    let (k, press) = felt(over, &at);
+    let d = 28.0 - 2.0 * press;
+    if k > 0.0 { p.fill(at.mid(d, d), d / 2.0, white(0.07 * k)) }
+    p.pose(name, at, 16.0, blend(c, INK, k), Pose { grow: 1.0 - 0.16 * press, ..Pose::REST });
 }
 
 /// One line in the list under the address.
@@ -1088,10 +1208,12 @@ pub fn drop(p: &dyn Paint, rows: &[Row], picked: Option<usize>, w: f64, over: At
     }
     // Group colors keep a column of their own at the edge.
     let dots = rows.iter().any(|q| q.dot.is_some());
+    let row = |i: usize| r(6.0, y + i as f64 * PICK, w - 12.0, PICK);
+    run(p, 0, (0..rows.len()).find(|i| picked != Some(*i) && on(over, &row(*i))).map(row), 6.0, 0.045);
+    run(p, 1, picked.filter(|i| *i < rows.len()).map(row), 6.0, 0.12);
     for (i, q) in rows.iter().enumerate() {
-        let at = r(6.0, y + i as f64 * PICK, w - 12.0, PICK);
+        let at = row(i);
         let sel = picked == Some(i);
-        if sel { p.fill(at, 6.0, white(0.12)) } else { p.fill(at, 6.0, white(0.045 * glow(over, &at))) }
         let pic = r(13.0, at.y + (PICK - 16.0) / 2.0, 16.0, 16.0);
         if let Some(ic) = &q.icon {
             if ic.dark() { p.fill(pic.inset(-1.5), 5.0, white(0.93)) }
@@ -1104,8 +1226,9 @@ pub fn drop(p: &dyn Paint, rows: &[Row], picked: Option<usize>, w: f64, over: At
         if q.close {
             let x = r(w - 38.0, at.y + 5.0, 24.0, 24.0);
             if closing {
-                if on(over, &x) { p.fill(x, 12.0, white(0.08)) }
-                p.sign("x", x, 13.0, if on(over, &x) { INK } else { GREY });
+                let k = glow(over, &x);
+                if k > 0.0 { p.fill(x, 12.0, white(0.08 * k)) }
+                p.sign("x", x, 13.0, blend(GREY, INK, k));
             }
             hits.push((x, i, "close"));
         }
@@ -1151,8 +1274,8 @@ pub fn note(p: &dyn Paint, title: &str, sub: &str, bar: Option<f64>, names: &[&s
     for (i, l) in sub.lines().enumerate() { p.text(l, r(18.0, 36.0 + 20.0 * i as f64, NOTE - 36.0, 20.0), 13.0, Regular, GREY, Left) }
     if let Some(v) = bar { progress(p, r(18.0, h - 72.0, NOTE - 36.0, 14.0), v) }
     note_buttons(p, names, h - 44.0).into_iter().zip(names).enumerate().map(|(i, (b, n))| {
-        let k = glow(over, &b);
-        if i == 0 && bar.is_none() { p.fill(b, 14.0, white(if k > 1.0 { 0.78 } else { 0.89 + 0.11 * k })); p.text(n, b, 13.0, Medium, NIGHT, Center) } else { pill(p, n, b, over) }
+        let (k, press) = felt(over, &b);
+        if i == 0 && bar.is_none() { p.fill(b.inset(1.4 * press), 14.0 - 1.4 * press, white(0.89 + 0.11 * k.min(1.0) - 0.32 * (k - 1.0).max(0.0))); p.text(n, b, 13.0, Medium, NIGHT, Center) } else { pill(p, n, b, over) }
         (b, i, "")
     }).collect()
 }
@@ -1195,17 +1318,20 @@ pub fn group(p: &dyn Paint, g: &GroupLook, rows: &[GroupRow], fits: usize, more:
     for (i, c) in COLORS.iter().enumerate() {
         let at = r(18.0 + step * i as f64 - 4.0, 48.0, 30.0, 34.0);
         let dot = at.mid(18.0, 18.0);
-        let k = glow(over, &at);
-        if *c == g.color { p.line(dot.inset(-3.5), 12.5, 1.6, tone(*c, 1.0)) } else if k > 0.0 { p.fill(dot.inset(-3.0), 12.0, tone(*c, 0.25 * k)) }
-        p.fill(dot, 9.0, tone(*c, 1.0));
+        let (k, press) = felt(over, &at);
+        if *c == g.color { p.line(dot.inset(-3.5), 12.5, 1.6, tone(*c, 1.0)) } else if k > 0.0 { p.fill(dot.inset(-3.0 * k.min(1.0)), 9.0 + 3.0 * k.min(1.0), tone(*c, 0.25 * k)) }
+        p.fill(dot.inset(2.2 * press), 9.0 - 2.2 * press, tone(*c, 1.0));
         hits.push((at, i, "color"));
     }
     p.clip(list);
+    let free = !rows.iter().any(|t| t.held) && over.is_some_and(|o| list.has(o.0, o.1));
+    let place = |t: &GroupRow| r(8.0, list.y + t.y + 1.0, w - 16.0, GROUP_ROW - 2.0);
+    run(p, 0, rows.iter().filter(|t| free && !t.here).map(place).find(|at| on(over, at)), 8.0, 0.05);
     let one = |i: usize, t: &GroupRow, hits: &mut Vec<Spot>| {
-        let at = r(8.0, list.y + t.y + 1.0, w - 16.0, GROUP_ROW - 2.0);
+        let at = place(t);
         if at.y + at.h <= list.y || at.y >= list.y + list.h { return }
-        let hover = !t.held && !rows.iter().any(|t| t.held) && on(over, &at) && over.is_some_and(|o| list.has(o.0, o.1));
-        if t.held { p.fill(at, 8.0, (0.15, 0.153, 0.162, 1.0)) } else if t.here || hover { p.fill(at, 8.0, white(if t.here { 0.09 } else { 0.05 })) }
+        let hover = free && on(over, &at);
+        if t.held { p.fill(at, 8.0, (0.15, 0.153, 0.162, 1.0)) } else if t.here { p.fill(at, 8.0, white(0.09)) }
         if t.away { p.dim(0.45) }
         let icon = r(at.x + 10.0, at.y + (at.h - 16.0) / 2.0, 16.0, 16.0);
         match &t.icon { Some(i) => { if i.dark() { p.fill(icon.inset(-1.5), 5.0, white(0.93)) } p.picture(i, icon, 4.0) } None => p.letter(&t.title, icon) }
@@ -1233,7 +1359,7 @@ pub fn group(p: &dyn Paint, g: &GroupLook, rows: &[GroupRow], fits: usize, more:
         let at = r(if right { x - sw - 20.0 } else { x }, list.y + list.h + 9.0, sw + 20.0, 32.0);
         let k = glow(over, &at);
         if k > 0.0 { p.fill(at, 16.0, white(0.06 * k)) }
-        p.text(s, r(at.x + 10.0, at.y, sw + 2.0, at.h), 13.0, Regular, if k > 0.0 { INK } else { GREY }, Left);
+        p.text(s, r(at.x + 10.0, at.y, sw + 2.0, at.h), 13.0, Regular, blend(GREY, INK, k), Left);
         hits.push((at, 0, what));
         at.x
     };
@@ -1270,15 +1396,16 @@ pub fn player(p: &dyn Paint, s: &Song, over: At) -> Vec<Spot> {
     let mut hits = vec![(r(0.0, 0.0, w, 80.0), 0, "show")];
     let y = 84.0;
     let main = r(w / 2.0 - 21.0, y, 42.0, 42.0);
-    p.fill(main, 21.0, white(0.08 * glow(over, &main)));
-    p.sign(if s.playing { "pause" } else { "play" }, main, 24.0, INK);
+    let (k, press) = felt(over, &main);
+    p.fill(main.inset(1.8 * press), 21.0 - 1.8 * press, white(0.08 * k));
+    p.pose(if s.playing { "pause" } else { "play" }, main, 24.0, INK, Pose { grow: 1.0 - 0.16 * press, ..Pose::REST });
     hits.push((main, 0, "toggle"));
     for (live, show, name, sign, x) in [(s.prev, true, "prev", "previous", w / 2.0 - 71.0), (s.next, true, "next", "next", w / 2.0 + 35.0), (true, true, "mute", if s.muted { "mute" } else { "sound" }, w - 43.0), (true, s.journey, "journey", "journey", 7.0), (true, s.video, "pop", "pop", 45.0)] {
         if !show { continue }
         let at = r(x, y + 3.0, 36.0, 36.0);
-        let k = if live { glow(over, &at) } else { 0.0 };
-        p.fill(at.mid(32.0, 32.0), 16.0, white(0.07 * k));
-        p.sign(sign, at, 18.0, if name == "mute" && s.muted { RED } else if !live { FAINT } else { blend(GREY, INK, k) });
+        let (k, press) = if live { felt(over, &at) } else { (0.0, 0.0) };
+        p.fill(at.mid(32.0 - 2.0 * press, 32.0 - 2.0 * press), 16.0 - press, white(0.07 * k));
+        p.pose(sign, at, 18.0, if name == "mute" && s.muted { RED } else if !live { FAINT } else { blend(GREY, INK, k) }, Pose { grow: 1.0 - 0.16 * press, ..Pose::REST });
         if live { hits.push((at, 0, name)) }
     }
     hits
@@ -1318,17 +1445,18 @@ fn small_pill(p: &dyn Paint, name: &str, right: f64, y: f64, over: At) -> R {
     b
 }
 fn pill(p: &dyn Paint, name: &str, b: R, over: At) {
-    p.fill(b, 14.0, white(0.08 + 0.05 * glow(over, &b)));
+    let (k, press) = felt(over, &b);
+    p.fill(b.inset(1.4 * press), 14.0 - 1.4 * press, white(0.08 + 0.05 * k));
     p.text(name, b, 13.0, Medium, INK, Center);
 }
 /// The same switch as in Settings. `at` is its row; it sits at the right end, 10 points in. `is`: 0 off, 1 on, and in between while it slides.
 fn switch(p: &dyn Paint, at: R, is: f64, accent: Rgb, over: At) {
     let s = r(at.x + at.w - 40.0, at.y + (at.h - 18.0) / 2.0, 30.0, 18.0);
-    let k = glow(over, &at);
-    let off = if k > 0.0 { (0.263, 0.271, 0.294, 1.0) } else { (0.212, 0.22, 0.239, 1.0) };
-    p.fill(s, 9.0, blend(off, tone(accent, if k > 0.0 { 0.9 } else { 1.0 }), is));
+    let (k, press) = felt(over, &at);
+    let off = blend((0.212, 0.22, 0.239, 1.0), (0.263, 0.271, 0.294, 1.0), k);
+    p.fill(s, 9.0, blend(off, tone(accent, 1.0 - 0.1 * k.min(1.0)), is));
     // The knob gets a little wider while you hold it.
-    let wide = if k > 1.0 { 17.0 } else { 14.0 };
+    let wide = 14.0 + 3.0 * press;
     p.fill(r(s.x + 2.0 + (26.0 - wide) * is, s.y + 2.0, wide, 14.0), 7.0, white(1.0));
 }
 pub fn site(p: &dyn Paint, s: &Site, accent: Rgb, over: At) -> Vec<Spot> {
@@ -1351,7 +1479,7 @@ pub fn site(p: &dyn Paint, s: &Site, accent: Rgb, over: At) -> Vec<Spot> {
     }
     if s.all > FEW {
         let at = r(8.0, y, w - 16.0, PARTY);
-        p.text(&if s.open { "Show fewer".into() } else { format!("Show all {}", s.all) }, r(X, y, wide, PARTY), 13.0, Regular, if on(over, &at) { INK } else { GREY }, Left);
+        p.text(&if s.open { "Show fewer".into() } else { format!("Show all {}", s.all) }, r(X, y, wide, PARTY), 13.0, Regular, blend(GREY, INK, glow(over, &at)), Left);
         hits.push((at, 0, "all"));
         y += PARTY;
     }
@@ -1439,11 +1567,11 @@ pub fn kit(p: &dyn Paint, k: &Kit, accent: Rgb, over: At) -> Vec<Spot> {
         hits.extend([(a, 0, less), (b, 0, more)]);
     };
     let mut y = 8.0;
+    run(p, 0, k.yours.iter().enumerate().filter(|e| e.1.opens).map(|e| r(8.0, y + e.0 as f64 * LINE, w - 16.0, LINE)).find(|at| on(over, at)), 8.0, 0.05);
     for (i, e) in k.yours.iter().enumerate() {
         let row = r(8.0, y, w - 16.0, LINE);
         let more = r(right - 22.0, y + 5.0, 28.0, 28.0);
         let icon = r(X, y + (LINE - 18.0) / 2.0, 18.0, 18.0);
-        if e.opens && glow(over, &row) > 0.0 { p.fill(row, 8.0, white(0.05)) }
         match &e.icon { Some(i) => p.picture(i, icon, 4.0), None => p.letter(&e.name, icon) }
         let side = if e.opens { &e.badge } else if e.badge.is_empty() { "Works by itself" } else { &e.badge };
         let sw = if side.is_empty() { 0.0 } else { p.width(side, 13.0, Regular) + 2.0 };
@@ -1454,7 +1582,7 @@ pub fn kit(p: &dyn Paint, k: &Kit, accent: Rgb, over: At) -> Vec<Spot> {
         y += LINE;
     }
     // A plain row that leads somewhere else.
-    let lead = |hits: &mut Vec<Spot>, s: &str, y: f64, what: &'static str| { let row = r(8.0, y, w - 16.0, LINE); name(s, y, if on(over, &row) { INK } else { GREY }); hits.push((row, 0, what)) };
+    let lead = |hits: &mut Vec<Spot>, s: &str, y: f64, what: &'static str| { let row = r(8.0, y, w - 16.0, LINE); name(s, y, blend(GREY, INK, glow(over, &row))); hits.push((row, 0, what)) };
     if k.rest > 0 { lead(&mut hits, &format!("{} more", k.rest), y, "all"); y += LINE }
     if !k.yours.is_empty() { y += APART }
     for (i, (title, what)) in [("Dark", "dark"), ("Always allow copy", "copy"), ("Calm YouTube", "calm")].into_iter().enumerate() {
@@ -1568,9 +1696,11 @@ pub fn vpn(p: &dyn Paint, ball: &Swirl, how: Gather, says: (&str, &str), places:
     p.text(says.0, r(18.0, 222.0, VPN - 36.0, 22.0), 13.5, Medium, INK, Center);
     p.text(says.1, r(18.0, 244.0, VPN - 36.0, 20.0), 13.0, Regular, GREY, Center);
     let mut hits = vec![(r(VPN / 2.0 - 90.0, 28.0, 180.0, 180.0), 0, "ball")];
+    let row = |i: usize| r(6.0, 282.0 + i as f64 * PLACE, VPN - 12.0, PLACE);
+    run(p, 0, (0..places.len()).find(|i| *i != picked && on(over, &row(*i))).map(row), 6.0, 0.045);
+    run(p, 1, (picked < places.len()).then(|| row(picked)), 6.0, 0.09);
     for (i, (_, name)) in places.iter().enumerate() {
-        let at = r(6.0, 282.0 + i as f64 * PLACE, VPN - 12.0, PLACE);
-        if i == picked { p.fill(at, 6.0, white(0.09)) } else { p.fill(at, 6.0, white(0.045 * glow(over, &at))) }
+        let at = row(i);
         p.text(name, at, 13.0, Regular, if i == picked { INK } else { SOFT }, Center);
         hits.push((at, i, "place"));
     }
@@ -1592,14 +1722,15 @@ pub fn shelf(p: &dyn Paint, files: &[File], accent: Rgb, over: At) -> Vec<Spot> 
     p.text("Downloads", r(18.0, 8.0, 200.0, 38.0), 13.5, Medium, INK, Left);
     if files.iter().any(|f| f.state != State::Running) {
         let at = r(w - 70.0, 13.0, 56.0, 28.0);
-        p.text("Clear", r(at.x, at.y, at.w - 4.0, at.h), 13.0, Regular, if on(over, &at) { INK } else { GREY }, Right);
+        p.text("Clear", r(at.x, at.y, at.w - 4.0, at.h), 13.0, Regular, blend(GREY, INK, glow(over, &at)), Right);
         hits.push((at, 0, "clear"));
     }
     if files.is_empty() { p.text("No downloads yet", r(18.0, 38.0, w - 36.0, 22.0), 13.0, Regular, GREY, Left) }
+    let row = |i: usize| r(8.0, 50.0 + i as f64 * FILE, w - 16.0, FILE);
+    run(p, 0, files.iter().enumerate().filter(|f| f.1.state == State::Done).map(|f| row(f.0)).find(|at| on(over, at)), 6.0, 0.045);
     for (i, f) in files.iter().enumerate() {
-        let at = r(8.0, 50.0 + i as f64 * FILE, w - 16.0, FILE);
+        let at = row(i);
         let done = f.state == State::Done;
-        if done { p.fill(at, 6.0, white(0.045 * glow(over, &at))) }
         if done { hits.push((at, i, "open")) }
         let ext = f.name.rsplit_once('.').map(|e| e.1.to_uppercase()).filter(|e| e.len() < 5);
         match ext { Some(e) => p.text(&e, r(18.0, at.y, 40.0, FILE), 12.0, Regular, GREY, Left), None => p.sign("file", r(16.0, at.y, 20.0, FILE), 17.0, GREY) }
@@ -1622,7 +1753,7 @@ pub fn shelf(p: &dyn Paint, files: &[File], accent: Rgb, over: At) -> Vec<Spot> 
         }
     }
     let all = r(8.0, h - 42.0, w - 16.0, 34.0);
-    p.text("Show all downloads", r(18.0, all.y, all.w, all.h), 13.0, Regular, if on(over, &all) { INK } else { GREY }, Left);
+    p.text("Show all downloads", r(18.0, all.y, all.w, all.h), 13.0, Regular, blend(GREY, INK, glow(over, &all)), Left);
     hits.push((all, 0, "all"));
     hits
 }
@@ -1883,6 +2014,61 @@ mod tests {
         // Without motion it only shows how far it is.
         m.still.set(true);
         assert_eq!((m.loading(1, true, 0.4, false), m.loading(1, false, 1.0, false)), ((0.4, 1.0, 0.0), (0.0, 0.0, 0.0)));
+    }
+    /// Remembers what was filled, to see where a light is.
+    #[derive(Default)]
+    struct Fills(RefCell<Vec<(R, C)>>);
+    impl Paint for Fills {
+        fn fill(&self, at: R, _: f64, c: C) { self.0.borrow_mut().push((at, c)) }
+        fn line(&self, _: R, _: f64, _: f64, _: C) {}
+        fn fade(&self, _: R, _: C, _: C, _: bool) {}
+        fn clip(&self, _: R) {}
+        fn unclip(&self) {}
+        fn dim(&self, _a: f64) {}
+        fn text(&self, _: &str, _: R, _: f64, _: Weight, _: C, _: Align) {}
+        fn width(&self, s: &str, size: f64, _: Weight) -> f64 { s.chars().count() as f64 * size * 0.55 }
+        fn shape(&self, _: &[Op], _: Option<f64>, _: C) {}
+        fn picture(&self, _: &crate::plat::Icon, _: R, _: f64) {}
+    }
+    #[test]
+    fn the_light_on_a_panel_runs_to_the_next_row_and_then_rests() {
+        let rows: Vec<Row> = (0..6).map(|i| Row { title: format!("Row {i}"), sign: "search", ..Default::default() }).collect();
+        let mine = RefCell::new(Touch::default());
+        // The sheet is the first thing on it, and the light the second.
+        let look = |picked: Option<usize>, over: At, calm: bool| {
+            let p = Fills::default();
+            let again = touching(&mine, calm, || drop(&p, &rows, picked, 400.0, over, None, (false, false))).1;
+            (p.0.borrow().get(1).copied(), again)
+        };
+        let rest = |picked: Option<usize>, over: At| {
+            for _ in 0..200 { std::thread::sleep(std::time::Duration::from_millis(4)); let (light, again) = look(picked, over, false); if !again { return light } }
+            panic!("it never comes to rest")
+        };
+        let row = |i: usize| r(6.0, 6.0 + i as f64 * PICK, 388.0, PICK);
+        assert_eq!(rest(Some(0), None).unwrap().0, row(0));
+        // On its way down it is longer than a row, and doesn't leave the rows it runs over.
+        look(Some(4), None, false);
+        std::thread::sleep(std::time::Duration::from_millis(24));
+        let (light, again) = look(Some(4), None, false);
+        let at = light.unwrap().0;
+        assert!(again && at.y > row(0).y && at.y < row(4).y && at.h > PICK, "{at:?}");
+        assert_eq!(rest(Some(4), None).unwrap(), (row(4), white(0.12)));
+        // Nothing under the mouse and nothing picked: it goes out where it is.
+        assert_eq!(rest(None, None), None);
+        assert_eq!(rest(None, Some((50.0, row(2).y + 5.0, false))).unwrap().0, row(2));
+        // For less movement it is there at once.
+        assert_eq!(look(Some(5), None, true), (Some((row(5), white(0.12))), false));
+    }
+    #[test]
+    fn a_panel_grows_to_its_new_height_and_then_rests() {
+        let (mut q, mut most) = (Tall::new(100.0), 0.0_f64);
+        assert_eq!(q.towards(100.0).h, 100.0);
+        // Open for a while before anything changed: it doesn't jump.
+        std::thread::sleep(std::time::Duration::from_millis(130));
+        q = q.towards(300.0);
+        assert!(q.h > 100.0 && q.h < 140.0, "{}", q.h);
+        for _ in 0..300 { std::thread::sleep(std::time::Duration::from_millis(4)); q = q.towards(300.0); most = most.max(q.h); if q.h == 300.0 { break } }
+        assert!(q.h == 300.0 && most < 306.0, "{} {most}", q.h);
     }
     #[test]
     fn everything_in_the_extensions_panel_can_be_pressed() {

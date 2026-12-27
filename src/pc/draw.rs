@@ -13,6 +13,7 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::*;
+use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
 use windows::core::{HSTRING, Interface, Result, w};
 use windows_numerics::{Matrix3x2, Vector2};
 
@@ -184,6 +185,43 @@ impl Canvas {
             }).ok()?;
             Some(made)
         }
+    }
+    /// What a window shows right now, with round corners. Nothing when Windows only has black to give.
+    pub fn of(h: HWND, round: f64) -> Option<Canvas> {
+        use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
+        let mut r = RECT::default();
+        unsafe { GetClientRect(h, &mut r).ok()? };
+        let c = Canvas::paint(r.right, r.bottom, 1.0, |_| {})?;
+        // 1: without a frame. 2: also what the graphics card has drawn.
+        if !unsafe { PrintWindow(h, c.dc, PRINT_WINDOW_FLAGS(3)) }.as_bool() { return None }
+        // SAFETY: the picture is w times h points, and nobody else has it.
+        let all = unsafe { let _ = GdiFlush(); std::slice::from_raw_parts_mut(c.bits as *mut u32, (c.w * c.h) as usize) };
+        if all.iter().step_by(997).all(|p| p & 0xff_ffff == 0) { return None }
+        for p in all.iter_mut() { *p |= 0xff00_0000 }
+        let (w, h, n) = (c.w as usize, c.h as usize, (round.ceil() as usize).min(c.w as usize / 2).min(c.h as usize / 2));
+        for y in 0..n { for x in 0..n {
+            let (dx, dy) = (round - x as f64 - 0.5, round - y as f64 - 0.5);
+            let a = (round + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0);
+            if a >= 1.0 { continue }
+            for i in [y * w + x, y * w + w - 1 - x, (h - 1 - y) * w + x, (h - 1 - y) * w + w - 1 - x] {
+                let p = all[i];
+                all[i] = [24, 16, 8, 0].into_iter().fold(0, |v, s| v | (((p >> s & 0xff) as f64 * a) as u32) << s);
+            }
+        } }
+        Some(c)
+    }
+    /// The same picture `k` times as large, in a canvas of the same size. The point at `x`, `y` stays where it is. In real pixels.
+    pub fn scaled(&self, k: f64, x: f64, y: f64) -> Option<Canvas> {
+        // SAFETY: the picture is w times h points of four bytes, and stays as long as `self` does.
+        let bits = unsafe { std::slice::from_raw_parts(self.bits as *const u8, (self.w * self.h * 4) as usize) };
+        // Painted at scale 1, so a point is a pixel.
+        Canvas::paint(self.w, self.h, 1.0, |_| KIT.with(|kit| unsafe {
+            let t = &kit.target;
+            let how = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
+            let Ok(b) = t.CreateBitmap(D2D_SIZE_U { width: self.w as u32, height: self.h as u32 }, Some(bits.as_ptr().cast()), (self.w * 4) as u32, &how) else { return };
+            let at = R { x: x * (1.0 - k), y: y * (1.0 - k), w: self.w as f64 * k, h: self.h as f64 * k };
+            t.DrawBitmap(&b, Some(&rect(at)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+        }))
     }
     /// The color at a point, as Windows wants it (blue, green, red).
     pub fn pixel(&self, x: i32, y: i32) -> COLORREF {

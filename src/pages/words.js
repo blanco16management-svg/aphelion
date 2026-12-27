@@ -60,8 +60,9 @@ let was=null;if(old){const B=new Float32Array(all*2);for(let i=0;i<all;i++){cons
 return{v,b,n,all,was,from:old?.n,A:bar?A:null,big:stay?Math.min(2,Math.max(1,Math.sqrt(area*2.6/n))):1}}
 const of=(h,stay)=>{if(!made.has(h))made.set(h,make(h,stay));return made.get(h)};
 // The mouse, and when somebody was last here. Nobody there: the dust lies still until somebody comes back.
-let mx=-999,my=-999,px=-999,py=-999,near=0,seen=performance.now(),odd=0,slow=0,wasT=0;
-if(FINE)addEventListener('pointermove',e=>{if(e.pointerType==='mouse'){if(px<-900){mx=e.clientX;my=e.clientY}px=e.clientX;py=e.clientY;touch()}},{passive:true});
+// `long`: for how many milliseconds it goes on glittering then. A short time, and only a mouse that comes close wakes it again.
+let mx=-999,my=-999,px=-999,py=-999,near=0,seen=performance.now(),odd=0,slow=0,wasT=0,long=45000,zone=null;const over=R=>px>R.left-60&&px<R.right+60&&py>R.top-60&&py<R.bottom+60;
+if(FINE)addEventListener('pointermove',e=>{if(e.pointerType==='mouse'){if(px<-900){mx=e.clientX;my=e.clientY}px=e.clientX;py=e.clientY;if(long>999||!zone||near>.02||over(zone))touch()}},{passive:true});
 const touch=()=>{seen=performance.now();if(live.size)wake()};addEventListener('scroll',touch,{passive:true});addEventListener('keydown',touch);
 /// The canvas is only as large as it has to be: the whole page while stars fly, and just the name while its dust lies there.
 let box={x:0,y:0,w:0,h:0},lies='';function size(rest){const q=Math.min(devicePixelRatio||1,FINE?2:2.5),b={x:0,y:0,w:innerWidth,h:innerHeight};if(rest){b.x=Math.floor(Math.max(0,rest.left-90)/8)*8;b.y=Math.floor(rest.top-90);b.w=Math.min(innerWidth-b.x,Math.ceil((rest.width+190)/32)*32);b.h=Math.ceil(rest.height+170)}
@@ -72,18 +73,20 @@ function draw(t){raf=0;const all=[...live],rest=all.length&&all.every(([,a])=>a.
 // Lying there, every other picture is enough, unless the mouse is in it.
 if(rest&&near<.02&&(odd^=1)&&t-last<30){raf=requestAnimationFrame(draw);return}
 const dt=Math.min(.05,(t-last)/1000||.016);if(rest){slow=t-last>70?slow+1:Math.max(0,slow-1);if(slow>25)for(const[,a]of all){a.stay=false;a.t=FULL}}last=t;if(!at)look();const R=tight&&around(tight);size(R);const{w:W,h:H}=box;
-if(R){const q=1-Math.exp(-dt*9),on=px>R.left-60&&px<R.right+60&&py>R.top-60&&py<R.bottom+60;mx+=(px-mx)*q;my+=(py-my)*q;near+=((on?1:0)-near)*(1-Math.exp(-dt*5))}
+zone=R||null;if(R){const q=1-Math.exp(-dt*9),on=over(R);mx+=(px-mx)*q;my+=(py-my)*q;near+=((on?1:0)-near)*(1-Math.exp(-dt*5))}
 canvas.hidden=false;g.viewport(0,0,canvas.width,canvas.height);g.clearColor(0,0,0,0);g.clear(g.COLOR_BUFFER_BIT);g.useProgram(prog);g.enable(g.BLEND);g.blendFunc(g.ONE,g.ONE_MINUS_SRC_COLOR);
 for(const[h,a]of live){const m=of(h,a.stay);a.t+=dt;if(a.turn&&(a.turn+=dt)>1.52)a.turn=0;if(!m||a.t>(a.out?a.into?1.25:1.15:DONE)&&!a.stay){live.delete(h);if(!a.out)h.classList.add('solid');continue}if(!a.out&&a.t>FULL)h.classList.add(a.stay?'dusty':'solid');
 const r=h.getBoundingClientRect(),fade=a.out||a.stay?1:1-Math.min(1,Math.max(0,(a.t-FULL-.12)/.34)),x=r.left-box.x,y=r.top-box.y;if(r.bottom<-300||r.top>innerHeight+300)continue;g.uniform4f(at.V,W,H,k*m.big*(fade<1?Math.max(.01,fade):1),a.near||Math.min(620,Math.max(r.width,260)*.8));g.uniform4f(at.P,x,y,x+r.width/2,y+r.height/2);g.uniform1f(at.Au,a.gold||0);const dl=a.want-a.light;a.light=Math.abs(dl)<.01?a.want:a.light+dl*Math.min(1,dt*9);g.uniform1f(at.Li,a.light);g.uniform4f(at.K,a.turn||a.t,a.turn?4:a.out?a.into?2:1:a.into?3:0,a.way,t/1000%1000);g.uniform2f(at.N,m.from||0,m.n);g.uniform4f(at.M,mx-box.x,my-box.y,near,a.stay&&!a.out?1:a.was?.999:0);const to=a.into||a.stay||a.was;if(to){const[X,Y]=to();g.uniform3f(at.T_,X-box.x,Y-box.y,Math.max(Math.min(620,Math.max(r.width,260)*.8),1.35*Math.hypot(x+r.width/2+box.x-X,y+r.height/2+box.y-Y)))}g.bindVertexArray(m.v);g.drawArrays(g.POINTS,0,a.turn?m.all:m.n)}
-g.bindVertexArray(null);if(!live.size){canvas.hidden=true;return}if(!document.hidden&&!(rest&&near<.02&&t-seen>45000))raf=requestAnimationFrame(draw)}
+g.bindVertexArray(null);if(!live.size){canvas.hidden=true;return}// A mouse that only lies there has pushed the dust aside by then, and it stays like that until the mouse moves again.
+if(!document.hidden&&!(rest&&(near<.02?t-seen>long:long<1e3&&t-seen>long+1500)))raf=requestAnimationFrame(draw)}
 const wake=()=>{if(!raf){last=performance.now();raf=requestAnimationFrame(draw)}};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)return live.size?wake():0;for(const[h,a]of live)if(a.stay)a.t=Math.max(a.t,1.9);else{if(!a.out)h.classList.add('solid');live.delete(h)}});
 canvas.addEventListener('webglcontextlost',()=>{for(const h of made.keys()){h.classList.remove('dusty');h.classList.add('solid')}live.clear();canvas.hidden=true});
-return{show(h,ahead,into,stay=false,gold=0,light=1,near=0){if(!start()||g.isContextLost()||document.hidden)return h.classList.add('solid');h.classList.remove('solid');live.set(h,{t:0,out:false,way:ahead?1:-1,into,stay,gold,light,want:light,near,turn:0});touch()},
+return{set long(v){long=v},show(h,ahead,into,stay=false,gold=0,light=1,near=0){if(!start()||g.isContextLost()||document.hidden)return h.classList.add('solid');h.classList.remove('solid');live.set(h,{t:0,out:false,way:ahead?1:-1,into,stay,gold,light,want:light,near,turn:0});touch()},
 /// What it says has changed. This doesn't count as somebody being here: it wakes up for it and rests again.
 turn(h){const a=live.get(h),old=made.get(h);if(!a||a.out||!old)return this.forget(h);if(document.hidden||!old.A)this.forget(h);else{const m=make(h,a.stay,old);this.forget(h);if(!m)return;made.set(h,m);a.t=Math.max(a.t,1.9);a.turn=.001}wake()},
-look(){if(live.size)wake()},
+/// Something may stand somewhere else now, or is on its way there: the dust goes along.
+look(){seen=Math.max(seen,performance.now()-Math.max(0,long-700));if(live.size)wake()},
 dim(h,v){const a=live.get(h);if(a){a.want=v;touch()}},
 hide(h,ahead,into){const was=live.get(h),there=h.classList.contains('solid')||h.classList.contains('dusty');h.classList.remove('solid','dusty');if(!there&&!(was&&!was.out&&was.t>.5))return live.delete(h);if(!g||g.isContextLost()||document.hidden)return;live.set(h,{t:0,out:true,way:ahead?1:-1,into,was:was?.stay,gold:was?.gold,light:was?.light??1,want:was?.want??1,near:was?.near});touch()},
 ready(h,stay){of(h,stay)},forget(h){for(const[e,m]of h?[[h,made.get(h)]]:[...made])if(m){g.deleteBuffer(m.b);if(m.was)g.deleteBuffer(m.was);g.deleteVertexArray(m.v)}h?made.delete(h):made.clear()},

@@ -33,6 +33,7 @@ mod socks;
 mod sound;
 mod store;
 mod tor;
+mod travel;
 mod ui;
 mod update;
 mod vault;

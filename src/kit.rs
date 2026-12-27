@@ -1,5 +1,6 @@
 //! Aphelion's own extensions, all behind one button in the bar. None of them send anything anywhere. The ones from the Chrome Web Store are in `ext.rs`.
 use crate::app::{self, with};
+use crate::sound::{self, Sound};
 use crate::store::now;
 use crate::ui;
 use crate::win::{Ask, Float, Tab, Win};
@@ -38,6 +39,8 @@ impl Tuned { pub fn on(&self) -> bool { self.speed.get() != 100 || self.loud.get
 fn step(all: &[u32], now: u32, up: bool) -> u32 {
     if up { all.iter().copied().find(|n| *n > now).unwrap_or(all[all.len() - 1]) } else { all.iter().rev().copied().find(|n| *n < now).unwrap_or(all[0]) }
 }
+/// One step up or down can be heard. At the end nothing moves, so there is nothing to hear.
+fn notched(was: u32, now: u32) { if was != now { sound::play(if now > was { Sound::Tick } else { Sound::Tock }) } }
 fn times(speed: u32) -> String { format!("{}×", speed as f64 / 100.0) }
 /// `host` itself, or something that belongs to it.
 fn under(host: &str, site: &str) -> bool { host.strip_suffix(site).is_some_and(|h| h.is_empty() || h.ends_with('.')) }
@@ -203,12 +206,14 @@ impl Win {
     /// One step up or down, or back to normal. `say`: shows it on the page for a moment, for when it came from the keyboard.
     pub fn speed(&self, up: Option<bool>, say: bool) {
         let Some(t) = self.current().filter(|t| t.web()) else { return };
-        t.tuned.speed.set(up.map_or(100, |up| step(&SPEEDS, t.tuned.speed.get(), up)));
+        let now = up.map_or(100, |up| step(&SPEEDS, t.tuned.speed.get(), up));
+        notched(t.tuned.speed.replace(now), now);
         self.tune(&t, say);
     }
     fn loud(&self, up: bool) {
         let Some(t) = self.current().filter(|t| t.web()) else { return };
-        t.tuned.loud.set(step(&LOUDS, t.tuned.loud.get(), up));
+        let now = step(&LOUDS, t.tuned.loud.get(), up);
+        notched(t.tuned.loud.replace(now), now);
         self.tune(&t, false);
     }
     /// Tells the page how fast and how loud this tab is.

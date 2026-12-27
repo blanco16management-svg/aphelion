@@ -122,7 +122,13 @@ pub fn frame(secs: f64, f: impl FnOnce() + 'static) {
     let was = STEPS.get();
     later(0.25, move || { WATCHED.set(false); if STEPS.get() == was { step() } });
 }
-pub fn cramped() -> bool { false }
+pub fn cramped() -> bool {
+    unsafe extern "C" { fn sysctlbyname(name: *const std::ffi::c_char, old: *mut std::ffi::c_void, len: *mut usize, new: *mut std::ffi::c_void, more: usize) -> i32; }
+    let (mut level, mut len) = (0i32, size_of::<i32>());
+    // 1: there is enough. 2 and 4: macOS asks everyone to use less, and begins to write memory to the disk.
+    let r = unsafe { sysctlbyname(c"kern.memorystatus_vm_pressure_level".as_ptr(), (&mut level as *mut i32).cast(), &mut len, std::ptr::null_mut(), 0) };
+    r == 0 && level > 1
+}
 
 /// The day a week begins with on this computer. 0 is Sunday.
 pub fn week_starts() -> u32 { objc2_foundation::NSCalendar::currentCalendar().firstWeekday() as u32 - 1 }
