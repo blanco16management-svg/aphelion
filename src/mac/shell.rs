@@ -139,7 +139,7 @@ impl Shell {
     pub fn redraw_stage(&self) { self.stage.setNeedsDisplay(true); }
     pub fn redraw_stage_in(&self, at: R) { self.stage.setNeedsDisplayInRect(ns(at)); }
     /// You asked the system for less movement.
-    pub fn calm(&self) -> bool { NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() }
+    pub fn calm(&self) -> bool { calm() }
     /// Only the page is on screen, nothing around it. WebKit has a window of its own for that.
     pub fn bare(&self) -> bool { false }
     pub fn draw_now(&self) { self.bar.displayIfNeeded(); }
@@ -504,6 +504,8 @@ pub(super) fn build(items: &[Item], target: &Bar) -> Retained<NSMenu> {
     m
 }
 
+/// The Macs that GitHub lends out have movement turned off, so a test can ask for it all the same.
+fn calm() -> bool { !(cfg!(feature = "drive") && std::env::var_os("APHELION_MOVES").is_some()) && NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() }
 fn glide(w: &Retained<NSWindow>, secs: f64, (a, b, c, d): (f32, f32, f32, f32), to: NSRect, alpha: f64, done: impl Fn() + 'static) {
     let w = w.clone();
     let go = RcBlock::new(move |x: std::ptr::NonNull<NSAnimationContext>| {
@@ -523,7 +525,7 @@ fn slide(v: &NSView, on: bool, side: f64) -> f64 {
     let to = on as u8 as f64;
     let from = unsafe { l.animationForKey(&s("opacity")).and_then(|_| l.presentationLayer()) }.map_or(1.0 - to, |p| p.opacity() as f64);
     v.setAlphaValue(to);
-    if NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() { l.removeAllAnimations(); return 0.0 }
+    if calm() { l.removeAllAnimations(); return 0.0 }
     let ((pull, held), small, near) = ui::UNFOLD;
     let takes = if on { 0.08 } else { ui::FOLD.1 };
     let (size, down) = (v.bounds().size, unsafe { v.superview() }.is_some_and(|s| s.isFlipped()));

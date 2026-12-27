@@ -1,0 +1,50 @@
+size 1100 700
+wait 6
+new http://127.0.0.1:8931/white
+wait 1.5
+new http://127.0.0.1:8931/dark
+wait 1.5
+new http://127.0.0.1:8931/moon
+wait 2
+say 1 one tab after the other
+hit #3
+wait 1
+hit #2
+wait 1
+hit #4
+wait 1
+js 'front '+location.pathname
+say 2 back before it has arrived
+hit #3
+wait 0.05
+hit #4
+wait 0.05
+hit #2
+wait 0.05
+hit #3
+wait 1
+js 'front '+location.pathname
+panels
+say 3 a new tab and a closed one
+new http://127.0.0.1:8931/links
+wait 1.2
+cmd 5
+wait 1.2
+js 'front '+location.pathname
+say 4 the card
+hover tab2 22
+wait 1.2
+hover tab3 22
+wait 1.2
+hover 640 400
+wait 0.6
+say 5 into a window of its own
+grip tab3 20 640 400
+wait 0.6
+let 640 400
+wait 1.5
+js 'front '+location.pathname
+dump
+pace
+wait 3
+quit
