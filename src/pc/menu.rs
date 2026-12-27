@@ -127,6 +127,15 @@ fn end(what: Option<What>) {
 }
 impl Open {
     fn deep(&self) -> usize { self.sheets.borrow().len() }
+    /// A press beside the menu closes it and counts for what is there. Only the button that opened it does nothing more: its shadow
+    /// reaches over that one, so it would open again at once.
+    fn beside(&self, m: u32) {
+        let mut p = POINT::default();
+        unsafe { let _ = GetCursorPos(&mut p); let _ = ScreenToClient(self.owner, &mut p); }
+        let own = self.win.upgrade().is_some_and(|w| { let k = w.shell.scale(); self.under && matches!(w.hit(p.x as f64 / k, p.y as f64 / k), Some(Hit::Menu | Hit::Login)) });
+        close();
+        if !own && matches!(m, WM_LBUTTONDOWN | WM_RBUTTONDOWN) { pass_on(m == WM_RBUTTONDOWN) }
+    }
     fn sheet(&self, i: usize) -> Option<Rc<Sheet>> { self.sheets.borrow().get(i).cloned() }
     fn index(&self, h: HWND) -> Option<usize> { self.sheets.borrow().iter().position(|s| s.hwnd == h) }
     /// Only the first `n` stay open.
@@ -313,15 +322,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         let Some(o) = now() else { return DefWindowProcW(h, m, wp, lp) };
         if h == o.catcher {
             match m {
-                WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN => {
-                    let mut p = POINT::default();
-                    let _ = GetCursorPos(&mut p);
-                    let _ = ScreenToClient(o.owner, &mut p);
-                    // The button that opened it closes it.
-                    let own = o.win.upgrade().is_some_and(|w| { let k = w.shell.scale(); o.under && matches!(w.hit(p.x as f64 / k, p.y as f64 / k), Some(Hit::Menu | Hit::Login)) });
-                    close();
-                    if !own && matches!(m, WM_LBUTTONDOWN | WM_RBUTTONDOWN) { pass_on(m == WM_RBUTTONDOWN) }
-                }
+                WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN => o.beside(m),
                 WM_MOUSEMOVE => { o.turn.set(o.turn.get() + 1); }
                 WM_MOUSEWHEEL => {}
                 _ => return DefWindowProcW(h, m, wp, lp),
@@ -337,10 +338,10 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 o.over(n, x, y);
             }
             WM_MOUSELEAVE => { s.leaving.set(false); s.held.set(false); if o.deep() == n + 1 { o.turn.set(o.turn.get() + 1); s.pick(None) } }
-            WM_LBUTTONDOWN => {
+            WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
                 let (x, y) = at();
                 // The shadow isn't the menu.
-                if x < 0.0 || y < 0.0 || x >= s.size.0 || y >= s.size.1 { close(); pass_on(false) } else { s.held.set(true); s.draw() }
+                if x < 0.0 || y < 0.0 || x >= s.size.0 || y >= s.size.1 { o.beside(m) } else { s.held.set(true); s.draw() }
             }
             WM_LBUTTONUP | WM_RBUTTONUP => {
                 s.held.set(false);
