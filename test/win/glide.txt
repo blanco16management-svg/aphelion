@@ -43,6 +43,7 @@ new http://127.0.0.1:8931/links
 wait 0.25
 cmd 5
 wait 1.5
+js 'front '+location.pathname
 dump
 say 4 how even it is
 pace
