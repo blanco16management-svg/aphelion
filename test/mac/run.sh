@@ -32,13 +32,14 @@ for n in $@; do
   export APHELION_DATA=$tmp/data-${n#again-} APHELION_DRIVE=$s
   if [[ $n == locked ]]; then export APHELION_SIGN="ada lovelace"; else unset APHELION_SIGN; fi
   if [[ $n == again-tour ]]; then export APHELION_NEWS=1; else unset APHELION_NEWS; fi
-  # The only one where things move, and the screen is recorded.
-  if [[ $n == moves ]]; then export APHELION_MOVES=1; (cd $out; screencapture -v -V 40 -x moves.mov &) 2>/dev/null || true; else unset APHELION_MOVES; fi
+  # The only one where things move. Pictures of the screen, one after the other: many of them fall into the middle of a movement.
+  if [[ $n == moves ]]; then export APHELION_MOVES=1; (cd $out; for i in {100..340}; do screencapture -x -t jpg moves-$i.jpg; [[ -f moves.end ]] && break; done) & else unset APHELION_MOVES; fi
   if [[ $n == (beat|feel) ]]; then export APHELION_SOUND=1; else unset APHELION_SOUND; fi
   (cd $out; exec $app/Contents/MacOS/aphelion > $log 2> $out/$n.err) & p=$!
   for i in {1..90}; do kill -0 $p 2>/dev/null || break; sleep 1; done
   if kill -0 $p 2>/dev/null; then sample $p 1 -file $out/$n.sample >/dev/null 2>&1; kill -9 $p; echo STUCK >> $log; fi
   wait $p; code=$?; echo "exit $code" >> $log
+  if [[ $n == moves ]]; then touch $out/moves.end; fi
   # These two have to stop by themselves.
   if [[ $n == (panic|fault) ]]; then (( code )) || bad=1; else (( code )) && bad=1; fi
   if [[ $n == signin ]]; then sleep 3; [[ -f $links ]] && sed 's/^/app got /' $links >> $log; fi

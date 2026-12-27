@@ -14,6 +14,49 @@ wait 1
 hit #4
 wait 1
 js 'front '+location.pathname
+wait 3
+say 1b many times, for the pictures
+hit #3
+wait 0.45
+hit #2
+wait 0.45
+hit #4
+wait 0.45
+hit #3
+wait 0.45
+hit #2
+wait 0.45
+hit #3
+wait 0.45
+hit #4
+wait 0.45
+hit #2
+wait 0.45
+hit #4
+wait 0.45
+hit #3
+wait 0.45
+hit #3
+wait 0.45
+hit #2
+wait 0.45
+hit #4
+wait 0.45
+hit #3
+wait 0.45
+hit #2
+wait 0.45
+hit #3
+wait 0.45
+hit #4
+wait 0.45
+hit #2
+wait 0.45
+hit #4
+wait 0.45
+hit #3
+wait 0.45
+wait 1
 say 2 back before it has arrived
 hit #3
 wait 0.05
@@ -24,6 +67,7 @@ wait 0.05
 hit #3
 wait 1
 js 'front '+location.pathname
+wait 3
 panels
 say 3 a new tab and a closed one
 new http://127.0.0.1:8931/links
@@ -31,6 +75,7 @@ wait 1.2
 cmd 5
 wait 1.2
 js 'front '+location.pathname
+wait 3
 say 4 the card
 hover tab2 22
 wait 1.2
@@ -44,6 +89,7 @@ wait 0.6
 let 640 400
 wait 1.5
 js 'front '+location.pathname
+wait 3
 dump
 pace
 wait 3

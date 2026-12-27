@@ -13,7 +13,7 @@ shot peek-l-1.png
 screen peek-l-3.png
 say 2 esc closes it
 press esc
-wait 1.2
+wait 3
 small
 sounds
 say 3 again, and it stays as a tab
