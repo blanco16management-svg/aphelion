@@ -1,0 +1,37 @@
+name: Block lists for iPhone
+# Once a week: makes new block lists from EasyList and EasyPrivacy, and puts them in the release "lists".
+# aphelionbrowser.com hands them out at /lists/, so phones never talk to GitHub.
+on:
+  schedule: [{ cron: '17 4 * * 1' }]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: lists
+jobs:
+  lists:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the lists
+        run: |
+          mkdir -p raw made packed
+          for l in easylist easyprivacy; do
+            curl -fsSL --retry 3 "https://easylist.to/easylist/$l.txt" -o "raw/$l.txt"
+            # Cut off halfway, or something else than a list: stop here, and phones keep what they have.
+            grep -q '^\[Adblock' "raw/$l.txt" && [ "$(wc -l < "raw/$l.txt")" -gt 30000 ]
+          done
+      - name: Turn them into rules for WebKit
+        run: cargo run --release --manifest-path ios/tools/lists/Cargo.toml -- made ads=raw/easylist.txt trackers=raw/easyprivacy.txt
+      - name: Pack them
+        run: python3 ios/tools/lists/pack.py made packed
+      - name: Put them online
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release view lists >/dev/null 2>&1 || gh release create lists --latest=false --prerelease --title "Block lists for iPhone" --notes "Made from EasyList and EasyPrivacy (CC BY-SA 3.0) every week. The app fetches them through aphelionbrowser.com."
+          # The files first, and what points to them last.
+          gh release upload lists packed/*.z --clobber
+          gh release upload lists packed/version.json --clobber
+          # The last three weeks stay, for phones that are in the middle of it.
+          gh release view lists --json assets --jq '.assets[].name' | grep '\.z$' | sed -E 's/.*-([0-9-]{10})\.z/\1/' | sort -ru | tail -n +4 | while read -r day; do
+            for n in ads trackers hide hosts; do gh release delete-asset lists "$n-$day.z" -y || true; done
+          done
