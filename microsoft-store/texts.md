@@ -83,13 +83,13 @@ Setting up takes a minute. Your galaxy grows with every step.
 Aphelion is open source. Its license is in the source code.
 
 ## Privacy policy
-https://github.com/blanco16management-svg/aphelion/blob/main/PRIVACY.md
+https://aphelionbrowser.com/privacy
 
 ## Website
-https://github.com/blanco16management-svg/aphelion
+https://aphelionbrowser.com
 
 ## Support contact info
-https://github.com/blanco16management-svg/aphelion/issues
+https://aphelionbrowser.com/support
 
 ## Why it needs runFullTrust
 Aphelion is a desktop web browser written with the classic Windows programming interfaces (Win32, Direct2D and WebView2). It needs runFullTrust to run as a normal desktop program: to draw its own window, to show web pages with WebView2, to save downloads where the user chooses, and to save logins in Windows' Credential Manager. It does not run as administrator, and it installs no services and no drivers.

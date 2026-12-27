@@ -70,7 +70,7 @@ On the pages where you sign in to Google, Microsoft or Apple, Aphelion for Mac a
 | What | From | When |
 | --- | --- | --- |
 | Block lists | easylist.to and ublockorigin.github.io | Once a day |
-| A new version of Aphelion | GitHub | Every six hours while Aphelion is open. You can turn it off. The version from the Microsoft Store doesn't do this: the Store updates it |
+| A new version of Aphelion | Aphelion's own website (aphelionbrowser.com). Up to version 2.2.1: GitHub | Every six hours while Aphelion is open. You can turn it off. The version from the Microsoft Store doesn't do this: the Store updates it |
 | Icons and covers | The sites you visit or save as favorites | When they are shown |
 | The Tor network | Tor's own servers | When you choose Tor |
 | The addresses of sites | Quad9, Mullvad or Cloudflare | Only in profiles with encrypted lookups |
@@ -131,4 +131,4 @@ Aphelion can open any site on the web. It has no parental controls of its own.
 
 ## Changes and questions
 
-If this policy changes, the new text is put here, and the old ones can be seen in the history of this file. Ask questions under [Issues](https://github.com/blanco16management-svg/aphelion/issues). Everyone can read what you write there.
+If this policy changes, the new text is put here, with the day at the top. Ask questions at hello@aphelionbrowser.com.

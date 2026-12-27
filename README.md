@@ -4,7 +4,7 @@
 
 <br><br>
 
-<p><a href="https://github.com/blanco16management-svg/aphelion/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/media/get-mac-light.webp"><img src=".github/media/get-mac.webp" height="46" alt="Download for Mac"></picture></a>&nbsp;&nbsp;<a href="https://github.com/blanco16management-svg/aphelion/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/media/get-windows-light.webp"><img src=".github/media/get-windows.webp" height="46" alt="Download for Windows"></picture></a></p>
+<p><a href="https://aphelionbrowser.com/download"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/media/get-mac-light.webp"><img src=".github/media/get-mac.webp" height="46" alt="Download for Mac"></picture></a>&nbsp;&nbsp;<a href="https://aphelionbrowser.com/download"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/media/get-windows-light.webp"><img src=".github/media/get-windows.webp" height="46" alt="Download for Windows"></picture></a></p>
 
 <sub>macOS 14 or later · Windows 10 or 11 · free, and stays that way</sub>
 

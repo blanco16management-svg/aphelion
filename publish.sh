@@ -1,7 +1,7 @@
 #!/bin/zsh
 # publish.sh → the version in Cargo.toml goes out, for Mac and Windows at once.
 # It builds and signs the Mac's file on this computer, takes the Windows files GitHub built and tried from the same source, and puts
-# all three on one release with the text from dist-notes. Nothing is public before the very last step, and any problem stops it.
+# them on one release, together with the code, the list for the updater and the text from dist-notes. Nothing is public before the very last step, and any problem stops it.
 set -euo pipefail
 cd "${0:A:h}"
 stop() { print -u2 "Nothing was published. $1"; exit 1; }
@@ -21,6 +21,14 @@ done
 xcrun stapler validate dist/Aphelion.dmg >/dev/null || stop "Apple hasn't checked Aphelion.dmg: the login for that is missing, see release.sh."
 rm -f dist/Aphelion-Setup.exe dist/Aphelion-Windows.zip
 gh run download $run -n windows-download -D dist
-files=(dist/Aphelion.dmg dist/Aphelion-Setup.exe dist/Aphelion-Windows.zip)
+# The code this version is made from, because the license promises it.
+git archive --format=zip --prefix=Aphelion-$v/ -o dist/Aphelion-Source.zip $at
+# What Aphelion asks aphelionbrowser.com for: the newest number, its two files and their checksums.
+python3 - $v > dist/newest.json <<'E'
+import hashlib, json, sys
+v = sys.argv[1]
+print(json.dumps({"tag_name": "v" + v, "assets": [{"name": f, "browser_download_url": f"https://aphelionbrowser.com/update/v{v}/{f}", "digest": "sha256:" + hashlib.sha256(open("dist/" + f, "rb").read()).hexdigest()} for f in ["Aphelion.dmg", "Aphelion-Setup.exe"]]}, indent=1))
+E
+files=(dist/Aphelion.dmg dist/Aphelion-Setup.exe dist/Aphelion-Windows.zip dist/Aphelion-Source.zip dist/newest.json)
 for f in $files; do [[ -s $f ]] || stop "$f is missing."; done
 gh release create v$v $files --target $at --title "Aphelion ${v%.0}" --notes-file $notes

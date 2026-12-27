@@ -12,10 +12,8 @@ pub const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src
 pub const FONT_AT: &str = "aphelion://font";
 /// Shown in Settings and on the release page.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// Where Aphelion lives on GitHub. The only place in the code that says so.
-macro_rules! repo { () => { "blanco16management-svg/aphelion" } }
-pub(crate) use repo;
-pub const HOMEPAGE: &str = concat!("https://github.com/", repo!());
+/// Where anyone can get the code this version is made from.
+pub const SOURCE: &str = "https://aphelionbrowser.com/get/source";
 
 pub fn today() -> i64 { crate::store::now() / 86400 }
 
@@ -97,7 +95,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
             "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "accents": ui::ACCENTS.iter().map(|a| json!([a.0, hex(a.1)])).collect::<Vec<_>>(),
             "profiles": store.profiles().iter().map(|p| profile_json(store, p)).collect::<Vec<_>>(), "fixes": store.fixes().ok()?,
             "logins": store.all_accounts().ok()?, "allowed": store.all_allowed().ok()?, "open": store.open_sites().ok()?, "menus": app::MENUS,
-            "browsers": crate::store::browsers().iter().map(|o| json!([o.0, o.1])).collect::<Vec<_>>(), "version": VERSION, "home": HOMEPAGE, "mac": cfg!(target_os = "macos"), "locks": plat::locks(), "vault": plat::VAULT, "passkeys": passkeys(), "update": crate::update::look(), "default": plat::is_default(), "show": plat::SHOW_FILE,
+            "browsers": crate::store::browsers().iter().map(|o| json!([o.0, o.1])).collect::<Vec<_>>(), "version": VERSION, "home": SOURCE, "mac": cfg!(target_os = "macos"), "locks": plat::locks(), "vault": plat::VAULT, "passkeys": passkeys(), "update": crate::update::look(), "default": plat::is_default(), "show": plat::SHOW_FILE,
         })),
         "wrapped" => ("Wrapped", include_str!("pages/wrapped.html"), json!({"year": store.year(), "you": crate::me::look(store), "galaxy": store.pref("home_galaxy"), "h24": store.pref("clock") != "12"})),
         "journey" => ("Journey", include_str!("pages/journey.html"), json!({"playing": playing, "was": store.pref("journey_was"), "beat": store.pref("home_beat"), "self": app::windows().iter().any(|w| w.on_journey() && w.alone.get())})),

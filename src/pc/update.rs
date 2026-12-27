@@ -1,5 +1,5 @@
 //! Putting a new version in on Windows: Aphelion's own installer does it, silently, once Aphelion has closed.
-//! The installer has no signature of its own, so what is checked is that it is exactly the file GitHub lists.
+//! The installer has no signature of its own, so what is checked is that it is exactly the file aphelionbrowser.com lists.
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;

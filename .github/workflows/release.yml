@@ -26,7 +26,8 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           # Aphelion was called Hush until 1.0. The last Hush people could download is open, is the default browser and is pinned.
-          gh release download v0.2.0 -R $env:GITHUB_REPOSITORY -p Hush-Setup.exe -D old
+          # A repository without that old release has nothing to try here.
+          gh release download v0.2.0 -R $env:GITHUB_REPOSITORY -p Hush-Setup.exe -D old; if ($LASTEXITCODE -ne 0) { "No Hush here"; exit 0 }
           Start-Process old\Hush-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
           $programs = "$env:LOCALAPPDATA\Programs"; $menu = [Environment]::GetFolderPath('Programs'); $classes = 'HKCU:\Software\Classes\HushURL'
           $hush = Start-Process "$programs\Hush\Hush.exe" -PassThru; Start-Sleep 8
@@ -59,7 +60,7 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           # What everyone who has Aphelion goes through: the last one is open, with its own data, and the new one takes its place.
-          gh release download -R $env:GITHUB_REPOSITORY -p Aphelion-Setup.exe -D last
+          New-Item -ItemType Directory -Force last | Out-Null; Invoke-WebRequest https://aphelionbrowser.com/get/windows -OutFile last\Aphelion-Setup.exe
           Start-Process last\Aphelion-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
           $exe = "$env:LOCALAPPDATA\Programs\Aphelion\Aphelion.exe"; $was = (Get-Item $exe).VersionInfo.FileVersion
           $p = Start-Process $exe -PassThru; Start-Sleep 12

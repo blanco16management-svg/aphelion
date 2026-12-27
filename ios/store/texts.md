@@ -48,9 +48,9 @@ Anyone can read the code and check what it does.
 The first version.
 
 ## Links
-- Support: https://github.com/blanco16management-svg/aphelion/issues
-- Marketing: https://github.com/blanco16management-svg/aphelion
-- Privacy policy: https://github.com/blanco16management-svg/aphelion/blob/main/PRIVACY.md
+- Support: https://aphelionbrowser.com/support
+- Marketing: https://aphelionbrowser.com
+- Privacy policy: https://aphelionbrowser.com/privacy
 
 ## Answers
 | Question | Answer |

@@ -1,4 +1,4 @@
-//! New versions of Aphelion. Every six hours it asks GitHub for the newest release, downloads it, checks that it is genuine,
+//! New versions of Aphelion. Every six hours it asks aphelionbrowser.com for the newest one, downloads it, checks that it is genuine,
 //! and puts it in place when Aphelion closes. Nothing about you is sent, and it can be turned off in Settings.
 //! The edition from the Microsoft Store does none of this: there, the Store brings new versions.
 use crate::{app, pages, plat};
@@ -20,8 +20,9 @@ pub fn news() -> bool {
 }
 use std::path::PathBuf;
 
-const NEWEST: &str = concat!("https://api.github.com/repos/", pages::repo!(), "/releases/latest");
-const FILES: &str = concat!("https://github.com/", pages::repo!(), "/releases/download/");
+/// Written by publish.sh for every version: its number, its files and their checksums.
+const NEWEST: &str = "https://aphelionbrowser.com/update/newest.json";
+const FILES: &str = "https://aphelionbrowser.com/update/";
 
 #[derive(Clone, Default, PartialEq, Debug)]
 enum Now {
@@ -104,7 +105,7 @@ fn check(by_hand: bool) {
     set(Now::Checking);
     let quiet = move |why: &str| set(if by_hand { Now::Failed(why.into()) } else { Now::Idle });
     plat::fetch(&newest_url(), move |d| {
-        let Some(new) = d.and_then(|d| serde_json::from_slice::<Value>(&d).ok()).and_then(|v| newest(&v, plat::update::FILE)) else { return quiet("Couldn’t reach GitHub.") };
+        let Some(new) = d.and_then(|d| serde_json::from_slice::<Value>(&d).ok()).and_then(|v| newest(&v, plat::update::FILE)) else { return quiet("Couldn’t reach aphelionbrowser.com.") };
         app::with(|a| a.store.borrow().set("update_at", &crate::store::now().to_string()).ok());
         if !newer(&new.version, pages::VERSION) { return set(Now::Fresh) }
         if let Err(why) = able() { set(Now::Told(new.version, why)); return say() }
@@ -176,7 +177,7 @@ fn newest(v: &Value, file: &str) -> Option<New> {
     parts(&version)?;
     let a = v["assets"].as_array()?.iter().find(|a| a["name"] == file)?;
     let (url, sha) = (a["browser_download_url"].as_str()?, a["digest"].as_str()?.strip_prefix("sha256:")?);
-    (sha.len() == 64 && from_us(url)).then(|| New { version, url: url.into(), sha: sha.to_lowercase() })
+    (sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()) && from_us(url, &version, file)).then(|| New { version, url: url.into(), sha: sha.to_lowercase() })
 }
 fn parts(v: &str) -> Option<[u32; 3]> {
     let mut n = v.split('.').map(|p| p.parse::<u32>().ok());
@@ -192,7 +193,8 @@ fn local() -> Option<String> { std::env::var("APHELION_UPDATE").ok().filter(|u| 
 #[cfg(not(feature = "drive"))]
 fn local() -> Option<String> { None }
 fn newest_url() -> String { local().unwrap_or(if cfg!(feature = "drive") { String::new() } else { NEWEST.into() }) }
-fn from_us(url: &str) -> bool { url.starts_with(FILES) || local().is_some_and(|_| url.starts_with("http://127.0.0.1:")) }
+/// Only this one address, letter for letter: our website, that version, this file. Nothing after it and no way around it.
+fn from_us(url: &str, version: &str, file: &str) -> bool { url == format!("{FILES}v{version}/{file}") || local().is_some_and(|_| url.starts_with("http://127.0.0.1:")) }
 
 #[cfg(test)]
 mod tests {
@@ -210,7 +212,10 @@ mod tests {
         let n = newest(&r(&ok, &format!("sha256:{sha}")), "Aphelion.dmg").unwrap();
         assert_eq!((n.version.as_str(), n.url.as_str()), ("0.4.0", ok.as_str()));
         assert!(newest(&r("https://evil.example/Aphelion.dmg", &format!("sha256:{sha}")), "Aphelion.dmg").is_none());
-        assert!(newest(&r(&format!("http{}", &FILES[5..]), &format!("sha256:{sha}")), "Aphelion.dmg").is_none());
+        let no = |url: String| assert!(newest(&r(&url, &format!("sha256:{sha}")), "Aphelion.dmg").is_none(), "{url}");
+        no(ok.replace("https:", "http:")); no(ok.replace("0.4.0", "0.3.0")); no(ok.replace("Aphelion.dmg", "Other.dmg")); no(format!("{ok}?x=1")); no(format!("{FILES}v0.4.0/../../get/Aphelion.dmg"));
+        no(ok.replace("aphelionbrowser.com", "aphelionbrowser.com.evil.example")); no(ok.replace("https://", "https://aphelionbrowser.com@evil.example/")); no("https://github.com/aphelion/aphelion/releases/download/v0.4.0/Aphelion.dmg".into());
+        assert!(newest(&r(&ok, &format!("sha256:{}", "z".repeat(64))), "Aphelion.dmg").is_none());
         assert!(newest(&r(&ok, ""), "Aphelion.dmg").is_none() && newest(&r(&ok, "md5:1"), "Aphelion.dmg").is_none() && newest(&json!({}), "Aphelion.dmg").is_none());
         assert!(newest(&r(&ok, &format!("sha256:{sha}")), "Aphelion-Setup.exe").is_none());
     }
