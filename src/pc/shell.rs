@@ -23,7 +23,7 @@ use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
 const DARK: ui::C = (0.031, 0.035, 0.039, 1.0);
 /// Space around a floating panel for its shadow.
-const SHADE: f64 = 30.0;
+const SHADE: f64 = 40.0;
 /// What the find field lies on; the same as the panel around it.
 const SHEET: ui::C = ui::PANEL;
 
@@ -711,7 +711,10 @@ impl Panel {
         let side = |v: f64| ((v + SHADE * 2.0) * scale).ceil() as i32;
         let made = Canvas::paint(side(at.w), side(at.h), scale, |p| {
             p.shift(SHADE, SHADE);
-            for i in 0..13 { let d = i as f64 * 1.6; p.fill(r(-d, 9.0 - d, at.w + 2.0 * d, at.h + 2.0 * d), ui::SHEET + d, (0.0, 0.0, 0.0, 0.04)) }
+            // From far out to the edge. Each layer adds just what is missing there, so it gets lighter without a line where it ends.
+            const LAYERS: usize = 20;
+            let dark = |i: usize| 0.3 * (1.0 - i as f64 / LAYERS as f64).powi(2);
+            for i in (0..LAYERS).rev() { let d = i as f64 * 1.5; p.fill(r(-d, 10.0 - d, at.w + 2.0 * d, at.h + 2.0 * d), ui::SHEET + d, (0.0, 0.0, 0.0, 1.0 - (1.0 - dark(i)) / (1.0 - dark(i + 1)))) }
             hits = w.float_paint(self.kind, p, at.w, over);
         });
         *self.hits.borrow_mut() = hits;
