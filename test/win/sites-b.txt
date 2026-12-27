@@ -1,0 +1,40 @@
+size 1280 800
+wait 6
+say -- spotify
+new https://open.spotify.com/
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-b-spotify.png
+say -- instagram
+new https://www.instagram.com/instagram/
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-b-instagram.png
+say -- chatgpt
+new https://chatgpt.com/
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-b-chatgpt.png
+say -- claude
+new https://claude.ai/login
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-b-claude.png
+say -- discord
+new https://discord.com/login
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-b-discord.png
+say -- amazon
+new https://www.amazon.com/
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-b-amazon.png
+say -- tiktok
+new https://www.tiktok.com/explore
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-b-tiktok.png
+blocked
+dump
+quit
