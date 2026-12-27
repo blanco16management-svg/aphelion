@@ -40,7 +40,9 @@ pub struct Trip { back: bool, way: Way, x: f64, v: f64, ready: bool, began: Inst
 #[derive(Default)]
 pub struct Travel { trip: RefCell<Option<Trip>>, /// The picture is being taken.
     asked: Cell<bool>, /// Whoever comes back late from an older trip has nothing to say in this one.
-    n: Cell<u32>, /// The last pages you left: tab, address, picture.
+    n: Cell<u32>, /// Your fingers want to go back, or forward, where nothing can slide along with them.
+    #[cfg(windows)]
+    held: Cell<Option<bool>>, /// The last pages you left: tab, address, picture.
     #[cfg(windows)]
     left: RefCell<std::collections::VecDeque<(u32, String, std::rc::Rc<plat::draw::Canvas>)>> }
 
@@ -120,7 +122,11 @@ impl Win {
     pub fn drag(&self, v: &plat::View, say: &str) {
         let Some(t) = self.current().filter(|t| self.tab_of(v).is_some_and(|x| x.id == t.id)) else { return };
         let Some((what, n)) = say.split_at_checked(1).and_then(|(w, n)| Some((w, n.parse::<f64>().ok().filter(|n| n.is_finite())?))) else { return };
+        #[cfg(feature = "drive")]
+        if what != "m" { println!("fingers {} calm {} trip {}", &say[..1], self.shell.calm(), self.travel.trip.borrow().is_some()) }
         if what == "b" { return self.grab(&t, v, n > 0.0) }
+        // With less movement, or two pages side by side, the page just changes once you let go.
+        if what != "m" && let Some(back) = self.travel.held.take() { return if what == "g" { if back { v.back() } else { v.forward() } } }
         let back = {
             let mut q = self.travel.trip.borrow_mut();
             let Some(q) = q.as_mut().filter(|q| matches!(q.way, Way::Hand(_))) else { return };
@@ -134,7 +140,9 @@ impl Win {
         if back { v.back() } else { v.forward() }
     }
     fn grab(&self, t: &crate::win::Tab, v: &plat::View, back: bool) {
-        if !(if back { v.can_back() } else { v.can_forward() }) || self.shell.calm() || self.split.get().is_some() || t.at.get().w <= 0.0 || t.bare.get() || self.travel.asked.get() { return }
+        self.travel.held.set(None);
+        if !(if back { v.can_back() } else { v.can_forward() }) || self.travel.asked.get() { return }
+        if self.shell.calm() || self.split.get().is_some() || t.at.get().w <= 0.0 || t.bare.get() { return self.travel.held.set(Some(back)) }
         self.end_trip();
         let (me, id, at, page) = (self.me.clone(), t.id, t.at.get(), v.clone());
         v.picture(move |seen| {

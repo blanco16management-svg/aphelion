@@ -3,6 +3,7 @@
 2 slowly
 127.0.0.1:8931/dark
 3 a flick
+trip true
 127.0.0.1:8931/white
 4 and a flick
 127.0.0.1:8931/dark

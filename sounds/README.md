@@ -12,7 +12,10 @@ Every sound in Aphelion is a piece of a recording. We picked only ones that thei
 | A question | [Claves](https://freesound.org/s/368522/) | cabled_mess |
 | A private window is erased | [Paper that is torn](https://freesound.org/s/343098/) | edsward |
 | A window opens, and closes | [Live Swoosh 30](https://freesound.org/s/402260/) and [28](https://freesound.org/s/402262/) | s-cheremisinov |
+| The light around an address closes | [A small case that its magnets pull shut](https://freesound.org/s/835523/) | Sadiquecat |
+| A switch, on and off | [A small light switch](https://freesound.org/s/718692/) | ccovi |
+| A step on a slider | [A toy with magnets](https://freesound.org/s/857285/) | dyingSatyr |
 
 The keyboards were cut into single keys by [Patter](https://github.com/supernovaia/patter), which also lists where they come from. The others come from the CC0 part of [FSD50K](https://zenodo.org/records/4060432).
 
-`make.py` cuts them: it trims, filters, levels and fades, and adds nothing. `python3 make.py <Patter's Packs> <the Freesound files>` makes all of them again.
+`make.py` cuts them: it trims, filters, levels and fades, and adds nothing. `python3 make.py <Patter's Packs> <the Freesound files>` makes all of them again. The last three in the list are cut by `small.py`, from the recordings the way Freesound plays them on its pages.

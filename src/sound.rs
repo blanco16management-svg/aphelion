@@ -20,6 +20,8 @@ pub enum Sound {
     Star, Ask,
     /// Both ends of the light around the address meet: the page is there.
     Meet,
+    /// A switch, and one step of a slider.
+    On, Off, Notch,
     /// A private window and everything in it is gone.
     Erase,
 }
@@ -36,7 +38,7 @@ fn takes(s: Sound, style: &str) -> Takes {
         (Sound::Down | Sound::Tick, _) => wav!("deep-down-1", "deep-down-2", "deep-down-3"),
         (Sound::Up | Sound::Tock, _) => wav!("deep-up-1", "deep-up-2", "deep-up-3"),
         (Sound::Open, _) => wav!("open"), (Sound::Close, _) => wav!("close"), (Sound::Done, _) => wav!("done"),
-        (Sound::Meet, _) => wav!("deep-up-1"),
+        (Sound::Meet, _) => wav!("meet"), (Sound::On, _) => wav!("on"), (Sound::Off, _) => wav!("off"), (Sound::Notch, _) => wav!("notch"),
         (Sound::Star, _) => wav!("star"), (Sound::Ask, _) => wav!("ask"), (Sound::Erase, _) => wav!("erase"),
     }
 }
@@ -60,8 +62,10 @@ thread_local!(pub static HEARD: RefCell<Vec<Sound>> = RefCell::default());
 pub fn soon() { if AWAKE.get() && !crate::silent() && app::pref_on("sounds") { speaker().send((&[], 0.0)).ok(); } }
 /// Something you are holding falls into place: a soft key, and on a Mac you feel it in the trackpad.
 pub fn snap() { crate::plat::tap(); play(Sound::Tick) }
-/// A switch flips, or something goes one step up or down.
-pub fn flip(on: bool) { crate::plat::tap(); play(if on { Sound::Tick } else { Sound::Tock }) }
+/// A switch flips.
+pub fn flip(on: bool) { crate::plat::tap(); play(if on { Sound::On } else { Sound::Off }) }
+/// One step up or down.
+pub fn step() { crate::plat::tap(); play(Sound::Notch) }
 /// Something is done, and you feel that too.
 pub fn done(s: Sound) { crate::plat::tap(); play(s) }
 pub fn play(s: Sound) { if AWAKE.get() && app::pref_on("sounds") { play_now(s, 1.0) } }
@@ -138,7 +142,7 @@ pub fn open_wav(b: &[u8]) -> Option<(u16, u32, &[u8])> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: [Sound; 11] = [Sound::Meet, Sound::Down, Sound::Up, Sound::Tick, Sound::Tock, Sound::Open, Sound::Close, Sound::Done, Sound::Star, Sound::Ask, Sound::Erase];
+    const ALL: [Sound; 14] = [Sound::Meet, Sound::On, Sound::Off, Sound::Notch, Sound::Down, Sound::Up, Sound::Tick, Sound::Tock, Sound::Open, Sound::Close, Sound::Done, Sound::Star, Sound::Ask, Sound::Erase];
     const STYLES: [&str; 3] = ["Deep", "Soft", "Crisp"];
     /// Also on a computer without a loudspeaker, where it is simply quiet.
     #[test]

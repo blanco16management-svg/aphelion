@@ -46,6 +46,8 @@ for w in open(sys.argv[2],encoding='utf8').read().split('\n'):
     at+=1
 PY
   fi
+  # One of Aphelion's own pages that stops halfway is always wrong.
+  grep -q "js error by itself" $log && bad=1
   echo "=== $n"; cat $log $out/$n.err; [[ -f $out/$n.sample ]] && head -120 $out/$n.sample
 done
 kill $server

@@ -40,7 +40,7 @@ fn step(all: &[u32], now: u32, up: bool) -> u32 {
     if up { all.iter().copied().find(|n| *n > now).unwrap_or(all[all.len() - 1]) } else { all.iter().rev().copied().find(|n| *n < now).unwrap_or(all[0]) }
 }
 /// One step up or down can be heard and felt. At the end nothing moves, so there is nothing to hear.
-fn notched(was: u32, now: u32) { if was != now { sound::flip(now > was) } }
+fn notched(was: u32, now: u32) { if was != now { sound::step() } }
 fn times(speed: u32) -> String { format!("{}×", speed as f64 / 100.0) }
 /// `host` itself, or something that belongs to it.
 fn under(host: &str, site: &str) -> bool { host.strip_suffix(site).is_some_and(|h| h.is_empty() || h.ends_with('.')) }

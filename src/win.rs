@@ -2017,7 +2017,7 @@ impl Win {
         if let Some(name) = url.strip_prefix("aphelion://").filter(|n| self.private && PAGES.contains(&n.split('#').next().unwrap_or_default())) { return self.page(name) }
         if self.reroute(&t, url) { return }
         self.wake(&t);
-        if t.web() && t.host() != host_of(url) { t.strayed.set(true) }
+        if !t.web() || t.host() != host_of(url) { t.strayed.set(true) }
         *t.url.borrow_mut() = url.into();
         if let Some(v) = self.web() {
             let u = url.to_string();

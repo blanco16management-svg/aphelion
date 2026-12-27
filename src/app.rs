@@ -670,6 +670,8 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
     let st = |f: &dyn Fn(&Store)| with(|a| f(&a.store.borrow()));
     match a {
         "go" => w.go(&crate::store::resolve(v, &w.engine())),
+        #[cfg(feature = "drive")]
+        "oops" => println!("js error by itself: {v} | {}", view.url()),
         // While someone types on the home screen, and what they then choose.
         "guess" => view.run(&format!("guessed({},{})", Value::from(v), w.page_guesses(v)), false),
         "do" => if let Some(n) = v.parse().ok().filter(|n| crate::does::known(*n)) { let w = w.clone(); plat::later(0.0, move || command(n, Some(w))) },

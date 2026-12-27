@@ -47,7 +47,7 @@ say 6 on the home screen
 new aphelion://newtab
 wait 2.5
 js {const f=document.getElementById('q');f.focus();f.value='incog';f.dispatchEvent(new Event('input'))};1
-wait .6
+wait 1.6
 js document.getElementById('tips').innerText.replace(/\s+/g,' ')
 shot does-l-4.png
 js document.querySelector('#tips button').click();1

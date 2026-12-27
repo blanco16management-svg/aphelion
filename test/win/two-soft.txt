@@ -2,7 +2,7 @@ size 640 440
 wait 7
 wrapped full
 go aphelion://newtab
-wait 3
+wait 7
 js document.getElementById('year').textContent.trim()+' '+document.getElementById('year').hidden
 shot twosoft-home.png
 go aphelion://new

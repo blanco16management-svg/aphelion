@@ -13,6 +13,8 @@ if ($Names -match 'update') {
     @{ tag_name = 'v9.1.0'; assets = @(@{ name = 'Aphelion-Setup.exe'; browser_download_url = 'http://127.0.0.1:8931/up/Aphelion-Setup.exe'; digest = "sha256:$($v[1])" }) } | ConvertTo-Json -Depth 5 | Set-Content -Encoding ascii "$up\$($v[0]).json"
   }
 }
+# Everybody's Windows moves things. A server's doesn't, unless it is told to.
+Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint b, System.IntPtr c, uint d);'
 Start-Process python -ArgumentList "`"$here\..\server.py`"" -WindowStyle Hidden
 # Aphelion's own server, with a database in memory and pretend weather.
 if ($Names -match 'you|place') { Start-Process node -ArgumentList "`"$here\..\..\server\test.mjs`" serve 8933" -WindowStyle Hidden; $env:APHELION_SERVER = 'http://127.0.0.1:8933' }
@@ -21,6 +23,8 @@ Start-Sleep 2
 $bad = 0
 foreach ($n in $Names -split ' ') {
   if ($n -eq 'big') { & "$here\scale.ps1" 2; Start-Sleep 2 }
+  # SPI_SETCLIENTAREAANIMATION
+  [W.U]::SystemParametersInfo(0x1043, 0, [IntPtr][int]($n -ne 'still'), 0) | Out-Null
   # "again-x" opens what "x" left behind.
   if ($n -match '^stress(\d+)$') { python "$here\..\stress.py" $Matches[1] | Set-Content -Encoding ascii "$here\$n.txt" }
   $env:APHELION_DATA = Join-Path $env:RUNNER_TEMP "data-$($n -replace '^again-')"; $env:APHELION_DRIVE = Join-Path $here "$n.txt"
@@ -61,6 +65,8 @@ foreach ($n in $Names -split ' ') {
   }
   # What a page of these says is wrong counts as well, not only a crash.
   if (($drawn -or $n -in 'crowd', 'place', 'you', 'two') -and (Select-String -Quiet -Pattern 'WRONG|js error' "$out\$n.log")) { $bad++ }
+  # One of Aphelion's own pages that stops halfway is always wrong.
+  if (Select-String -Quiet -Pattern 'js error by itself' "$out\$n.log") { $bad++ }
   "=== $n"; Get-Content "$out\$n.log"; Get-Content "$out\$n.err"
 }
 # Some of the pictures, small, in the log itself: for whoever can read that and nothing else.
