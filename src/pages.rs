@@ -120,7 +120,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
         }),
         "tour" => ("What’s new", include_str!("pages/tour.html"), {
             OPENED.store(true, Ordering::Relaxed);
-            json!({"version": crate::update::words(VERSION), "galaxy": store.pref("home_galaxy"), "channel": store.pref("channel"), "store": plat::update::elsewhere()})
+            json!({"version": crate::update::words(VERSION), "galaxy": store.pref("home_galaxy"), "channel": store.pref("channel"), "store": plat::update::elsewhere(), "seen": crate::update::seen(store)})
         }),
         "handle" => ("Your @handle", include_str!("pages/handle.html"), json!({"you": crate::me::look(store)})),
         // `type`: what Aphelion Wrapped says about you, for its badge.
@@ -307,7 +307,7 @@ mod tests {
         assert!(!p.contains("{{") && !["GALAXY", "FILM", "FILMCSS", "NAMES", "WORDS"].iter().any(|n| p.contains(&format!("/*{n}*/"))));
         assert!(p.contains(&crate::update::words(super::VERSION)));
         // Every step it names is there.
-        for id in ["hello", "edges", "again", "stuck", "device", "channel", "done"] { assert_eq!(p.matches(&format!("<section id={id}")).count(), 1, "{id}") }
+        for id in ["hello", "out", "card", "edges", "again", "channel", "done"] { assert_eq!(p.matches(&format!("<section id={id}")).count(), 1, "{id}") }
         if let Ok(to) = std::env::var("TOUR_FILE") { std::fs::write(to, p).unwrap() }
         assert!(super::render("tour", &store, true, false, 0, serde_json::Value::Null).is_none());
     }

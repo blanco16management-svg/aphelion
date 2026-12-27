@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 pub const PAGE: &str = "aphelion://new";
 pub const TOUR: &str = "aphelion://tour";
 /// The version the walkthrough (pages/tour.html) is about. Smaller ones that only repair something don't open it.
-pub const NEWS: &str = "2.2.3";
+pub const NEWS: &str = "2.3.0";
 /// The page that shows what is new, if Aphelion was here before and that was an older one. Someone from before Two sees the large moment instead.
 pub fn news() -> Option<&'static str> {
     let was = app::with(|a| { let s = a.store.borrow(); let was = s.get("version"); s.set("version", pages::VERSION).ok(); was });
@@ -18,9 +18,11 @@ pub fn news() -> Option<&'static str> {
     let was = was.unwrap_or("1.2.1".into());
     let new = newer(NEWS, &was) && (!cfg!(feature = "drive") || std::env::var_os("APHELION_NEWS").is_some());
     // The home screen has a small note about it, until you have read it or sent it away.
-    if new { app::with(|a| a.store.borrow().set("note", NEWS).ok()); }
+    if new { app::with(|a| { let s = a.store.borrow(); s.set("note", NEWS).ok(); s.set("before", &was).ok() }); }
     new.then(|| if newer("2.0.0", &was) { "new" } else { "tour" })
 }
+/// The walkthrough before this one was seen already, so only what came after it is new.
+pub fn seen(store: &crate::store::Store) -> bool { store.get("before").is_some_and(|was| !newer("2.2.3", &was)) }
 use std::path::PathBuf;
 
 /// Written by publish.sh for every version: its number, its files and their checksums.
