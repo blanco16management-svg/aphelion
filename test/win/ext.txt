@@ -42,4 +42,5 @@ go http://127.0.0.1:8931/white
 wait 2
 dump
 js document.documentElement.dataset.hello
+wait 1
 quit

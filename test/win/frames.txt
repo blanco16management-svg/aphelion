@@ -33,4 +33,5 @@ wait 1
 js f.contentWindow.postMessage('look','*');1
 wait .3
 js log.splice(0).join(' ; ')
+wait 1
 quit
