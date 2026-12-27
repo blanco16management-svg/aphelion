@@ -12,7 +12,7 @@ Every sound in Aphelion is a piece of a recording. We picked only ones that thei
 | A question | [Claves](https://freesound.org/s/368522/) | cabled_mess |
 | A private window is erased | [Paper that is torn](https://freesound.org/s/343098/) | edsward |
 | A window opens, and closes | [Live Swoosh 30](https://freesound.org/s/402260/) and [28](https://freesound.org/s/402262/) | s-cheremisinov |
-| The light around an address closes | [A small case that its magnets pull shut](https://freesound.org/s/835523/) | Sadiquecat |
+| The star around an address lands | [A small case that its magnets pull shut](https://freesound.org/s/835523/) | Sadiquecat |
 | A switch, on and off | [A small light switch](https://freesound.org/s/718692/) | ccovi |
 | A step on a slider | [A toy with magnets](https://freesound.org/s/857285/) | dyingSatyr |
 

@@ -1,6 +1,7 @@
 //! How Aphelion looks: the bar, suggestions, corner notes and the little player. Both the Mac and the
 //! Windows version draw exactly this; each only supplies the brush.
 use crate::net::Party;
+use crate::star::{self, SHINE, Star};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::time::Instant;
@@ -62,9 +63,11 @@ pub trait Paint {
     fn dim(&self, a: f64);
     fn shape(&self, ops: &[Op], stroke: Option<f64>, c: C);
     fn picture(&self, img: &crate::plat::Icon, at: R, radius: f64);
-
-    /// Light around a point, brightest in the middle.
-    fn glow(&self, x: f64, y: f64, size: f64, c: C) { for k in [1.0, 0.8, 0.62, 0.46, 0.32, 0.2] { self.fill(r(x - size * k, y - size * k, size * k * 2.0, size * k * 2.0), size * k, (c.0, c.1, c.2, c.3 * 0.2)) } }
+    /// How many pixels there are in a point.
+    fn scale(&self) -> f64 { 2.0 }
+    /// A picture that was just made: `w` times `h` pixels from the point `x`, `y` on, which lies between two pixels. Red, green, blue and
+    /// opacity, with the colors already multiplied by that.
+    fn pixels(&self, _x: f64, _y: f64, _w: usize, _h: usize, _data: &mut [u8]) {}
 
     /// One of Aphelion's own icons, `size` points wide.
     fn sign(&self, name: &str, at: R, size: f64, c: C) { self.pose(name, at, size, c, Pose::REST) }
@@ -266,28 +269,17 @@ pub struct Motion {
     pill: Cell<Option<Pill>>,
     /// How long ago you gave a page its star.
     burst: Cell<Option<f64>>,
-    /// The two ends of the light just met.
+    /// The star that runs around the address just landed.
     pub met: Cell<bool>,
     /// Whether the tab in front was loading, and how far the download was.
     was: Cell<(u32, bool, f64)>,
     dt: Cell<f64>,
 }
-/// A line of light that runs around the address while a page loads. When the page is there both of its ends run to each other, faster
-/// and faster. Where they meet it flashes once, and from there it melts away.
+/// The falling star that runs around the address while a page loads. When the page is there it falls the rest of the way, back to where it began.
 #[derive(Clone, Copy, Default)]
-struct Run { tab: u32, /// How far it has come, 0 to 1. 0: there is none.
-    part: f64, /// How far its other end came back to meet it.
-    tail: f64, /// Since the page began, and since both ends met.
-    since: f64, over: Option<f64>, /// Closing: since when, and how much was still open then.
-    shut: Option<(f64, f64)> }
-/// What there is to see of it. From `tail`, before the middle of the top, to `head`. `pull`: how close the ends are to each other, 0 to 1.
-/// `over`: how long ago they met.
-#[derive(Clone, Copy, Default, PartialEq, Debug)]
-struct Ring { tail: f64, head: f64, pull: f64, over: Option<f64> }
-/// How long it takes to close: a small gap is closed at once, half of the way around takes a moment.
-fn shutting(open: f64) -> f64 { 0.13 + 0.25 * open.sqrt() }
-/// How long it takes to melt.
-const MELT: f64 = 0.62;
+struct Run { tab: u32, star: Star, /// Since the page began.
+    since: f64, /// The rest of the way: since when, and from where.
+    fall: Option<(f64, f64)> }
 /// Where a tab is in the row, how wide, how fast both change, and how much of its name is there: all of it or nothing, once it rests.
 #[derive(Clone, Copy, Default)]
 struct Card { x: f64, w: f64, vx: f64, vw: f64, name: f64 }
@@ -410,44 +402,50 @@ impl Motion {
         if v == 0.0 { all.remove(key); } else { all.insert(key.clone(), v); }
         v
     }
-    /// How far the line of light has come. It never runs backwards.
-    /// `slow`: a page of Aphelion's own, which is there at once. Only one that takes its time gets a line.
-    fn loading(&self, id: u32, on: bool, to: f64, slow: bool) -> Ring {
+    /// Where the star is. It never runs backwards.
+    /// `slow`: a page of Aphelion's own, which is there at once. Only one that takes its time gets a star.
+    fn loading(&self, id: u32, on: bool, to: f64, slow: bool) -> Star {
         let mut s = self.run.get();
         let dt = self.dt.get();
+        let none = Run { tab: id, since: 1.0, ..Default::default() };
+        let at = |head: f64| Star { head, flow: 1.0, ..Default::default() };
         if self.still.get() {
             // No running about: just how far it is.
             self.run.set(Run { tab: id, ..Default::default() });
-            return Ring { head: if on { to.max(0.06) } else { 0.0 }, ..Default::default() };
+            return if on { at(to.max(0.06)) } else { Star::default() };
         }
-        // Another tab: its line is where that page is.
-        if s.tab != id { s = Run { tab: id, part: if on { to.max(0.06) } else { 0.0 }, since: 1.0, ..Default::default() } }
+        // Another tab: its star is where that page is.
+        if s.tab != id { s = Run { star: if on { at(to.max(0.06)) } else { Star::default() }, ..none } }
+        let was = s.star.head;
         if on {
-            if s.over.is_some() || s.part == 0.0 && s.since >= 1.0 { s = Run { tab: id, ..Default::default() } }
+            if s.star.over.is_some() || was == 0.0 && s.since >= 1.0 { s = Run { tab: id, ..Default::default() } }
             s.since += dt;
-            // Not there after all: the other end goes back to where it began.
-            s.shut = None;
-            s.tail *= (-dt * 10.0).exp();
-            if !slow || s.since > 0.16 { s.part += (to.max(0.06) - s.part).max(0.0) * (1.0 - (-dt * 5.0).exp()) + dt * 0.012 * (1.0 - s.part) }
-            s.part = s.part.min(1.0 - s.tail);
-            // A page that never ends has a line that stands still. Nothing has to be drawn for that.
+            s.fall = None;
+            let q = &mut s.star;
+            if !slow || s.since > 0.16 { q.head = (q.head + (to.max(0.06) - q.head).max(0.0) * (1.0 - (-dt * 5.0).exp()) + dt * 0.012 * (1.0 - q.head)).min(1.0) }
+            // A page that never ends has a star that comes to rest. Nothing has to be drawn for that.
+            q.flow += dt * ((20.0 - s.since) / 5.0).clamp(0.0, 1.0);
             if s.since < 20.0 { self.moving.set(true) }
-        } else if s.part > 0.0 {
-            match s.over {
-                None => {
-                    let (was, open) = s.shut.unwrap_or((0.0, (1.0 - s.part - s.tail).max(0.0)));
-                    let (t, all) = (was + dt, shutting(open));
-                    let pulled = |t: f64| (t / all).min(1.0).powf(2.4);
-                    let step = open / 2.0 * (pulled(t) - pulled(was));
-                    (s.part, s.tail, s.shut) = (s.part + step, s.tail + step, Some((t, open)));
-                    if t >= all { s.over = Some(0.0); self.met.set(true) }
-                }
-                Some(t) => { s.over = Some(t + dt); if t > MELT { s = Run { tab: id, since: 1.0, ..Default::default() } } }
+        } else if was > 0.0 {
+            let q = &mut s.star;
+            q.flow += dt;
+            if let Some(t) = q.over {
+                q.over = Some(t + dt);
+                if t > star::LAND { s = none }
+            } else {
+                let (t, from) = s.fall.unwrap_or((0.0, was));
+                let k = (t + dt) / star::falling(1.0 - from);
+                q.head = from + (1.0 - from) * star::fallen(k);
+                s.fall = Some((t + dt, from));
+                if k >= 1.0 { (q.head, q.over) = (1.0, Some(0.0)); self.met.set(true) }
             }
             self.moving.set(true);
-        } else { s = Run { tab: id, since: 1.0, ..Default::default() } }
+        } else { s = none }
+        // Its tail gets longer and shorter a little later than it gets faster and slower.
+        let speed = ((s.star.head - was) / dt.max(0.001)).clamp(0.0, 6.0);
+        s.star.speed += (speed - s.star.speed) * (1.0 - (-dt * 14.0).exp());
         self.run.set(s);
-        Ring { tail: s.tail, head: s.part, pull: s.shut.map_or(0.0, |(t, open)| (t / shutting(open)).min(1.0)), over: s.over }
+        s.star
     }
     /// The island on its way to `to` points wide, and its buttons coming out when you are near. `room`: how much of the room
     /// for those there is at some width, 0 to 1. They never come sooner than that, so nothing covers the words.
@@ -532,84 +530,15 @@ pub fn address_text(l: &BarLook, full: f64) -> R {
     r(a.x + left, a.y, a.w - left - right, a.h)
 }
 
-// The edge of a capsule, clockwise from the middle of its top. 0 is where it begins, 1 where it is back.
-fn rim_parts(b: &R) -> [f64; 5] { let (q, s) = (b.h / 2.0, b.w - b.h); [s / 2.0, std::f64::consts::PI * q, s, std::f64::consts::PI * q, s / 2.0] }
-fn rim_at(b: &R, t: f64) -> (f64, f64) {
-    let parts = rim_parts(b);
-    let (q, mut d) = (b.h / 2.0, t.clamp(0.0, 1.0) * parts.iter().sum::<f64>());
-    let mid = b.x + b.w / 2.0;
-    let turn = |x: f64, from: f64, d: f64| { let k = from + d / q; (x + q * k.cos(), b.y + q + q * k.sin()) };
-    let up = std::f64::consts::FRAC_PI_2;
-    for (i, len) in parts.iter().enumerate() {
-        if d > *len && i < 4 { d -= len; continue }
-        return match i { 0 => (mid + d, b.y), 1 => turn(b.x + b.w - q, -up, d), 2 => (b.x + b.w - q - d, b.y + b.h), 3 => turn(b.x + q, up, d), _ => (b.x + q + d, b.y) };
-    }
-    (mid, b.y)
-}
-fn rim(b: &R, from: f64, to: f64) -> Vec<Op> {
-    let parts = rim_parts(b);
-    let (q, all) = (b.h / 2.0, parts.iter().sum::<f64>());
-    let (from, to) = (from * all, to * all);
-    let p = rim_at(b, from / all);
-    let (mut ops, mut at) = (vec![Op::Move(p.0, p.1)], 0.0);
-    for (i, len) in parts.iter().enumerate() {
-        let (a, z) = ((from - at).max(0.0), (to - at).min(*len));
-        if z > a {
-            if i == 1 || i == 3 {
-                let (x, up) = if i == 1 { (b.x + b.w - q, -90.0) } else { (b.x + q, 90.0) };
-                ops.extend(crate::icons::arc(x, b.y + q, q, up + a / len * 180.0, up + z / len * 180.0).into_iter().filter(|o| !matches!(o, Op::Move(..))));
-            } else { let p = rim_at(b, (at + z) / all); ops.push(Op::Line(p.0, p.1)) }
-        }
-        at += len;
-    }
-    ops
-}
-/// A part of the edge that may lie over the place where it begins.
-fn rim_over(b: &R, from: f64, to: f64) -> Vec<Op> {
-    if to - from >= 1.0 { return rim(b, 0.0, 1.0) }
-    let a = from.rem_euclid(1.0);
-    let z = a + to - from;
-    if z <= 1.0 { return rim(b, a, z) }
-    let mut ops = rim(b, a, 1.0);
-    ops.extend(rim(b, 0.0, z - 1.0).into_iter().filter(|o| !matches!(o, Op::Move(..))));
-    ops
-}
-/// How far the light shines around the head of the line.
-const SHINE: f64 = 9.0;
-/// The line of light: thin, brighter towards its head, which shines.
-fn light(p: &dyn Paint, b: &R, q: Ring, run: f64) {
+/// Draws the star. `b`: the address.
+fn light(p: &dyn Paint, b: &R, q: &Star) {
     if q.head <= 0.0 { return }
-    let edge = b.inset(0.8);
-    let shine = |t: f64, size: f64, a: f64| if a > 0.01 { let (x, y) = rim_at(&edge, t.rem_euclid(1.0)); p.glow(x, y, size, white(a)) };
-    // Lies over what is there already, so that it looks as bright as `want`. There is no seam to see that way.
-    let onto = |was: f64, want: f64| (1.0 - (1.0 - want) / (1.0 - was).max(0.001)).clamp(0.0, 1.0);
-    const STEPS: usize = 18;
-    let Some(t) = q.over else {
-        let (long, pull) = (q.head + q.tail, q.pull * q.pull);
-        // On their way to each other both ends are as bright as the head.
-        let want = |i: usize| { let k = 0.25 + 0.75 * (i as f64 / (STEPS - 1) as f64).powf(1.5); k + (1.0 - k) * pull };
-        for i in 0..STEPS { p.shape(&rim_over(&edge, long * i as f64 / STEPS as f64 - q.tail, q.head), Some(1.6), white(onto(if i == 0 { 0.0 } else { want(i - 1) }, want(i)))) }
-        shine(q.head, SHINE, 0.85);
-        shine(-q.tail, SHINE, 0.85 * soft(q.pull * 2.0));
-        // A spark that runs after it, again and again.
-        return shine((run * 0.6).fract() * q.head, 6.0, 0.55 * (1.0 - pull));
-    };
-    // All of it lights up once, most where they met.
-    let flash = (-t * 7.0).exp() * (1.0 - soft(t / MELT));
-    for w in [9.0, 6.0, 3.8] { p.shape(&rim(&edge, 0.0, 1.0), Some(w), white(0.13 * flash)) }
-    shine(q.head, SHINE, 0.85 * (-t * 14.0).exp());
-    let (reach, burst) = (0.015 + 0.2 * (1.0 - (-t * 9.0).exp()), (-t * 8.0).exp());
-    for (k, w) in [(1.0, 5.0), (0.8, 6.5), (0.6, 8.0), (0.42, 9.5), (0.25, 10.5)] { p.shape(&rim_over(&edge, q.head - reach * k, q.head + reach * k), Some(w), white(0.2 * burst)) }
-    // It melts from there, and is gone last on the other side.
-    let left = |far: f64| 1.0 - soft((t - 0.06 - 0.24 * far) / (MELT - 0.32));
-    let (other, wide) = (q.head + 0.5, 1.6 + 0.8 * flash);
-    let mut was = 0.0;
-    for i in 0..STEPS {
-        let far = i as f64 / STEPS as f64;
-        let (want, half) = (left(far), 0.5 * (1.0 - far));
-        let a = onto(was, want);
-        if a > 0.003 { p.shape(&rim_over(&edge, other - half, other + half), Some(wide), white(a)); was = want }
-    }
+    thread_local!(static PICTURE: RefCell<Vec<u8>> = const { RefCell::new(vec![]) });
+    // From one whole pixel to another, or it would be blurred.
+    let (k, all) = (p.scale(), b.inset(-SHINE));
+    let (x, y) = ((all.x * k).floor(), (all.y * k).floor());
+    let (w, h) = ((((all.x + all.w) * k).ceil() - x) as usize, (((all.y + all.h) * k).ceil() - y) as usize);
+    PICTURE.with_borrow_mut(|data| { star::picture(&b.inset(0.8), q, (x / k, y / k), k, (w, h), data); p.pixels(x / k, y / k, w, h, data) })
 }
 
 impl BarLook {
@@ -1041,13 +970,13 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     let a = most.mid(wide.min(most.w), most.h);
     let body = r(a.x, a.y + 1.0 - rise, a.w, a.h - 2.0 + 2.0 * rise);
     let calm = !m.moving.get();
-    let ring = m.loading(l.active, l.loading && l.light, l.progress.clamp(0.0, 1.0), !l.web);
+    let falling = m.loading(l.active, l.loading && l.light, l.progress.clamp(0.0, 1.0), !l.web);
     m.lamp.set(Some(body.inset(-SHINE - 1.0)).filter(|_| calm));
     let bow = body.h / 2.0;
     p.fill(body, bow, (0.0, 0.0, 0.0, 1.0));
-    let bright = if ring.head > 0.0 { 1.0 - soft(ring.over.unwrap_or(0.0) / MELT) } else { 0.0 };
+    let bright = if falling.head > 0.0 { 1.0 - soft(falling.over.unwrap_or(0.0) / star::LAND) } else { 0.0 };
     p.line(body.inset(0.5), bow - 0.5, 1.0, white((if l.typing { 0.26 } else { 0.115 + 0.075 * rise }) * (1.0 - 0.6 * bright)));
-    light(p, &body, ring, m.run.get().since);
+    light(p, &body, &falling);
     hits.push((a, Hit::Address));
     if l.typing {
         p.sign(if l.listing { "tabs" } else { "search" }, r(a.x + 9.0, a.y, 24.0, 32.0), 15.0, GREY);
@@ -2111,40 +2040,43 @@ mod tests {
         }
     }
     #[test]
-    fn the_light_goes_all_the_way_around_once() {
-        let b = r(100.0, 50.0, 200.0, 32.0);
-        // Clockwise from the middle of the top, and back there.
-        for (t, x, y) in [(0.0, 200.0, 50.0), (0.25, 300.0, 66.0), (0.5, 200.0, 82.0), (0.75, 100.0, 66.0), (1.0, 200.0, 50.0)] { let p = rim_at(&b, t); assert!((p.0 - x).abs() < 0.01 && (p.1 - y).abs() < 0.01, "{t} {p:?}") }
+    fn the_star_goes_around_once_and_ends_where_it_began() {
         let m = Motion::default();
         m.dt.set(1.0 / 60.0);
-        let (mut last, mut seen) = (0.0, 0.0f64);
+        m.loading(1, false, 0.0, false);
+        let (mut last, mut seen) = (0.0, 0);
         for i in 0..240 {
             let q = m.loading(1, i < 60, if i < 30 { 0.2 } else { 0.8 }, false);
-            if i < 60 { assert!(q.head >= last && q.head < 1.0 && q.tail == 0.0 && q.over.is_none() && !m.met.get()); last = q.head }
-            // Then both ends run to each other and meet, once.
-            else if q.over.is_some() { assert!((q.head + q.tail - 1.0).abs() < 1e-9 && (q.tail - (1.0 - last) / 2.0).abs() < 1e-9, "{q:?}"); seen += m.met.take() as u8 as f64 }
-            else if q.head > 0.0 { assert!(q.head + q.tail >= last && q.head + q.tail < 1.0) }
+            if q.head == 0.0 { assert!(i > 100); continue }
+            // Always on in the same direction, without a jump, and it lands once.
+            assert!(q.head >= last && q.head - last < 0.12 && q.head <= 1.0, "{i} {last} {q:?}");
+            assert!(i >= 60 || q.head < 1.0 && q.over.is_none());
+            assert!(q.over.is_none() || q.head == 1.0);
+            last = q.head;
+            seen += m.met.take() as u8;
         }
-        assert!(last > 0.5 && seen == 1.0);
+        assert!(last == 1.0 && seen == 1);
         // Then it is gone, and nothing keeps drawing.
         m.moving.set(false);
-        assert_eq!((m.loading(1, false, 1.0, false), m.moving.get()), (Ring::default(), false));
-        // A page of Aphelion's own is there before anyone would see a line, or hear one.
+        assert_eq!((m.loading(1, false, 1.0, false).head, m.moving.get()), (0.0, false));
+        // A page of Aphelion's own is there before anyone would see a star, or hear one.
         for _ in 0..6 { assert_eq!(m.loading(1, true, 0.5, true).head, 0.0) }
         for _ in 0..60 { m.loading(1, false, 1.0, true); }
         assert!(!m.met.get());
-        // It wasn't there after all: the other end goes back, and nothing jumps.
+        // It wasn't there after all: the star goes on from where it is.
         for _ in 0..30 { m.loading(1, true, 0.5, false); }
         for _ in 0..10 { m.loading(1, false, 1.0, false); }
         let was = m.loading(1, true, 0.5, false);
-        assert!(was.tail > 0.0);
-        for _ in 0..90 { m.loading(1, true, 0.5, false); }
-        assert!(m.loading(1, true, 0.5, false).tail < 0.001 && m.run.get().part >= was.head);
+        assert!(was.head < 1.0);
+        for _ in 0..90 { assert!(m.loading(1, true, 0.5, false).head >= was.head) }
+        // A page that never ends: it comes to rest, and nothing is drawn any more.
+        for _ in 0..1300 { m.loading(1, true, 0.5, false); }
+        m.moving.set(false);
+        let flow = m.loading(1, true, 0.5, false).flow;
+        assert_eq!((m.loading(1, true, 0.5, false).flow, m.moving.get()), (flow, false));
         // Without motion it only shows how far it is.
         m.still.set(true);
-        assert_eq!((m.loading(1, true, 0.4, false).head, m.loading(1, false, 1.0, false)), (0.4, Ring::default()));
-        // The part that lies over the beginning is one line.
-        for (from, to) in [(-0.2, 0.3), (0.7, 1.4), (-0.1, 0.9)] { assert_eq!(rim_over(&b, from, to).iter().filter(|o| matches!(o, Op::Move(..))).count(), 1) }
+        assert_eq!((m.loading(1, true, 0.4, false).head, m.loading(1, false, 1.0, false)), (0.4, Star::default()));
     }
     /// Remembers what was filled, to see where a light is.
     #[derive(Default)]

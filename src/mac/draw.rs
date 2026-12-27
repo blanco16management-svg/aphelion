@@ -5,7 +5,7 @@ use objc2::runtime::AnyObject;
 use objc2::AllocAnyThread;
 use objc2_app_kit::*;
 use objc2_core_foundation::CFData;
-use objc2_core_graphics::CGContext;
+use objc2_core_graphics::*;
 use objc2_core_text::CTFontManagerCreateFontDescriptorFromData;
 use objc2_foundation::*;
 use std::cell::RefCell;
@@ -74,11 +74,6 @@ impl Paint for Brush {
         // In a flipped view 90 degrees is downwards.
         if let Some(g) = NSGradient::initWithStartingColor_endingColor(NSGradient::alloc(), &color(from), &color(to)) { g.drawInRect_angle(ns(at), if across { 0.0 } else { 90.0 }) }
     }
-    /// Soft all the way to its edge, where a pile of discs would show its steps.
-    fn glow(&self, x: f64, y: f64, size: f64, c: C) {
-        let stops: Vec<_> = [0.86, 0.68, 0.42, 0.16, 0.0].iter().map(|k| color((c.0, c.1, c.2, c.3 * k))).collect();
-        if let Some(g) = NSGradient::initWithColors(NSGradient::alloc(), &NSArray::from_retained_slice(&stops)) { g.drawInBezierPath_relativeCenterPosition(&NSBezierPath::bezierPathWithOvalInRect(rect(x - size, y - size, size * 2.0, size * 2.0)), NSPoint::ZERO) }
-    }
     fn clip(&self, at: R) {
         NSGraphicsContext::saveGraphicsState_class();
         NSBezierPath::bezierPathWithRect(ns(at)).addClip();
@@ -136,5 +131,21 @@ impl Paint for Brush {
         let (w, h) = (s.width * k, s.height * k);
         unsafe { img.0.drawInRect_fromRect_operation_fraction_respectFlipped_hints(rect(at.x + (at.w - w) / 2.0, at.y + (at.h - h) / 2.0, w, h), NSRect::ZERO, NSCompositingOperation::SourceOver, DIM.get(), true, None) };
         NSGraphicsContext::restoreGraphicsState_class();
+    }
+    fn scale(&self) -> f64 {
+        NSGraphicsContext::currentContext().map_or(2.0, |c| { let m = CGContext::ctm(Some(&c.CGContext())); m.a.hypot(m.b).max(1.0) })
+    }
+    fn pixels(&self, x: f64, y: f64, w: usize, h: usize, data: &mut [u8]) {
+        let (Some(c), k) = (NSGraphicsContext::currentContext(), self.scale()) else { return };
+        // SAFETY: the data is a copy, and as long as h rows of w pixels.
+        let img = unsafe { CGImage::new(w, h, 8, 32, w * 4, CGColorSpace::with_name(Some(kCGColorSpaceSRGB)).as_deref(), CGBitmapInfo(CGImageAlphaInfo::PremultipliedLast.0),
+            CGDataProvider::with_cf_data(Some(&CFData::from_bytes(data))).as_deref(), std::ptr::null(), false, CGColorRenderingIntent::RenderingIntentDefault) };
+        let c = c.CGContext();
+        CGContext::save_g_state(Some(&c));
+        // The view counts downwards, and pictures begin at the bottom.
+        CGContext::translate_ctm(Some(&c), x, y + h as f64 / k);
+        CGContext::scale_ctm(Some(&c), 1.0, -1.0);
+        CGContext::draw_image(Some(&c), rect(0.0, 0.0, w as f64 / k, h as f64 / k), img.as_deref());
+        CGContext::restore_g_state(Some(&c));
     }
 }

@@ -318,14 +318,6 @@ impl Paint for Brush {
             if let Ok(b) = k.target.CreateLinearGradientBrush(&ends, None, &s) { k.target.FillRectangle(&rect(at), &b) }
         })
     }
-    fn glow(&self, x: f64, y: f64, size: f64, c: C) {
-        KIT.with(|k| unsafe {
-            let stop = |at: f32, a: f64| D2D1_GRADIENT_STOP { position: at, color: color((c.0, c.1, c.2, c.3 * a * self.dim.get())) };
-            let Ok(s) = k.target.CreateGradientStopCollection(&[stop(0.0, 1.0), stop(0.25, 0.55), stop(0.6, 0.13), stop(1.0, 0.0)], D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
-            let mid = Vector2 { X: x as f32, Y: y as f32 };
-            if let Ok(b) = k.target.CreateRadialGradientBrush(&D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: mid, radiusX: size as f32, radiusY: size as f32, ..Default::default() }, None, &s) { k.target.FillEllipse(&D2D1_ELLIPSE { point: mid, radiusX: size as f32, radiusY: size as f32 }, &b) }
-        })
-    }
     fn clip(&self, at: R) { KIT.with(|k| unsafe { k.target.PushAxisAlignedClip(&rect(at), D2D1_ANTIALIAS_MODE_ALIASED) }) }
     fn dim(&self, a: f64) { self.dim.set(a) }
     fn unclip(&self) { KIT.with(|k| unsafe { k.target.PopAxisAlignedClip() }) }
@@ -375,6 +367,18 @@ impl Paint for Brush {
                 Ok(())
             };
             let _ = draw();
+        })
+    }
+    fn scale(&self) -> f64 { self.scale }
+    fn pixels(&self, x: f64, y: f64, w: usize, h: usize, data: &mut [u8]) {
+        let at = R { x, y, w: w as f64 / self.scale, h: h as f64 / self.scale };
+        if w * h == 0 || self.out(&at, 0.0) { return }
+        // Windows wants blue first.
+        for p in data.chunks_exact_mut(4) { p.swap(0, 2) }
+        KIT.with(|k| unsafe {
+            let how = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
+            let Ok(b) = k.target.CreateBitmap(D2D_SIZE_U { width: w as u32, height: h as u32 }, Some(data.as_ptr().cast()), (w * 4) as u32, &how) else { return };
+            k.target.DrawBitmap(&b, Some(&rect(at)), self.dim.get() as f32, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, None);
         })
     }
     fn picture(&self, img: &Icon, at: R, radius: f64) {
