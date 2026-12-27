@@ -1,7 +1,7 @@
 size 1280 800
 wait 6
 pref version 2.2.2
-pref note 2.2.3
+pref note 2.3.0
 go aphelion://newtab
 wait 3
 js 'the note '+(document.getElementById('note').hidden?'WRONG: hidden':document.getElementById('note').textContent.trim())
@@ -14,23 +14,23 @@ js window.late=0;let a=performance.now();(function f(){const n=performance.now()
 js window.go=id=>{document.querySelector('section.on .primary').click();return 0};window.step=()=>document.querySelector('section.on')?.id;go()
 wait 2.6
 js 'step '+step()
-shot tour-2-edges.png
+shot tour-1-out.png
 wait 1.4
-js 'step '+step()+', tab '+document.querySelector('#tabs .on').textContent+', '+(document.getElementById('win').className||'WRONG: not full')
+js 'step '+step()+', '+document.querySelector('#held b, #two.on #tab2')?.textContent
+wait 1.2
+shot tour-1-own.png
 js go()
-wait 1.8
-shot tour-3-gone.png
-wait 3
+wait 3.6
+js 'step '+step()+', '+document.querySelector('#tip.on').textContent
+shot tour-1-card.png
+js go()
+wait 4
+js 'step '+step()+', tab '+document.querySelector('#tabs .on').textContent+', '+(document.getElementById('win').className||'WRONG: not full')
+shot tour-2-edges.png
+js go()
+wait 4.8
 js 'step '+step()+', '+document.querySelector('#ask.on b')?.textContent+', '+[...document.querySelectorAll('#tabs div')].filter(e=>getComputedStyle(e).opacity>.5).length+' tabs'
 shot tour-3-again.png
-js go()
-wait 3.4
-js 'step '+step()+', '+document.querySelector('#ask.on b')?.textContent
-shot tour-4-stuck.png
-js go()
-wait 5
-js 'step '+step()+', '+document.querySelector('#page h4').textContent
-shot tour-5-device.png
 js go()
 wait 2
 js 'step '+step()+', '+[...document.querySelectorAll('#ways button')].map(b=>b.textContent+' '+b.getAttribute('aria-checked')).join(', ')
