@@ -1,6 +1,6 @@
 //! Aphelion's own extensions, all behind one button in the bar. None of them send anything anywhere. The ones from the Chrome Web Store are in `ext.rs`.
 use crate::app::{self, with};
-use crate::sound::{self, Sound};
+use crate::sound;
 use crate::store::now;
 use crate::ui;
 use crate::win::{Ask, Float, Tab, Win};
@@ -39,8 +39,8 @@ impl Tuned { pub fn on(&self) -> bool { self.speed.get() != 100 || self.loud.get
 fn step(all: &[u32], now: u32, up: bool) -> u32 {
     if up { all.iter().copied().find(|n| *n > now).unwrap_or(all[all.len() - 1]) } else { all.iter().rev().copied().find(|n| *n < now).unwrap_or(all[0]) }
 }
-/// One step up or down can be heard. At the end nothing moves, so there is nothing to hear.
-fn notched(was: u32, now: u32) { if was != now { sound::play(if now > was { Sound::Tick } else { Sound::Tock }) } }
+/// One step up or down can be heard and felt. At the end nothing moves, so there is nothing to hear.
+fn notched(was: u32, now: u32) { if was != now { sound::flip(now > was) } }
 fn times(speed: u32) -> String { format!("{}×", speed as f64 / 100.0) }
 /// `host` itself, or something that belongs to it.
 fn under(host: &str, site: &str) -> bool { host.strip_suffix(site).is_some_and(|h| h.is_empty() || h.ends_with('.')) }
@@ -197,12 +197,12 @@ impl Win {
             "quieter" | "louder" => self.loud(what == "louder"),
             "read" => self.read_aloud(),
             "write" => self.write(),
-            "less" | "more" => app::set_pref("x_focus_time", &step(&TIMES, app::pref("x_focus_time").parse().unwrap_or(50), what == "more").to_string()),
+            "less" | "more" => { let was = app::pref("x_focus_time").parse().unwrap_or(50); let now = step(&TIMES, was, what == "more"); notched(was, now); app::set_pref("x_focus_time", &now.to_string()) }
             "focus" => focus(left().is_none()),
             _ => { self.show_kit(false); self.page("settings#kit") }
         }
     }
-    pub fn switch(&self, i: usize) { app::set_pref(SWITCHES[i], if app::pref_on(SWITCHES[i]) { "0" } else { "1" }) }
+    pub fn switch(&self, i: usize) { let on = !app::pref_on(SWITCHES[i]); sound::flip(on); app::set_pref(SWITCHES[i], if on { "1" } else { "0" }) }
     /// One step up or down, or back to normal. `say`: shows it on the page for a moment, for when it came from the keyboard.
     pub fn speed(&self, up: Option<bool>, say: bool) {
         let Some(t) = self.current().filter(|t| t.web()) else { return };

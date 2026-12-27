@@ -453,6 +453,27 @@ pub(super) fn value(o: Option<&AnyObject>) -> Value {
     Value::Null
 }
 
+// Two fingers have hold of a page, on their way back or forward.
+thread_local!(static SWIPED: Cell<bool> = const { Cell::new(false) });
+/// So far a page has to be pulled to go when you let go of it: a quarter of its width. The Mac decides that, for every app.
+const GOES: f64 = 0.25;
+/// Where that is you feel in the trackpad. `far`: it was past it the last time.
+fn swipe(v: Retained<WKWebView>, far: bool) {
+    if !SWIPED.get() { return }
+    // The page itself slides away, or a picture of the next one slides in over it, and then has that much less to go.
+    fn pulled(l: &objc2_quartz_core::CALayer, wide: f64, deep: u32) -> f64 {
+        let x = l.transform().m41.abs() / wide;
+        let name = l.name().map(|n| n.to_string()).unwrap_or_default();
+        if x > 0.0 && x <= 1.0 { if name == "Gesture Swipe Root Layer" { return 1.0 - x } else if !name.starts_with("Gesture") { return x } }
+        unsafe { l.sublayers() }.filter(|_| deep < 3).map_or(0.0, |s| s.iter().map(|q| pulled(&q, wide, deep + 1)).fold(0.0, f64::max))
+    }
+    let part = v.layer().map_or(0.0, |l| pulled(&l, v.bounds().size.width.max(1.0), 0));
+
+    let now = part >= if far { GOES - 0.03 } else { GOES };
+    if now && !far { super::tap() }
+    super::frame(1.0 / 60.0, move || swipe(v, now));
+}
+
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
@@ -473,6 +494,10 @@ define_class!(
         fn found_none(&self, v: &WKWebView, _t: &NSString) { if let Some(w) = self.win() { w.on_found(&self.view(v), Some(0), 0) } }
         #[unsafe(method(_webView:contentRuleListWithIdentifier:performedAction:forURL:))]
         fn acted_(&self, v: &WKWebView, list: &NSString, a: &AnyObject, url: &NSURL) { self.acted(v, &list.to_string(), a, url) }
+        #[unsafe(method(_webViewDidBeginNavigationGesture:))]
+        fn swipes(&self, v: &WKWebView) { SWIPED.set(true); swipe(v.retain(), false) }
+        #[unsafe(method(_webViewWillEndNavigationGesture:withNavigationToBackForwardListItem:))]
+        fn swiped(&self, _v: &WKWebView, _to: *mut AnyObject) { SWIPED.set(false) }
         /// The same for where you are. A private window doesn't give that away, and doesn't bother you with it.
         #[unsafe(method(_webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:))]
         unsafe fn place_(&self, v: &WKWebView, o: &WKSecurityOrigin, _f: &WKFrameInfo, done: &DynBlock<dyn Fn(WKPermissionDecision)>) {

@@ -266,15 +266,28 @@ pub struct Motion {
     pill: Cell<Option<Pill>>,
     /// How long ago you gave a page its star.
     burst: Cell<Option<f64>>,
+    /// The two ends of the light just met.
+    pub met: Cell<bool>,
     /// Whether the tab in front was loading, and how far the download was.
     was: Cell<(u32, bool, f64)>,
     dt: Cell<f64>,
 }
-/// A line of light that runs around the address while a page loads. It closes when the page is there, flashes and goes out.
+/// A line of light that runs around the address while a page loads. When the page is there both of its ends run to each other, faster
+/// and faster. Where they meet it flashes once, and from there it melts away.
 #[derive(Clone, Copy, Default)]
 struct Run { tab: u32, /// How far it has come, 0 to 1. 0: there is none.
-    part: f64, /// Since the page began, and since the line closed.
-    since: f64, over: Option<f64>, flash: f64 }
+    part: f64, /// How far its other end came back to meet it.
+    tail: f64, /// Since the page began, and since both ends met.
+    since: f64, over: Option<f64>, /// Closing: since when, and how much was still open then.
+    shut: Option<(f64, f64)> }
+/// What there is to see of it. From `tail`, before the middle of the top, to `head`. `pull`: how close the ends are to each other, 0 to 1.
+/// `over`: how long ago they met.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+struct Ring { tail: f64, head: f64, pull: f64, over: Option<f64> }
+/// How long it takes to close: a small gap is closed at once, half of the way around takes a moment.
+fn shutting(open: f64) -> f64 { 0.13 + 0.25 * open.sqrt() }
+/// How long it takes to melt.
+const MELT: f64 = 0.62;
 /// Where a tab is in the row, how wide, and how fast both change.
 #[derive(Clone, Copy, Default)]
 struct Card { x: f64, w: f64, vx: f64, vw: f64 }
@@ -397,36 +410,44 @@ impl Motion {
         if v == 0.0 { all.remove(key); } else { all.insert(key.clone(), v); }
         v
     }
-    /// How far the line of light has come, how bright it is, and how much of its flash is left. It never runs backwards.
+    /// How far the line of light has come. It never runs backwards.
     /// `slow`: a page of Aphelion's own, which is there at once. Only one that takes its time gets a line.
-    fn loading(&self, id: u32, on: bool, to: f64, slow: bool) -> (f64, f64, f64) {
+    fn loading(&self, id: u32, on: bool, to: f64, slow: bool) -> Ring {
         let mut s = self.run.get();
         let dt = self.dt.get();
         if self.still.get() {
             // No running about: just how far it is.
             self.run.set(Run { tab: id, ..Default::default() });
-            return if on { (to.max(0.06), 1.0, 0.0) } else { (0.0, 0.0, 0.0) };
+            return Ring { head: if on { to.max(0.06) } else { 0.0 }, ..Default::default() };
         }
         // Another tab: its line is where that page is.
         if s.tab != id { s = Run { tab: id, part: if on { to.max(0.06) } else { 0.0 }, since: 1.0, ..Default::default() } }
         if on {
             if s.over.is_some() || s.part == 0.0 && s.since >= 1.0 { s = Run { tab: id, ..Default::default() } }
             s.since += dt;
+            // Not there after all: the other end goes back to where it began.
+            s.shut = None;
+            s.tail *= (-dt * 10.0).exp();
             if !slow || s.since > 0.16 { s.part += (to.max(0.06) - s.part).max(0.0) * (1.0 - (-dt * 5.0).exp()) + dt * 0.012 * (1.0 - s.part) }
+            s.part = s.part.min(1.0 - s.tail);
             // A page that never ends has a line that stands still. Nothing has to be drawn for that.
             if s.since < 20.0 { self.moving.set(true) }
         } else if s.part > 0.0 {
             match s.over {
                 None => {
-                    s.part += (1.0 - s.part) * (1.0 - (-dt * 16.0).exp()) + dt * 0.4;
-                    if s.part >= 0.997 { (s.part, s.over, s.flash) = (1.0, Some(0.0), 1.0) }
+                    let (was, open) = s.shut.unwrap_or((0.0, (1.0 - s.part - s.tail).max(0.0)));
+                    let (t, all) = (was + dt, shutting(open));
+                    let pulled = |t: f64| (t / all).min(1.0).powf(2.4);
+                    let step = open / 2.0 * (pulled(t) - pulled(was));
+                    (s.part, s.tail, s.shut) = (s.part + step, s.tail + step, Some((t, open)));
+                    if t >= all { s.over = Some(0.0); self.met.set(true) }
                 }
-                Some(t) => { s.over = Some(t + dt); s.flash *= (-dt * 6.0).exp(); if t > 0.5 { s = Run { tab: id, ..Default::default() } } }
+                Some(t) => { s.over = Some(t + dt); if t > MELT { s = Run { tab: id, since: 1.0, ..Default::default() } } }
             }
             self.moving.set(true);
         } else { s = Run { tab: id, since: 1.0, ..Default::default() } }
         self.run.set(s);
-        (s.part, 1.0 - soft((s.over.unwrap_or(0.0) - 0.1) / 0.4), s.flash)
+        Ring { tail: s.tail, head: s.part, pull: s.shut.map_or(0.0, |(t, open)| (t / shutting(open)).min(1.0)), over: s.over }
     }
     /// The island on its way to `to` points wide, and its buttons coming out when you are near. `room`: how much of the room
     /// for those there is at some width, 0 to 1. They never come sooner than that, so nothing covers the words.
@@ -478,8 +499,8 @@ fn star(l: &BarLook, near: f64) -> f64 { if l.private { 0.0 } else if !l.starred
 /// Room for what it says about Tor, and the words, unless they would leave nothing for the address.
 const TOR: f64 = 146.0;
 fn on_tor(l: &BarLook, full: f64) -> Option<&'static str> { l.tor.filter(|_| address_most(l, full).w - 50.0 - 29.0 * keys(l, 1.0) - TOR > 90.0) }
-/// What there is beside its words, left and right.
-fn sides(l: &BarLook, full: f64, near: f64) -> (f64, f64) { (if l.insecure { 116.0 } else { 38.0 }, (if l.web { 16.0 } else { 12.0 }) + 29.0 * keys(l, near) + if on_tor(l, full).is_some() { TOR } else { 0.0 }) }
+/// What there is beside its words, left and right: as much air to the shield as to the star.
+fn sides(l: &BarLook, full: f64, near: f64) -> (f64, f64) { (if l.insecure { 120.0 } else if l.web { 42.0 } else { 38.0 }, (if l.web { 14.0 } else { 12.0 }) + 29.0 * keys(l, near) + if on_tor(l, full).is_some() { TOR } else { 0.0 }) }
 pub const INVITE: &str = "Search or type a site";
 /// How wide the island wants to be.
 fn isle(p: &dyn Paint, l: &BarLook, full: f64, near: bool) -> f64 {
@@ -496,12 +517,14 @@ pub fn address_words(p: &dyn Paint, l: &BarLook, full: f64) {
     let need = p.width(words, 13.0, Regular) + 2.0;
     let (left, right) = sides(l, full, l.near);
     let wide = if need + left + right <= address_most(l, full).w { need } else { at.w };
-    let x = (a.x + (a.w - wide) / 2.0).min(at.x + at.w - wide).max(at.x);
+    // In the middle of the island, as long as that leaves some air on both sides. Next to a long row of buttons it would stick to them.
+    let free = at.w - wide;
+    let x = if free > 0.0 { (a.x + (a.w - wide) / 2.0).clamp(at.x + free * 0.25, at.x + free * 0.75) } else { at.x };
     p.clip(r(at.x, a.y, at.w.max(0.0), a.h));
     p.text(words, r(x, a.y, wide, a.h), 13.0, Regular, c, Left);
     p.unclip();
 }
-/// Where its text goes, clear of the buttons on both sides. It starts in the same place when you type.
+/// Where its text goes, clear of the buttons on both sides. When you type it begins where the names in the list below do.
 pub fn address_text(l: &BarLook, full: f64) -> R {
     let a = address_box(l, full);
     if l.typing { return r(a.x + 38.0, a.y, a.w - 54.0, a.h) }
@@ -541,36 +564,70 @@ fn rim(b: &R, from: f64, to: f64) -> Vec<Op> {
     }
     ops
 }
+/// A part of the edge that may lie over the place where it begins.
+fn rim_over(b: &R, from: f64, to: f64) -> Vec<Op> {
+    if to - from >= 1.0 { return rim(b, 0.0, 1.0) }
+    let a = from.rem_euclid(1.0);
+    let z = a + to - from;
+    if z <= 1.0 { return rim(b, a, z) }
+    let mut ops = rim(b, a, 1.0);
+    ops.extend(rim(b, 0.0, z - 1.0).into_iter().filter(|o| !matches!(o, Op::Move(..))));
+    ops
+}
 /// How far the light shines around the head of the line.
 const SHINE: f64 = 9.0;
-/// The line of light: thin, brighter towards its head, which shines. When it closes, all of it flashes once.
-fn light(p: &dyn Paint, b: &R, part: f64, lit: f64, flash: f64, run: f64) {
-    if part <= 0.0 || lit <= 0.0 { return }
+/// The line of light: thin, brighter towards its head, which shines.
+fn light(p: &dyn Paint, b: &R, q: Ring, run: f64) {
+    if q.head <= 0.0 { return }
     let edge = b.inset(0.8);
-    let whole = |w: f64, a: f64| p.shape(&rim(&edge, 0.0, part), Some(w), white(a * lit));
-    if flash > 0.02 { for w in [9.0, 6.0, 3.8] { whole(w, 0.13 * flash) } }
-    if part >= 1.0 { return whole(1.6 + 0.8 * flash, 1.0) }
-    // Each of these begins further on and lies over the ones before, so there is no seam to see.
+    let shine = |t: f64, size: f64, a: f64| if a > 0.01 { let (x, y) = rim_at(&edge, t.rem_euclid(1.0)); p.glow(x, y, size, white(a)) };
+    // Lies over what is there already, so that it looks as bright as `want`. There is no seam to see that way.
+    let onto = |was: f64, want: f64| (1.0 - (1.0 - want) / (1.0 - was).max(0.001)).clamp(0.0, 1.0);
     const STEPS: usize = 18;
-    let want = |i: usize| 0.25 + 0.75 * (i as f64 / (STEPS - 1) as f64).powf(1.5);
+    let Some(t) = q.over else {
+        let (long, pull) = (q.head + q.tail, q.pull * q.pull);
+        // On their way to each other both ends are as bright as the head.
+        let want = |i: usize| { let k = 0.25 + 0.75 * (i as f64 / (STEPS - 1) as f64).powf(1.5); k + (1.0 - k) * pull };
+        for i in 0..STEPS { p.shape(&rim_over(&edge, long * i as f64 / STEPS as f64 - q.tail, q.head), Some(1.6), white(onto(if i == 0 { 0.0 } else { want(i - 1) }, want(i)))) }
+        shine(q.head, SHINE, 0.85);
+        shine(-q.tail, SHINE, 0.85 * soft(q.pull * 2.0));
+        // A spark that runs after it, again and again.
+        return shine((run * 0.6).fract() * q.head, 6.0, 0.55 * (1.0 - pull));
+    };
+    // All of it lights up once, most where they met.
+    let flash = (-t * 7.0).exp() * (1.0 - soft(t / MELT));
+    for w in [9.0, 6.0, 3.8] { p.shape(&rim(&edge, 0.0, 1.0), Some(w), white(0.13 * flash)) }
+    shine(q.head, SHINE, 0.85 * (-t * 14.0).exp());
+    let (reach, burst) = (0.015 + 0.2 * (1.0 - (-t * 9.0).exp()), (-t * 8.0).exp());
+    for (k, w) in [(1.0, 5.0), (0.8, 6.5), (0.6, 8.0), (0.42, 9.5), (0.25, 10.5)] { p.shape(&rim_over(&edge, q.head - reach * k, q.head + reach * k), Some(w), white(0.2 * burst)) }
+    // It melts from there, and is gone last on the other side.
+    let left = |far: f64| 1.0 - soft((t - 0.06 - 0.24 * far) / (MELT - 0.32));
+    let (other, wide) = (q.head + 0.5, 1.6 + 0.8 * flash);
+    let mut was = 0.0;
     for i in 0..STEPS {
-        let a = if i == 0 { want(0) } else { 1.0 - (1.0 - want(i)) / (1.0 - want(i - 1)) };
-        p.shape(&rim(&edge, part * i as f64 / STEPS as f64, part), Some(1.6), white(a.clamp(0.0, 1.0) * lit));
+        let far = i as f64 / STEPS as f64;
+        let (want, half) = (left(far), 0.5 * (1.0 - far));
+        let a = onto(was, want);
+        if a > 0.003 { p.shape(&rim_over(&edge, other - half, other + half), Some(wide), white(a)); was = want }
     }
-    let shine = |t: f64, size: f64, a: f64| { let (x, y) = rim_at(&edge, t); p.glow(x, y, size, white(a * lit)) };
-    shine(part, SHINE, 0.85);
-    // A spark that runs after it, again and again.
-    shine((run * 0.6).fract() * part, 6.0, 0.55);
 }
 
 impl BarLook {
     fn group(&self, key: &str) -> GroupLook { self.groups.iter().find(|g| g.key == key).cloned().unwrap_or_else(|| GroupLook { key: key.into(), name: key.into(), color: group_color(key), open: false }) }
 }
+/// From this width on a tab shows its name and how to close it.
+const NAMED: f64 = 74.0;
+/// A title without the name of its site at the end, for when there is no room for both. The picture says that already.
+fn brief(name: &str) -> Option<&str> {
+    let at = [" | ", " - ", " – ", " — ", " · ", " • "].iter().filter_map(|s| name.rfind(s)).max()?;
+    Some(name[..at].trim_end()).filter(|s| s.chars().count() > 2)
+}
 /// How wide everything in the row of tabs is. Everything always fits: tabs get narrower the more there are, the names of
 /// groups give way down to their dots first, and the active tab stays wide enough to read and close.
 /// Most tabs, the active one, and what lies between them.
 type Width = (f64, f64, f64);
-struct Fit { tab: f64, active: f64, gap: f64, dot: f64, names: f64 }
+struct Fit { tab: f64, active: f64, gap: f64, dot: f64, /// No name of a group is wider than this.
+    names: f64 }
 impl Fit {
     const WIDEST: f64 = 212.0;
     /// `n`: how many tabs, `any`: the active one is among them. `names`: how wide the names of the groups would like to be.
@@ -578,23 +635,31 @@ impl Fit {
     fn new(room: f64, n: usize, any: bool, names: &[f64], hold: Option<Width>) -> Fit {
         let (count, g) = (n.max(1) as f64, names.len() as f64);
         let dot = 20.0_f64.min(room * 0.3 / g.max(1.0));
-        let spread: f64 = names.iter().map(|w| w - dot).sum();
         let free = |gap: f64| room - gap * (count + g * 3.0);
-        let part = if spread > 0.0 { ((free(4.0) - count * 40.0 - g * dot) / spread).clamp(0.0, 1.0) } else { 1.0 };
-        let taken = g * dot + spread * part;
+        // Every name in full, or else the long ones give way until all of them fit. When that would leave only pieces of them,
+        // there are just the dots, and more room for the tabs.
+        let given = free(4.0) - count * 28.0;
+        let mut long = names.to_vec();
+        long.sort_by(f64::total_cmp);
+        let (mut names, mut left, mut more) = (f64::MAX, given, g);
+        for w in &long { if *w * more > left { names = left / more; break } left -= w; more -= 1.0 }
+        if names < 72.0 { names = 0.0 }
+        let taken: f64 = long.iter().map(|w| w.min(names).max(dot)).sum();
         // With many tabs there is less room between them, too.
         let gap = hold.map_or(4.0, |h| h.2).min(1.0 + ((free(4.0) - taken) / count - 12.0).max(0.0) / 10.0).min(room * 0.2 / (count + g * 3.0));
         let left = (free(gap) - taken).max(1.0);
         let each = (left / count).min(Self::WIDEST);
         let (mut tab, mut active) = (each, each);
-        if any && n > 1 && each < 132.0 {
-            active = (left - (count - 1.0) * 14.0).clamp(92.0_f64.min(room * 0.35), 132.0).max(each);
+        if any && n > 1 && each < 176.0 {
+            // Room to read its name, as long as the others can still show their picture. With very many it only stays wide enough to close.
+            let least = (left - (count - 1.0) * 14.0).clamp(92.0_f64.min(room * 0.35), 132.0);
+            active = (left - (count - 1.0) * 34.0).min(176.0).max(least).max(each);
             tab = (left - active) / (count - 1.0);
         }
         if let Some(h) = hold { (tab, active) = (tab.min(h.0), active.min(h.1)) }
-        Fit { tab, active, gap, dot, names: part }
+        Fit { tab, active, gap, dot, names }
     }
-    fn name(&self, wide: f64) -> f64 { self.dot + (wide - self.dot) * self.names }
+    fn name(&self, wide: f64) -> f64 { wide.min(self.names).max(self.dot) }
 }
 
 /// Draws the bar and returns what can be clicked. Later entries lie on top.
@@ -742,16 +807,16 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         hits.push((whole, Hit::Tab(t.id)));
         // The picture stays as long as there is any room, and gets smaller at the very end.
         let size = (at.w - 4.0).clamp(4.0, 16.0);
-        let pad = ((at.w - size) / 2.0).min(12.0);
+        // Without room for its name the picture stands in the middle, so all of them are equally far apart.
+        let mid = (at.w - size) / 2.0;
+        let pad = mid + (12.0_f64.min(mid) - mid) * soft((at.w - NAMED) / 10.0 + 1.0);
         let pic = if t.pinned { at.mid(17.0, 17.0) } else { r(at.x + pad, Y + (H - size) / 2.0, size, size) };
         let tight = at.w < 34.0;
         if tight { p.clip(at) }
         if t.home {
             p.sign("aphelion", pic, size.min(14.5), blend(GREY, INK, front));
         } else if let Some(i) = &t.icon {
-            // Black marks without a background of their own would vanish on the dark bar.
-            if i.dark() { p.fill(pic.inset(-1.5), 5.0, white(0.93)) }
-            p.picture(i, pic, size / 4.0);
+            site_icon(p, i, pic);
         } else {
             p.letter(&t.name, pic);
         }
@@ -776,19 +841,20 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
                 hits.push((there(2.0), Hit::Sound(t.id)));
             }
             // Too narrow for a button of its own: closing it takes a click in the middle, or being the active one.
-            let close = if to.w >= 64.0 { front.max(hover) } else { 0.0 };
+            let close = if to.w >= NAMED { front.max(hover) } else { 0.0 };
             // In a wide tab the title keeps clear of the buttons all the time, so nothing in it moves when they show.
             let clear = close.max(((at.w - 92.0) / 40.0).clamp(0.0, 1.0));
             let quiet = if t.asleep { tone((GREY.0, GREY.1, GREY.2), 0.7) } else { GREY };
             // While it moves, the words keep their length and only show as far as there is room.
             let words = |w: f64| w - 35.0 - 9.0 - 21.0 * clear - if loud && w >= 92.0 { 26.0 } else { 0.0 };
             let (now, most) = (words(at.w), words(at.w.max(to.w)));
-            // A title of one letter says nothing.
-            if now > 20.0 {
-                p.dim(life * ((now - 20.0) / 12.0).min(1.0));
+            // A title of two letters says nothing.
+            if at.w > NAMED {
+                p.dim(life * ((at.w - NAMED) / 12.0).min(1.0));
                 let cut = most - now > 0.5;
                 if cut { p.clip(r(at.x + 35.0, Y, now, H)) }
-                p.text(&t.name, r(at.x + 35.0, Y, most, H), 12.5, Medium, blend(blend(quiet, SOFT, hover), INK, front), Left);
+                let name = brief(&t.name).filter(|_| p.width(&t.name, 12.5, Medium) > most).unwrap_or(&t.name);
+                p.text(name, r(at.x + 35.0, Y, most, H), 12.5, Medium, blend(blend(quiet, SOFT, hover), INK, front), Left);
                 if cut { p.unclip() }
                 p.dim(life);
             }
@@ -963,12 +1029,13 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     let a = most.mid(wide.min(most.w), most.h);
     let body = r(a.x, a.y + 1.0 - rise, a.w, a.h - 2.0 + 2.0 * rise);
     let calm = !m.moving.get();
-    let (part, bright, flash) = m.loading(l.active, l.loading && l.light, l.progress.clamp(0.0, 1.0), !l.web);
+    let ring = m.loading(l.active, l.loading && l.light, l.progress.clamp(0.0, 1.0), !l.web);
     m.lamp.set(Some(body.inset(-SHINE - 1.0)).filter(|_| calm));
     let bow = body.h / 2.0;
     p.fill(body, bow, (0.0, 0.0, 0.0, 1.0));
-    p.line(body.inset(0.5), bow - 0.5, 1.0, white((if l.typing { 0.26 } else { 0.115 + 0.075 * rise }) * (1.0 - 0.6 * bright * (part > 0.0) as u8 as f64)));
-    light(p, &body, part, bright, flash, m.run.get().since);
+    let bright = if ring.head > 0.0 { 1.0 - soft(ring.over.unwrap_or(0.0) / MELT) } else { 0.0 };
+    p.line(body.inset(0.5), bow - 0.5, 1.0, white((if l.typing { 0.26 } else { 0.115 + 0.075 * rise }) * (1.0 - 0.6 * bright)));
+    light(p, &body, ring, m.run.get().since);
     hits.push((a, Hit::Address));
     if l.typing {
         p.sign(if l.listing { "tabs" } else { "search" }, r(a.x + 9.0, a.y, 24.0, 32.0), 15.0, GREY);
@@ -992,11 +1059,18 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         next(l.reader.is_some(), "reader", Hit::Reader, if l.reader == Some(true) { INK } else { GREY });
         next(l.video, "pop", Hit::Pop, GREY);
         next(l.login, "key", Hit::Login, INK);
-        if l.insecure { p.text("Not secure", r(a.x + 38.0, a.y, 90.0, 32.0), 13.0, Regular, AMBER, Left) }
+        if l.insecure { p.text("Not secure", r(a.x + 42.0, a.y, 90.0, 32.0), 13.0, Regular, AMBER, Left) }
     }
-    if let Some(says) = on_tor(l, full).filter(|_| !l.typing) { p.text(says, r(a.x + a.w - 16.0 - 29.0 * keys(l, near) - TOR + 8.0, a.y, TOR - 8.0, 32.0), 13.0, Regular, GREY, Right) }
+    if let Some(says) = on_tor(l, full).filter(|_| !l.typing) { p.text(says, r(a.x + a.w - 14.0 - 29.0 * keys(l, near) - TOR + 8.0, a.y, TOR - 8.0, 32.0), 13.0, Regular, GREY, Right) }
     if l.caption { hits.extend(caption(p, full, l.zoomed, over, m.down.borrow().as_ref())) }
     hits
+}
+/// The picture of a site. A black mark without a background of its own would vanish on the dark bar: it lies on a white tile, as large as
+/// any other picture.
+fn site_icon(p: &dyn Paint, i: &crate::plat::Icon, at: R) {
+    if !i.dark() { return p.picture(i, at, at.w / 4.0) }
+    p.fill(at, at.w * 0.27, white(0.93));
+    p.picture(i, at.inset(at.w * 0.12), 0.0);
 }
 /// The round light behind a button. It opens up from the middle.
 fn halo(p: &dyn Paint, at: R, size: f64, glow: f64, a: &Act) {
@@ -1216,8 +1290,7 @@ pub fn drop(p: &dyn Paint, rows: &[Row], picked: Option<usize>, w: f64, over: At
         let sel = picked == Some(i);
         let pic = r(13.0, at.y + (PICK - 16.0) / 2.0, 16.0, 16.0);
         if let Some(ic) = &q.icon {
-            if ic.dark() { p.fill(pic.inset(-1.5), 5.0, white(0.93)) }
-            p.picture(ic, pic, 4.0);
+            site_icon(p, ic, pic);
         } else if q.letter { p.letter(&q.title, pic) } else { p.sign(q.sign, r(11.0, at.y, 20.0, PICK), 15.0, if sel { INK } else { GREY }) }
         if let Some(c) = q.mark { mark(p, pic, c) }
         let mut right = w - 18.0;
@@ -1334,7 +1407,7 @@ pub fn group(p: &dyn Paint, g: &GroupLook, rows: &[GroupRow], fits: usize, more:
         if t.held { p.fill(at, 8.0, (0.15, 0.153, 0.162, 1.0)) } else if t.here { p.fill(at, 8.0, white(0.09)) }
         if t.away { p.dim(0.45) }
         let icon = r(at.x + 10.0, at.y + (at.h - 16.0) / 2.0, 16.0, 16.0);
-        match &t.icon { Some(i) => { if i.dark() { p.fill(icon.inset(-1.5), 5.0, white(0.93)) } p.picture(i, icon, 4.0) } None => p.letter(&t.title, icon) }
+        match &t.icon { Some(i) => site_icon(p, i, icon), None => p.letter(&t.title, icon) }
         let end = if hover { 68.0 } else { 12.0 };
         p.text(&t.title, r(at.x + 36.0, at.y, at.w - 36.0 - end, at.h), 13.0, Regular, if t.here || hover || t.held { INK } else { SOFT }, Left);
         if t.away { p.dim(1.0) }
@@ -1993,6 +2066,39 @@ mod tests {
         }
     }
     #[test]
+    fn a_narrow_tab_leaves_out_the_name_of_the_site() {
+        assert_eq!(["The quiet room | Demo Times", "a/b: Fast things - Pull 12 · GitHub", "News — Home", "Just a title", "Hi - There", "- x"].map(brief), [Some("The quiet room"), Some("a/b: Fast things - Pull 12"), Some("News"), None, None, None]);
+    }
+    #[test]
+    fn names_of_groups_are_there_or_not_but_never_in_pieces() {
+        let of = |n: usize, room: f64| { let f = Fit::new(room, n, true, &[64.0, 72.0, 150.0], None); [64.0, 72.0, 150.0].map(|w| f.name(w)) };
+        assert_eq!(of(6, 1000.0), [64.0, 72.0, 150.0]);
+        // The long one gives way first.
+        let q = of(22, 1000.0);
+        assert!(q[0] == 64.0 && q[1] == 72.0 && q[2] < 150.0 && q[2] >= 72.0, "{q:?}");
+        assert_eq!(of(30, 1000.0), [20.0; 3]);
+        for n in 1..60 { for room in [300.0, 700.0, 1100.0, 2400.0] {
+            let f = Fit::new(room, n, true, &[64.0, 72.0, 150.0], None);
+            let all = f.active + f.tab * (n - 1) as f64 + f.gap * (n as f64 + 9.0) + [64.0, 72.0, 150.0].iter().map(|w| f.name(*w)).sum::<f64>();
+            assert!(all <= room + 0.5, "{n} {room} {all}");
+        } }
+    }
+    #[test]
+    fn many_tabs_get_narrower_without_a_jump() {
+        // The active one keeps room for its name, and the others for their picture as long as possible.
+        let of = |n: usize, room: f64| { let f = Fit::new(room, n, true, &[], None); (f.tab, f.active) };
+        assert_eq!(of(14, 1000.0).1, 176.0);
+        assert!(of(14, 1000.0).0 > 50.0 && of(30, 1000.0).1 >= 92.0);
+        for n in [2, 5, 14, 30] {
+            let mut last = of(n, 300.0);
+            for i in 1..2400 {
+                let now = of(n, 300.0 + i as f64);
+                assert!((now.0 - last.0).abs() < 1.6 && (now.1 - last.1).abs() < 1.6 && now.1 >= now.0 - 1e-9, "{n} {i} {last:?} {now:?}");
+                last = now;
+            }
+        }
+    }
+    #[test]
     fn the_light_goes_all_the_way_around_once() {
         let b = r(100.0, 50.0, 200.0, 32.0);
         // Clockwise from the middle of the top, and back there.
@@ -2001,19 +2107,32 @@ mod tests {
         m.dt.set(1.0 / 60.0);
         let (mut last, mut seen) = (0.0, 0.0f64);
         for i in 0..240 {
-            let (part, lit, flash) = m.loading(1, i < 60, if i < 30 { 0.2 } else { 0.8 }, false);
-            if i < 60 { assert!(part >= last && part < 1.0 && lit == 1.0 && flash == 0.0); last = part }
-            seen = seen.max(flash);
+            let q = m.loading(1, i < 60, if i < 30 { 0.2 } else { 0.8 }, false);
+            if i < 60 { assert!(q.head >= last && q.head < 1.0 && q.tail == 0.0 && q.over.is_none() && !m.met.get()); last = q.head }
+            // Then both ends run to each other and meet, once.
+            else if q.over.is_some() { assert!((q.head + q.tail - 1.0).abs() < 1e-9 && (q.tail - (1.0 - last) / 2.0).abs() < 1e-9, "{q:?}"); seen += m.met.take() as u8 as f64 }
+            else if q.head > 0.0 { assert!(q.head + q.tail >= last && q.head + q.tail < 1.0) }
         }
-        assert!(last > 0.5 && seen > 0.9);
+        assert!(last > 0.5 && seen == 1.0);
         // Then it is gone, and nothing keeps drawing.
         m.moving.set(false);
-        assert_eq!((m.loading(1, false, 1.0, false).0, m.moving.get()), (0.0, false));
-        // A page of Aphelion's own is there before anyone would see a line.
-        for _ in 0..6 { assert_eq!(m.loading(1, true, 0.5, true).0, 0.0) }
+        assert_eq!((m.loading(1, false, 1.0, false), m.moving.get()), (Ring::default(), false));
+        // A page of Aphelion's own is there before anyone would see a line, or hear one.
+        for _ in 0..6 { assert_eq!(m.loading(1, true, 0.5, true).head, 0.0) }
+        for _ in 0..60 { m.loading(1, false, 1.0, true); }
+        assert!(!m.met.get());
+        // It wasn't there after all: the other end goes back, and nothing jumps.
+        for _ in 0..30 { m.loading(1, true, 0.5, false); }
+        for _ in 0..10 { m.loading(1, false, 1.0, false); }
+        let was = m.loading(1, true, 0.5, false);
+        assert!(was.tail > 0.0);
+        for _ in 0..90 { m.loading(1, true, 0.5, false); }
+        assert!(m.loading(1, true, 0.5, false).tail < 0.001 && m.run.get().part >= was.head);
         // Without motion it only shows how far it is.
         m.still.set(true);
-        assert_eq!((m.loading(1, true, 0.4, false), m.loading(1, false, 1.0, false)), ((0.4, 1.0, 0.0), (0.0, 0.0, 0.0)));
+        assert_eq!((m.loading(1, true, 0.4, false).head, m.loading(1, false, 1.0, false)), (0.4, Ring::default()));
+        // The part that lies over the beginning is one line.
+        for (from, to) in [(-0.2, 0.3), (0.7, 1.4), (-0.1, 0.9)] { assert_eq!(rim_over(&b, from, to).iter().filter(|o| matches!(o, Op::Move(..))).count(), 1) }
     }
     /// Remembers what was filled, to see where a light is.
     #[derive(Default)]

@@ -231,7 +231,10 @@ pub fn write_js(token: &str) -> String { fill_in(include_str!("pages/write.js"))
 /// Safe to put a tab to sleep: nothing playing, nothing typed.
 /// Asks the page what it would say if you left now. True: you typed something there that it hasn't saved.
 pub const LEAVE_JS: &str = "(()=>{try{if(navigator.userActivation&&!navigator.userActivation.hasBeenActive)return false;const e=document.createEvent('BeforeUnloadEvent');e.initEvent('beforeunload',false,true);dispatchEvent(e);return e.defaultPrevented||(typeof e.returnValue=='string'&&e.returnValue!='')}catch(_){return false}})()";
-pub const ABOUT_JS: &str = "(()=>{const m=(...n)=>{for(const k of n){const c=document.querySelector(`meta[name=\"${k}\"],meta[property=\"${k}\"]`)?.content;if(c)return c}return''};return[[...document.querySelectorAll('h1')].slice(0,2).map(e=>e.innerText).join(' '),m('description','og:description'),m('keywords')].join(' ').replace(/\\s+/g,' ').slice(0,600)})()";
+pub const ABOUT_JS: &str = r#"(()=>{const one=t=>t.replace(/\s+/g,' ').trim(),m=(...n)=>{for(const k of n){const c=document.querySelector(`meta[name="${k}"],meta[property="${k}"]`)?.content;if(c)return c}return''};
+const head=one([...document.querySelectorAll('h1')].slice(0,2).map(e=>e.innerText).join(' ')).slice(0,160);let say=m('description','og:description');
+if(say.length<60){for(const p of[...document.querySelectorAll('article p,main p,#content p')].slice(0,12)){const t=one(p.textContent);if(t.length>80){say+=' '+t.slice(0,400);break}}}
+return head+'\n'+one([m('article:section'),say,m('keywords')].join(' ')).slice(0,640)})()"#;
 pub const IDLE_JS: &str = "(()=>{if([...document.querySelectorAll('video,audio')].some(m=>!m.paused&&!m.ended))return false;if([...document.querySelectorAll('input,textarea')].some(i=>!['hidden','checkbox','radio','submit','button'].includes(i.type)&&i.value!==i.defaultValue))return false;return ![...document.querySelectorAll('[contenteditable=true],[contenteditable=\"\"]')].some(e=>e.innerText.trim())})()";
 pub const ICON_JS: &str = "(()=>{const l=[...document.querySelectorAll('link[rel~=icon],link[rel=apple-touch-icon]')].filter(l=>!/svg/.test(l.type+l.href));const s=l=>parseInt(l.sizes?.value)||16;l.sort((a,b)=>Math.abs(s(a)-64)-Math.abs(s(b)-64));return l[0]?.href||location.origin+'/favicon.ico'})()";
 

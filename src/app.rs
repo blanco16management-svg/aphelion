@@ -517,7 +517,7 @@ pub fn download_ended(w: Option<Rc<Win>>, id: u32, end: End) {
     downloads_changed(private);
     files_changed();
     // Where it was started, if that window is still there.
-    if done { sound::play(Sound::Done) }
+    if done { sound::done(Sound::Done) }
     let w = w.filter(|w| !w.tabs.borrow().is_empty()).or_else(plat::key_win).filter(|w| w.private == private && !w.locked.get());
     if let Some(w) = w.filter(|_| tell) { w.peek_shelf() }
 }
@@ -610,7 +610,7 @@ pub fn bookmark(w: &Win) {
     if let Some(t) = w.current().filter(|t| t.web() && !w.private) {
         let (u, n) = (t.url.borrow().clone(), t.name());
         with(|a| a.store.borrow().toggle_bookmark(&u, &n).ok());
-        if with(|a| a.store.borrow().is_bookmarked(&u)) { w.motion.starred(); sound::play(Sound::Star) } else { w.motion.pop(&crate::ui::Hit::Star); sound::play(Sound::Tock) }
+        if with(|a| a.store.borrow().is_bookmarked(&u)) { w.motion.starred(); sound::done(Sound::Star) } else { w.motion.pop(&crate::ui::Hit::Star); sound::play(Sound::Tock) }
         w.shell.redraw();
     }
 }
@@ -715,7 +715,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         "set" => if let Ok([k, v]) = serde_json::from_str::<[String; 2]>(v) {
             set_pref(&k, &v);
             // A new sound is there to hear: down, and up again.
-            if k.starts_with("sound") { sound::play(Sound::Down); plat::later(0.16, || sound::play(Sound::Up)) } else if v == "1" { sound::snap() } else if v == "0" { plat::tap(); sound::play(Sound::Tock) }
+            if k.starts_with("sound") { sound::play(Sound::Down); plat::later(0.16, || sound::play(Sound::Up)) } else if v == "1" || v == "0" { sound::flip(v == "1") }
         },
         "allow" => if let Ok((h, k, y)) = serde_json::from_str::<(String, String, Option<bool>)>(v) {
             st(&|s| drop(s.allow(&h, &k, y)));

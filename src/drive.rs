@@ -101,6 +101,9 @@ fn run(line: &str) {
         "cmd" => return app::command(arg.parse().unwrap(), None),
         // sounds: every sound Aphelion made since the last time, in order.
         "sounds" => return println!("sounds {:?}", crate::sound::HEARD.take()),
+        // felt: how often the trackpad tapped since the last time.
+        #[cfg(target_os = "macos")]
+        "felt" => return println!("felt {}", crate::plat::TAPS.take()),
         "erase" => return app::erase_private(),
         // busy open tabs: what kept the window busy since the last time.
         #[cfg(windows)]
@@ -130,6 +133,9 @@ fn run(line: &str) {
         "go" => { w.end_typing(); w.go(&crate::store::resolve(arg, &w.engine())) }
         "type" => { w.focus_address(); hands::write(&w, arg); println!("picks {:?}", w.picks.borrow().iter().map(|p| (&p.to, &p.row.title)).collect::<Vec<_>>()) }
         "submit" => w.submit(),
+        // swipe 300 12: two fingers go so far to the side, in so many steps.
+        #[cfg(target_os = "macos")]
+        "swipe" => { let (x, n) = arg.split_once(' ').unwrap(); hands::swipe(&w, x.parse().unwrap(), n.parse().unwrap()) }
         "sleep" => w.sleep_old(-1),
         // nonet https://example.com/: the page you get there without internet.
         "nonet" => if let Some(v) = &v { v.stand_in(arg, &crate::pages::offline(arg, "This computer isn’t connected to Wi-Fi or a cable right now.", 412, "")) },

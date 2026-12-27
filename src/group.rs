@@ -1,5 +1,6 @@
 //! Tab groups, worked out entirely on this computer: tabs that are about the same thing sit together, whatever site they are on.
-//! What counts, strongest first: what you showed it, the words a page is about, the tab it was opened from, and the kind of site.
+//! What counts, strongest first: what you showed it, the words a page is about, the search it came from, and the kind of site.
+//! There are only a few groups, and only clear ones: a tab in the wrong group is worse than one that stands on its own.
 use std::collections::{HashMap, HashSet};
 
 /// One open tab, as far as sorting is concerned.
@@ -24,24 +25,25 @@ pub struct Page {
 pub struct Taught { pub host: String, pub words: Vec<String>, pub name: String }
 
 const SITES: &[(&str, &[&str])] = &[
-    ("Music", &["spotify.com", "soundcloud.com", "splice.com", "genius.com", "bandcamp.com", "beatport.com", "beatstars.com", "native-instruments.com", "distrokid.com", "tunecore.com", "ableton.com", "music.apple.com", "music.youtube.com", "getdropwave.com", "tidal.com", "logicprohelp.com", "slatedigital.com", "plugin-alliance.com", "landr.com", "last.fm"]),
-    ("Code", &["github.com", "gitlab.com", "stackoverflow.com", "docs.rs", "crates.io", "npmjs.com", "developer.apple.com", "developer.mozilla.org", "vercel.com", "cloudflare.com", "railway.app", "localhost", "127.0.0.1", "supabase.com", "rust-lang.org", "swift.org", "pypi.org", "render.com", "figma.com"]),
-    ("AI", &["claude.ai", "chatgpt.com", "gemini.google.com", "perplexity.ai", "higgsfield.ai", "midjourney.com", "huggingface.co", "elevenlabs.io", "suno.com"]),
-    ("School", &["classroom.google.com", "exam.net", "studybee.io", "itslearning.com", "schoolsoft.se", "vklass.se", "unikum.net", "infomentor.se", "skolon.com", "ne.se", "binogi.se", "matteboken.se", "quizlet.com", "kahoot.com", "skolverket.se", "instructure.com", "ungforetagsamhet.se"]),
-    ("Social", &["discord.com", "instagram.com", "tiktok.com", "x.com", "twitter.com", "reddit.com", "facebook.com", "snapchat.com", "web.whatsapp.com", "messenger.com", "threads.net", "linkedin.com"]),
-    ("Watch", &["youtube.com", "netflix.com", "twitch.tv", "svtplay.se", "tv4play.se", "disneyplus.com", "max.com", "primevideo.com", "viaplay.se"]),
-    ("Games", &["roblox.com", "steampowered.com", "epicgames.com", "steamcommunity.com", "itch.io", "minecraft.net", "ign.com", "nexusmods.com", "unrealengine.com"]),
-    ("Shopping", &["amazon.se", "amazon.com", "blocket.se", "tradera.com", "prisjakt.nu", "pricerunner.se", "webhallen.com", "inet.se", "zalando.se", "ikea.com", "elgiganten.se", "netonnet.se", "ebay.com", "thomann.de", "klarna.com"]),
-    ("Mail & docs", &["mail.google.com", "docs.google.com", "drive.google.com", "calendar.google.com", "outlook.live.com", "outlook.office.com", "notion.so", "icloud.com", "sheets.google.com"]),
-    ("News", &["svt.se", "aftonbladet.se", "expressen.se", "dn.se", "svd.se", "omni.se", "bbc.com", "theverge.com", "macrumors.com", "sr.se"]),
+    ("Music", &["spotify.com", "soundcloud.com", "splice.com", "genius.com", "bandcamp.com", "beatport.com", "beatstars.com", "native-instruments.com", "distrokid.com", "tunecore.com", "ableton.com", "music.apple.com", "music.youtube.com", "getdropwave.com", "tidal.com", "logicprohelp.com", "slatedigital.com", "plugin-alliance.com", "landr.com", "last.fm", "deezer.com", "qobuz.com", "shazam.com", "musixmatch.com", "discogs.com", "rateyourmusic.com", "amuse.io", "soundtrap.com", "bandlab.com", "ultimate-guitar.com", "musescore.com", "waves.com", "izotope.com", "fabfilter.com"]),
+    ("Code", &["github.com", "gitlab.com", "stackoverflow.com", "docs.rs", "crates.io", "npmjs.com", "developer.apple.com", "developer.mozilla.org", "vercel.com", "cloudflare.com", "railway.app", "supabase.com", "rust-lang.org", "swift.org", "pypi.org", "render.com", "bitbucket.org", "netlify.com", "codepen.io", "jsfiddle.net", "replit.com", "readthedocs.io", "w3schools.com", "digitalocean.com", "aws.amazon.com", "firebase.google.com", "console.cloud.google.com", "cloud.google.com", "docker.com", "kubernetes.io", "nodejs.org", "react.dev", "nextjs.org", "tailwindcss.com", "typescriptlang.org", "python.org", "go.dev", "kotlinlang.org", "developer.android.com", "developer.chrome.com", "webkit.org", "web.dev", "learn.microsoft.com", "appstoreconnect.apple.com", "stackexchange.com", "serverfault.com", "superuser.com", "postman.com", "sentry.io", "fly.io", "heroku.com", "leetcode.com", "codewars.com"]),
+    ("AI", &["claude.ai", "chatgpt.com", "gemini.google.com", "perplexity.ai", "higgsfield.ai", "midjourney.com", "huggingface.co", "elevenlabs.io", "suno.com", "claude.com", "anthropic.com", "platform.claude.com", "openai.com", "platform.openai.com", "cursor.com", "replicate.com", "runwayml.com", "poe.com", "copilot.microsoft.com", "grok.com", "deepseek.com", "mistral.ai", "aistudio.google.com", "notebooklm.google.com", "udio.com"]),
+    ("School", &["classroom.google.com", "exam.net", "studybee.io", "itslearning.com", "schoolsoft.se", "vklass.se", "unikum.net", "infomentor.se", "skolon.com", "ne.se", "binogi.se", "matteboken.se", "quizlet.com", "kahoot.com", "skolverket.se", "instructure.com", "ungforetagsamhet.se", "canvas.net", "khanacademy.org", "coursera.org", "duolingo.com", "wolframalpha.com", "geogebra.org", "desmos.com", "antagning.se", "studera.nu", "gymnasium.se", "csn.se", "nok.se", "gleerups.se", "blackboard.com", "moodle.org"]),
+    ("Social", &["discord.com", "instagram.com", "tiktok.com", "x.com", "twitter.com", "reddit.com", "facebook.com", "snapchat.com", "web.whatsapp.com", "messenger.com", "threads.net", "linkedin.com", "threads.com", "pinterest.com", "pinterest.se", "bsky.app", "mastodon.social", "tumblr.com", "telegram.org", "web.telegram.org", "buffer.com", "bereal.com"]),
+    ("Watch", &["youtube.com", "netflix.com", "twitch.tv", "svtplay.se", "tv4play.se", "disneyplus.com", "max.com", "primevideo.com", "viaplay.se", "vimeo.com", "hulu.com", "crunchyroll.com", "tv.apple.com", "dailymotion.com", "cmore.se", "play.tv2.no", "imdb.com", "letterboxd.com", "justwatch.com"]),
+    ("Games", &["roblox.com", "steampowered.com", "epicgames.com", "steamcommunity.com", "itch.io", "minecraft.net", "ign.com", "nexusmods.com", "unrealengine.com", "playstation.com", "xbox.com", "nintendo.com", "gog.com", "curseforge.com", "modrinth.com", "chess.com", "lichess.org", "speedrun.com", "gamespot.com"]),
+    ("Shopping", &["amazon.se", "amazon.com", "blocket.se", "tradera.com", "prisjakt.nu", "pricerunner.se", "webhallen.com", "inet.se", "zalando.se", "ikea.com", "elgiganten.se", "netonnet.se", "ebay.com", "thomann.de", "klarna.com", "aliexpress.com", "temu.com", "etsy.com", "walmart.com", "target.com", "bestbuy.com", "amazon.co.uk", "amazon.de", "zalando.com", "hm.com", "nike.com", "adidas.com", "adidas.se", "asos.com", "boozt.com", "cdon.se", "komplett.se", "kjell.com", "clasohlson.com", "jula.se", "biltema.se", "bauhaus.se", "hornbach.se", "jysk.se", "mio.se", "dustin.se", "apotea.se", "sweetwater.com", "vinted.se", "vinted.com", "sellpy.se", "newegg.com"]),
+    ("Mail & docs", &["mail.google.com", "docs.google.com", "drive.google.com", "calendar.google.com", "outlook.live.com", "outlook.office.com", "notion.so", "icloud.com", "sheets.google.com", "proton.me", "mail.proton.me", "outlook.com", "office.com", "onedrive.live.com", "dropbox.com", "slides.google.com", "keep.google.com", "evernote.com"]),
+    ("News", &["svt.se", "aftonbladet.se", "expressen.se", "dn.se", "svd.se", "omni.se", "bbc.com", "theverge.com", "macrumors.com", "sr.se", "bbc.co.uk", "cnn.com", "nytimes.com", "theguardian.com", "reuters.com", "apnews.com", "washingtonpost.com", "wsj.com", "ft.com", "bloomberg.com", "economist.com", "techcrunch.com", "wired.com", "arstechnica.com", "engadget.com", "9to5mac.com", "di.se", "gp.se", "sydsvenskan.se", "nrk.no", "aljazeera.com", "politico.com", "axios.com", "time.com", "theatlantic.com", "vox.com", "cnbc.com", "news.google.com", "news.sky.com", "independent.co.uk"]),
     ("Money", &["skatteverket.se", "verksamt.se", "stripe.com", "polar.sh", "bolagsverket.se"]),
     ("Money", BANKS),
-    ("Travel", &["booking.com", "airbnb.com", "airbnb.se", "skyscanner.com", "skyscanner.net", "skyscanner.se", "kayak.com", "momondo.se", "momondo.com", "tripadvisor.com", "tripadvisor.se", "expedia.com", "hotels.com", "sas.se", "flysas.com", "norwegian.com", "ryanair.com", "sj.se", "tui.se", "ving.se", "apollo.se", "lonelyplanet.com", "getyourguide.com", "rome2rio.com", "japan-guide.com", "trainline.com", "omio.com", "wikivoyage.org"]),
-    ("Food", &["ica.se", "koket.se", "arla.se", "recepten.se", "undertian.com", "allrecipes.com", "seriouseats.com", "bbcgoodfood.com", "epicurious.com", "foodora.se", "ubereats.com", "wolt.com", "coop.se", "willys.se", "mathem.se", "tasteline.com"]),
+    ("Travel", &["booking.com", "airbnb.com", "airbnb.se", "skyscanner.com", "skyscanner.net", "skyscanner.se", "kayak.com", "momondo.se", "momondo.com", "tripadvisor.com", "tripadvisor.se", "expedia.com", "hotels.com", "sas.se", "flysas.com", "norwegian.com", "ryanair.com", "sj.se", "tui.se", "ving.se", "apollo.se", "lonelyplanet.com", "getyourguide.com", "rome2rio.com", "japan-guide.com", "trainline.com", "omio.com", "wikivoyage.org", "flightradar24.com", "vr.fi", "hostelworld.com", "trivago.com", "trivago.se", "agoda.com", "viator.com", "resrobot.se", "sl.se", "vasttrafik.se", "interrail.eu"]),
+    ("Food", &["ica.se", "koket.se", "arla.se", "recepten.se", "undertian.com", "allrecipes.com", "seriouseats.com", "bbcgoodfood.com", "epicurious.com", "foodora.se", "ubereats.com", "wolt.com", "coop.se", "willys.se", "mathem.se", "tasteline.com", "matprat.no", "godt.no", "bonappetit.com", "nytcooking.com", "foodnetwork.com", "jamieoliver.com", "hemkop.se", "systembolaget.se"]),
     ("Homes", &["hemnet.se", "booli.se", "zillow.com", "rightmove.co.uk", "idealista.com", "bostad.stockholm.se", "qasa.se", "samtrygg.se", "zoopla.co.uk", "realtor.com"]),
     ("Jobs", &["arbetsformedlingen.se", "indeed.com", "glassdoor.com", "jobbsafari.se", "ledigajobb.se", "monster.com"]),
     ("Cars", &["bytbil.com", "bilweb.se", "wayke.se", "kvd.se", "autotrader.com", "autoscout24.com", "transportstyrelsen.se", "tesla.com"]),
     ("Health", &["1177.se", "kry.se", "doktor.se", "webmd.com", "mayoclinic.org", "nhs.uk", "apoteket.se", "apotea.se", "healthline.com"]),
+    ("Design", &["figma.com", "dribbble.com", "behance.net", "canva.com", "coolors.co", "fonts.google.com", "unsplash.com", "pexels.com", "awwwards.com", "mobbin.com", "framer.com", "adobe.com"]),
     ("Sport", &["espn.com", "svenskafans.com", "fotbollskanalen.se", "strava.com", "fifa.com", "uefa.com", "nba.com", "nhl.com", "flashscore.com", "formula1.com"]),
 ];
 const BANKS: &[&str] = &["avanza.se", "swedbank.se", "seb.se", "handelsbanken.se", "nordea.se", "nordea.com", "danskebank.se", "danskebank.dk", "lansforsakringar.se", "skandia.se", "icabanken.se", "sbab.se", "nordnet.se", "dnb.no", "sparebank1.no", "op.fi", "revolut.com", "wise.com", "n26.com", "paypal.com",
@@ -99,6 +101,9 @@ const PLACES: &[(&str, &[&str])] = &[
 const EMPTY: &str = "the and for with from that this your you our are was were has have had not all any can how what when where who why which will would should could into over under more most less best top new free now get got one two three first last next about after before between than then them they their there here out off own its it's is it in on of to by as at be do does did done if or an a i we he she my me us so no yes up down just only also very much many some such same other another each every both few back still even well way make made making use using used need needs want like love good great better big small old right left full part day days year years time today week month \
 och att det som en ett på är av för med till den har de inte om jag men var sig från vi så kan man när år säger hon under också efter eller nu sin där vid mot ska skulle kommer ut får finns vara hade alla andra mycket än här då sedan över bara in blir upp även vad få två vill ha många hur mer går sverige detta nya procent skall hans utan sina något svenska allt första fick måste mellan blev bli dag någon några sitt stora varit dess del ta tre din ditt dina vår vårt våra er ert era bäst bästa hos oss dig mig allt samt eget andra \
 home homepage page site website web www http https com net org html php index login log sign signup account official online app apps download welcome search results result watch video videos view news blog post posts article articles read reading guide guides tips review reviews list help support contact info information details overview dashboard settings profile inbox untitled document doc docs sheet file files share edit draft version update updates latest live open save buy price prices shop store sale order cart free shipping introduction intro tutorial part chapter episode season official wiki wikipedia encyclopedia english swedish language learn learning start getting started create easy simple complete ultimate step steps things everything explained part question questions answer answers forum thread comments reddit youtube google search sök sökresultat resultat hem startsida sida sidan logga logg konto köp pris priser butik handla nyheter artikel läs lär guide hjälp kontakt mina välkommen nytt gratis visa video inloggning";
+/// Words that many pages have about themselves, whatever they are about. Two pages that share only these have nothing in common.
+const COMMON: &str = "ability able access according account action activity actually additional address advanced again against agree ahead allow allowed almost along already always amazing among amount announce announced anyone anything apply area areas around arrive article ask available average away background based basic beautiful become becomes behind believe below benefit besides better beyond body book books bring brings brought browse building built business call called came care careful case cases category cause central century certain change changed changes check choice choose chosen city class clean clear click close code collection color colors come comes comfortable coming common community company companies compare complete concept condition conditions connect consider contain contains content context continue control convenient copy correct cost could count country countries course cover covered create created creating creative current currently custom customer customers daily data date deal deals deep deliver design designed detail detailed develop developed developer developers development device devices different digital direct directly discover discuss discussion display does done drive during early earth easily effect effective either else enable enough ensure enter entire environment especially essential even event events ever everyone everywhere exactly example examples excellent exclusive expect experience expert experts explore express extra face fact fall family famous fast faster favorite feature featured features feel field fields figure final finally find fine finish focus follow following force foreign forget form format former forms forward found frequently friend friends front fully function future gather general generally generation gets give given gives global goes going gone group groups grow growing grown guarantee half hand happen happened happy hard head hear heard heart held high higher highest highly hold hope hour hours house however huge human idea ideas image images important improve include included includes including increase independent individual industry innovative inside inspiration instead interest interested interesting international internet issue issues item items join joined keep keeping kind know known land language large larger later lead leader leading least leave less level light like likely limited line link links live lives living local location longer look looking lose lost lots main mainly major maker manage management manager market material maybe mean means media meet meeting member members mention message method might mind minute minutes miss mobile model models modern moment money month months morning move movement multiple name named names national native natural nature near nearly necessary network never next nice night nothing notice number numbers object offer offers offering office often once online onto opening option options order original originally others otherwise overall owner owned page pages particular partner partners pass past people perfect perform performance perhaps period person personal phone photo photos pick picture pictures piece place places plan plans platform play player please plus point points policy popular position possible power powerful practice premium present press pretty previous primary privacy private probably problem problems process product products production professional professionals program project projects promise proper protect provide provided provider provides public publish published pure purpose quality quick quickly quite range rate rather reach ready real really reason receive recent recently recommend recommended record reduce region regular related relationship release released reliable remember remove report reports require required research resource resources response rest return role room rule rules running safe safety said sample save scale school science screen second section secure security seem seen select selection send sense series serious serve service services session several short should showing shown shows side sign significant similar simply since single site sites situation size skill skills small smart social society software solution solutions someone something sometimes soon sound source space speak special specific speed spend stand standard star state statement states status stay stop story stories street strong structure stuff style subject success successful such suggest suitable summer sure surface switch system systems table take takes talk task team teams technical technology tell term terms text thank thanks themselves thing think third though thought thousand through throughout tiny together told tool tools topic topics total touch toward town track trade traditional train trust truth turn type types typical under understand unique united unless until upon useful user users usually valid value variety various version versions view views visit visitor visitors voice wait walk wall warm watch wear week weeks weight west wheel whether white whole wide wild wind window winter within without woman women wonderful word words work worked working works world worldwide worry worth write writer writing written wrong young breaking headline headlines coverage analysis opinion million millions billion percent hundreds thousands newsletter subscribe subscription follow followers trending viral member membership register sponsored advertisement cookie cookies javascript browser enabled disabled loading error untitled unknown undefined \
+aktuella aktuellt alltid allmän annan annat använda användare användning arbeta arbete barn behov behöver betala bland bara beskrivning besök betyder bild bilder bild bland bort bra butiker byta börja börjar datum dagens dagligen därför digital direkt efter egen egna enda enkel enkelt enligt erbjuda erbjudande erbjudanden erbjuder exempel fakta familj fanns fler flera flest fokus fram framför framtid fråga frågor från funktion funktioner färg följ följa för företag förslag först före förbättra genom ger gemensam gjort göra gör gott grupp gånger gärna handla helt hela hitta hittar hjälpa hjälper håll hög höga högre ihop innehåll innan inne inspiration inte intresse kanske klar klart komma kommun kostar kostnad kund kunder kunna kvalitet känna lagt land ledande leta leverans lite ligger liten lång långt läget lägg lägga länk länkar lätt lösning lösningar medlem medlemmar mest minst möjlighet möjligheter mål måste nära nästa närmare olika område omkring ordning person personer personlig plats platser polis populära populär produkter produkt program projekt prova på redan regler rätt samla samling samma samtidigt senast senaste service sidor skapa skapar ska skillnad skriva slut små smart snabb snabbt som speciellt ställa stor större största stöd svar svensk svenskt system säker säkert säljer sätt söka så tack tid tidigare tidning tillbaka tillgänglig tillsammans tips titta tjänst tjänster total trygg tycker tänk under unik upptäck uppdaterad uppgifter utbud utveckling vanliga varandra varför varje vecka veckans veta vidare viktigt viktig väl välj välja världen värld åtgärder återvänd öppna öppet";
 /// Places where everything passes through: being opened from one of them says little.
 const HUBS: &[&str] = &["youtube.com", "reddit.com", "x.com", "facebook.com", "instagram.com", "mail.google.com", "outlook.live.com", "news.ycombinator.com", "tiktok.com"];
 
@@ -112,10 +117,23 @@ fn has(text: &str, word: &str) -> bool {
             && !text[i + word.len()..].chars().next().is_some_and(char::is_alphanumeric)
     })
 }
-fn empty() -> &'static HashSet<&'static str> { static E: std::sync::OnceLock<HashSet<&'static str>> = std::sync::OnceLock::new(); E.get_or_init(|| EMPTY.split_whitespace().collect()) }
+fn empty() -> &'static HashSet<&'static str> { static E: std::sync::OnceLock<HashSet<&'static str>> = std::sync::OnceLock::new(); E.get_or_init(|| EMPTY.split_whitespace().chain(COMMON.split_whitespace()).collect()) }
+/// How much it says that two pages share this word. Long ones, and those with a number in them, hardly ever come up by chance.
+fn rare(w: &str) -> f32 {
+    if w.len() > 2 && w.chars().any(|c| c.is_ascii_digit()) { return 1.0 }
+    match w.chars().count() { ..=2 => 0.35, 3 => 0.45, 4 => 0.68, 5 => 0.85, 6 | 7 => 0.95, _ => 1.0 }
+}
+/// What a site is called: the way it says it itself, or after its address.
+fn site_name(host: &str, brands: &HashMap<String, String>) -> String {
+    // Something you are building on this computer has no name yet.
+    let local = host.parse::<std::net::IpAddr>().is_ok() || matches!(host, "localhost" | "[::1]") || host.ends_with(".localhost") || host.ends_with(".local");
+    brands.get(host).cloned().unwrap_or_else(|| if local { "Localhost".into() } else { crate::store::site_name(crate::net::site(host)) })
+}
 /// One form for a word and its closest relatives: flights and flight, resor and resa.
 fn stem(w: &str) -> String {
     let n = w.chars().count();
+    // Whose it is, in Swedish: revolutionens is about the same thing as revolutionen.
+    if n >= 8 && let Some(s) = w.strip_suffix('s') && ["en", "et", "arna", "erna", "orna"].iter().any(|e| s.ends_with(e)) { return stem(s) }
     for (end, least) in [("ingar", 8), ("arna", 8), ("erna", 8), ("orna", 8), ("ies", 7), ("ing", 7), ("ar", 6), ("er", 6), ("or", 6), ("en", 6), ("et", 6), ("es", 6), ("s", 5), ("a", 5), ("e", 5)] {
         if n >= least && let Some(s) = w.strip_suffix(end) { if end == "s" && s.ends_with('s') { return w.into() } return if end == "ies" { format!("{s}y") } else { s.into() } }
     }
@@ -125,12 +143,15 @@ fn split(s: &str) -> impl Iterator<Item = &str> { s.split(|c: char| !(c.is_alpha
 fn site_words(host: &str) -> Vec<String> { host.split('.').filter(|p| p.len() > 3).map(|p| p.replace('-', "")).collect() }
 
 /// What a page is about: every word that says something, and how much it says.
-struct About { words: HashMap<String, f32>, kind: Option<&'static str>, place: Option<&'static str>, repo: String, search: bool }
-fn about(p: &Page) -> About {
+struct About { words: HashMap<String, f32>, kind: Option<&'static str>, /// Its site is of that kind, or several of its words are.
+    sure: bool, place: Option<&'static str>, repo: String, /// What was searched for, on a page with results.
+    asked: String }
+fn asked(url: &str) -> String { url::Url::parse(url).ok().iter().flat_map(|u| u.query_pairs()).filter(|(k, _)| matches!(&**k, "q" | "query" | "search_query" | "search" | "s" | "k" | "ss" | "text" | "term" | "destination")).map(|(_, v)| v.into_owned()).filter(|v| v.chars().any(char::is_alphabetic)).collect::<Vec<_>>().join(" ") }
+/// `brands`: what the sites call themselves at the end of their titles.
+fn about(p: &Page, brands: &HashMap<String, String>) -> About {
     let host = p.host.to_lowercase();
-    let url = url::Url::parse(&p.url).ok();
-    let asked: String = url.iter().flat_map(|u| u.query_pairs()).filter(|(k, _)| matches!(&**k, "q" | "query" | "search_query" | "search" | "s" | "k" | "ss" | "text" | "term" | "destination")).map(|(_, v)| format!("{v} ")).collect();
-    let path = url.as_ref().map(|u| percent_encoding::percent_decode_str(u.path()).decode_utf8_lossy().into_owned()).unwrap_or_default();
+    let asked = asked(&p.url);
+    let path = url::Url::parse(&p.url).ok().map(|u| percent_encoding::percent_decode_str(u.path()).decode_utf8_lossy().into_owned()).unwrap_or_default();
     let own = site_words(&host);
     let mut words: HashMap<String, f32> = HashMap::new();
     let mut take = |s: &str, n: f32| for w in split(s) {
@@ -142,22 +163,39 @@ fn about(p: &Page) -> About {
         let w = words.entry(stem(&low)).or_default();
         *w = w.max(n);
     };
+    // The headline comes first, and then what it says about itself.
+    let (head, more) = p.about.split_once('\n').unwrap_or(("", &p.about));
+    // A front page is about everything at once: the only thing it says is which site it is.
+    let front = path.len() < 2 && asked.is_empty();
     take(&asked, 1.0);
-    take(&title(p), 0.95);
-    take(&path.replace(['-', '_', '/', '.'], " "), 0.6);
-    take(&p.about.chars().take(500).collect::<String>(), 0.5);
-    let all = format!("{} {asked} {path} {}", p.title, p.about).to_lowercase();
+    take(&title(p, brands), if front { 0.6 } else { 0.95 });
+    if !front {
+        take(head, 0.85);
+        take(&path.replace(['-', '_', '/', '.'], " "), 0.6);
+        take(&more.chars().take(700).collect::<String>(), 0.4);
+    }
+    let all = format!("{} {asked} {path} {}", p.title, if front { "" } else { &p.about }).to_lowercase();
     let place = PLACES.iter().map(|(n, l)| (*n, l.iter().copied().chain([&*n.to_lowercase()]).filter(|c| has(&all, c)).count())).filter(|x| x.1 > 0).max_by_key(|x| x.1).map(|x| x.0);
     if let Some(n) = place { words.insert(stem(&n.to_lowercase()), 1.0); }
     // On these, the first two steps of the address are one project.
     let repo = if ["github.com", "gitlab.com", "bitbucket.org"].iter().any(|s| on_site(&host, s)) { path.split('/').filter(|s| !s.is_empty()).take(2).collect::<Vec<_>>().join("/") } else { String::new() };
-    About { words, kind: kind(p), place, repo: if repo.contains('/') { repo } else { String::new() }, search: !asked.is_empty() }
+    let kind = kinds(p);
+    About { words, kind: kind.map(|k| k.0), sure: kind.is_some_and(|k| k.1 >= 3.0), place, repo: if repo.contains('/') { repo } else { String::new() }, asked }
+}
+const ENDS: [&str; 6] = [" - ", " | ", " – ", " — ", " · ", " • "];
+/// What a site puts at the end of all its titles. Two pages that share only that are from the same site, and no more.
+fn brands(pages: &[Page]) -> HashMap<String, String> {
+    let end = |p: &Page| ENDS.iter().filter_map(|s| p.title.rfind(s).map(|i| (i, i + s.len()))).max().map(|(_, i)| p.title[i..].trim().to_string()).filter(|t| (2..=30).contains(&t.chars().count()));
+    let mut seen: HashMap<(&str, String), u32> = HashMap::new();
+    for p in pages { if let Some(e) = end(p) { *seen.entry((&p.host, e)).or_default() += 1 } }
+    seen.into_iter().filter(|x| x.1 > 1 && !x.0.0.is_empty()).map(|((h, e), _)| (h.to_string(), e)).collect()
 }
 /// A title without the name of its site at the end.
-fn title(p: &Page) -> String {
+fn title(p: &Page, brands: &HashMap<String, String>) -> String {
     let (own, mut t) = (site_words(&p.host), p.title.trim());
-    for sep in [" - ", " | ", " – ", " — ", " · ", " • ", ": "] {
-        if let Some((a, b)) = t.rsplit_once(sep) && sep != ": " && a.chars().count() > 3 {
+    if let Some(b) = brands.get(&p.host) && let Some(a) = t.strip_suffix(b.as_str()) && let Some(a) = ENDS.iter().find_map(|s| a.strip_suffix(s)) { t = a.trim() }
+    for sep in ENDS {
+        if let Some((a, b)) = t.rsplit_once(sep) && a.chars().count() > 3 {
             let b = b.to_lowercase().replace([' ', '-', '.'], "");
             if own.iter().any(|o| b.contains(o.as_str()) || o.contains(&b)) || b.chars().count() < 14 && a.chars().count() > b.chars().count() * 2 { t = a.trim() }
         }
@@ -166,7 +204,10 @@ fn title(p: &Page) -> String {
 }
 
 /// What kind of site or page it is, when that is clear.
-pub fn kind(p: &Page) -> Option<&'static str> {
+#[cfg(test)]
+pub fn kind(p: &Page) -> Option<&'static str> { kinds(p).map(|k| k.0) }
+/// The same, and how much speaks for it.
+fn kinds(p: &Page) -> Option<(&'static str, f32)> {
     let host = p.host.to_lowercase();
     let mixed = MIXED.iter().any(|m| on_site(&host, m));
     let mut score: Vec<(&'static str, f32)> = vec![];
@@ -182,11 +223,11 @@ pub fn kind(p: &Page) -> Option<&'static str> {
         let n = n(&title) * 1.6 + n(&path) * 0.8 + n(&more).min(3.0) * 0.5;
         if n > 0.0 { add(name, n.min(5.0)) }
     }
-    score.into_iter().filter(|s| s.1 >= 1.5).max_by(|a, b| a.1.total_cmp(&b.1)).map(|s| s.0)
+    score.into_iter().filter(|s| s.1 >= 1.5).max_by(|a, b| a.1.total_cmp(&b.1))
 }
 /// The words to remember about a page you moved.
 pub fn words(p: &Page) -> Vec<String> {
-    let a = about(p);
+    let a = about(p, &HashMap::new());
     let mut l: Vec<_> = a.words.into_iter().filter(|w| w.1 >= 0.6).collect();
     l.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     l.truncate(12);
@@ -204,10 +245,19 @@ fn taught(p: &Page, a: &About, all: &[Taught]) -> Option<String> {
     }).max_by(|a, b| a.0.total_cmp(&b.0)).map(|x| x.1.clone())
 }
 
+/// How alike two tabs have to be, and bunches of tabs on average.
+const ALIKE: f32 = 0.44;
+/// Many tabs of these have nothing to do with each other: it takes three of them to be worth a group.
+const LOOSE: &[&str] = &["Watch", "Mail & docs", "News", "Social"];
+/// So many groups at the most: a few that are clear at a glance.
+fn most(tabs: usize) -> usize { (tabs + 8) / 6 }
+
 /// Puts every tab in a group, or in none. The same tabs always give the same answer.
 pub fn sort(pages: &[Page], learned: &[Taught]) -> Vec<Option<String>> {
     let n = pages.len();
-    let all: Vec<About> = pages.iter().map(about).collect();
+    let brands = brands(pages);
+    let all: Vec<About> = pages.iter().map(|p| about(p, &brands)).collect();
+    let sites: Vec<&str> = pages.iter().map(|p| crate::net::site(&p.host)).collect();
     let mut out: Vec<Option<String>> = pages.iter().zip(&all).map(|(p, a)| p.fixed.clone().or_else(|| if p.before { None } else { taught(p, a, learned) })).collect();
     let placed: Vec<bool> = out.iter().map(Option::is_some).collect();
     // A word most tabs have tells them apart less.
@@ -215,26 +265,29 @@ pub fn sort(pages: &[Page], learned: &[Taught]) -> Vec<Option<String>> {
     for a in &all { for w in a.words.keys() { *df.entry(w).or_default() += 1.0 } }
     let same = |i: usize, j: usize| -> f32 {
         let (a, b, p, q) = (&all[i], &all[j], &pages[i], &pages[j]);
-        let mut topic = 0.0;
+        let (mut topic, mut faint, mut strong) = (0.0, 0.0, false);
         for (w, x) in &a.words { if let Some(y) = b.words.get(w) {
             let much = df[&**w];
-            topic += x * y * if n >= 8 && much > n as f32 * 0.6 { 0.35 } else { 1.0 };
+            let v = x * y * rare(w) * if n >= 8 && much > n as f32 * 0.6 { 0.35 } else { 1.0 };
+            // What both only mention somewhere is a hint, and never enough by itself.
+            if *x < 0.6 && *y < 0.6 { faint += v } else { topic += v; strong = true }
         } }
+        topic += f32::min(faint, if strong { 0.5 } else { 0.3 });
         // The same word in two worlds, like an apple in a recipe and one on a desk.
-        if let (Some(k), Some(l)) = (a.kind, b.kind) { if k != l && !["Watch", "Mail & docs", "News", "Social", "AI", "Shopping"].iter().any(|m| [k, l].contains(m)) { topic *= 0.55 } else if k == l && topic > 0.3 { topic += 0.25 } }
+        if let (Some(k), Some(l)) = (a.kind, b.kind) { if k != l && !["Watch", "Mail & docs", "News", "Social", "AI", "Shopping"].iter().any(|m| [k, l].contains(m)) { topic *= 0.55 } else if k == l && topic > 0.3 { topic += if a.sure && b.sure { 0.25 } else { 0.1 } } }
         let mut not = (-topic).exp();
         if !a.repo.is_empty() && a.repo == b.repo { not *= 0.25 }
+        let home = !sites[i].is_empty() && sites[i] == sites[j];
+        let hub = |i: usize| HUBS.iter().any(|h| on_site(&pages[i].host, h));
         let (child, parent) = if p.from == q.id { (i, j) } else if q.from == p.id { (j, i) } else { (n, n) };
         if child < n {
-            let hub = HUBS.iter().any(|h| on_site(&pages[parent].host, h));
-            // Coming from there isn't enough on its own, unless it was a search.
-            not *= if all[parent].search { 0.42 } else if hub { 0.92 } else { 0.62 };
+            // What you opened from a search belongs to it. A link from any other page can lead anywhere, unless it stays on the site.
+            not *= if !all[parent].asked.is_empty() { 0.42 } else if hub(parent) { 0.95 } else if home { 0.55 } else if topic > 0.15 { 0.65 } else { 0.85 };
         } else if p.from != 0 && p.from == q.from {
             // Two results of one search belong together almost as much as each does with the search.
-            let of = pages.iter().position(|x| x.id == p.from);
-            not *= match of { Some(o) if all[o].search => 0.6, Some(o) if !HUBS.iter().any(|h| on_site(&pages[o].host, h)) => 0.75, _ => 0.95 };
+            not *= match pages.iter().position(|x| x.id == p.from) { Some(o) if !all[o].asked.is_empty() => 0.6, Some(o) if !hub(o) && (home || topic > 0.15) => 0.75, _ => 0.95 };
         }
-        if p.host == q.host { not *= 0.88 }
+        if home { not *= 0.88 }
         // Together once, it takes a little more to part them, so nothing jumps back and forth.
         if p.was.is_some() && p.was == q.was { not *= 0.85 }
         1.0 - not
@@ -243,33 +296,58 @@ pub fn sort(pages: &[Page], learned: &[Taught]) -> Vec<Option<String>> {
     for i in 0..n { for j in i + 1..n { let s = if placed[i] || placed[j] { 0.0 } else { same(i, j) }; near[i][j] = s; near[j][i] = s } }
     // Closest first, two bunches at a time, as long as they are close on average.
     let mut bunches: Vec<Vec<usize>> = (0..n).filter(|i| !placed[*i]).map(|i| vec![i]).collect();
+    let apart = |a: &[usize], b: &[usize]| a.iter().flat_map(|i| b.iter().map(move |j| (*i, *j))).map(|(i, j)| near[i][j]).sum::<f32>() / (a.len() * b.len()) as f32;
     loop {
-        let mut best = (0.44, 0, 0);
+        let mut best = (ALIKE, 0, 0);
         for a in 0..bunches.len() { for b in a + 1..bunches.len() {
-            let s = bunches[a].iter().flat_map(|i| bunches[b].iter().map(move |j| (*i, *j))).map(|(i, j)| near[i][j]).sum::<f32>() / (bunches[a].len() * bunches[b].len()) as f32;
+            let s = apart(&bunches[a], &bunches[b]);
             if s > best.0 { best = (s, a, b) }
         } }
         if best.1 == best.2 { break }
         let more = bunches.remove(best.2);
         bunches[best.1].extend(more);
     }
+    // Every group there could be: its tabs, its name, and how clear it is. One without a name for it isn't clear.
+    let mut found: Vec<(Vec<usize>, String, f32)> = vec![];
+    let mut put = |b: Vec<usize>, name: String, sure: f32| match found.iter_mut().find(|f| f.1.eq_ignore_ascii_case(&name)) { Some(f) => f.0.extend(b), None => found.push((b, name, sure)) };
+    let mut left: Vec<usize> = vec![];
+    for b in bunches {
+        let name = if b.len() > 1 { name(&b, pages, &all, &brands) } else { None };
+        match name { Some(name) => { let all = b.iter().enumerate().flat_map(|(k, i)| b[k + 1..].iter().map(move |j| (*i, *j))).map(|(i, j)| near[i][j]); let s = all.clone().sum::<f32>() / all.count() as f32; put(b, name, 0.5 + s) } None => left.extend(b) }
+    }
+    let site = |i: usize| site_name(&pages[i].host, &brands);
+    // Close to one of a group and of the same kind, or from the site the group is called after: it belongs there.
+    left.retain(|i| {
+        let mine = site(*i);
+        let to = found.iter_mut().find(|f| f.1 == mine || all[*i].kind.is_some() && f.0.iter().any(|j| near[*i][*j] > 0.5 && all[*j].kind == all[*i].kind));
+        to.map(|f| f.0.push(*i)).is_none()
+    });
     // What is left over joins others of its kind.
     let mut kinds: Vec<(&str, Vec<usize>)> = vec![];
-    for b in bunches.iter().filter(|b| b.len() == 1) { if let Some(k) = all[b[0]].kind { match kinds.iter_mut().find(|x| x.0 == k) { Some(x) => x.1.push(b[0]), None => kinds.push((k, vec![b[0]])) } } }
-    let mut used: HashSet<String> = out.iter().flatten().cloned().collect();
-    bunches.retain(|b| b.len() > 1);
-    bunches.sort_by_key(|b| (std::cmp::Reverse(b.len()), b.iter().min().copied()));
-    for b in &bunches {
-        let name = name(b, pages, &all);
-        used.insert(name.clone());
-        for i in b { out[*i] = Some(name.clone()) }
+    for i in left.iter().filter(|i| all[**i].sure) { if let Some(k) = all[*i].kind { match kinds.iter_mut().find(|x| x.0 == k) { Some(x) => x.1.push(*i), None => kinds.push((k, vec![*i])) } } }
+    let mut known: HashSet<String> = out.iter().flatten().cloned().collect();
+    known.extend(found.iter().map(|f| f.1.clone()));
+    let mut put = |b: Vec<usize>, name: String, sure: f32| match found.iter_mut().find(|f| f.1.eq_ignore_ascii_case(&name)) { Some(f) => f.0.extend(b), None => found.push((b, name, sure)) };
+    for (k, l) in kinds {
+        if !known.contains(k) && l.len() < if n >= 12 || LOOSE.contains(&k) { 3 } else { 2 } { continue }
+        left.retain(|i| !l.contains(i));
+        // All from one site: then that says more than what kind of site it is.
+        let name = if !known.contains(k) && l.iter().all(|i| sites[*i] == sites[l[0]]) { site(l[0]) } else { k.into() };
+        put(l, name, 0.4);
     }
-    for (k, l) in kinds { if l.len() > 1 || used.contains(k) { for i in l { out[i] = Some(k.into()) } } }
     // Three or more from one site that fit nowhere else keep each other company.
-    for i in 0..n { if out[i].is_none() && !pages[i].host.is_empty() {
-        let l: Vec<usize> = (0..n).filter(|j| out[*j].is_none() && pages[*j].host == pages[i].host).collect();
-        if l.len() >= 3 { for j in l { out[j] = Some(crate::store::site_name(&pages[i].host)) } }
-    } }
+    while let Some(i) = left.pop() {
+        let mut l: Vec<usize> = left.iter().copied().filter(|j| !sites[i].is_empty() && sites[*j] == sites[i]).collect();
+        left.retain(|j| !l.contains(j));
+        l.push(i);
+        if l.len() >= 3 { l.sort(); put(l, site(i), 0.3) }
+    }
+    // Your own always stay. Of the others only the clearest, and rather one that was there already.
+    let clear = |f: &(Vec<usize>, String, f32)| f.0.len() as f32 * 0.5 + f.2 + if f.0.iter().filter(|i| pages[**i].was.as_ref() == Some(&f.1)).count() * 2 >= f.0.len() { 1.0 } else { 0.0 };
+    let yours: HashSet<String> = out.iter().flatten().cloned().collect();
+    found.sort_by(|a, b| (yours.contains(&b.1), clear(b)).partial_cmp(&(yours.contains(&a.1), clear(a))).unwrap_or(std::cmp::Ordering::Equal).then(a.0.iter().min().cmp(&b.0.iter().min())));
+    let room = most(n);
+    for (k, (b, name, _)) in found.into_iter().enumerate() { if k < room || yours.contains(&name) { for i in b { out[i] = Some(name.clone()) } } }
     // One alone is no group, unless you made it.
     let mut count: HashMap<String, usize> = HashMap::new();
     for g in out.iter().flatten() { *count.entry(g.clone()).or_default() += 1 }
@@ -277,46 +355,67 @@ pub fn sort(pages: &[Page], learned: &[Taught]) -> Vec<Option<String>> {
     out
 }
 
-/// What a bunch is called: the place, project, words or site that most of it shares.
-fn name(b: &[usize], pages: &[Page], all: &[About]) -> String {
+/// A name begins with a capital, unless it is written in a way of its own, like iPhone. Nothing shouts.
+fn proper(s: &str) -> String {
+    let loud = s.chars().filter(|c| c.is_alphabetic()).count() > 5 && !s.chars().any(char::is_lowercase);
+    let s = if loud { s.to_lowercase() } else { s.to_string() };
+    let own = s.split_whitespace().next().is_some_and(|w| w.chars().skip(1).any(char::is_uppercase));
+    let mut c = s.chars();
+    let s = if own { s } else { c.next().map(|a| a.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() };
+    // Whole words only.
+    if s.chars().count() <= 24 { return s }
+    let cut: String = s.chars().take(25).collect();
+    cut.rsplit_once(' ').map_or_else(|| s.chars().take(24).collect(), |c| c.0.to_string())
+}
+/// What a bunch is called: the place, project, words, search or kind that most of it shares. Nothing, when there is no such thing.
+fn name(b: &[usize], pages: &[Page], all: &[About], brands: &HashMap<String, String>) -> Option<String> {
     let most = |n: usize| n * 5 >= b.len() * 3 && n >= 2;
     let count = |f: &dyn Fn(usize) -> bool| b.iter().filter(|i| f(**i)).count();
     let kind = b.iter().filter_map(|i| all[*i].kind).find(|k| most(count(&|i| all[i].kind == Some(k))));
     let place = b.iter().filter_map(|i| all[*i].place).find(|p| most(count(&|i| all[i].place == Some(p))));
     // A trip stays one when the page that made it one leaves.
     let travel = count(&|i| all[i].kind == Some("Travel")) > 0 || place.is_some_and(|p| b.iter().all(|i| pages[*i].was.as_deref() == Some(&*format!("{p} trip"))));
-    if let Some(p) = place && (travel || kind.is_none()) { return if travel { format!("{p} trip") } else { p.into() } }
-    if let Some(r) = b.iter().map(|i| &all[*i].repo).find(|r| !r.is_empty() && count(&|i| all[i].repo == **r) * 2 >= b.len()) { return r.rsplit('/').next().unwrap_or(r).chars().take(22).collect() }
+    if let Some(p) = place && (travel || kind.is_none()) { return Some(if travel { format!("{p} trip") } else { p.into() }) }
+    if let Some(r) = b.iter().map(|i| &all[*i].repo).find(|r| !r.is_empty() && most(count(&|i| all[i].repo == **r))) { return Some(proper(&r.rsplit('/').next().unwrap_or(r).replace(['-', '_'], " "))) }
     // Words as they are written in the titles, one or two at a time.
     let mut found: HashMap<String, (HashSet<usize>, String, f32)> = HashMap::new();
     for i in b {
         let p = &pages[*i];
-        let asked: String = url::Url::parse(&p.url).ok().iter().flat_map(|u| u.query_pairs()).filter(|(k, _)| matches!(&**k, "q" | "query" | "search_query")).map(|(_, v)| v.into_owned()).collect::<Vec<_>>().join(" ");
-        for s in [title(p), asked] {
-            let l: Vec<&str> = split(&s).collect();
+        let head = p.about.split_once('\n').map_or("", |h| h.0);
+        for s in [&*title(p, brands), &all[*i].asked, head] {
+            let l: Vec<&str> = split(s).collect();
+            // From one word to another as it stands there, with nothing but a space or a hyphen between them.
+            let at = |w: &str| w.as_ptr() as usize - s.as_ptr() as usize;
+            let span = |a: usize, b: usize| (a..b).all(|k| matches!(&s[at(l[k]) + l[k].len()..at(l[k + 1])], " " | "-")).then(|| &s[at(l[a])..at(l[b]) + l[b].len()]);
             let good = |w: &str| all[*i].words.contains_key(&stem(&w.to_lowercase()));
             for (k, w) in l.iter().enumerate() {
-                let mut add = |key: String, show: String, n: f32| { let e = found.entry(key).or_insert_with(|| (HashSet::new(), show.clone(), n)); e.0.insert(*i); if show.chars().filter(|c| c.is_uppercase()).count() > e.1.chars().filter(|c| c.is_uppercase()).count() { e.1 = show } };
+                let caps = |s: &str| s.split(' ').filter(|w| w.chars().next().is_some_and(char::is_uppercase) && w.chars().any(char::is_lowercase) || w.chars().any(|c| c.is_ascii_digit())).count();
+                let mut add = |key: String, show: String, n: f32| { let e = found.entry(key).or_insert_with(|| (HashSet::new(), show.clone(), n)); e.0.insert(*i); if (caps(&show), e.1.len()) > (caps(&e.1), show.len()) { e.1 = show } };
                 let low = w.to_lowercase();
-                if good(w) { add(stem(&low), w.to_string(), 1.0) }
+                if good(w) { add(stem(&low), w.to_string(), 0.55 + 0.45 * rare(&stem(&low))) }
                 // Two that stand together say more, also when the second is short: MacBook Air, Logic Pro, iPhone 18.
-                if let Some(x) = l.get(k + 1) && good(w) && !empty().contains(&*x.to_lowercase()) && x.chars().count() <= 14 { add(format!("{} {}", stem(&low), stem(&x.to_lowercase())), format!("{w} {x}"), 1.35) }
+                let next = |k: usize| l.get(k).filter(|x| x.chars().count() <= 14 && !EMPTY.split_whitespace().any(|e| e == x.to_lowercase())).map(|x| stem(&x.to_lowercase()));
+                if good(w) && let Some(x) = next(k + 1) && let Some(two) = span(k, k + 1) {
+                    if let Some(y) = next(k + 2) && let Some(three) = span(k, k + 2) { add(format!("{} {x} {y}", stem(&low)), three.into(), 1.5) }
+                    add(format!("{} {x}", stem(&low)), two.into(), 1.35)
+                }
             }
         }
     }
     let was = |s: &str| b.iter().any(|i| pages[*i].was.as_deref().is_some_and(|w| w.eq_ignore_ascii_case(s)));
     let best = found.into_values().filter(|f| most(f.0.len()) && f.1.chars().count() <= 24).max_by(|x, y| {
-        let n = |f: &(HashSet<usize>, String, f32)| f.0.len() as f32 * f.2 + if f.1.chars().next().is_some_and(char::is_uppercase) { 0.2 } else { 0.0 } + if was(&f.1) { 0.5 } else { 0.0 };
+        let n = |f: &(HashSet<usize>, String, f32)| f.0.len() as f32 * f.2 + if f.1.chars().next().is_some_and(char::is_uppercase) { 0.2 } else { 0.0 } + if was(&proper(&f.1)) { 0.5 } else { 0.0 };
         n(x).total_cmp(&n(y)).then_with(|| y.1.cmp(&x.1))
     });
-    if let Some(f) = best { let mut c = f.1.chars(); return c.next().map(|a| a.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() }
-    if let Some(p) = place { return p.into() }
-    if let Some(k) = kind { return k.into() }
-    let host = &pages[b[0]].host;
-    if b.iter().all(|i| pages[*i].host == *host) { return crate::store::site_name(host) }
-    // Nothing they all share: called after the one the others came from.
-    let first = b.iter().find(|i| b.iter().any(|j| pages[*j].from == pages[**i].id)).unwrap_or(&b[0]);
-    split(&title(&pages[*first])).filter(|w| !empty().contains(&*w.to_lowercase())).take(2).collect::<Vec<_>>().join(" ").chars().take(24).collect::<String>()
+    // A short word in small letters is hardly ever a name.
+    if let Some(f) = best && (f.1.chars().count() > 3 || f.1.chars().all(char::is_uppercase) || kind.is_none()) { return Some(proper(&f.1)) }
+    if let Some(p) = place { return Some(p.into()) }
+    // Nothing they all share, but one search they came from.
+    if let Some(i) = b.iter().find(|i| !all[**i].asked.is_empty() && b.iter().any(|j| pages[*j].from == pages[**i].id)) { return Some(proper(&all[*i].asked)) }
+    // All from one site: that says more than what kind of site it is.
+    let site = crate::net::site(&pages[b[0]].host);
+    if !site.is_empty() && b.iter().all(|i| crate::net::site(&pages[*i].host) == site) { return Some(site_name(&pages[b[0]].host, brands)) }
+    kind.filter(|k| b.iter().any(|i| all[*i].kind == Some(k) && all[*i].sure)).map(Into::into)
 }
 
 #[cfg(test)]
@@ -418,13 +517,120 @@ mod tests {
         // Also the next time, when nobody remembers it was in there.
         for _ in 0..2 { let now = sort(&l, &[]); assert_eq!(now, want); for (p, g) in l.iter_mut().zip(now) { p.was = g } }
     }
+    /// The groups there are, each with its tabs (counted from 1).
+    fn sets(l: &[(&str, &str, &str, u32)]) -> Vec<(String, Vec<usize>)> {
+        let mut all: Vec<(String, Vec<usize>)> = vec![];
+        for (i, g) in groups(l).into_iter().enumerate().filter(|g| !g.1.is_empty()) { match all.iter_mut().find(|a| a.0 == g) { Some(a) => a.1.push(i + 1), None => all.push((g, vec![i + 1])) } }
+        all
+    }
+    fn has_set(all: &[(String, Vec<usize>)], name: &str, tabs: &[usize]) { assert!(all.iter().any(|a| a.0 == name && a.1 == tabs), "no {name} {tabs:?} in {all:?}") }
+    #[test]
+    fn a_link_to_somewhere_else_is_no_group() {
+        // A front page says a bit of everything, and a link from there can lead anywhere.
+        assert_eq!(sets(&[("bbc.com", "BBC Home - Breaking News, World News, US News, Sports", "", 0), ("apple.com", "Apple", "", 1), ("example.org", "Example Domain", "", 0)]), []);
+        // Something you are building isn't about code just because it runs here.
+        assert_eq!(sets(&[("developer.mozilla.org", "JavaScript | MDN", "en-US/docs/Web/JavaScript", 0), ("127.0.0.1", "The quiet room | Demo Times", "article", 0), ("github.com", "rust-lang/rust: Empowering everyone to build reliable software", "rust-lang/rust", 0)]), [("Code".to_string(), vec![1, 3])]);
+        // One short word in common is no reason.
+        assert_eq!(sets(&[("apple.com", "MacBook Pro", "macbook-pro", 0), ("logicprohelp.com", "Logic Pro stops after an update", "forum/1", 0)]), []);
+    }
+    #[test]
+    fn twenty_tabs_become_a_few_clear_groups() {
+        let all = sets(&[
+            ("google.com", "flights to barcelona - Google Search", "search?q=flights+to+barcelona", 0),
+            ("skyscanner.se", "Billiga flyg till Barcelona", "flyg/barcelona", 1),
+            ("booking.com", "Hotels in Barcelona, Spain", "city/es/barcelona.html", 0),
+            ("youtube.com", "Barcelona in 3 days - Travel guide - YouTube", "watch?v=b1", 0),
+            ("github.com", "blanco/aphelion: Pull request 12", "blanco/aphelion/pull/12", 0),
+            ("github.com", "Issues · blanco/aphelion", "blanco/aphelion/issues", 0),
+            ("github.com", "Actions · blanco/aphelion", "blanco/aphelion/actions", 0),
+            ("docs.rs", "objc2 - Rust", "objc2/latest/objc2", 0),
+            ("webhallen.com", "Sony WH-1000XM6 hörlurar", "se/product/1", 0),
+            ("rtings.com", "Sony WH-1000XM6 Review", "headphones/reviews/sony/wh-1000xm6", 0),
+            ("reddit.com", "Sony WH-1000XM6 or Bose? : r/headphones", "r/headphones/comments/1", 0),
+            ("mail.google.com", "Inbox (3) - Gmail", "mail/u/0", 0),
+            ("svt.se", "SVT Nyheter", "", 0),
+            ("example.org", "A page about nothing in particular", "x", 0),
+            ("calendar.google.com", "Google Calendar - Week of December 21", "calendar/r", 0),
+            ("en.wikipedia.org", "Otter - Wikipedia", "wiki/Otter", 0),
+            ("weather.example", "Stockholm 5 days", "stockholm", 0),
+            ("x.com", "Home / X", "home", 0),
+            ("so-rummet.se", "Franska revolutionens orsaker", "kategorier/franska-revolutionen", 0),
+            ("sv.wikipedia.org", "Franska revolutionen – Wikipedia", "wiki/Franska_revolutionen", 0),
+        ]);
+        has_set(&all, "Spain trip", &[1, 2, 3, 4]);
+        has_set(&all, "Aphelion", &[5, 6, 7]);
+        has_set(&all, "Sony WH-1000XM6", &[9, 10, 11]);
+        has_set(&all, "Franska revolutionen", &[19, 20]);
+        assert_eq!(all.len(), 4, "{all:?}");
+    }
+    #[test]
+    fn never_more_groups_than_you_can_take_in() {
+        let l: Vec<(String, String)> = (0..24).map(|i| (format!("s{i}.example"), format!("{} topic {i}", ["Giraffes", "Volcanoes", "Accordions", "Submarines", "Cathedrals", "Butterflies", "Lighthouses", "Mushrooms"][i % 8]))).collect();
+        let l: Vec<(&str, &str, &str, u32)> = l.iter().map(|(h, t)| (&**h, &**t, "page", 0)).collect();
+        let all = sets(&l);
+        assert_eq!(all.len(), 5, "{all:?}");
+        assert!(all.iter().all(|a| a.1.len() == 3), "{all:?}");
+        // The ones that are there stay, also when another one is just as clear.
+        let mut t = tabs(&l);
+        let first = sort(&t, &[]);
+        for (p, g) in t.iter_mut().zip(&first) { p.was = g.clone() }
+        t.rotate_left(5);
+        let again = sort(&t, &[]);
+        assert!(t.iter().zip(&again).all(|(p, g)| p.was == *g), "{again:?}");
+    }
+    #[test]
+    fn groups_have_names_a_person_would_give() {
+        // One site is called by its name, several of a kind by the kind.
+        assert_eq!(sets(&[("github.com", "a/one", "a/one", 0), ("github.com", "b/two", "b/two", 0), ("svt.se", "SVT", "", 0)]), [("GitHub".to_string(), vec![1, 2])]);
+        assert_eq!(sets(&[("github.com", "a/one", "a/one", 0), ("docs.rs", "tokio - Rust", "tokio", 0), ("svt.se", "SVT", "", 0)])[0].0, "Code");
+        assert_eq!(sets(&[("127.0.0.1", "The quiet room | Demo Times", "a", 0), ("127.0.0.1", "A walk by the lake | Demo Times", "b", 0), ("127.0.0.1", "Bread | Demo Times", "c", 0)]), [("Demo Times".to_string(), vec![1, 2, 3])]);
+        // The first is a repository, which people write small.
+        assert_eq!(sets(&[("github.com", "me/snow-film: issues", "me/snow-film/issues", 0), ("github.com", "me/snow-film: code", "me/snow-film", 0)]), [("Snow film".to_string(), vec![1, 2])]);
+        // Opened from one search, without a word in common.
+        assert_eq!(sets(&[("google.com", "standing desk - Google Search", "search?q=standing+desk", 0), ("fully.example", "Jarvis Bamboo", "p/1", 1), ("uplift.example", "V3 Frame", "p/2", 1)])[0].0, "Standing desk");
+        for (is, want) in [("iPhone 18", "iPhone 18"), ("breaking news", "Breaking news"), ("BBC", "BBC"), ("SUMMER SALE", "Summer sale"), ("a very long name that nobody could read", "A very long name that")] { assert_eq!(proper(is), want) }
+        // Nothing to call it: then it is no group either.
+        assert_eq!(sets(&[("a.example", "Jarvis Bamboo", "p/1", 0), ("b.example", "V3 Frame", "p/2", 1)]), []);
+    }
+    #[test]
+    fn one_site_you_look_around_on_stays_together() {
+        let all = sets(&[("thomann.de", "Keyboards", "se/keyboards.html", 0), ("thomann.de", "Yamaha P-225", "se/yamaha_p225.html", 1), ("thomann.de", "Roland FP-30X", "se/roland_fp30x.html", 1), ("aftonbladet.se", "Aftonbladet", "", 0)]);
+        assert_eq!(all, [("Thomann".to_string(), vec![1, 2, 3])]);
+    }
+    #[test]
+    fn another_day_with_other_tabs() {
+        let all = sets(&[
+            ("classroom.google.com", "Matematik 2b - Classroom", "c/1", 0),
+            ("youtube.com", "Andragradsekvationer - Matematik 2 - YouTube", "watch?v=m", 0),
+            ("matteboken.se", "Andragradsekvationer (Matte 2, Algebra)", "lektioner/matte-2/algebra/andragradsekvationer", 0),
+            ("open.spotify.com", "Discover Weekly | Spotify Playlist", "playlist/1", 0),
+            ("youtube.com", "Funny cats compilation - YouTube", "watch?v=c", 0),
+            ("tiktok.com", "TikTok - Make Your Day", "foryou", 0),
+            ("instagram.com", "Instagram", "", 0),
+            ("claude.ai", "New chat - Claude", "new", 0),
+            ("claude.ai", "Fixing a bug in the menu - Claude", "chat/1", 0),
+            ("claude.ai", "Ideas for a film - Claude", "chat/2", 0),
+            ("amazon.se", "Amazon.se: USB-C kabel 2m", "s?k=usb-c+kabel+2m", 0),
+            ("kjell.com", "USB-C-kabel 2 m - Kjell & Company", "se/produkter/usb-c-kabel", 0),
+            ("clasohlson.com", "USB-C-kabel, 2 m | Clas Ohlson", "se/usb-c-kabel/p/1", 0),
+            ("news.ycombinator.com", "Hacker News", "news", 0),
+            ("someblog.example", "Why we moved away from microservices", "posts/microservices", 14),
+            ("nytimes.com", "The New York Times - Breaking News, US News, World News", "", 0),
+            ("hemnet.se", "Lägenhet 2 rum, Södermalm", "bostad/1", 0),
+            ("smhi.se", "Väder Stockholm", "vader/stockholm", 0),
+        ]);
+        has_set(&all, "Claude", &[8, 9, 10]);
+        assert!(all.iter().any(|a| a.1 == [11, 12, 13] && a.0.to_lowercase().contains("kabel")), "{all:?}");
+        assert!(all.iter().any(|a| a.1 == [1, 2, 3] || a.1 == [2, 3]), "{all:?}");
+        assert!(all.len() <= 4 && !all.iter().any(|a| a.1.iter().any(|i| [5, 15, 16, 17, 18].contains(i))), "{all:?}");
+    }
     #[test]
     fn is_steady() {
         let mut t = tabs(&[("github.com", "me/app: issue 1", "me/app/issues/1", 0), ("github.com", "me/app: pull 2", "me/app/pull/2", 0), ("svt.se", "Nyheter", "", 0), ("open.spotify.com", "Spotify", "", 0), ("soundcloud.com", "Discover", "", 0)]);
         let a = sort(&t, &[]);
         for (p, g) in t.iter_mut().zip(&a) { p.was = g.clone() }
         assert_eq!(a, sort(&t, &[]));
-        assert_eq!(a, [Some("app"), Some("app"), None, Some("Music"), Some("Music")].map(|g| g.map(String::from)).to_vec());
+        assert_eq!(a, [Some("App"), Some("App"), None, Some("Music"), Some("Music")].map(|g| g.map(String::from)).to_vec());
         // A hundred tabs take no time to speak of.
         let many: Vec<Page> = (0..100).map(|i| Page { id: i + 1, host: format!("s{}.example", i % 30), title: format!("Topic{} something thing{i}", i % 12), url: format!("https://s{}.example/{i}", i % 30), ..Default::default() }).collect();
         let at = std::time::Instant::now();

@@ -50,6 +50,8 @@ pub struct Tab {
     pub group: RefCell<Option<String>>,
     /// The tab it was opened from.
     pub from: u32,
+    /// You went somewhere else in it since, so where it was opened from says nothing about it any more.
+    pub strayed: Cell<bool>,
     pub used: Cell<i64>,
     pub saved: RefCell<Option<plat::Saved>>,
     pub asleep: Cell<bool>,
@@ -333,7 +335,7 @@ impl Win {
         let cur = self.current();
         let tab = Tab {
             id: app::next_id(), view: RefCell::default(), url: RefCell::new(url.into()), title: RefCell::new(title.into()),
-            about: RefCell::default(), fixed: RefCell::default(), rests: RefCell::default(), group: RefCell::default(), from: cur.as_ref().filter(|t| near && t.web()).map_or(0, |t| t.id),
+            about: RefCell::default(), fixed: RefCell::default(), rests: RefCell::default(), group: RefCell::default(), from: cur.as_ref().filter(|t| near && t.web()).map_or(0, |t| t.id), strayed: Cell::new(false),
             used: Cell::new(now()), saved: RefCell::default(), asleep: Cell::new(false), tint: Cell::new(None), icon: RefCell::default(), loading: Cell::new(false), progress: Cell::new(0.0), login: RefCell::default(), called: RefCell::default(),
             noise: Cell::new(false), muted: Cell::new(false), media: RefCell::default(), art: RefCell::default(), heard: Cell::new(0), pinned: Cell::new(false), reader: Cell::new(None), video: Cell::new(false), empty: Cell::new(true), failed: Cell::new(false), plain: RefCell::default(), bare: Cell::new(false), peek: Cell::new(false), dots: RefCell::default(), at: Cell::default(), fixing: Cell::new(false), made: RefCell::default(), tuned: Default::default(), profile: Cell::new(0), report: RefCell::default(), tried: RefCell::default(), wanted: Cell::new(None), dev: RefCell::default(), device: Cell::new(None),
         };
@@ -803,7 +805,7 @@ impl Win {
     }
     fn page_of(&self, t: &Tab) -> group::Page {
         let rests = t.rests.borrow().clone().filter(|r| r.0 == t.host());
-        group::Page { before: rests.is_some(), id: t.id, host: t.host(), url: t.url.borrow().clone(), title: t.title.borrow().clone(), about: t.about.borrow().clone(), from: t.from, was: t.group.borrow().clone(), fixed: t.fixed.borrow().clone().or(rests.and_then(|r| r.1)) }
+        group::Page { before: rests.is_some(), id: t.id, host: t.host(), url: t.url.borrow().clone(), title: t.title.borrow().clone(), about: t.about.borrow().clone(), from: if t.strayed.get() { 0 } else { t.from }, was: t.group.borrow().clone(), fixed: t.fixed.borrow().clone().or(rests.and_then(|r| r.1)) }
     }
 
     pub fn drop_asks(&self) { let gone = self.asks.take(); drop(gone) }
@@ -1068,11 +1070,18 @@ impl Win {
         *self.hits.borrow_mut() = hits;
         // The area around the page takes the same faint tint.
         if self.back.replace(Some(look.back_drop)) != Some(look.back_drop) { self.shell.redraw_stage() }
+        if self.motion.met.take() { let me = self.me.clone(); plat::later(0.0, move || if let Some(w) = me.upgrade() { w.page_there() }) }
         if self.motion.moving.get() && !self.ticking.replace(true) {
             let me = self.me.clone();
             plat::frame(0.008, move || if let Some(w) = me.upgrade() { w.ticking.set(false); match w.motion.lamp.get() { Some(at) => w.shell.redraw_in(at), None => w.shell.redraw() } });
         }
         look
+    }
+    /// The light around the address closed. You hear and feel that, if you are there: a page that loads itself again and again
+    /// while you are away, or behind another app, has nothing to say.
+    fn page_there(&self) {
+        if plat::idle() > 45.0 || plat::front_win().is_none_or(|w| !std::ptr::eq(&*w, self)) { return }
+        sound::done(Sound::Meet);
     }
     pub fn hit(&self, x: f64, y: f64) -> Option<Hit> {
         self.hits.borrow().iter().rev().find(|(r, _)| r.has(x, y)).map(|(_, h)| h.clone())
@@ -1250,7 +1259,7 @@ impl Win {
         // The page may have gone somewhere else since.
         let Some(here) = vault::origin(&url).filter(|_| !self.private && vault::offers(&url).contains(login)) else { return };
         match plat::secret(&login.0, &login.1) {
-            Some(pass) => v.run(&vault::fill_js(&here, &login.1, &pass), true),
+            Some(pass) => { v.run(&vault::fill_js(&here, &login.1, &pass), true); sound::done(Sound::Tick) }
             None if plat::refused(&login.0, &login.1) => self.shell.tell("Couldn’t get the password", "macOS didn’t hand it out. Try again, and allow it when macOS asks."),
             None => self.shell.tell("Couldn’t get the password", &format!("It is no longer in {}. Log in once more to save it again.", plat::VAULT)),
         }
@@ -1805,7 +1814,7 @@ impl Win {
             (Float::Player, Some((_, _, n))) => app::media(self.private, n),
             (Float::Site, Some((_, _, what))) => match what {
                 "all" => { self.whole.set(!self.whole.get()); self.down.set(0.0); self.show(Float::Site) }
-                "shield" => { app::toggle_shield(self); self.turn() }
+                "shield" => { app::toggle_shield(self); sound::flip(self.shielded() > 0.5); self.turn() }
                 "settings" => { self.show_site(false); self.page("settings#privacy") }
                 "undo" => self.unfix(),
                 "erase" => match self.erased.get() {
@@ -2008,6 +2017,7 @@ impl Win {
         if let Some(name) = url.strip_prefix("aphelion://").filter(|n| self.private && PAGES.contains(&n.split('#').next().unwrap_or_default())) { return self.page(name) }
         if self.reroute(&t, url) { return }
         self.wake(&t);
+        if t.web() && t.host() != host_of(url) { t.strayed.set(true) }
         *t.url.borrow_mut() = url.into();
         if let Some(v) = self.web() {
             let u = url.to_string();
@@ -2455,6 +2465,7 @@ impl Win {
             // Saved at once, so it can't get lost. An older password for the same name stays until the new one is sent.
             if plat::secret(&origin, &user).is_none() { if let Err(e) = vault::save(&origin, &user, &pass) { w.shell.tell("Couldn’t save the password", &e) } }
             *t.made.borrow_mut() = Some((origin, user, pass));
+            sound::done(Sound::Tick);
             w.shell.redraw();
         });
     }

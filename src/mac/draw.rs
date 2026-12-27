@@ -74,6 +74,11 @@ impl Paint for Brush {
         // In a flipped view 90 degrees is downwards.
         if let Some(g) = NSGradient::initWithStartingColor_endingColor(NSGradient::alloc(), &color(from), &color(to)) { g.drawInRect_angle(ns(at), if across { 0.0 } else { 90.0 }) }
     }
+    /// Soft all the way to its edge, where a pile of discs would show its steps.
+    fn glow(&self, x: f64, y: f64, size: f64, c: C) {
+        let stops: Vec<_> = [0.86, 0.68, 0.42, 0.16, 0.0].iter().map(|k| color((c.0, c.1, c.2, c.3 * k))).collect();
+        if let Some(g) = NSGradient::initWithColors(NSGradient::alloc(), &NSArray::from_retained_slice(&stops)) { g.drawInBezierPath_relativeCenterPosition(&NSBezierPath::bezierPathWithOvalInRect(rect(x - size, y - size, size * 2.0, size * 2.0)), NSPoint::ZERO) }
+    }
     fn clip(&self, at: R) {
         NSGraphicsContext::saveGraphicsState_class();
         NSBezierPath::bezierPathWithRect(ns(at)).addClip();

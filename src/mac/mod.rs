@@ -718,9 +718,15 @@ fn clicked(name: &str) {
 }
 
 thread_local!(static HIDDEN: Cell<bool> = const { Cell::new(false) });
-/// It was started for an AI agent, without a window. Now you want to use it yourself.
+#[cfg(feature = "drive")]
+thread_local!(pub static TAPS: Cell<u32> = const { Cell::new(0) });
 /// A tap in the trackpad. The system only gives it while a finger is on there, and not at all when you turned it off.
-pub fn tap() { NSHapticFeedbackManager::defaultPerformer().performFeedbackPattern_performanceTime(NSHapticFeedbackPattern::Alignment, NSHapticFeedbackPerformanceTime::Now) }
+pub fn tap() {
+    #[cfg(feature = "drive")]
+    TAPS.set(TAPS.get() + 1);
+    NSHapticFeedbackManager::defaultPerformer().performFeedbackPattern_performanceTime(NSHapticFeedbackPattern::Alignment, NSHapticFeedbackPerformanceTime::Now)
+}
+/// It was started for an AI agent, without a window. Now you want to use it yourself.
 fn wake() {
     if !HIDDEN.replace(false) { return }
     NSApplication::sharedApplication(mtm()).setActivationPolicy(NSApplicationActivationPolicy::Regular);

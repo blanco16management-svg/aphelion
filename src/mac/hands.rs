@@ -147,6 +147,31 @@ fn post_with(w: &Win, kind: NSEventType, p: (f64, f64), flags: NSEventModifierFl
     let e = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(kind, NSPoint::new(p.0, w.shell.window.frame().size.height - p.1), flags, NSProcessInfo::processInfo().systemUptime(), w.shell.window.windowNumber(), None, 1, 1, 1.0).unwrap();
     NSApplication::sharedApplication(MainThreadMarker::new().unwrap()).postEvent_atStart(&e, false);
 }
+/// Two fingers that go `dx` points to the side in `n` steps, and are lifted.
+pub fn swipe(w: &Rc<Win>, dx: f64, n: usize) {
+    use objc2_core_graphics::{CGEvent, CGEventField, CGScrollEventUnit};
+    let (web, f) = (w.web().unwrap().web, w.shell.window.frame());
+    let step = (dx / n as f64).round() as i32;
+    // They rest there for a moment before they are lifted.
+    let rest = n + 24;
+    for i in 0..=rest {
+        let (web, window) = (web.clone(), w.shell.window.clone());
+        super::later(0.016 * i as f64, move || {
+            let e = CGEvent::new_scroll_wheel_event2(None, CGScrollEventUnit::Pixel, 2, 0, if i >= n { 0 } else { step }, 0).unwrap();
+            let set = |k: u32, v: i64| CGEvent::set_integer_value_field(Some(&e), CGEventField(k), v);
+            // Smooth, and its phase: begins, goes on, ends.
+            set(88, 1);
+            set(99, if i == 0 { 1 } else if i == rest { 4 } else { 2 });
+            for k in [91, 92] { set(k, window.windowNumber() as i64) }
+            let high = NSScreen::mainScreen(MainThreadMarker::new().unwrap()).unwrap().frame().size.height;
+            CGEvent::set_location(Some(&e), NSPoint::new(f.origin.x + f.size.width / 2.0, high - f.origin.y - f.size.height / 2.0));
+            CGEvent::set_timestamp(Some(&e), (NSProcessInfo::processInfo().systemUptime() * 1e9) as u64);
+            let e = NSEvent::eventWithCGEvent(&e).unwrap();
+            if i < 3 { web.scrollWheel(&e) }
+            NSApplication::sharedApplication(MainThreadMarker::new().unwrap()).postEvent_atStart(&e, false);
+        });
+    }
+}
 /// Straight to the page, so it also works while another window is in front.
 pub fn right(w: &Win, x: f64, y: f64) {
     let e = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(NSEventType::RightMouseDown, NSPoint::new(x, w.shell.window.frame().size.height - y), NSEventModifierFlags::empty(), NSProcessInfo::processInfo().systemUptime(), w.shell.window.windowNumber(), None, 1, 1, 1.0).unwrap();
