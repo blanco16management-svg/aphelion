@@ -5,21 +5,15 @@ use crate::win::{FLOATS, Float, Win};
 use std::rc::Rc;
 
 /// How long parts of Aphelion took, and every message Windows had for it: that long the window couldn't do anything else.
-#[cfg(windows)]
 pub struct Took(&'static str, std::time::Instant);
-#[cfg(windows)]
 thread_local!(static SPENT: std::cell::RefCell<Vec<(&'static str, f64)>> = std::cell::RefCell::default());
 /// Every question the database got.
-#[cfg(windows)]
 static ASKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(vec![]);
-#[cfg(windows)]
 pub fn count(db: &mut rusqlite::Connection) {
     use rusqlite::trace::{TraceEvent, TraceEventCodes};
     db.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(|e: TraceEvent<'_>| if let TraceEvent::Stmt(_, q) = e { ASKED.lock().unwrap().push(q.into()) })).unwrap();
 }
-#[cfg(windows)]
 impl Took { pub fn new(n: &'static str) -> Took { Took(n, std::time::Instant::now()) } }
-#[cfg(windows)]
 impl Drop for Took { fn drop(&mut self) { let ms = self.1.elapsed().as_secs_f64() * 1000.0; SPENT.with_borrow_mut(|s| s.push((self.0, ms))) } }
 #[cfg(windows)]
 pub fn since(n: &'static str, t: std::time::Instant) { let ms = t.elapsed().as_secs_f64() * 1000.0; SPENT.with_borrow_mut(|s| s.push((n, ms))) }
@@ -39,7 +33,6 @@ impl Drop for Slow {
     }
 }
 /// Since the last time: how long the window was busy in all, how often for longer than a picture takes, and with what.
-#[cfg(windows)]
 fn busy(what: &str) {
     let all = SPENT.take();
     let of = |n: &str| all.iter().filter(|a| a.0 == n).map(|a| a.1).collect::<Vec<_>>();
@@ -106,7 +99,6 @@ fn run(line: &str) {
         "felt" => return println!("felt {}", crate::plat::TAPS.take()),
         "erase" => return app::erase_private(),
         // busy open tabs: what kept the window busy since the last time.
-        #[cfg(windows)]
         "busy" => return busy(arg),
         // memory kinds: every process of this Aphelion, what it does and what it needs, as the Task Manager counts it.
         #[cfg(windows)]

@@ -307,7 +307,7 @@ impl Store {
         // Aphelion's own pages started with hush:// before 1.0.
         for t in ["visits", "bookmarks", "downloads"] { db.execute(&format!("UPDATE OR IGNORE {t} SET url='aphelion'||substr(url,5) WHERE url>='hush://' AND url<'hush:/0'"), [])?; }
         db.execute(r#"UPDATE settings SET v=replace(v,'"u":"hush://','"u":"aphelion://') WHERE k='session'"#, [])?;
-        #[cfg(all(feature = "drive", windows))]
+        #[cfg(feature = "drive")]
         crate::drive::count(&mut db);
         let s = Self { db, answers: RefCell::default() };
         crate::net::rules_changed(&s);

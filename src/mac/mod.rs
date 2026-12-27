@@ -719,6 +719,9 @@ fn clicked(name: &str) {
     }
 }
 
+/// APHELION_UNSEEN: a test that shows no window and takes no keys from whoever is using this Mac.
+#[cfg(feature = "drive")]
+pub fn unseen() -> bool { std::env::var_os("APHELION_UNSEEN").is_some() }
 thread_local!(static HIDDEN: Cell<bool> = const { Cell::new(false) });
 #[cfg(feature = "drive")]
 thread_local!(pub static TAPS: Cell<u32> = const { Cell::new(0) });
@@ -737,7 +740,11 @@ fn wake() {
 fn start() {
     app::started();
     ways::finish_drops();
-    NSApplication::sharedApplication(mtm()).activate();
+    #[cfg(feature = "drive")]
+    let quiet = unseen();
+    #[cfg(not(feature = "drive"))]
+    let quiet = false;
+    if !quiet { NSApplication::sharedApplication(mtm()).activate() }
     // The screen sleeps, someone else signs in, or this Mac gets locked.
     let gone = RcBlock::new(|_: NonNull<NSNotification>| app::away());
     let (own, all) = (NSWorkspace::sharedWorkspace().notificationCenter(), NSDistributedNotificationCenter::defaultCenter());
@@ -794,7 +801,7 @@ fn start() {
     // Started by a script it isn't the front app, and then gets no keys and no first click.
     #[cfg(feature = "drive")]
     #[allow(deprecated)]
-    { NSApplication::sharedApplication(mtm()).activateIgnoringOtherApps(true); crate::drive::start() }
+    { if !quiet { NSApplication::sharedApplication(mtm()).activateIgnoringOtherApps(true) } crate::drive::start() }
 }
 
 fn mods(m: u8) -> NSEventModifierFlags {
@@ -893,7 +900,11 @@ pub fn main() {
     HIDDEN.set(how == "--agents");
     let mtm = mtm();
     let a = NSApplication::sharedApplication(mtm);
-    a.setActivationPolicy(if HIDDEN.get() { NSApplicationActivationPolicy::Accessory } else { NSApplicationActivationPolicy::Regular });
+    #[cfg(feature = "drive")]
+    let quiet = HIDDEN.get() || unseen();
+    #[cfg(not(feature = "drive"))]
+    let quiet = HIDDEN.get();
+    a.setActivationPolicy(if quiet { NSApplicationActivationPolicy::Accessory } else { NSApplicationActivationPolicy::Regular });
     if !hush_quit() { return }
     app::begin();
     let d: Retained<AppDelegate> = unsafe { msg_send![AppDelegate::alloc(mtm), init] };

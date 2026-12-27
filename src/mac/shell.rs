@@ -105,6 +105,8 @@ impl Shell {
 
     /// It rises into its place, unless it is the first one: that one shouldn't keep you waiting. Its size stays the same, so nothing in it has work to do.
     pub fn show(&self, first: bool) {
+        #[cfg(feature = "drive")]
+        if super::unseen() { return self.behind() }
         if first || self.calm() { return self.window.makeKeyAndOrderFront(None) }
         let to = self.window.frame();
         self.window.setAlphaValue(0.0);
@@ -114,7 +116,14 @@ impl Shell {
     }
     /// Leaves the window out of screenshots and shared screens.
     pub fn unseen(&self, on: bool) { self.window.setSharingType(if on { NSWindowSharingType::None } else { NSWindowSharingType::ReadOnly }) }
-    pub fn front(&self) { self.window.makeKeyAndOrderFront(None); }
+    pub fn front(&self) {
+        #[cfg(feature = "drive")]
+        if super::unseen() { return self.behind() }
+        self.window.makeKeyAndOrderFront(None);
+    }
+    /// Test builds, for measuring on a Mac that somebody works on: the window is there and draws, but nobody sees it and no click lands in it.
+    #[cfg(feature = "drive")]
+    fn behind(&self) { self.window.setAlphaValue(0.0); self.window.setIgnoresMouseEvents(true); self.window.orderBack(None); }
     /// Where a point of this window is on the screen, both from the top left of the window.
     fn on_screen(&self, x: f64, y: f64) -> NSPoint { let f = self.window.frame(); NSPoint::new(f.origin.x + x, f.origin.y + f.size.height - y) }
     /// The same point, from the top left of another window.
