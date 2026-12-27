@@ -63,7 +63,7 @@ static OPENED: AtomicBool = AtomicBool::new(false);
 const MOST: usize = 1500;
 /// What a search in the whole history found, for the list: rows and icons.
 pub fn found(store: &Store, find: &str) -> Option<(Value, Value)> {
-    let rows = store.history(find, 500).ok()?;
+    let rows = store.history(find, 2 * MOST).ok()?;
     let mut icons = serde_json::Map::new();
     for h in rows.iter().map(|r| crate::store::host_of(&r.url)) { if icons.len() < 80 && !icons.contains_key(&h) { if let Some(i) = store.icon(&h) { icons.insert(h, data_url(&i).into()); } } }
     Some((json!(rows), icons.into()))

@@ -40,9 +40,11 @@ unsafe fn engine_of(all: &ICoreWebView2ProcessExtendedInfoCollection, page: u32)
     unsafe {
         for i in 0..num(|p| all.Count(p)) {
             let Ok(one) = all.GetValueAtIndex(i) else { continue };
-            // Only these show pages. What the others say about pages is not to be trusted: asking them stopped the whole app.
+            // Only these show pages.
             if !one.ProcessInfo().is_ok_and(|q| num::<COREWEBVIEW2_PROCESS_KIND>(|p| q.Kind(p)) == COREWEBVIEW2_PROCESS_KIND_RENDERER) { continue }
-            let Ok(frames) = one.AssociatedFrameInfos().and_then(|f| f.GetIterator()) else { continue };
+            // The engine walks through the list without holding on to it. Let go of too early, and the next step stops the whole app.
+            let Ok(list) = one.AssociatedFrameInfos() else { continue };
+            let Ok(frames) = list.GetIterator() else { continue };
             while flag(|p| frames.HasCurrent(p)) {
                 if frames.GetCurrent().and_then(|f| f.cast::<ICoreWebView2FrameInfo2>()).is_ok_and(|f| num::<u32>(|p| f.FrameId(p)) == page) { return one.ProcessInfo().ok().map(|i| num::<i32>(|p| i.ProcessId(p)) as u32) }
                 if !flag(|p| frames.MoveNext(p)) { break }

@@ -924,6 +924,33 @@ mod tests {
         s.set("favs", "[]").unwrap();
         assert!(s.favorites().is_empty());
     }
+    /// Undo in the lists: it is back with its name, its site and its time, and nothing that came in between is lost.
+    #[test]
+    fn what_was_removed_comes_back() {
+        let s = Store::open(Path::new(":memory:")).unwrap();
+        s.pretend();
+        let first = |l: Vec<Page>| { let p = &l[1]; (p.url.clone(), p.title.clone(), p.last) };
+        let (h, b, d) = (first(s.history("", 9999).unwrap()), first(s.bookmarks().unwrap()), first(s.downloads().unwrap()));
+        let all = |s: &Store| [s.history("", 9999), s.bookmarks(), s.downloads()].map(|l| l.unwrap().into_iter().map(|p| (p.url, p.title, p.last)).collect::<Vec<_>>());
+        let mut before = all(&s);
+        s.forget(&h.0).unwrap();
+        assert!(s.is_bookmarked(&b.0));
+        s.toggle_bookmark(&b.0, "").unwrap();
+        assert!(!s.is_bookmarked(&b.0));
+        s.forget_download(&d.1).unwrap();
+        assert!(all(&s).iter().zip(&before).all(|(a, b)| a.len() + 1 == b.len()));
+        for (kind, p) in [("history", &h), ("bookmarks", &b), ("downloads", &d)] { s.put_back(kind, &p.0, &p.1, p.2).unwrap() }
+        assert!(s.is_bookmarked(&b.0));
+        let mut after = all(&s);
+        for l in before.iter_mut().chain(&mut after) { l.sort() }
+        assert_eq!(before, after);
+        // Visited again before you pressed Undo: the newer visit stays.
+        s.forget(&h.0).unwrap();
+        s.visit(&h.0, "Newer").unwrap();
+        s.put_back("history", &h.0, &h.1, h.2).unwrap();
+        assert_eq!(s.history(&h.0, 1).unwrap()[0].title, "Newer");
+        s.put_back("else", "x", "x", 1).unwrap();
+    }
     #[test]
     fn bookmarks_toggle() {
         let s = mem();

@@ -30,7 +30,7 @@ const now=new Date(),same=(a,b)=>a.toDateString()===b.toDateString(),day=d=>same
 const btn=(t,f,l)=>{const b=el('button','quiet',t);if(l){b.title=l;b.setAttribute('aria-label',l)}b.onclick=e=>{e.preventDefault();e.stopPropagation();f()};return b};
 const words=(b,t,f)=>{if(!f)return b.textContent=t;const low=t.toLowerCase();let at=0;for(let i;(i=low.indexOf(f,at))>=0&&low.length===t.length;at=i+f.length)b.append(t.slice(at,i),el('em','',t.slice(i,i+f.length)));b.append(t.slice(at))};
 // More than the page has at once: Aphelion looks through all of it. `far`: what it found, and for which words.
-const FULL=D.rows.length>=D.most;let room=250,far=null,asked=0;
+const FULL=K==='history'&&D.rows.length>=D.most;let room=250,far=null,asked=0;
 window.found=(q,rows,icons)=>{if(q!==find())return;Object.assign(D.icons,icons);far=[q,rows];show()};
 const find=()=>$('q').value.trim().toLowerCase();
 function line(r,f){const file=K==='downloads',gone=file&&r.size==null,h=host(r.url),d=new Date(r.last*1000),a=el(file&&gone?'div':'a','row'+(gone?' gone':'')),i=el('i'),b=el('b'),act=el('div','do');
@@ -39,7 +39,7 @@ words(b,(file?r.name:r.title)||r.url,f);
 if(file){if(gone){if(/^https?:/.test(r.url))act.append(btn('Download again',()=>send('redownload',r.path)))}else{a.href='#';a.onclick=e=>{e.preventDefault();send('openfile',r.path)};act.append(btn('Show in folder',()=>send('reveal',r.path)))}if(gone)a.tabIndex=0}else a.href=r.url;
 act.append(btn('Remove',()=>remove(r,a),file?'Remove from this list. The file is kept.':''));
 a.append(i,b,el('span','',file?[gone?'Moved or deleted':r.size,h].filter(Boolean).join(' · '):h),el('time','',K==='bookmarks'?'':time(d)),act);a.r=r;return a}
-function show(){const f=find(),L=$('l'),all=f&&FULL&&far?.[0]===f?far[1]:D.rows;L.replaceChildren();document.body.classList.toggle('finding',!!f);let was='',n=0,box=null;
+function show(){const f=find(),L=$('l'),here=new Set(D.rows.map(r=>r.url)),all=f&&FULL&&far?.[0]===f?[...D.rows,...far[1].filter(r=>!here.has(r.url))]:D.rows;L.replaceChildren();document.body.classList.toggle('finding',!!f);let was='',n=0,box=null;
 for(const r of all){if(f&&!((r.title??r.name)+r.url).toLowerCase().includes(f))continue;
 if(n++>=room){const b=el('button','quiet','Show more');b.style.cssText='margin:16px auto;display:flex';b.onclick=()=>{room+=500;show()};L.append(b);break}
 const s=K==='bookmarks'?'-':day(new Date(r.last*1000));if(s!==was){was=s;const p=el('div','part'),d=el('div');if(s!=='-'){d.append(el('h3','',s));p.append(d)}box=el('div');p.append(box);L.append(p)}
