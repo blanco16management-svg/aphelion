@@ -10,6 +10,7 @@ js document.querySelector('#note button').click();0
 wait 4
 js 'opened '+location.href
 shot tour-1-hello.png
+js window.title=()=>{const s=document.querySelector('section.on'),h=s.querySelector('h1'),w=h.querySelector('.word'),d=document.getElementById('dust'),plain=getComputedStyle(h).opacity!=='0',stars=!!d&&!d.hidden&&!h.classList.contains('solid');return 'title '+(getComputedStyle(w).animationName==='none'||!document.body.classList.contains('starry')?'still':'WRONG: moves')+', '+(plain&&stars?'WRONG: there twice':'there once')};title()
 js window.late=0;let a=performance.now();(function f(){const n=performance.now();if(n-a>50)window.late++;a=n;requestAnimationFrame(f)})();0
 js window.go=id=>{document.querySelector('section.on .primary').click();return 0};window.step=()=>document.querySelector('section.on')?.id;go()
 wait 2.6

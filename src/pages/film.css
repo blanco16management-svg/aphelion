@@ -5,3 +5,6 @@ h1:has(.word){text-wrap:wrap}.word{display:inline-block}section.on .word{animati
 @keyframes in{from{opacity:0;transform:translateY(var(--from,14px))}}section.off{visibility:visible;pointer-events:none;animation:out .36s cubic-bezier(.5,0,.9,.5) forwards}@keyframes out{to{opacity:0;transform:scale(var(--to,1.09));filter:blur(6px)}}
 /* Going back, everything moves the other way. */
 .back{--from:-14px;--to:.93}
+/* Where stars gather into the titles (words.js): the letters themselves stand still and stay unseen until the stars have arrived. */
+.starry section:not(.hs) h1{opacity:0!important;animation:none!important;transform:none!important;filter:none!important;transition:opacity .12s!important}.starry section:not(.hs) .word{animation:none!important;opacity:1;transform:none;filter:none}.starry section.on h1.solid{opacity:1!important;transition:opacity .34s ease-out!important}
+#dust{position:fixed;left:0;top:0;pointer-events:none;z-index:1}
