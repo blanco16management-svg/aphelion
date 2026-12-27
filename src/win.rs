@@ -41,6 +41,8 @@ pub struct Tab {
     pub view: RefCell<Option<View>>,
     pub url: RefCell<String>,
     pub title: RefCell<String>,
+    /// The address and the name it had when the name went away. A page that crashes on a Mac loses its name first.
+    pub unnamed: RefCell<Option<(String, String)>>,
     /// What the page says it is about, for sorting. Never saved.
     pub about: RefCell<String>,
     /// The group you put it in yourself. Empty: in none.
@@ -341,7 +343,7 @@ impl Win {
     fn blank(&self, url: &str, title: &str, near: bool) -> Tab {
         let cur = self.current();
         let tab = Tab {
-            id: app::next_id(), view: RefCell::default(), url: RefCell::new(url.into()), title: RefCell::new(title.into()),
+            id: app::next_id(), view: RefCell::default(), url: RefCell::new(url.into()), title: RefCell::new(title.into()), unnamed: RefCell::default(),
             about: RefCell::default(), fixed: RefCell::default(), rests: RefCell::default(), group: RefCell::default(), from: cur.as_ref().filter(|t| near && t.web()).map_or(0, |t| t.id), strayed: Cell::new(false),
             used: Cell::new(now()), saved: RefCell::default(), asleep: Cell::new(false), tint: Cell::new(None), icon: RefCell::default(), loading: Cell::new(false), progress: Cell::new(0.0), login: RefCell::default(), called: RefCell::default(),
             noise: Cell::new(false), muted: Cell::new(false), media: RefCell::default(), art: RefCell::default(), heard: Cell::new(0), pinned: Cell::new(false), reader: Cell::new(None), video: Cell::new(false), empty: Cell::new(true), died: Cell::new(false), falls: Cell::new((0, 0)), patient: Cell::new(0), failed: Cell::new(false), plain: RefCell::default(), bare: Cell::new(false), peek: Cell::new(false), dots: RefCell::default(), at: Cell::default(), fixing: Cell::new(false), made: RefCell::default(), tuned: Default::default(), profile: Cell::new(0), report: RefCell::default(), tried: RefCell::default(), wanted: Cell::new(None), dev: RefCell::default(), device: Cell::new(None),
@@ -593,6 +595,7 @@ impl Win {
     /// over. Out of sight it sleeps until you come back to it.
     pub fn on_died(&self, v: &View) {
         let Some(t) = self.tab_of(v) else { return v.reload() };
+        if let Some((u, name)) = t.unnamed.take() && t.title.borrow().is_empty() && u == *t.url.borrow() { *t.title.borrow_mut() = name }
         self.unask(|a| a.tab == Some(t.id) && a.title == STUCK);
         if t.id != self.active.get() && Some(t.id) != self.split.get() && self.small_tab(t.id).is_none() {
             t.asleep.set(true);
@@ -2137,8 +2140,9 @@ impl Win {
     // ── what the engine reports ──
 
     pub fn on_title(&self, v: &View, title: String) {
-        let Some(t) = self.tab_of(v) else { return };
-        *t.title.borrow_mut() = title.clone();
+        let Some(t) = self.tab_of(v).filter(|t| !(title.is_empty() && t.died.get())) else { return };
+        let old = t.title.replace(title.clone());
+        if !title.is_empty() || !old.is_empty() { *t.unnamed.borrow_mut() = (title.is_empty() && !t.loading.get()).then(|| (t.url.borrow().clone(), old)) }
         plat::ext::changed(&t, What::Title);
         // Sites that swap pages without loading only say it with a new title.
         if t.web() && !t.loading.get() { let (me, id) = (self.me.clone(), t.id); plat::later(0.8, move || if let Some((w, t)) = me.upgrade().and_then(|w| w.tab(id).map(|t| (w, t))) { w.guess(&t); w.regroup() }) }
