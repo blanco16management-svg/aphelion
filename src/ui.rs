@@ -769,6 +769,8 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         let pic = if t.pinned { at.mid(17.0, 17.0) } else { r(at.x + pad, at.y + (H - size) / 2.0, size, size) };
         let tight = at.w < 34.0;
         if tight { p.clip(at) }
+        // One that sleeps has a dim picture, until you come near.
+        if t.asleep { p.dim(life * (0.45 + 0.55 * hover.max(front))) }
         if t.home {
             p.sign("aphelion", pic, size.min(14.5), blend(GREY, INK, front));
         } else if let Some(i) = &t.icon {
@@ -776,6 +778,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         } else {
             p.letter(&t.name, pic);
         }
+        p.dim(life);
         if let Some(c) = t.profile && size > 12.0 { mark(p, pic, c) }
         if tight { p.unclip() }
         let loud = t.loud || t.muted;
