@@ -905,7 +905,7 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
         62 => w.page("settings#profiles"),
         63 => w.page("settings#about"),
         64 => w.page("settings#keys"),
-        65 => drop(normal().new_tab(&format!("{}/issues", crate::pages::HOMEPAGE), true)),
+        65 => drop(normal().new_tab("https://aphelionbrowser.com/support", true)),
         61 => crate::update::restart(),
         70 => w.dev(""),
         71 => w.dev("console"),
