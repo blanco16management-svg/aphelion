@@ -73,6 +73,17 @@ impl Info {
     /// WebKit may ask a second time, for the secure address it made itself.
     fn asked_same(&self, url: &str) -> bool { self.plain.borrow().as_deref().and_then(net::secure).is_some_and(|s| s == url) }
 }
+/// Who asks for a login, and how often that went wrong. WebKit gives us a stand-in that only passes calls on to the real thing.
+/// objc2 looks for the method first in a test build, doesn't find it on a stand-in, and stops. So these two are called without looking.
+fn asked(c: &NSURLAuthenticationChallenge) -> Option<(Retained<NSURLProtectionSpace>, isize)> {
+    // SAFETY: both are documented methods without arguments. One gives an object, the other a number, and each is called as just that.
+    unsafe {
+        let send = objc2::ffi::objc_msgSend as unsafe extern "C-unwind" fn();
+        let space: unsafe extern "C-unwind" fn(*const NSURLAuthenticationChallenge, objc2::runtime::Sel) -> *mut NSURLProtectionSpace = std::mem::transmute(send);
+        let count: unsafe extern "C-unwind" fn(*const NSURLAuthenticationChallenge, objc2::runtime::Sel) -> isize = std::mem::transmute(send);
+        Some((Retained::retain(space(c, sel!(protectionSpace)))?, count(c, sel!(previousFailureCount))))
+    }
+}
 /// Asks for the name and password of a site that won't show anything without. In a tab you aren't looking at it waits until you are.
 fn sign_in(at: Option<Weak<Win>>, v: View, site: String, secure: bool, again: bool, done: Box<dyn FnOnce(Option<Retained<NSURLCredential>>)>) {
     let Some(w) = at.as_ref().and_then(Weak::upgrade).filter(|w| w.tab_of(&v).is_some()) else { return done(None) };
@@ -724,7 +735,7 @@ define_class!(
         #[unsafe(method(webView:didReceiveAuthenticationChallenge:completionHandler:))]
         unsafe fn challenge(&self, v: &WKWebView, c: &NSURLAuthenticationChallenge, done: &DynBlock<dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential)>) {
             use NSURLSessionAuthChallengeDisposition as D;
-            let (at, me) = (c.protectionSpace(), self.view(v));
+            let (Some((at, failures)), me) = (asked(c), self.view(v)) else { return done.call((D::PerformDefaultHandling, std::ptr::null_mut())) };
             let how = at.authenticationMethod().to_string();
             let usual = || done.call((D::PerformDefaultHandling, std::ptr::null_mut()));
             let secure = at.receivesCredentialSecurely();
@@ -740,8 +751,8 @@ define_class!(
             // Only the site you are on may ask. A picture from somewhere else could pretend to be it.
             let host = at.host().to_string();
             let here = unsafe { v.URL() }.and_then(|u| u.host()).map(|h| h.to_string()).unwrap_or_default();
-            if !host.eq_ignore_ascii_case(&here) || c.previousFailureCount() > 4 { return done.call((D::RejectProtectionSpace, std::ptr::null_mut())) }
-            let (done, again, port) = (done.copy(), c.previousFailureCount() > 0, at.port());
+            if !host.eq_ignore_ascii_case(&here) || failures > 4 { return done.call((D::RejectProtectionSpace, std::ptr::null_mut())) }
+            let (done, again, port) = (done.copy(), failures > 0, at.port());
             let name = if matches!(port, 80 | 443) { host } else { format!("{host}:{port}") };
             sign_in(self.win().map(|w| Rc::downgrade(&w)), me, name, secure, again, Box::new(move |who| match who {
                 Some(who) => done.call((D::UseCredential, Retained::as_ptr(&who).cast_mut())),
