@@ -10,7 +10,7 @@ use crate::win::Win;
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, ProtocolObject, Sel};
-use objc2::{AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
+use objc2::{AllocAnyThread, DefinedClass, class, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::*;
 use objc2_foundation::*;
 use objc2_quartz_core::CATransaction;
@@ -61,6 +61,8 @@ struct Info {
     mine: std::cell::RefCell<Vec<Retained<WKUserScript>>>,
     /// The address without a secure connection that WebKit tries to open with one.
     plain: std::cell::RefCell<Option<String>>,
+    /// The device on your own network that the page here asks about.
+    own: std::cell::RefCell<Option<String>>,
     /// The names that stay on screen, for each page and frame that asked what to hide.
     spared: std::cell::RefCell<std::collections::HashMap<String, std::collections::HashSet<String>>>,
 }
@@ -70,6 +72,43 @@ const PRINTS: usize = 64 | 256;
 impl Info {
     /// WebKit may ask a second time, for the secure address it made itself.
     fn asked_same(&self, url: &str) -> bool { self.plain.borrow().as_deref().and_then(net::secure).is_some_and(|s| s == url) }
+}
+/// Asks for the name and password of a site that won't show anything without. In a tab you aren't looking at it waits until you are.
+fn sign_in(at: Option<Weak<Win>>, v: View, site: String, secure: bool, again: bool, done: Box<dyn FnOnce(Option<Retained<NSURLCredential>>)>) {
+    let Some(w) = at.as_ref().and_then(Weak::upgrade).filter(|w| w.tab_of(&v).is_some()) else { return done(None) };
+    let seen = w.tab_of(&v).is_some_and(|t| t.id == w.active.get() || w.any_tab(t.id).is_some() && w.tab(t.id).is_none()) && !w.locked.get() && w.shell.window.attachedSheet().is_none();
+    if !seen { return super::later(0.4, move || sign_in(at, v, site, secure, again, done)) }
+    super::later(0.0, move || {
+        let mtm = MainThreadMarker::new().unwrap();
+        let say = match (again, secure) {
+            (true, true) => "That name or password wasn’t right.",
+            (true, false) => "That name or password wasn’t right. This connection isn’t encrypted, so others on the network could read them.",
+            (false, true) => "The site asks for them before it shows this page.",
+            (false, false) => "This connection isn’t encrypted, so others on the network could read them.",
+        };
+        #[cfg(feature = "drive")]
+        {
+            // Nobody is there to type, so a test says beforehand what it would be.
+            println!("sign in {site:?} {say}");
+            let _ = mtm;
+            let who = std::env::var("APHELION_SIGN").ok().filter(|_| !again).and_then(|s| s.split_once(' ').map(|(a, b)| (a.to_string(), b.to_string())));
+            return done(who.map(|(n, p)| NSURLCredential::credentialWithUser_password_persistence(&s(&n), &s(&p), NSURLCredentialPersistence::ForSession)));
+        }
+        #[cfg(not(feature = "drive"))]
+        {
+            let p = alert(mtm, &format!("Sign in to {site}"), say);
+            p.addButtonWithTitle(ns_string!("Sign In"));
+            p.addButtonWithTitle(ns_string!("Cancel"));
+            let (name, word, both) = (NSTextField::new(mtm), NSSecureTextField::new(mtm), NSView::new(mtm));
+            both.setFrame(super::draw::rect(0.0, 0.0, 260.0, 58.0));
+            for (f, y, hint) in [(&*name, 34.0, "Name"), (&**word, 0.0, "Password")] { f.setFrame(super::draw::rect(0.0, y, 260.0, 24.0)); f.setPlaceholderString(Some(&s(hint))); both.addSubview(f) }
+            unsafe { name.setNextKeyView(Some(&word)); word.setNextKeyView(Some(&name)); }
+            p.setAccessoryView(Some(&both));
+            p.window().setInitialFirstResponder(Some(&name));
+            let yes = p.runModal() == NSAlertFirstButtonReturn;
+            done(yes.then(|| NSURLCredential::credentialWithUser_password_persistence(&name.stringValue(), &word.stringValue(), NSURLCredentialPersistence::ForSession)));
+        }
+    });
 }
 #[derive(Clone)]
 pub struct View { pub web: Retained<WKWebView>, info: Rc<Info> }
@@ -228,6 +267,15 @@ impl View {
     /// Aphelion's own pages never wait.
     fn calm(&self, url: &str, f: impl FnOnce() + 'static) { if url.starts_with("aphelion:") { f() } else { ways::when_calm(self.tor(), f) } }
     pub fn restore(&self, saved: Saved, url: &str) { let web = self.web.clone(); self.calm(url, move || unsafe { web.setInteractionState(Some(&saved.0)) }) }
+    /// Words of Aphelion in the place of the page at this address, whose engine is gone.
+    pub fn instead(&self, url: &str, html: &str) { self.stand_in(url, html) }
+    /// Ends the engine under a page that doesn't answer. `on_died` hears about it, and the page loads again.
+    pub fn cut_short(&self) {
+        unsafe extern "C" { fn kill(pid: i32, signal: i32) -> i32; }
+        if !self.web.respondsToSelector(sel!(_webProcessIdentifier)) { return self.reload() }
+        // SAFETY: a private WebKit call, checked first. The process is WebKit's helper for this page only.
+        unsafe { let pid: i32 = msg_send![&*self.web, _webProcessIdentifier]; if pid > 1 { kill(pid, 9); } else { self.reload() } }
+    }
     pub fn rest(&self) -> Option<Saved> { unsafe { self.web.interactionState() }.map(Saved) }
     /// The same, for a page that goes on until it is closed.
     pub fn keep(&self) -> Option<Saved> { self.rest() }
@@ -375,6 +423,14 @@ impl View {
     pub fn print(&self, shell: &Shell) {
         unsafe {
             let op = self.web.printOperationWithPrintInfo(&NSPrintInfo::sharedPrintInfo());
+            self.print_as(shell, &op);
+        }
+    }
+    fn print_as(&self, shell: &Shell, op: &NSPrintOperation) {
+        #[cfg(feature = "drive")]
+        return println!("prints {:?}", (op.view().is_some(), shell.window.isVisible()));
+        #[cfg(not(feature = "drive"))]
+        unsafe {
             if let Some(p) = op.view() { p.setFrame(self.web.bounds()) }
             op.runOperationModalForWindow_delegate_didRunSelector_contextInfo(&shell.window, None, None, std::ptr::null_mut());
         }
@@ -566,6 +622,18 @@ define_class!(
                 if let Some(u) = at.and_then(|u| u.absoluteString()) { w.on_url(&me, u.to_string()) }
             });
         }
+        /// The page has a button of its own for printing.
+        #[unsafe(method(_webView:printFrame:pdfFirstPageSize:completionHandler:))]
+        unsafe fn prints(&self, v: &WKWebView, frame: &AnyObject, _size: NSSize, done: &DynBlock<dyn Fn()>) {
+            let me = self.view(v);
+            if let Some(w) = self.win().filter(|w| w.web().is_some_and(|x| x.same(&me)) && w.shell.window.attachedSheet().is_none() && !w.locked.get()) {
+                let info = NSPrintInfo::sharedPrintInfo();
+                // SAFETY: a private WebKit call, checked first. Without it the whole page is printed.
+                let op: Option<Retained<NSPrintOperation>> = if v.respondsToSelector(sel!(_printOperationWithPrintInfo:forFrame:)) { unsafe { msg_send![v, _printOperationWithPrintInfo: &*info, forFrame: frame] } } else { None };
+                match op { Some(op) => me.print_as(&w.shell, &op), None => me.print(&w.shell) }
+            }
+            done.call(());
+        }
         /// Camera and microphone: Aphelion asks once per site and remembers.
         #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
         unsafe fn capture(&self, v: &WKWebView, o: &WKSecurityOrigin, _f: &WKFrameInfo, kind: WKMediaCaptureType, done: &DynBlock<dyn Fn(WKPermissionDecision)>) {
@@ -632,6 +700,12 @@ define_class!(
                 unsafe { v.loadHTMLString_baseURL(&s(&pages::plain(&url)), NSURL::URLWithString(&s(&url)).as_deref()); }
                 return;
             }
+            if matches!(e.code(), -1204..=-1201) && app::own_device(&url) && !me.tor() {
+                if let Some(t) = self.win().and_then(|w| w.tab_of(&me)) { t.failed.set(true) }
+                *me.info.own.borrow_mut() = Some(url.clone());
+                unsafe { v.loadHTMLString_baseURL(&s(&pages::own_device(&url)), NSURL::URLWithString(&s(&url)).as_deref()); }
+                return;
+            }
             let real = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
             let known = match me.info.route { Route::Lookups => lookup::why(&real), _ => None };
             if known == Some(lookup::Why::Local) { self.ask_local(v, &host) }
@@ -643,8 +717,43 @@ define_class!(
             unsafe { v.loadHTMLString_baseURL(&s(&html), NSURL::URLWithString(&s(&url)).as_deref()); }
             if look { crate::meter::explain(&me, &url, matches!(e.code(), -1003 | -1006), me.info.private) }
         }
+        /// A site wants a name and a password before it shows anything, as routers and company pages do. Or its certificate is looked at.
+        #[unsafe(method(webView:didReceiveAuthenticationChallenge:completionHandler:))]
+        unsafe fn challenge(&self, v: &WKWebView, c: &NSURLAuthenticationChallenge, done: &DynBlock<dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential)>) {
+            use NSURLSessionAuthChallengeDisposition as D;
+            let (at, me) = (c.protectionSpace(), self.view(v));
+            let how = at.authenticationMethod().to_string();
+            let usual = || done.call((D::PerformDefaultHandling, std::ptr::null_mut()));
+            let secure = at.receivesCredentialSecurely();
+            let url = format!("https://{}:{}/", if at.host().to_string().contains(':') { format!("[{}]", at.host()) } else { at.host().to_string() }, at.port());
+            if how == "NSURLAuthenticationMethodServerTrust" {
+                if !app::trusted(&url, me.info.private) { return usual() }
+                // SAFETY: both are plain Foundation calls. The trust is the one this very challenge brought along.
+                let own: Option<Retained<NSURLCredential>> = unsafe { let t: *const std::ffi::c_void = msg_send![&at, serverTrust]; if t.is_null() { None } else { msg_send![class!(NSURLCredential), credentialForTrust: t] } };
+                return match own { Some(o) => done.call((D::UseCredential, Retained::as_ptr(&o).cast_mut())), None => usual() };
+            }
+            let asks = ["HTTPBasic", "HTTPDigest", "NTLM"].iter().any(|m| how == format!("NSURLAuthenticationMethod{m}"));
+            if !asks || at.isProxy() { return usual() }
+            // Only the site you are on may ask. A picture from somewhere else could pretend to be it.
+            let host = at.host().to_string();
+            let here = unsafe { v.URL() }.and_then(|u| u.host()).map(|h| h.to_string()).unwrap_or_default();
+            if !host.eq_ignore_ascii_case(&here) || c.previousFailureCount() > 4 { return done.call((D::RejectProtectionSpace, std::ptr::null_mut())) }
+            let (done, again, port) = (done.copy(), c.previousFailureCount() > 0, at.port());
+            let name = if matches!(port, 80 | 443) { host } else { format!("{host}:{port}") };
+            sign_in(self.win().map(|w| Rc::downgrade(&w)), me, name, secure, again, Box::new(move |who| match who {
+                Some(who) => done.call((D::UseCredential, Retained::as_ptr(&who).cast_mut())),
+                None => done.call((D::CancelAuthenticationChallenge, std::ptr::null_mut())),
+            }));
+        }
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
-        unsafe fn died(&self, v: &WKWebView) { unsafe { v.reload(); } }
+        unsafe fn died(&self, v: &WKWebView) {
+            let (v, w) = (self.view(v), self.win());
+            // Not from inside this call: the page may go away with it.
+            super::later(0.0, move || if let Some(w) = w { w.on_died(&v) });
+        }
+        /// The page has been busy with itself for so long that it doesn't hear the mouse any more.
+        #[unsafe(method(_webViewWebProcessDidBecomeUnresponsive:))]
+        unsafe fn stuck(&self, v: &WKWebView) { let (v, w) = (self.view(v), self.win()); super::later(0.0, move || if let Some(w) = w { w.on_stuck(&v) }) }
     }
 
     unsafe impl WKUIDelegate for Delegate {
@@ -876,15 +985,18 @@ impl Delegate {
             // "Open anyway" on the page that says there is no secure connection.
             let again = unsafe { a.navigationType() } == WKNavigationType::LinkActivated && tab.is_some_and(|t| !text.starts_with("https") && *t.plain.borrow() == short && unsafe { v.URL() }.and_then(|u| u.host()).is_some_and(|h| h.to_string().trim_start_matches("www.") == short));
             if again { app::let_plain(&text, me.info.private) }
+            // The same on the page about a device that vouches for itself.
+            if unsafe { a.navigationType() } == WKNavigationType::LinkActivated && me.info.own.take().is_some_and(|o| o == text) && unsafe { v.URL() }.and_then(|u| u.absoluteString()).is_some_and(|u| u.to_string() == text) { app::trust(&text, me.info.private) }
             let plain = app::secure_first(&text, me.info.private).filter(|_| p.respondsToSelector(sel!(setPreferredHTTPSNavigationPolicy:)));
             // 3: an error when there is no secure connection. WebKit's own way back (1) hangs on sites that send you back themselves.
             let how = if plain.is_none() { 0 } else { 3isize };
             if p.respondsToSelector(sel!(setPreferredHTTPSNavigationPolicy:)) { let _: () = unsafe { msg_send![p, setPreferredHTTPSNavigationPolicy: how] }; }
-            if !me.info.asked_same(&text) || plain.is_some() {
-                let waits = plain.is_some() && !me.info.private;
-                *me.info.plain.borrow_mut() = plain.map(|_| text.clone());
+            // Through Tor nobody goes on without a secure connection, unless they asked for it.
+            let back = plain.map(|_| text.clone()).or_else(|| app::guessed(&text).filter(|_| !me.tor()));
+            if !me.info.asked_same(&text) || back.is_some() {
+                *me.info.plain.borrow_mut() = back.clone();
                 // Some sites never answer at all on the secure address.
-                if waits { let (v, text) = (me.clone(), text.clone()); super::later(7.0, move || if v.info.plain.borrow().as_deref() == Some(&text) { v.go_plain() }) }
+                if let Some(to) = back.filter(|_| !me.info.private) { let v = me.clone(); super::later(7.0, move || if v.info.plain.borrow().as_deref() == Some(&to) { v.go_plain() }) }
             }
         }
         let (open, fix) = (app::site_open(&host), if net::signs_in(short) { net::FIX_MAX } else { app::with(|a| a.store.borrow().fix(short)) });

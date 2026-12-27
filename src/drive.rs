@@ -108,6 +108,13 @@ fn run(line: &str) {
         // busy open tabs: what kept the window busy since the last time.
         #[cfg(windows)]
         "busy" => return busy(arg),
+        // memory kinds: every process of this Aphelion, what it does and what it needs, as the Task Manager counts it.
+        #[cfg(windows)]
+        "memory" if arg == "kinds" => {
+            let ask = r#"$w = @{}; Get-CimInstance Win32_PerfRawData_PerfProc_Process | ForEach-Object { $w[[int]$_.IDProcess] = $_.WorkingSetPrivate }; $all = 0; Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' or Name='aphelion.exe'" | ForEach-Object { $k = if ($_.Name -eq 'aphelion.exe') { 'aphelion' } elseif ($_.CommandLine -match '--utility-sub-type=([\w.]+)') { $Matches[1] } elseif ($_.CommandLine -match '--type=([\w-]+)') { $Matches[1] } else { 'browser' }; $m = $w[[int]$_.ProcessId] / 1MB; $all += $m; 'kind {0} {1:N0} MB' -f $k, $m }; 'kinds together {0:N0} MB' -f $all"#;
+            let o = std::process::Command::new("powershell").args(["-NoProfile", "-Command", ask]).output();
+            return println!("{}", o.map(|o| format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)).replace('\r', "").trim().to_string()).unwrap_or_default());
+        }
         // memory: what all engines need together. spare off: the page kept ready goes.
         #[cfg(windows)]
         "memory" => { let o = std::process::Command::new("powershell").args(["-NoProfile", "-Command", "$p = Get-Process msedgewebview2; '{0} engines, {1:N0} MB' -f $p.Count, (($p | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)"]).output(); return println!("memory {}", o.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()) }
@@ -130,7 +137,7 @@ fn run(line: &str) {
     match cmd {
         "new" => drop(w.new_tab(arg, true)),
         "bg" => drop(w.new_tab(arg, false)),
-        "go" => { w.end_typing(); w.go(&crate::store::resolve(arg, &w.engine())) }
+        "go" => { w.end_typing(); w.go_typed(arg) }
         "type" => { w.focus_address(); hands::write(&w, arg); println!("picks {:?}", w.picks.borrow().iter().map(|p| (&p.to, &p.row.title)).collect::<Vec<_>>()) }
         "submit" => w.submit(),
         // swipe 300 12: two fingers go so far to the side, in so many steps.
@@ -224,6 +231,7 @@ fn run(line: &str) {
         "gone" => { let p = crate::profile::get(arg.parse().unwrap()); for w in app::windows() { let l: Vec<u32> = w.tabs.borrow().iter().filter(|t| t.profile.get() == p.id).map(|t| t.id).collect(); l.into_iter().for_each(|t| w.close_tab(t)) } app::with(|a| a.store.borrow().drop_profile(p.id).ok()); crate::plat::drop_profile(&p) }
         "wipe" => crate::plat::wipe(&w),
         "setfix" => { let (h, n) = arg.split_once(' ').unwrap(); app::with(|a| a.store.borrow().set_fix(h, n.parse().unwrap()).unwrap()) }
+        "set" => { let (k, v) = arg.split_once(' ').unwrap(); app::set_pref(k, v) }
         "pref" => { let (k, v) = arg.split_once(' ').unwrap(); app::with(|a| a.store.borrow().set(k, v).unwrap()) }
         "lookups" => println!("lookups {:?}", std::mem::take(&mut *crate::lookup::LOG.lock().unwrap())),
         "again" => if let Some(i) = arg.parse::<usize>().ok() { app::shelf_press(&w, i, "retry") },
@@ -252,6 +260,16 @@ fn run(line: &str) {
         "wins" => println!("windows {:?}", app::windows().iter().map(|w| (w.private, w.tabs.borrow().len())).collect::<Vec<_>>()),
         // Real mouse and key events, from the window's top left.
         "click" => { let p = nums(arg); hands::mouse(&w, &[(p[0], p[1])]) }
+        // on a.btn: a real click in the middle of that part of the page.
+        "on" => if let (Some(v), Some(t)) = (v, w.current()) {
+            let (at, z, w) = (t.at.get(), v.zoom(), w.clone());
+            v.js(&format!("(()=>{{const r=document.querySelector({}).getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]}})()", serde_json::Value::from(arg)), false, move |r| {
+                let n: Vec<f64> = r.ok().and_then(|r| r.as_array().map(|a| a.iter().filter_map(|n| n.as_f64()).collect())).unwrap_or_default();
+                match n[..] { [x, y] => hands::tap(&w, at.x + x * z, crate::ui::BAR + at.y + y * z), _ => println!("on: nothing there") }
+            });
+        }
+        // die: the engine under the page you see stops, die 3: under tab 3.
+        "die" => { let t = arg.parse().ok().and_then(|id| w.tab(id)).or_else(|| w.current()); if let Some(v) = t.and_then(|t| t.view.borrow().clone()) { v.cut_short() } }
         "tap" => { let p = nums(arg); hands::tap(&w, p[0], p[1]) }
         "shiftclick" => { let p = nums(arg); hands::shift_tap(&w, p[0], p[1]) }
         // hit Shield, or: hit Kit dark. A real click on a button of the bar, or of a panel.

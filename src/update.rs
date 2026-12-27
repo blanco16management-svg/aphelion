@@ -1,5 +1,6 @@
 //! New versions of Aphelion. Every six hours it asks aphelionbrowser.com for the newest one, downloads it, checks that it is genuine,
 //! and puts it in place when Aphelion closes. Nothing about you is sent, and it can be turned off in Settings.
+//! There are two channels: Stable, and Beta, which gets new things first and is numbered 2.3.0-beta.1.
 //! The edition from the Microsoft Store does none of this: there, the Store brings new versions.
 use crate::{app, pages, plat};
 use serde_json::{Value, json};
@@ -22,6 +23,8 @@ use std::path::PathBuf;
 
 /// Written by publish.sh for every version: its number, its files and their checksums.
 const NEWEST: &str = "https://aphelionbrowser.com/update/newest.json";
+/// The same for the newest one of the Beta channel.
+const BETA: &str = "https://aphelionbrowser.com/update/beta.json";
 const FILES: &str = "https://aphelionbrowser.com/update/";
 
 #[derive(Clone, Default, PartialEq, Debug)]
@@ -43,6 +46,8 @@ thread_local! {
     static STAGED: RefCell<Option<PathBuf>> = RefCell::default();
     static AGAIN: Cell<bool> = const { Cell::new(false) };
     static TURN: Cell<u32> = const { Cell::new(0) };
+    /// Goes up when you change the channel. What was on its way for the other one is thrown away.
+    static ROUND: Cell<u32> = const { Cell::new(0) };
     /// The note about it is in a window now.
     static SHOWN: Cell<bool> = const { Cell::new(false) };
 }
@@ -69,6 +74,21 @@ pub fn started() {
 }
 fn checked() -> i64 { app::with(|a| a.store.borrow().get("update_at")).and_then(|t| t.parse().ok()).unwrap_or(0) }
 
+/// Whether you chose to get new versions first.
+fn beta() -> bool { app::pref("channel") == "beta" }
+/// You changed the channel: what waits or is on its way may be from the other one, so the search begins again.
+/// Whoever leaves Beta keeps the version they have until a newer stable one is out. An older one couldn't read everything.
+pub fn channel_changed() {
+    if plat::update::elsewhere() { return }
+    ROUND.set(ROUND.get() + 1);
+    if let Some(p) = STAGED.take() { forget(p) }
+    for w in app::windows() { w.unask(|a| a.bar.is_some() || a.title.starts_with("Aphelion ") && [" is ready", " is out"].iter().any(|e| a.title.ends_with(e))) }
+    NOW.set(Now::Idle);
+    check(true);
+}
+/// A version that won't go in. It lies in a folder made for it.
+fn forget(p: PathBuf) { std::thread::spawn(move || p.parent().map(std::fs::remove_dir_all)); }
+
 pub fn asked(what: &str) {
     if plat::update::elsewhere() { return plat::update::open_elsewhere() }
     match what {
@@ -85,8 +105,13 @@ pub fn look() -> Value {
         Now::Loading(v, _) => ("loading", v, String::new()), Now::Ready(v) => ("ready", v, String::new()), Now::Told(v, w) => ("told", v, w), Now::Failed(w) => ("failed", String::new(), w),
     };
     let part = NOW.with_borrow(|n| if let Now::Loading(_, p) = n { *p } else { 0.0 });
-    json!({"is": is, "version": version, "why": why, "at": checked(), "part": part})
+    json!({"is": is, "version": words(&version), "why": why, "at": checked(), "part": part, "from": by_hand(&version), "beta": is_beta(pages::VERSION)})
 }
+pub fn is_beta(v: &str) -> bool { v.contains('-') }
+/// 2.3.0-beta.1, the way people say it.
+pub fn words(v: &str) -> String { v.replace("-beta.", " beta ") }
+/// Where to get a version that Aphelion can't put in by itself. The website's page only has the stable one.
+fn by_hand(v: &str) -> String { if is_beta(v) { format!("{FILES}v{v}/{}", plat::update::FILE) } else { "https://aphelionbrowser.com/download".into() } }
 
 fn set(n: Now) {
     #[cfg(feature = "drive")]
@@ -103,20 +128,25 @@ fn set(n: Now) {
 /// `by_hand`: someone pressed the button, so problems are said out loud on the Settings page.
 fn check(by_hand: bool) {
     set(Now::Checking);
-    let quiet = move |why: &str| set(if by_hand { Now::Failed(why.into()) } else { Now::Idle });
-    plat::fetch(&newest_url(), move |d| {
-        let Some(new) = d.and_then(|d| serde_json::from_slice::<Value>(&d).ok()).and_then(|v| newest(&v, plat::update::FILE)) else { return quiet("Couldn’t reach aphelionbrowser.com.") };
+    let round = ROUND.get();
+    let old = move || ROUND.get() != round;
+    let quiet = move |why: &str| if !old() { set(if by_hand { Now::Failed(why.into()) } else { Now::Idle }) };
+    find(move |new| {
+        if old() { return }
+        let Some(new) = new else { return quiet("Couldn’t reach aphelionbrowser.com.") };
         app::with(|a| a.store.borrow().set("update_at", &crate::store::now().to_string()).ok());
         if !newer(&new.version, pages::VERSION) { return set(Now::Fresh) }
         if let Err(why) = able() { set(Now::Told(new.version, why)); return say() }
         let v = new.version.clone();
         set(Now::Loading(v.clone(), 0.0));
         show(&v);
-        plat::fetch_seen(&new.url, move |p| NOW.with_borrow_mut(|n| if let Now::Loading(_, at) = n { *at = p }), move |d| {
+        plat::fetch_seen(&new.url, move |p| if !old() { NOW.with_borrow_mut(|n| if let Now::Loading(_, at) = n { *at = p }) }, move |d| {
+            if old() { return }
             let Some(d) = d else { return quiet("The download stopped.") };
             if !is_same(&d, &new.sha) { return quiet("The download was damaged and has been deleted.") }
             // Unpacking and checking takes a few seconds, so it happens beside everything else.
             plat::beside(move || plat::update::stage(d, &v).map(|p| (p, v)), move |got| match got {
+                Ok((path, _)) if old() => forget(path),
                 Ok((path, v)) => { STAGED.set(Some(path)); set(Now::Ready(v)); say() }
                 Err(why) => quiet(&why),
             });
@@ -129,7 +159,7 @@ fn settings(w: &crate::win::Win) -> bool { w.current().is_some_and(|t| t.url.bor
 fn show(v: &str) {
     let part = std::rc::Rc::new(Cell::new(0.0));
     if let Some(w) = plat::key_win().filter(|w| !w.private).or_else(|| app::windows().into_iter().find(|w| !w.private)).filter(|w| !settings(w)) {
-        w.ask(crate::win::Ask { bar: Some(part.clone()), title: format!("Downloading Aphelion {v}"), sub: "You can go on browsing.".into(), acts: vec![("Hide", Box::new(|_| {}))], tab: None, skip: None });
+        w.ask(crate::win::Ask { bar: Some(part.clone()), title: format!("Downloading Aphelion {}", words(v)), sub: "You can go on browsing.".into(), acts: vec![("Hide", Box::new(|_| {}))], tab: None, skip: None });
     }
     follow(part, 0);
 }
@@ -151,9 +181,9 @@ pub fn say() {
     SHOWN.set(true);
     let seen = |v: &str| { SHOWN.set(false); app::with(|a| a.store.borrow().set("update_said", v).ok()); };
     let (a, b) = (v.clone(), v.clone());
-    let first: (&str, crate::win::Act) = if by_hand { ("Download", Box::new(move |w| { seen(&a); w.new_tab("https://aphelionbrowser.com/download", true); })) } else { ("Restart now", Box::new(|_| restart())) };
+    let first: (&str, crate::win::Act) = if by_hand { ("Download", Box::new(move |w| { seen(&a); w.new_tab(&self::by_hand(&a), true); })) } else { ("Restart now", Box::new(|_| restart())) };
     w.ask(crate::win::Ask {
-        bar: None, title: format!("Aphelion {v} is {}", if by_hand { "out" } else { "ready" }), sub: if by_hand { "This copy can’t update itself." } else { "It installs the next time you open Aphelion." }.into(),
+        bar: None, title: format!("Aphelion {} is {}", words(&v), if by_hand { "out" } else { "ready" }), sub: if by_hand { "This copy can’t update itself." } else { "It installs the next time you open Aphelion." }.into(),
         acts: vec![first, ("Later", Box::new(move |_| seen(&b)))], tab: None, skip: Some(Box::new(|| if SHOWN.try_with(|s| s.set(false)).is_ok() { plat::later(1.0, say) })),
     });
 }
@@ -172,6 +202,18 @@ pub fn leaving() {
 }
 
 struct New { version: String, url: String, sha: String }
+/// The newest version of your channel. Beta hears of stable ones too, because each of those comes after its betas.
+fn find(done: impl FnOnce(Option<New>) + 'static) {
+    let read = |d: Option<Vec<u8>>| d.and_then(|d| serde_json::from_slice::<Value>(&d).ok()).and_then(|v| newest(&v, plat::update::FILE));
+    plat::fetch(&newest_url(), move |d| {
+        let stable = read(d).filter(|n| !is_beta(&n.version));
+        if !beta() { return done(stable) }
+        plat::fetch(&beta_url(), move |d| done(later(stable, read(d))));
+    });
+}
+fn later(a: Option<New>, b: Option<New>) -> Option<New> {
+    match (a, b) { (Some(a), Some(b)) => Some(if newer(&b.version, &a.version) { b } else { a }), (a, b) => a.or(b) }
+}
 fn newest(v: &Value, file: &str) -> Option<New> {
     let version = v["tag_name"].as_str()?.trim_start_matches('v').to_string();
     parts(&version)?;
@@ -179,9 +221,12 @@ fn newest(v: &Value, file: &str) -> Option<New> {
     let (url, sha) = (a["browser_download_url"].as_str()?, a["digest"].as_str()?.strip_prefix("sha256:")?);
     (sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()) && from_us(url, &version, file)).then(|| New { version, url: url.into(), sha: sha.to_lowercase() })
 }
-fn parts(v: &str) -> Option<[u32; 3]> {
-    let mut n = v.split('.').map(|p| p.parse::<u32>().ok());
-    let all = [n.next()??, n.next()??, n.next()??];
+/// The last number says which beta it is. The finished version comes after all of them.
+fn parts(v: &str) -> Option<[u32; 4]> {
+    let one = |p: &str| p.parse::<u32>().ok().filter(|_| p.bytes().all(|b| b.is_ascii_digit()));
+    let (v, beta) = match v.split_once("-beta.") { Some((v, n)) => (v, one(n)?), None => (v, u32::MAX) };
+    let mut n = v.split('.').map(one);
+    let all = [n.next()??, n.next()??, n.next()??, beta];
     n.next().is_none().then_some(all)
 }
 pub fn newer(a: &str, b: &str) -> bool { matches!((parts(a), parts(b)), (Some(a), Some(b)) if a > b) }
@@ -193,6 +238,7 @@ fn local() -> Option<String> { std::env::var("APHELION_UPDATE").ok().filter(|u| 
 #[cfg(not(feature = "drive"))]
 fn local() -> Option<String> { None }
 fn newest_url() -> String { local().unwrap_or(if cfg!(feature = "drive") { String::new() } else { NEWEST.into() }) }
+fn beta_url() -> String { local().map(|u| u.replace(".json", "-beta.json")).unwrap_or(if cfg!(feature = "drive") { String::new() } else { BETA.into() }) }
 /// Only this one address, letter for letter: our website, that version, this file. Nothing after it and no way around it.
 fn from_us(url: &str, version: &str, file: &str) -> bool { url == format!("{FILES}v{version}/{file}") || local().is_some_and(|_| url.starts_with("http://127.0.0.1:")) }
 
@@ -205,12 +251,30 @@ mod tests {
         assert!(!newer("0.3.0", "0.3.0") && !newer("0.2.9", "0.3.0") && !newer("0.4", "0.3.0") && !newer("0.4.0-beta", "0.3.0") && !newer("", "0.3.0"));
     }
     #[test]
+    fn the_finished_version_comes_after_its_betas() {
+        assert!(newer("2.3.0-beta.1", "2.2.9") && newer("2.3.0-beta.2", "2.3.0-beta.1") && newer("2.3.0-beta.10", "2.3.0-beta.9") && newer("2.3.0", "2.3.0-beta.10") && newer("2.3.1-beta.1", "2.3.0"));
+        assert!(!newer("2.3.0-beta.1", "2.3.0") && !newer("2.3.0-beta.1", "2.3.0-beta.1"));
+        for bad in ["2.3.0-beta", "2.3.0-beta.", "2.3.0-beta.x", "2.3.0-beta.1.2", "2.3.0-rc.1", "2.3.0-beta.1/../x", "2.3-beta.1", "+2.3.0", "2.3.0-beta.-1"] { assert!(!newer(bad, "0.1.0"), "{bad}") }
+        assert_eq!((words("2.3.0-beta.1").as_str(), words("2.2.3").as_str()), ("2.3.0 beta 1", "2.2.3"));
+    }
+    #[test]
+    fn beta_gets_whichever_is_newest() {
+        let v = |v: &str| Some(New { version: v.into(), url: String::new(), sha: String::new() });
+        let which = |a, b| later(a, b).map(|n| n.version);
+        assert_eq!(which(v("2.2.3"), v("2.3.0-beta.1")).as_deref(), Some("2.3.0-beta.1"));
+        assert_eq!(which(v("2.3.0"), v("2.3.0-beta.4")).as_deref(), Some("2.3.0"));
+        // There may be no beta at all, or only one of the two answers.
+        assert_eq!((which(v("2.2.3"), None).as_deref(), which(None, v("2.3.0-beta.1")).as_deref(), which(None, None)), (Some("2.2.3"), Some("2.3.0-beta.1"), None));
+    }
+    #[test]
     fn takes_only_our_own_files() {
         let sha = "a".repeat(64);
         let r = |url: &str, digest: &str| json!({"tag_name": "v0.4.0", "assets": [{"name": "Other.dmg", "browser_download_url": "x"}, {"name": "Aphelion.dmg", "browser_download_url": url, "digest": digest}]});
         let ok = format!("{FILES}v0.4.0/Aphelion.dmg");
         let n = newest(&r(&ok, &format!("sha256:{sha}")), "Aphelion.dmg").unwrap();
         assert_eq!((n.version.as_str(), n.url.as_str()), ("0.4.0", ok.as_str()));
+        let b = json!({"tag_name": "v0.5.0-beta.2", "assets": [{"name": "Aphelion.dmg", "browser_download_url": format!("{FILES}v0.5.0-beta.2/Aphelion.dmg"), "digest": format!("sha256:{sha}")}]});
+        assert_eq!(newest(&b, "Aphelion.dmg").unwrap().version, "0.5.0-beta.2");
         assert!(newest(&r("https://evil.example/Aphelion.dmg", &format!("sha256:{sha}")), "Aphelion.dmg").is_none());
         let no = |url: String| assert!(newest(&r(&url, &format!("sha256:{sha}")), "Aphelion.dmg").is_none(), "{url}");
         no(ok.replace("https:", "http:")); no(ok.replace("0.4.0", "0.3.0")); no(ok.replace("Aphelion.dmg", "Other.dmg")); no(format!("{ok}?x=1")); no(format!("{FILES}v0.4.0/../../get/Aphelion.dmg"));

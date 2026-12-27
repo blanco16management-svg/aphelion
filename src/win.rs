@@ -82,6 +82,12 @@ pub struct Tab {
     pub empty: Cell<bool>,
     /// It shows Aphelion's own page about what went wrong, which doesn't belong in the history.
     pub failed: Cell<bool>,
+    /// The engine under it stopped while nobody was looking. It loads again when you come back.
+    pub died: Cell<bool>,
+    /// How often that happened in sight lately, and when last.
+    pub falls: Cell<(u32, i64)>,
+    /// You want to wait for a page that doesn't answer: until then nobody asks again.
+    pub patient: Cell<i64>,
     /// Its site has no secure connection, and that is on screen with the question whether to open it anyway.
     pub plain: RefCell<String>,
     /// Its page is on the way and the view is still bare. After a moment the dots show meanwhile, at `at`.
@@ -135,6 +141,7 @@ fn small_name(t: &Tab, url: &str) -> String {
     if t.peek.get() { format!("{name}   ·   {} keeps it as a tab", if cfg!(windows) { "Ctrl+O" } else { "⌘O" }) } else { name }
 }
 
+const STUCK: &str = "This page isn’t answering";
 const TYPE: &str = "Search or type a site";
 /// Aphelion's own pages that a private window doesn't have.
 const PAGES: [&str; 10] = ["downloads", "history", "bookmarks", "settings", "speed", "new", "journey", "handle", "profile", "wrapped"];
@@ -337,7 +344,7 @@ impl Win {
             id: app::next_id(), view: RefCell::default(), url: RefCell::new(url.into()), title: RefCell::new(title.into()),
             about: RefCell::default(), fixed: RefCell::default(), rests: RefCell::default(), group: RefCell::default(), from: cur.as_ref().filter(|t| near && t.web()).map_or(0, |t| t.id), strayed: Cell::new(false),
             used: Cell::new(now()), saved: RefCell::default(), asleep: Cell::new(false), tint: Cell::new(None), icon: RefCell::default(), loading: Cell::new(false), progress: Cell::new(0.0), login: RefCell::default(), called: RefCell::default(),
-            noise: Cell::new(false), muted: Cell::new(false), media: RefCell::default(), art: RefCell::default(), heard: Cell::new(0), pinned: Cell::new(false), reader: Cell::new(None), video: Cell::new(false), empty: Cell::new(true), failed: Cell::new(false), plain: RefCell::default(), bare: Cell::new(false), peek: Cell::new(false), dots: RefCell::default(), at: Cell::default(), fixing: Cell::new(false), made: RefCell::default(), tuned: Default::default(), profile: Cell::new(0), report: RefCell::default(), tried: RefCell::default(), wanted: Cell::new(None), dev: RefCell::default(), device: Cell::new(None),
+            noise: Cell::new(false), muted: Cell::new(false), media: RefCell::default(), art: RefCell::default(), heard: Cell::new(0), pinned: Cell::new(false), reader: Cell::new(None), video: Cell::new(false), empty: Cell::new(true), died: Cell::new(false), falls: Cell::new((0, 0)), patient: Cell::new(0), failed: Cell::new(false), plain: RefCell::default(), bare: Cell::new(false), peek: Cell::new(false), dots: RefCell::default(), at: Cell::default(), fixing: Cell::new(false), made: RefCell::default(), tuned: Default::default(), profile: Cell::new(0), report: RefCell::default(), tried: RefCell::default(), wanted: Cell::new(None), dev: RefCell::default(), device: Cell::new(None),
         };
         // Aphelion's own pages belong to no profile, so they start in Everyday.
         tab.profile.set(cur.as_ref().filter(|_| near && !url.starts_with("aphelion:")).map_or(0, |t| t.profile.get()));
@@ -543,7 +550,9 @@ impl Win {
 
     fn wake(&self, tab: &Rc<Tab>) {
         tab.asleep.set(false);
-        if tab.view.borrow().is_some() {
+        let old = tab.view.borrow().clone();
+        if let Some(v) = old {
+            if tab.died.take() { v.reload() }
             return;
         }
         let at = tab.url.borrow().clone();
@@ -578,6 +587,39 @@ impl Win {
         for t in self.tabs.borrow().clone() { self.detach(&t); t.asleep.set(true) }
         if let Some(t) = self.split.get().and_then(|s| self.tab(s)) { self.wake(&t) }
         self.select(self.active.get());
+    }
+
+    /// The engine under a page is gone: the page crashed, or the system needed the memory. In sight it loads again, but not over and
+    /// over. Out of sight it sleeps until you come back to it.
+    pub fn on_died(&self, v: &View) {
+        let Some(t) = self.tab_of(v) else { return v.reload() };
+        self.unask(|a| a.tab == Some(t.id) && a.title == STUCK);
+        if t.id != self.active.get() && Some(t.id) != self.split.get() && self.small_tab(t.id).is_none() {
+            t.asleep.set(true);
+            t.loading.set(false);
+            match v.rest() { Some(s) => { *t.saved.borrow_mut() = Some(s); self.detach(&t) } None => t.died.set(true) }
+            return self.shell.redraw();
+        }
+        let (n, last) = t.falls.get();
+        let n = if now() - last < 90 { n + 1 } else { 1 };
+        t.falls.set((n, now()));
+        if n < 3 { return v.reload() }
+        t.falls.set((0, 0));
+        t.failed.set(true);
+        let url = t.url.borrow().clone();
+        v.instead(&url, &pages::stopped(&url));
+    }
+    /// A page doesn't answer any more. Whether to wait is yours to say, and the question goes away when it answers after all.
+    pub fn on_stuck(&self, v: &View) {
+        let Some(t) = self.tab_of(v).filter(|t| t.patient.get() <= now()) else { return };
+        let id = t.id;
+        if self.asks.borrow().iter().any(|a| a.tab == Some(id) && a.title == STUCK) { return }
+        let me = self.me.clone();
+        v.js("1", true, move |_| if let Some(w) = me.upgrade() { w.unask(|a| a.tab == Some(id) && a.title == STUCK) });
+        self.ask(Ask { bar: None, title: STUCK.into(), sub: "Loading it again helps most of the time. What you typed there may be lost.".into(), tab: Some(id), skip: None, acts: vec![
+            ("Load again", Box::new(move |w| { let v = w.tab(id).and_then(|t| t.view.borrow().clone()); if let Some(v) = v { v.cut_short() } })),
+            ("Wait", Box::new(move |w| if let Some(t) = w.tab(id) { t.patient.set(now() + 45) })),
+        ] });
     }
 
     /// Frees the page but remembers its history and scroll position.
@@ -1521,7 +1563,7 @@ impl Win {
             };
             Pick { to: To::Do(d.tag), row: ui::Row { title: title.into(), side: crate::does::keys(d.tag), sign: d.sign, ..Default::default() } }
         }).collect::<Vec<_>>();
-        let room = 6 - sure.len() - maybe.len();
+        let room = 6_usize.saturating_sub(sure.len() + maybe.len());
         picks.extend(does(sure));
         if !self.private {
             // Not the ones listed as open tabs already.
@@ -1585,7 +1627,8 @@ impl Win {
             None => {
                 let t = self.shell.address();
                 if t.trim().is_empty() || self.listing.get() { return }
-                To::Url(resolve(&t, &self.engine()))
+                self.end_typing();
+                return self.go_typed(&t);
             }
         };
         self.end_typing();
@@ -2010,6 +2053,12 @@ impl Win {
         match old { Some(id) => self.select(id), None => drop(self.new_tab(url, true)) }
     }
 
+    /// What you typed: an address, or something to look for.
+    pub fn go_typed(&self, text: &str) {
+        let to = resolve(text, &self.engine());
+        app::guess(crate::store::guessed(text, &to));
+        self.go(&to);
+    }
     pub fn go(&self, url: &str) {
         let Some(t) = self.current() else { return };
         if self.shell.typing() { self.end_typing() }
@@ -2109,7 +2158,8 @@ impl Win {
             let (me, v, id) = (self.me.clone(), v.clone(), t.id);
             plat::later(1.5, move || if let Some(w) = me.upgrade() { w.look_for_article(&v, id) });
         }
-        if host != t.host() {
+        // Also when the address was typed: then the tab knows the new one already, and still has the zoom of the site before.
+        if host != t.host() || url.starts_with("http") {
             let z = if self.private { self.zooms.borrow().get(&host).copied() } else { app::with(|a| a.store.borrow().get(&format!("zoom:{host}"))).and_then(|z| z.parse().ok()) }.unwrap_or(1.0);
             if (v.zoom() - z).abs() > 0.01 { v.set_zoom(z) }
         }
@@ -2117,6 +2167,11 @@ impl Win {
         plat::ext::changed(&t, What::Url);
         if t.id == self.active.get() { self.show_address() }
         self.shell.redraw();
+    }
+    /// You zoomed in on a site or out of it. The next time you are there it looks like that again.
+    pub fn keep_zoom(&self, t: &Tab, z: f64) {
+        if !t.web() { return }
+        if self.private { self.zooms.borrow_mut().insert(t.host(), z); } else { app::with(|a| a.store.borrow().set(&format!("zoom:{}", t.host()), &format!("{z:.2}")).ok()); }
     }
     pub fn on_loading(&self, v: &View, on: bool, progress: f64) {
         if let Some(t) = self.tab_of(v) {

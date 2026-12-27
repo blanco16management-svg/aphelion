@@ -317,6 +317,8 @@ fn board() -> Retained<NSPasteboard> { if cfg!(feature = "drive") { NSPasteboard
 #[cfg(feature = "drive")]
 pub fn clip_full() -> bool { board().types().is_some_and(|t| t.count() > 0) }
 /// Counts up whenever anyone copies something.
+/// Where downloads go when you haven't chosen a folder.
+pub fn downloads_dir() -> std::path::PathBuf { std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Downloads") }
 pub fn clip() -> i64 { board().changeCount() as i64 }
 pub fn empty_clip() { board().clearContents(); }
 

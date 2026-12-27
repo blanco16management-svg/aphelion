@@ -97,8 +97,10 @@ window.update=u=>{const s=say.querySelector('span');act.disabled=u.is==='checkin
 if(u.is==='store'){s.textContent='The Microsoft Store installs new versions.';act.textContent='Open the Store';act.onclick=()=>send('update','store');return}
 let bar=say.querySelector('.come');if(u.is==='loading'){if(!bar){bar=el('div','come');bar.append(el('i'));say.firstChild.append(bar)}bar.style.setProperty('--at',u.part*100+'%')}else bar?.remove();
 s.textContent={checking:'Checking…',loading:u.part<1?'Downloading version '+u.version+', '+Math.round(u.part*100)+' %':'Checking the download…',ready:'Version '+u.version+' is ready. Restart Aphelion to install it.',told:'Version '+u.version+' is available. '+(u.why||''),failed:(u.why||"The update didn’t work.")+' '+ago(u.at),fresh:'Aphelion is up to date. '+ago(u.at)}[u.is]||ago(u.at);
-act.textContent=u.is==='ready'?'Restart now':u.is==='told'?'Download':'Check now';act.onclick=()=>u.is==='told'?location.href=D.home+'/releases/latest':send('update',u.is==='ready'?'restart':'check')};
+act.textContent=u.is==='ready'?'Restart now':u.is==='told'?'Download':'Check now';act.onclick=()=>u.is==='told'?location.href=u.from:send('update',u.is==='ready'?'restart':'check')};
 update(D.update);
+// Leaving Beta doesn't bring an older version back, so that is said where you leave it.
+const channel=pick('channel','Get new versions from',' ',[['stable','Stable'],['beta','Beta']]);{const e=channel.querySelector('select'),s=channel.querySelector('span'),was=e.onchange,say=()=>s.textContent=e.value==='beta'?'You also get every stable version.':D.update.beta?'You keep this beta until a newer stable version is out.':'You get each version once it is finished.';e.onchange=()=>{was();say()};say();channel.find+=' beta stable update'}
 // ── extensions from elsewhere ──
 const yours=part('Added by you',D.extable||'Anyone can put an extension in the store, so only add the ones you trust. They stay out of pages that go through Tor.',el('div'),el('div'));
 {const [all,add]=yours.lastChild.children;let list=D.exts,open='';const say=(...a)=>send('ext',JSON.stringify([a[0],a[1]||'']));
@@ -170,10 +172,13 @@ const S=[
   off:['Use passkeys on websites','You turned this off for Aphelion. It can be turned on again in System Settings, under Privacy & Security.',btn('Open System Settings',()=>send('passkeys',''))]})[D.passkeys]))]:[],
  list('Saved passwords','',logins,'No saved passwords.')]],
 ['keys','Shortcuts','{{icon:keyboard 16}}','',()=>{const l=D.menus.map(([n,i])=>keys(n,i)),k=(...t)=>el('kbd','',t.join(D.mac?'':' + ')),p=part('Links','',row('Peek at a link','',k(D.mac?'⇧':'Shift',D.mac?' click':'click')),row('Keep what you peek at as a tab','',k(D.mac?'⌘':'Ctrl','O')),row('Open in a tab behind this one','',k(D.mac?'⌘':'Ctrl',D.mac?' click':'click')),row('Open in a tab in front','',k(...sym[1],D.mac?' click':'click')));p.className+=' keys';return[...l,p]}],
+['updates','Updates','{{icon:download 16}}','Version '+D.version+(D.mac?' for Mac':' for Windows'),()=>[
+ part('','',say,...D.update.is==='store'?[]:[sw('update','Update automatically','Asks aphelionbrowser.com every six hours and installs new versions when you restart. A small note tells you.')]),
+ ...D.update.is==='store'?[]:[part('Channel','Stable is tested for longer. Beta gets new things first, and something in it may not work yet.',channel)],
+ part('What’s new','',row('The last large update','What it brought.',btn('Show',()=>send('open','new'))))]],
 ['dev','Developer','{{icon:code 16}}','',()=>[
  part('Developer tools','Look at the code, network, storage and speed of a page.',row('Open developer tools','',el('kbd','',[...sym[2],'I'].join(D.mac?'':' + '))),pick('dock','Position','',[['bottom','Below the page'],['right','Next to the page']]))]],
 ['about','About','{{icon:info 16}}','Version '+D.version+(D.mac?' for Mac':' for Windows'),()=>[
- part('Updates','',say,...D.update.is==='store'?[]:[sw('update','Update automatically','Asks aphelionbrowser.com every six hours and installs new versions when you restart. A small note tells you.')],row('What’s new','What the last large update brought.',btn('Show',()=>send('open','new')))),
  part('Introduction','',row('Show the introduction again','The steps from the first time you opened Aphelion.',btn('Show',()=>send('open','welcome')))),
  part('Open source','',row('Source code','Aphelion is free and open source (GPL-3.0).',link('Download',D.home)),row('Block lists','From EasyList and uBlock Origin.',link('EasyList','https://easylist.to')),row('Tor','Private windows can use the Tor network, through Arti.',link('Tor Project','https://www.torproject.org')),row('Weather','Data from MET Norway, under CC BY 4.0.',link('MET Norway','https://www.met.no/en')),row('Cities','From GeoNames, under CC BY 4.0.',link('GeoNames','https://www.geonames.org')))]]
 ];

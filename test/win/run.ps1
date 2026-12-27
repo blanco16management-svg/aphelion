@@ -9,8 +9,9 @@ if ($Names -match 'update') {
   $code = 'public class P { public static void Main(string[] a) { System.IO.File.WriteAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "aphelion-was-updated.txt"), string.Join(" ", a)); } }'
   powershell -NoProfile -Command "Add-Type -TypeDefinition '$code' -OutputType ConsoleApplication -OutputAssembly '$up\Aphelion-Setup.exe'"
   $sum = (Get-FileHash "$up\Aphelion-Setup.exe" -Algorithm SHA256).Hash.ToLower()
-  foreach ($v in @(@('update', $sum), @('update-bad', ('0' * 64)))) {
-    @{ tag_name = 'v9.1.0'; assets = @(@{ name = 'Aphelion-Setup.exe'; browser_download_url = 'http://127.0.0.1:8931/up/Aphelion-Setup.exe'; digest = "sha256:$($v[1])" }) } | ConvertTo-Json -Depth 5 | Set-Content -Encoding ascii "$up\$($v[0]).json"
+  # update-beta: nothing new in Stable, and one in Beta.
+  foreach ($v in @(@('update', $sum, '9.1.0'), @('update-bad', ('0' * 64), '9.1.0'), @('update-beta', $sum, '0.1.0'), @('update-beta-beta', $sum, '9.2.0-beta.1'))) {
+    @{ tag_name = "v$($v[2])"; assets = @(@{ name = 'Aphelion-Setup.exe'; browser_download_url = 'http://127.0.0.1:8931/up/Aphelion-Setup.exe'; digest = "sha256:$($v[1])" }) } | ConvertTo-Json -Depth 5 | Set-Content -Encoding ascii "$up\$($v[0]).json"
   }
 }
 # Everybody's Windows moves things. A server's doesn't, unless it is told to.
@@ -38,6 +39,8 @@ foreach ($n in $Names -split ' ') {
   # Pulls the plug, and puts it back in after a while.
   $env:APHELION_UNPLUGGED = if ($n -eq 'offline') { Join-Path $env:RUNNER_TEMP 'unplugged' } else { $null }
   if ($n -eq 'offline') { Set-Content $env:APHELION_UNPLUGGED 'x'; Start-Process powershell -ArgumentList "-NoProfile -Command Start-Sleep 46; Remove-Item '$env:APHELION_UNPLUGGED'" -WindowStyle Hidden }
+  # The same, without the empty page the engine itself keeps ready.
+  $env:APHELION_ARGS = if ($n -eq 'memory-lean') { ',SpareRendererForSitePerProcess' } else { $null }
   # Only the song may be heard, by Aphelion itself.
   $env:APHELION_SOUND = if ($n -in 'beat', 'feel') { '1' } else { $null }
   $env:APHELION_UPDATE = if ($n -match '^update') { "http://127.0.0.1:8931/up/$n.json" } else { $null }; Remove-Item $ran -ErrorAction SilentlyContinue
@@ -54,7 +57,7 @@ foreach ($n in $Names -split ' ') {
   if ($n -match '^update') {
     Start-Sleep 2; $got = if (Test-Path $ran) { Get-Content $ran } else { 'nothing' }
     "installer ran with: $got" | Add-Content "$out\$n.log"
-    if (($n -eq 'update') -ne ($got -match '/UPDATE=1 /RELAUNCH=1')) { "WRONG" | Add-Content "$out\$n.log"; $bad++ }
+    if (($n -in 'update', 'update-beta') -ne ($got -match '/UPDATE=1 /RELAUNCH=1')) { "WRONG" | Add-Content "$out\$n.log"; $bad++ }
   }
   if ($p.ExitCode -ne 0) { $bad++ }
   if ($n -eq 'signin') { Start-Sleep 3; Get-Content $links -ErrorAction SilentlyContinue | ForEach-Object { "app got $_" } | Add-Content "$out\$n.log" }

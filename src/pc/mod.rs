@@ -484,6 +484,12 @@ pub fn idle() -> f64 {
 #[cfg(feature = "drive")]
 pub fn clip_full() -> bool { unsafe { CountClipboardFormats() > 0 } }
 /// Counts up whenever anyone copies something.
+/// Where downloads go when you haven't chosen a folder. Windows lets you move it, to another drive for example.
+pub fn downloads_dir() -> std::path::PathBuf {
+    // SAFETY: the text belongs to us once the call worked, and is given back.
+    let own = unsafe { SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok().and_then(|p| { let s = p.to_string().ok(); CoTaskMemFree(Some(p.0.cast())); s }) };
+    own.filter(|p| !p.is_empty()).map_or_else(|| std::path::PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join("Downloads"), std::path::PathBuf::from)
+}
 pub fn clip() -> i64 { unsafe { GetClipboardSequenceNumber() as i64 } }
 pub fn empty_clip() { unsafe { if OpenClipboard(Some(hub())).is_ok() { let _ = EmptyClipboard(); let _ = CloseClipboard(); } } }
 pub fn can_unlock() -> bool { HELLO.load(Ordering::Relaxed) }

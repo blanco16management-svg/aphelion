@@ -1,0 +1,10 @@
+1 a device that vouches for itself
+] Is this your device? | https://127.0.0.1:8934/white
+] White | https://127.0.0.1:8934/white
+2 a page that crashes comes back
+] A story 1 | http://127.0.0.1:8931/peeked
+3 one that keeps crashing stops trying
+] This page keeps stopping | http://127.0.0.1:8931/peeked
+] A story 1 | http://127.0.0.1:8931/peeked
+4 one in the back waits until you come to it
+exit 0

@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        names: ${{ fromJSON(inputs.names || '["signin peek does", "split two home kit feel panels"]') }}
+        names: ${{ fromJSON(inputs.names || '["signin peek does", "split two home kit feel panels repair locked"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6

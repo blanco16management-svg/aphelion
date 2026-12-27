@@ -1,0 +1,7 @@
+update Fresh
+channel beta
+update Ready("9.2.0-beta.1")
+back to stable
+update Fresh
+beta again
+update Ready("9.2.0-beta.1")

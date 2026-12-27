@@ -1,11 +1,14 @@
 #!/bin/zsh
 # publish.sh → the version in Cargo.toml goes out, for Mac and Windows at once.
+# 2.3.0 goes to everyone (Stable). 2.3.0-beta.1 only goes to people who chose Beta in Settings, and the website's download stays what it was.
 # It builds and signs the Mac's file on this computer, takes the Windows files GitHub built and tried from the same source, and puts
 # them on one release, together with the code, the list for the updater and the text from dist-notes. Nothing is public before the very last step, and any problem stops it.
 set -euo pipefail
 cd "${0:A:h}"
 stop() { print -u2 "Nothing was published. $1"; exit 1; }
 v=$(sed -nE 's/^version = "(.+)"$/\1/p' Cargo.toml | head -1); at=$(git rev-parse HEAD); notes=dist-notes/$v.md
+[[ $v =~ '^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[1-9][0-9]*)?$' ]] || stop "$v is not a version people can get: 2.3.0 or 2.3.0-beta.1."
+beta=""; [[ $v == *-beta.* ]] && beta=1; list=newest.json; [[ -n $beta ]] && list=beta.json
 [[ -z "$(git status --porcelain)" ]] || stop "There are changes here that are not saved in git."
 [[ -f $notes ]] || stop "$notes is missing."
 gh auth status >/dev/null 2>&1 || stop "Log in to GitHub first: gh auth login"
@@ -29,11 +32,18 @@ if [[ -n ${SOURCE:-} ]]; then
   t=$(mktemp -d); cp -R $SOURCE $t/Aphelion-$v; (cd $t && zip -qry $OLDPWD/dist/Aphelion-Source.zip Aphelion-$v); rm -rf $t
 else git archive --format=zip --prefix=Aphelion-$v/ -o dist/Aphelion-Source.zip $at; fi
 # What Aphelion asks aphelionbrowser.com for: the newest number, its two files and their checksums.
-python3 - $v > dist/newest.json <<'E'
+rm -f dist/newest.json dist/beta.json
+python3 - $v > dist/$list <<'E'
 import hashlib, json, sys
 v = sys.argv[1]
 print(json.dumps({"tag_name": "v" + v, "assets": [{"name": f, "browser_download_url": f"https://aphelionbrowser.com/update/v{v}/{f}", "digest": "sha256:" + hashlib.sha256(open("dist/" + f, "rb").read()).hexdigest()} for f in ["Aphelion.dmg", "Aphelion-Setup.exe"]]}, indent=1))
 E
-files=(dist/Aphelion.dmg dist/Aphelion-Setup.exe dist/Aphelion-Windows.zip dist/Aphelion-Source.zip dist/newest.json)
+files=(dist/Aphelion.dmg dist/Aphelion-Setup.exe dist/Aphelion-Windows.zip dist/Aphelion-Source.zip dist/$list)
 for f in $files; do [[ -s $f ]] || stop "$f is missing."; done
-gh release create v$v $files --target $at --title "Aphelion ${v%.0}" --notes-file $notes
+if [[ -n $beta ]]; then
+  # Never the newest release for GitHub, so the website goes on handing out the stable one.
+  gh release create v$v $files --target $at --title "Aphelion ${v/-beta./ beta }" --notes-file $notes --prerelease
+  gh release view beta >/dev/null 2>&1 || gh release create beta --target $at --prerelease --title "The newest beta" --notes "The list that Aphelion reads when Beta is chosen in Settings. The files are on the beta itself."
+  # Last, because from here on people get it.
+  gh release upload beta dist/beta.json --clobber
+else gh release create v$v $files --target $at --title "Aphelion ${v%.0}" --notes-file $notes --latest; fi

@@ -59,6 +59,8 @@ impl Env {
         }
         // Two fingers to the side move the page itself (pages/drag.js). The engine would draw an arrow for the same thing.
         args += " --disable-features=TouchpadOverscrollHistoryNavigation";
+        // A test can try out more of these.
+        if cfg!(feature = "drive") && let Ok(a) = std::env::var("APHELION_ARGS") { args += &a }
         if route == Route::Tor { args += " --force-webrtc-ip-handling-policy=disable_non_proxied_udp --webrtc-ip-handling-policy=disable_non_proxied_udp" }
         if cfg!(feature = "drive") { args += " --autoplay-policy=no-user-gesture-required --mute-audio" }
         e.start(args, 0);
@@ -228,6 +230,8 @@ pub struct Inner {
     plain: RefCell<Option<(String, std::time::Instant)>>,
     /// The address whose page only says that it has no secure connection. Nothing is sent there.
     warn: RefCell<String>,
+    /// The device on your own network that the page here asks about.
+    own: RefCell<Option<String>>,
     /// The site that Focus keeps closed, while its page says so.
     shut: RefCell<String>,
     /// Stopped requests that weren't handed over yet, and every address where something was.
@@ -277,7 +281,7 @@ impl View {
         let v = View(Rc::new(Inner {
             slot, told: Cell::new(None), outline: Cell::new(None), bounds: Cell::new(None), stale: Cell::new(false), under: Cell::new(false), born: Cell::new(Some(std::time::Instant::now())), main: shell.hwnd, private, live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
             agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), download: Cell::new(false), spared: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None),
-            profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), cleaned: RefCell::default(), plain: RefCell::default(), warn: RefCell::default(), shut: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), away: Cell::new(0), env: env.clone(),
+            profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), cleaned: RefCell::default(), plain: RefCell::default(), warn: RefCell::default(), own: RefCell::default(), shut: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), away: Cell::new(0), env: env.clone(),
         }));
         let me = Rc::downgrade(&v.0);
         env.with(move |env| if let Some(v) = me.upgrade().map(View) { if let Err(e) = v.create(env, popup, 0) { missing(&e) } });
@@ -402,9 +406,19 @@ impl View {
             on!(self, web.cast::<ICoreWebView2_4>()?, add_DownloadStarting, DownloadStartingEventHandler, |v, a| { v.downloads(a)? });
             on!(self, web, add_ProcessFailed, ProcessFailedEventHandler, |v, a| {
                 let kind = num(|p| a.ProcessFailedKind(p));
-                if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED { v.reload() }
+                // Not from inside this call: the page may go away with it.
+                let me = v.clone();
+                if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED { later(0.0, move || if let Some(w) = me.win().filter(|_| !me.0.closed.get()) { w.on_died(&me) }) }
+                else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE { later(0.0, move || if let Some(w) = me.win().filter(|_| !me.0.closed.get()) { w.on_stuck(&me) }) }
                 if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED && !v.0.closed.get() { later(0.1, move || if let Some(w) = v.win() { ways::revive(&w, &v) }) }
             });
+            // A page of Aphelion's own says it, and only about your own devices is there a way on.
+            if let Ok(web) = web.cast::<ICoreWebView2_14>() {
+                on!(self, web, add_ServerCertificateErrorDetected, ServerCertificateErrorDetectedEventHandler, |v, a| {
+                    let ok = app::trusted(&text(|p| a.RequestUri(p)), v.0.private);
+                    a.SetAction(if ok { COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_ALWAYS_ALLOW } else { COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL })?
+                });
+            }
             on!(self, web, add_WebResourceRequested, WebResourceRequestedEventHandler, |v, a| { v.requested(&a)? });
             let w22: ICoreWebView2_22 = web.cast()?;
             w22.AddWebResourceRequestedFilterWithRequestSourceKinds(w!("aphelion://*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)?;
@@ -421,7 +435,11 @@ impl View {
                 on!(self, f, add_ActiveMatchIndexChanged, FindActiveMatchIndexChangedEventHandler, |v| { v.counted() });
             }
             on!(self, l.ctl, add_GotFocus, FocusChangedEventHandler, |v| { later(0.0, move || if let Some(w) = v.win() { w.page_clicked(&v) }) });
-            on!(self, l.ctl, add_ZoomFactorChanged, ZoomFactorChangedEventHandler, |v| { if let Some(l) = &*v.0.live.borrow() { v.0.zoom.set(num(|p| l.ctl.ZoomFactor(p))) } });
+            // With Ctrl and the wheel the engine zooms by itself, and forgets it with the next page. So it is told once more, as if by a key.
+            on!(self, l.ctl, add_ZoomFactorChanged, ZoomFactorChangedEventHandler, |v| {
+                let z: f64 = v.0.live.borrow().as_ref().map_or(0.0, |l| num(|p| l.ctl.ZoomFactor(p)));
+                if z > 0.0 && (z - v.0.zoom.get()).abs() > 0.005 { later(0.0, move || if let Some(w) = v.win().filter(|_| !v.0.closed.get()) { v.set_zoom(z); if let Some(t) = w.tab_of(&v) { w.keep_zoom(&t, z) } }) }
+            });
             on!(self, l.ctl, add_AcceleratorKeyPressed, AcceleratorKeyPressedEventHandler, |v, a| {
                 let kind = num(|p| a.KeyEventKind(p));
                 if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN || kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN {
@@ -898,15 +916,15 @@ impl View {
                     let back = self.0.plain.borrow().as_ref().is_some_and(|p| host(&p.0) == here && (flag(|p| a.IsRedirected(p)) || p.0 == url && p.1.elapsed().as_secs() < 4));
                     let v = self.clone();
                     if back { later(0.0, move || v.no_secure(url)); return }
-                    let began = std::time::Instant::now();
-                    *self.0.plain.borrow_mut() = Some((url.clone(), began));
+                    self.may_go_back(url);
                     later(0.0, move || if !v.0.closed.get() { v.load(&to) });
-                    // Some sites never answer at all on the secure address.
-                    let v = self.clone();
-                    later(7.0, move || if !v.0.closed.get() && v.0.plain.borrow().as_ref().is_some_and(|p| p.1 == began) && !v.0.private { v.no_secure(url) });
                     return;
                 }
             }
+            // "Open anyway" on the page about a device that vouches for itself.
+            if self.0.own.take().is_some_and(|o| o == url) && now == url && flag(|p| a.IsUserInitiated(p)) { app::trust(&url, w.private) }
+            // Through Tor nobody goes on without a secure connection, unless they asked for it.
+            if let Some(plain) = app::guessed(&url).filter(|_| !self.tor()) { self.may_go_back(plain) }
             if url.starts_with("http") { w.heads(self, &url) }
             if *self.0.warn.borrow() != url { self.0.warn.borrow_mut().clear() }
             if url.starts_with("http") { net::opened(&url::Url::parse(&url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default()) }
@@ -967,6 +985,7 @@ impl View {
         let look = lost || matches!(why, COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED | COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT | COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT | COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE | COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED | COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET);
         let plain = self.0.plain.borrow_mut().take().map(|p| p.0).filter(|p| !ends && host(p) == host(&self.0.heading.borrow()));
         if let Some(url) = plain { return self.no_secure(url) }
+        let bad = matches!(why, COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID);
         let why = match why {
             COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => "There is no site at this address.",
             COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED => "You are offline.",
@@ -977,6 +996,10 @@ impl View {
             _ => "The page couldn’t be loaded.",
         };
         let to = self.0.heading.borrow().clone();
+        if bad && app::own_device(&to) && !self.tor() {
+            let (id, v) = (unsafe { num::<u64>(|p| a.NavigationId(p)) }, self.clone());
+            return later(0.12, move || if v.0.nav.get() == id && !v.0.closed.get() { *v.0.own.borrow_mut() = Some(v.url()); v.stand_in(&to, &pages::own_device(&v.url())) });
+        }
         let real = url::Url::parse(&to).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
         let known = if self.0.env.route == Route::Lookups { lookup::why(&real) } else { None };
         if known == Some(lookup::Why::Local) { self.ask_local() }
@@ -985,6 +1008,14 @@ impl View {
         // Going somewhere else cuts off the page before it. That isn't an error, and its message would land on the new page.
         let (id, to, v) = (unsafe { num::<u64>(|p| a.NavigationId(p)) }, to, self.clone());
         later(0.12, move || if v.0.nav.get() == id && !v.0.closed.get() { if crate::meter::cut_off(&v, &to, v.0.private, v.0.env.route == Route::Normal) { return } v.failed(&to, &why, look); if look { crate::meter::explain(&v, &to, lost, v.0.private) } });
+    }
+    /// The secure address is on its way. When there is nothing behind it, the page opens at this one.
+    fn may_go_back(&self, plain: String) {
+        let began = std::time::Instant::now();
+        *self.0.plain.borrow_mut() = Some((plain.clone(), began));
+        // Some sites never answer at all on the secure address.
+        let v = self.clone();
+        later(7.0, move || if !v.0.closed.get() && v.0.plain.borrow().as_ref().is_some_and(|p| p.1 == began) && !v.0.private { v.no_secure(plain) });
     }
     /// A site without a secure connection: opened after all in a normal window. A private one says so and leaves it to you.
     fn no_secure(&self, url: String) {
@@ -995,6 +1026,15 @@ impl View {
         *self.0.warn.borrow_mut() = url.clone();
         self.load(&url);
     }
+    /// Words of Aphelion in the place of the page at this address, whose engine is gone. "Try again" is a link to the same address.
+    pub fn instead(&self, url: &str, html: &str) {
+        *self.0.shut.borrow_mut() = url.into();
+        if let Some(w) = self.win() { w.on_url(self, url.into()) }
+        let html = hstr(html);
+        self.when(move |l| unsafe { let _ = l.web.NavigateToString(&html); });
+    }
+    /// Ends the engine under a page that doesn't answer. `on_died` hears about it, and the page loads again.
+    pub fn cut_short(&self) { self.when(|l| unsafe { let _ = l.web.CallDevToolsProtocolMethod(w!("Page.crash"), w!("{}"), &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())))); }) }
     /// A page of Aphelion in the place of the one at this address, which couldn't be opened.
     pub fn stand_in(&self, _url: &str, html: &str) { self.run(&format!("document.open();document.write({});document.close()", Value::from(html)), false) }
     fn failed(&self, url: &str, why: &str, look: bool) {

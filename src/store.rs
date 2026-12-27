@@ -171,7 +171,9 @@ pub const PREFS: &[(&str, &str)] = &[
     ("home_beat", if cfg!(windows) { "1" } else { "" }),
     ("groups", "1"), ("sleep", "10"), ("shield", "1"), ("blocking", "standard"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
     ("ask_save", "0"), ("folder", ""), ("quit_clear", "0"), ("dock", "bottom"), ("dock_size", "360"), ("dock_width", "480"),
-    ("update", "1"), ("pop", "0"), ("clean", "1"), ("signal", "1"), ("local", "1"), ("resolver", "Quad9"),
+    ("update", "1"),
+    // Which new versions it gets. Whoever begins with a beta stays with them.
+    ("channel", if env!("CARGO_PKG_VERSION_PRE").is_empty() { "stable" } else { "beta" }), ("pop", "0"), ("clean", "1"), ("signal", "1"), ("local", "1"), ("resolver", "Quad9"),
     ("private_engine", ""), ("private_tor", "0"), ("lock_idle", "5"), ("private_hide", "1"), ("private_clip", "0"), ("private_prints", "1"), ("https", "1"),
     // The extensions.
     ("x_dark", "0"), ("x_copy", "0"), ("x_calm", "0"), ("x_calm_shorts", "1"), ("x_calm_next", "1"), ("x_calm_talk", "1"), ("x_focus_time", "50"),
@@ -215,7 +217,66 @@ pub fn host_of(url: &str) -> String {
         .unwrap_or_default()
 }
 
+/// How the database was when Aphelion started.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Found { Well, Repaired, Shut }
+/// Copies what can still be read out of a damaged database. Every table from both ends, because the damage is often in one place.
+fn rescue(from: &Path, to: &Store) -> usize {
+    let Ok(old) = Connection::open_with_flags(from, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY) else { return 0 };
+    let names = |db: &Connection, t: &str| -> Vec<String> {
+        db.prepare(&format!("PRAGMA table_info({t})")).and_then(|mut q| q.query_map([], |r| r.get(1))?.collect()).unwrap_or_default()
+    };
+    let tables: Vec<String> = to.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite%'").and_then(|mut q| q.query_map([], |r| r.get(0))?.collect()).unwrap_or_default();
+    let mut n = 0;
+    let _ = to.db.execute_batch("BEGIN");
+    for t in &tables {
+        let had = names(&old, t);
+        let both: Vec<String> = names(&to.db, t).into_iter().filter(|c| had.contains(c)).collect();
+        if both.is_empty() { continue }
+        let (cols, holes) = (both.join(","), vec!["?"; both.len()].join(","));
+        let Ok(mut put) = to.db.prepare(&format!("INSERT OR IGNORE INTO {t}({cols}) VALUES({holes})")) else { continue };
+        for way in ["ASC", "DESC"] {
+            let Ok(mut q) = old.prepare(&format!("SELECT {cols} FROM {t} ORDER BY rowid {way}")) else { continue };
+            let Ok(mut rows) = q.query([]) else { continue };
+            // Ends at the end, or where the damage is.
+            while let Ok(Some(r)) = rows.next() {
+                let row: Vec<rusqlite::types::Value> = (0..both.len()).filter_map(|i| r.get(i).ok()).collect();
+                if row.len() == both.len() { n += put.execute(rusqlite::params_from_iter(row)).unwrap_or(0); }
+            }
+        }
+    }
+    let _ = to.db.execute_batch("COMMIT");
+    n
+}
+
 impl Store {
+    /// The database in this folder, whatever state it is in. A damaged one is put aside, and what can be read moves to a new one.
+    /// When the file can't be used at all, Aphelion runs without: it opens, but remembers nothing.
+    /// `careful`: the last time ended badly, so it is looked through first.
+    pub fn start(dir: &Path, careful: bool) -> (Self, Found) {
+        use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
+        let at = database(dir);
+        let e = match Store::open(&at) {
+            Ok(s) if !careful || s.db.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0)).is_ok_and(|a| a == "ok") => return (s, Found::Well),
+            Ok(_) => None,
+            Err(e) => Some(e),
+        };
+        eprintln!("aphelion: database: {e:?}");
+        if e.is_none_or(|e| matches!(e.sqlite_error_code(), Some(DatabaseCorrupt | NotADatabase))) {
+            let day = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let aside = dir.join(format!("damaged-{day}.db"));
+            let with = |p: &Path, end: &str| { let mut n = p.as_os_str().to_owned(); n.push(end); PathBuf::from(n) };
+            if std::fs::rename(&at, &aside).is_ok() {
+                for end in ["-wal", "-shm"] { let _ = std::fs::rename(with(&at, end), with(&aside, end)); }
+                if let Ok(s) = Store::open(&dir.join("aphelion.db")) {
+                    let n = rescue(&aside, &s);
+                    eprintln!("aphelion: database: {n} rows are back");
+                    return (s, Found::Repaired);
+                }
+            }
+        }
+        (Store::open(Path::new(":memory:")).expect("memory"), Found::Shut)
+    }
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
         #[allow(unused_mut)]
         let mut db = Connection::open(path)?;
@@ -672,17 +733,27 @@ pub fn resolve(typed: &str, engine: &str) -> String {
     if ["http://", "https://", "aphelion://", "file://"].iter().any(|s| lower.starts_with(s)) {
         return t.into();
     }
+    if t.contains(char::is_whitespace) { return search(t, engine) }
     let host = t.split(['/', '?', '#']).next().unwrap_or("");
-    let bare = host.rsplit_once(':').filter(|(_, p)| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())).map_or(host, |(h, _)| h);
-    let is_ip = bare.parse::<std::net::Ipv4Addr>().is_ok();
-    let local = bare == "localhost" || is_ip;
+    let port = host.rsplit_once(':').filter(|(_, p)| p.parse::<u16>().is_ok());
+    let bare = port.map_or(host, |(h, _)| h);
+    let more = port.is_some() || host.len() < t.len();
+    let named = bare.chars().any(char::is_alphabetic) && !bare.starts_with(['.', '-']) && bare.chars().all(|c| c.is_alphanumeric() || "-._".contains(c));
+    // This computer and what is on your own network. One word alone is a search, unless something says it is an address: nas/, nas:5000.
+    let own = bare.parse::<std::net::Ipv4Addr>().is_ok() || bare.starts_with('[') && bare.ends_with(']') && bare[1..bare.len() - 1].parse::<std::net::Ipv6Addr>().is_ok()
+        || bare == "localhost" || named && crate::net::is_own_name(&bare.to_ascii_lowercase()) && (bare.contains('.') || port.is_some() || t.len() == host.len() + 1);
     // Tor's own sites are encrypted by Tor, and most have no other address than this.
     let onion = crate::net::is_onion(bare);
-    let tld_ok = bare.rsplit_once('.').is_some_and(|(h, tld)| !h.is_empty() && !h.starts_with('.') && tld.len() >= 2 && tld.chars().all(char::is_alphabetic));
-    if !t.contains(char::is_whitespace) && !t.contains('@') && (local || tld_ok) {
-        return format!("{}://{t}", if local || onion { "http" } else { "https" });
-    }
+    // An ending nobody can register means it is something else: node.js, notes.txt. With more behind it, it is an address after all.
+    let ending = bare.rsplit_once('.').is_some_and(|(h, e)| !h.is_empty() && e.chars().count() >= 2 && (e.chars().all(char::is_alphabetic) || e.starts_with("xn--")));
+    let known = || url::Host::parse(bare).ok().is_some_and(|h| psl::suffix(h.to_string().as_bytes()).is_some_and(|s| s.is_known()));
+    if own || onion || named && ending && (more || known()) { return format!("{}://{t}", if own || onion { "http" } else { "https" }) }
     search(t, engine)
+}
+/// Typed without saying how, so the secure address was only a guess: the other one, if that is what it turns out to need.
+pub fn guessed(typed: &str, url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://")?;
+    (rest == typed.trim()).then(|| format!("http://{rest}"))
 }
 /// Always a search, also when it looks like an address.
 pub fn search(text: &str, engine: &str) -> String {
@@ -798,7 +869,11 @@ mod tests {
         assert_eq!(resolve("www.abcdef.ONION", "Google"), "http://www.abcdef.ONION");
         assert_eq!(resolve("https://abcdef.onion", "Google"), "https://abcdef.onion");
         assert_eq!(resolve("hur gör man å", "Google"), "https://www.google.com/search?q=hur+g%C3%B6r+man+%C3%A5");
-        for q in ["what is 3.5", "node.js tutorial", "3.14", "me@mail.com", "hello", "javascript:alert(1)"] {
+        for (t, to) in [("youtube.com/@name", "https://youtube.com/@name"), ("example.com/a?b=c@d", "https://example.com/a?b=c@d"), ("example.com:8443", "https://example.com:8443"), ("nas.local", "http://nas.local"), ("a.localhost:3000", "http://a.localhost:3000"), ("nas:5000", "http://nas:5000"), ("printer/", "http://printer/"), ("[::1]:8080/x", "http://[::1]:8080/x"),
+            ("192.168.1.1/login", "http://192.168.1.1/login"), ("köpa.se", "https://köpa.se"), ("пример.рф", "https://пример.рф"), ("xn--e1afmkfd.xn--p1ai", "https://xn--e1afmkfd.xn--p1ai"), ("a.b.co.uk", "https://a.b.co.uk"), ("site.unknownending/x", "https://site.unknownending/x"), ("my_page.github.io", "https://my_page.github.io")] { assert_eq!(resolve(t, "Google"), to, "{t}") }
+        assert_eq!(guessed(" example.com/a ", "https://example.com/a").as_deref(), Some("http://example.com/a"));
+        assert_eq!((guessed("https://example.com", "https://example.com"), guessed("cats", "https://duckduckgo.com/?q=cats"), guessed("nas.local", "http://nas.local")), (None, None, None));
+        for q in ["what is 3.5", "node.js tutorial", "node.js", "notes.txt", "and/or", "3:30", "a..b", ".com", "me@mail.com/x", "example.com/a b", "3.14", "me@mail.com", "hello", "javascript:alert(1)"] {
             assert!(resolve(q, "DuckDuckGo").starts_with("https://duckduckgo.com/?q="), "{q} → {}", resolve(q, ""));
         }
     }
@@ -970,5 +1045,41 @@ mod tests {
         assert_eq!(s.history("", 9).unwrap()[0].last, 13400000000 - 11644473600);
         assert!(!d.join("import.tmp").exists());
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_database_is_no_dead_end() {
+        let d = std::env::temp_dir().join(format!("aphelion-damaged-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (s, how) = Store::start(&d, true);
+        assert_eq!(how, Found::Well);
+        for i in 0..4000 { s.visit(&format!("https://site{i}.se/a/rather/long/address/{i}"), "A title").unwrap(); }
+        s.set("engine", "Ecosia").unwrap();
+        s.db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).unwrap();
+        drop(s);
+        // Some of it is overwritten in the middle.
+        let at = d.join("aphelion.db");
+        let mut b = std::fs::read(&at).unwrap();
+        let mid = b.len() / 2;
+        for x in &mut b[mid..mid + 12000] { *x = 0xAB }
+        std::fs::write(&at, &b).unwrap();
+        let (s, how) = Store::start(&d, true);
+        assert_eq!(how, Found::Repaired);
+        let left: i64 = s.db.query_row("SELECT count(*) FROM visits", [], |r| r.get(0)).unwrap();
+        assert!(left > 1000, "{left}");
+        assert_eq!(s.pref("engine"), "Ecosia");
+        drop(s);
+        // Nothing in it is a database any more.
+        std::fs::write(&at, vec![7u8; 9000]).unwrap();
+        let _ = std::fs::remove_file(d.join("aphelion.db-wal"));
+        let (s, how) = Store::start(&d, false);
+        assert_eq!(how, Found::Repaired);
+        s.set("engine", "Bing").unwrap();
+        drop(s);
+        assert_eq!(Store::start(&d, true).0.pref("engine"), "Bing");
+        std::fs::remove_dir_all(&d).unwrap();
+        // A folder that doesn't exist and can't be made.
+        assert_eq!(Store::start(&d.join("no/such"), false).1, Found::Shut);
     }
 }

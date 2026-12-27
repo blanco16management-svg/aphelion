@@ -128,7 +128,8 @@ impl Shell {
         // Pictures for the Microsoft Store show the window as it is on Windows.
         #[cfg(feature = "drive")]
         if std::env::var_os("APHELION_FRAME").is_some() { return (12.0, true, false) }
-        (if self.window.styleMask().contains(NSWindowStyleMask::FullScreen) { 12.0 } else { 88.0 }, false, false)
+        let whole = self.window.styleMask().contains(NSWindowStyleMask::FullScreen);
+        (if whole { 12.0 } else { 88.0 }, false, whole)
     }
     pub fn stage(&self) -> (f64, f64) { let b = self.stage.bounds().size; (b.width, b.height) }
 

@@ -713,10 +713,15 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     *m.order.borrow_mut() = order;
     let plus = glide(Slot::New, (x.min(room + fit.gap), 30.0), None).0;
     // Pressing between two tabs is pressing one of them. Only what is really empty moves the window.
+    // With the whole screen to itself the mouse stops at its edge, so the tabs reach up to there, and the first one into the corner.
+    // Otherwise the last bit is for making the window larger.
+    let above = if l.zoomed { 0.0 } else { 3.0 };
+    let tall = |x: f64, w: f64| r(x, above, w, ROW1 - above);
+    let corner = |at: R, first: bool| if first && l.zoomed && start < 40.0 { r(0.0, at.y, at.x + at.w, at.h) } else { at };
     let reach = |i: usize| {
-        let a = if i > 0 { (spots[i - 1].0 + spots[i - 1].1 + spots[i].0) / 2.0 } else { spots[i].0 - 2.0 };
+        let a = if i > 0 { (spots[i - 1].0 + spots[i - 1].1 + spots[i].0) / 2.0 } else { spots[i].0 - 3.0 };
         let b = spots.get(i + 1).map_or(spots[i].0 + spots[i].1 + fit.gap, |n| (spots[i].0 + spots[i].1 + n.0) / 2.0);
-        r(left + a, 3.0, b - a, ROW1 - 3.0).cut(&strip)
+        corner(tall(left + a, b - a).cut(&strip), i == 0 && pins.is_empty())
     };
 
     // The group in your hand covers what is under it, so there the active tab has its own light.
@@ -828,8 +833,10 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     if let Some(at) = ahead.or(pin).filter(|a| a.x < strip.x) { p.clip(r(0.0, 0.0, strip.x, ROW1)); light_up(at); p.unclip() }
     for (i, t) in pins.iter().enumerate() {
         let to = (i as f64 * (PIN + 4.0), PIN);
-        let there = r(start + to.0, Y, PIN, H);
-        m.places.borrow_mut().push((Slot::Tab(t.id), there));
+        m.places.borrow_mut().push((Slot::Tab(t.id), r(start + to.0, Y, PIN, H)));
+        // The last one reaches as far as the others begin.
+        let (from, till) = (start + to.0 - 2.0, start + to.0 + PIN + 2.0);
+        let there = corner(tall(from, if i + 1 == pins.len() { till.max(strip.x) } else { till } - from), i == 0);
         if let Some((_, x)) = m.drag.get().filter(|d| d.0 == t.id) { seen_pin = Some((*t, r(x, Y, PIN, H))); held_pin = Some((t.id, x - start)); hits.push((there, Hit::Tab(t.id))); continue }
         let at = pin_at[i];
         tab(t, at, 0.0, &mut vec![], at, at);
@@ -1004,6 +1011,8 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         if l.insecure { p.text("Not secure", r(a.x + 42.0, a.y, 90.0, 32.0), 13.0, Regular, AMBER, Left) }
     }
     if let Some(says) = on_tor(l, full).filter(|_| !l.typing) { p.text(says, r(a.x + a.w - 14.0 - 29.0 * keys(l, near) - TOR + 8.0, a.y, TOR - 8.0, 32.0), 13.0, Regular, GREY, Right) }
+    // These two reach up to the edge as well. They come after the buttons themselves, so who looks for a button finds that.
+    for (x, h) in [(left + plus, Hit::New), (full - end - 30.0, Hit::Tabs)] { hits.push((tall(x, 30.0), h)) }
     if l.caption { hits.extend(caption(p, full, l.zoomed, over, m.down.borrow().as_ref())) }
     hits
 }
@@ -1881,6 +1890,32 @@ mod tests {
         let (a, b) = (spot(&hits, Hit::Tab(1)), spot(&hits, Hit::New));
         let mut x = a.x;
         while x < b.x { assert!(hits.iter().any(|h| h.0.has(x, 20.0)), "nothing at {x}"); x += 0.5 }
+    }
+    /// The mouse thrown against the top of the screen lands on a tab there, as in every browser.
+    #[test]
+    fn tabs_reach_the_edge_of_the_screen() {
+        let m = Motion::default();
+        m.still.set(true);
+        for pins in [0, 1, 3] {
+            let mut l = BarLook { start: 12.0, caption: true, zoomed: true, ..look(9, pins, 5) };
+            for t in l.tabs.iter_mut().skip(6) { t.group = Some("Code".into()) }
+            let hits = bar(&Blank, &l, 1200.0, None, &m);
+            let on = |x: f64, y: f64| hits.iter().rev().find(|h| h.0.has(x, y)).map(|h| h.1.clone());
+            for (_, h) in hits.iter().filter(|h| matches!(h.1, Hit::Tab(_) | Hit::Group(_) | Hit::New | Hit::Tabs)) {
+                let at = spot(&hits, h.clone());
+                assert_eq!(on(at.x + at.w / 2.0, 0.0).as_ref(), Some(h), "{pins} pinned");
+                assert_eq!(on(at.x + at.w / 2.0, 20.0).as_ref(), Some(h), "{pins} pinned");
+            }
+            // The corner too, and nothing between two of them.
+            assert_eq!(on(0.0, 0.0), Some(Hit::Tab(1)));
+            let end = spot(&hits, Hit::New).x;
+            let mut x = 0.0;
+            while x < end { assert!(on(x, 0.0).is_some(), "nothing at {x}"); x += 0.5 }
+            // A window that can still grow keeps its edge for that.
+            l.zoomed = false;
+            let hits = bar(&Blank, &l, 1200.0, None, &m);
+            assert!(!hits.iter().any(|h| h.0.has(300.0, 1.0)));
+        }
     }
     /// As if so many seconds went by, 120 pictures a second.
     fn pass(l: &BarLook, over: Option<&Hit>, m: &Motion, secs: f64) { for _ in 0..(secs * 120.0) as u32 { m.last.set(Some(Instant::now() - std::time::Duration::from_micros(8333))); m.moving.set(true); bar(&Blank, l, 1200.0, over, m); } }

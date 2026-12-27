@@ -112,8 +112,12 @@ import zlib,struct
 def png():
     raw=b''.join(b'\0'+bytes(v for x in range(96) for v in (40+x*2,90+y,220)) for y in range(96)); c=lambda t,d:struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d))
     return b'\x89PNG\r\n\x1a\n'+c(b'IHDR',struct.pack('>IIBBBBB',96,96,8,2,0,0,0))+c(b'IDAT',zlib.compress(raw))+c(b'IEND',b'')
+P['/paper']="<!doctype html><title>Paper</title><button id=b onclick='print()'>Print</button>"
 class H(http.server.BaseHTTPRequestHandler):
     def out(s):
+        # Shows nothing without a name and a password, like a router.
+        if s.path=='/locked' and s.headers.get('Authorization')!='Basic YWRhOmxvdmVsYWNl':
+            s.send_response(401);s.send_header('WWW-Authenticate','Basic realm="Router"');s.send_header('Content-Length','0');s.end_headers();return
         if s.path=='/file.zip':
             s.send_response(200);s.send_header('Content-Disposition','attachment; filename=aphelion-test-file.zip');s.send_header('Content-Type','application/zip');s.end_headers();s.wfile.write(b'hello');return
         # A store with one extension in it: version 1.0 to add, 1.1 as its update. Anything else it has never heard of.
@@ -153,4 +157,14 @@ class H(http.server.BaseHTTPRequestHandler):
         # Says what it got, so a form that arrives empty shows.
         b=b'sent: '+b;s.send_response(200);s.send_header('Content-Type','text/plain');s.send_header('Content-Length',str(len(b)));s.end_headers();s.wfile.write(b)
     def log_message(s,*a):pass
+# The same pages with a certificate it made for itself, as a router or a server at home has. Only where there is openssl.
+P['/locked']="<!doctype html><title>Router</title><h1>Your router</h1>"
+def own():
+    import ssl,subprocess,tempfile,threading
+    d=tempfile.mkdtemp();k,c=os.path.join(d,'k.pem'),os.path.join(d,'c.pem')
+    try:subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','30','-subj','/CN=router','-addext','subjectAltName=IP:127.0.0.1','-keyout',k,'-out',c],check=True,capture_output=True)
+    except Exception as e:return print('no openssl here:',e,flush=True)
+    t=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);t.load_cert_chain(c,k);h=http.server.ThreadingHTTPServer(('127.0.0.1',8934),H);h.socket=t.wrap_socket(h.socket,server_side=True)
+    threading.Thread(target=h.serve_forever,daemon=True).start()
+if len(sys.argv)<2:own()
 http.server.ThreadingHTTPServer(('127.0.0.1',int(sys.argv[1]) if len(sys.argv)>1 else 8931),H).serve_forever()

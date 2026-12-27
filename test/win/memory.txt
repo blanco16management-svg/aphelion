@@ -1,0 +1,17 @@
+wait 5
+new https://www.youtube.com/
+wait 14
+say with the spare page
+memory kinds
+spare off
+wait 3
+say without it
+memory kinds
+new http://127.0.0.1:8931/white
+wait 3
+new http://127.0.0.1:8931/long
+wait 4
+say three tabs
+memory kinds
+shot memory.png
+quit

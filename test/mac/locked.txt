@@ -1,0 +1,12 @@
+size 1280 800
+wait 8
+say 1 a page that asks for a name and a password
+new http://127.0.0.1:8931/locked
+wait 4
+dump
+say 2 a page with its own Print button
+new http://127.0.0.1:8931/paper
+wait 3
+on #b
+wait 2
+quit

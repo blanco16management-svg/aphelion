@@ -16,6 +16,8 @@ if [[ ! -f build/Aphelion.icns || design/icon.svg -nt build/Aphelion.icns || des
 fi
 cp "$bin" "$app/Contents/MacOS/aphelion"; cp app/Info.plist "$app/Contents/Info.plist"; cp build/Aphelion.icns "$app/Contents/Resources/"
 plutil -replace CFBundleIdentifier -string $id "$app/Contents/Info.plist"
+# The updater only takes an app that says the same number as Cargo.toml.
+plutil -replace CFBundleShortVersionString -string "$(sed -nE 's/^version = "(.+)"$/\1/p' Cargo.toml | head -1)" "$app/Contents/Info.plist"
 stamp=--timestamp
 if [[ "${1:-}" == test ]]; then stamp=--timestamp=none; plutil -insert NSAppTransportSecurity.NSAllowsLocalNetworking -bool true "$app/Contents/Info.plist"; fi
 sign() { codesign --force $stamp --options runtime --sign "Developer ID Application" "$@"; }

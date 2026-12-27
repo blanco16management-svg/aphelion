@@ -77,12 +77,24 @@ pub fn windows() -> Vec<Rc<Win>> { with(|a| a.wins.borrow().clone()) }
 /// Opens the database and gets everything ready to make windows.
 pub fn begin() {
     let dir = data_dir();
-    std::fs::create_dir_all(&dir).expect("data folder");
-    let store = Store::open(&crate::store::database(&dir)).expect("database");
+    if let Err(e) = std::fs::create_dir_all(&dir) { eprintln!("aphelion: data folder: {e}") }
+    let (store, found) = Store::start(&dir, false);
+    FOUND.set(found);
     if store.on("quit_clear") { store.clear_history().ok(); }
     if let Some(d) = keeps(&store) { store.tidy(d).ok(); }
     store.year_begins();
     APP.with(|a| a.set(App { store: RefCell::new(store), wins: RefCell::default(), plat: plat::State::default(), downloads: RefCell::default(), ready: Cell::new(false), waiting: RefCell::default(), hosts: OnceCell::new(), fixes: RefCell::default(), saving: Cell::new(false), loose: RefCell::default(), plain: RefCell::default(), shut: RefCell::default(), clip: Cell::default(), quitting: Cell::new(false) }).ok());
+}
+thread_local!(static FOUND: Cell<crate::store::Found> = const { Cell::new(crate::store::Found::Well) });
+/// What was wrong with the database is said once, in the corner of the first window.
+fn say_found() {
+    use crate::store::Found;
+    let (title, sub) = match FOUND.replace(Found::Well) {
+        Found::Well => return,
+        Found::Repaired => ("Aphelion repaired its data", "The file with your history, bookmarks and settings was damaged. What could still be read is back, and some of it may be missing."),
+        Found::Shut => ("Nothing can be saved right now", "Aphelion can’t use its data folder. Make sure the disk isn’t full, then open Aphelion again."),
+    };
+    if let Some(w) = windows().into_iter().find(|w| !w.private) { w.ask(crate::win::Ask { bar: None, title: title.into(), sub: sub.into(), acts: vec![("OK", Box::new(|_| {}))], tab: None, skip: None }) }
 }
 /// The first windows, and the timers that run as long as Aphelion does.
 pub fn started() {
@@ -95,13 +107,14 @@ pub fn started() {
             if crate::update::news() { if let Some(w) = windows().into_iter().find(|w| !w.private) { w.page("new") } }
         }
     }
+    plat::later(1.5, say_found);
     // The tabs from the last time come back in silence.
     plat::later(1.0, sound::wake);
     // Never leave someone staring at an empty page if a list can't be read.
     plat::later(10.0, ready);
     // What Settings shows about this computer is known before it opens.
     plat::later(1.5, || { crate::store::look_for_browsers(); plat::look_at_locks() });
-    plat::later(15.0, || when_calm(update_lists));
+    lists_turn(15.0);
     // Counting what was stopped needs a table of every ad company, which takes a moment to read.
     plat::later(0.8, || plat::beside(block::hosts, |h| with(|a| { a.hosts.set(h).ok(); })));
     crate::update::started();
@@ -194,11 +207,12 @@ pub fn ready() {
     with(|a| a.ready.set(true));
     for f in with(|a| a.waiting.take()) { f() }
 }
-/// Once a day, straight from the lists' own sites.
+/// Hourly, a look at whether a day is over. Aphelion may stay open for weeks.
+fn lists_turn(wait: f64) { plat::later(wait, || { when_calm(update_lists); lists_turn(3600.0) }) }
+/// Once a day, straight from the lists' own sites. When none of them came, it tries again an hour later.
 pub fn update_lists() {
     let t = now();
-    if with(|a| a.store.borrow().get("lists_at")).and_then(|t| t.parse::<i64>().ok()).is_some_and(|o| t - o < 86400) { return }
-    with(|a| a.store.borrow().set("lists_at", &t.to_string()).ok());
+    if with(|a| a.store.borrow().get("lists_at")).and_then(|t| t.parse::<i64>().ok()).is_some_and(|o| (0..86400).contains(&(t - o))) { return }
     let left = Rc::new(Cell::new((block::LISTS.len(), false)));
     for (name, _, url) in block::LISTS {
         let left = left.clone();
@@ -207,7 +221,7 @@ pub fn update_lists() {
                 if !kept || cfg!(feature = "drive") { eprintln!("aphelion: list {name} updated: {kept}") }
                 let (n, any) = left.get();
                 left.set((n - 1, any || kept));
-                if n == 1 && (any || kept) { when_calm(plat::lists_changed) }
+                if n == 1 && (any || kept) { with(|a| a.store.borrow().set("lists_at", &t.to_string()).ok()); when_calm(plat::lists_changed) }
             });
         });
     }
@@ -364,6 +378,22 @@ pub fn secure_first(url: &str, private: bool) -> Option<String> {
     let host = crate::store::host_of(url);
     if fix(&host) > 0 || with(|a| a.plain.borrow().contains(&(private, host))) { None } else { Some(to) }
 }
+thread_local!(static GUESS: RefCell<Option<String>> = const { RefCell::new(None) });
+/// You typed an address without saying how. Aphelion tries the secure one, and this is the one it goes to when there is none.
+pub fn guess(plain: Option<String>) { GUESS.with(|g| *g.borrow_mut() = plain) }
+/// Whether this secure address was such a guess. Asked once, when the page starts to load.
+pub fn guessed(url: &str) -> Option<String> {
+    // The engine may write it another way: with a slash at the end, or a name in its long form.
+    let same = |g: &String| url::Url::parse(&g.replacen("http:", "https:", 1)).is_ok_and(|g| url::Url::parse(url).is_ok_and(|u| g == u));
+    GUESS.with(|g| { let mut g = g.borrow_mut(); if g.as_ref().is_some_and(same) { g.take() } else { None } })
+}
+/// A router or a server at home vouches for itself. You said that this one is yours, which counts until Aphelion closes.
+pub fn trust(url: &str, private: bool) { with(|a| a.plain.borrow_mut().insert((private, door(url)))); }
+pub fn trusted(url: &str, private: bool) -> bool { own_device(url) && with(|a| a.plain.borrow().contains(&(private, door(url)))) }
+/// Only on your own network. Everywhere else a certificate nobody vouches for can mean that someone sits in between.
+pub fn own_device(url: &str) -> bool { url.starts_with("https:") && url::Url::parse(url).is_ok_and(|u| u.host_str().is_some_and(crate::net::is_local)) }
+/// The device and the port, because two servers on one device are two things.
+fn door(url: &str) -> String { url::Url::parse(url).ok().map(|u| format!("https://{}:{}", u.host_str().unwrap_or_default(), u.port_or_known_default().unwrap_or(443))).unwrap_or_default() }
 pub fn let_plain(url: &str, private: bool) { with(|a| a.plain.borrow_mut().insert((private, crate::store::host_of(url)))); }
 /// You came to a private window, or left it. What was copied in between came from there.
 pub fn came(w: &Win) { crate::listen::look(); if w.private { with(|a| a.clip.set((plat::clip(), a.clip.get().1))) } }
@@ -437,17 +467,33 @@ pub fn media(private: bool, what: &str) {
 
 // ── downloads ──
 
-/// Where a download goes: your folder, and never on top of another file.
-pub fn download_path(name: &str) -> String {
+/// A name for a file that every system takes: nothing that means something in a path, not one of the names Windows keeps for
+/// itself, and no longer than `room` bytes.
+fn file_name(name: &str, room: usize) -> (String, String) {
     let bad = |c: char| c.is_control() || matches!(c, '/' | ':' | '\\') || (cfg!(windows) && matches!(c, '*' | '?' | '"' | '<' | '>' | '|'));
-    let clean: String = name.chars().map(|c| if bad(c) { '_' } else { c }).collect();
-    let clean = clean.trim_start_matches('.').trim().trim_end_matches('.');
+    // Signs that turn the writing around, so that "gpj.exe" reads as "exe.jpg", have no place in it.
+    let turns = |c: &char| matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let clean: String = name.chars().filter(|c| !turns(c)).map(|c| if bad(c) { '_' } else { c }).collect();
+    let clean = clean.trim_start_matches('.').trim().trim_end_matches(['.', ' ']);
     let name = if clean.is_empty() { "download" } else { clean };
+    let (stem, ext) = name.rsplit_once('.').filter(|(s, e)| !s.is_empty() && e.len() <= 20).map_or((name, String::new()), |(s, e)| (s, format!(".{e}")));
+    let first = stem.split('.').next().unwrap_or("").trim().to_ascii_uppercase();
+    let kept = ["CON", "PRN", "AUX", "NUL"].contains(&&*first) || first.len() == 4 && ["COM", "LPT"].iter().any(|k| first.starts_with(k)) && first.ends_with(|c: char| c.is_ascii_digit() && c != '0');
+    let mut stem = if kept { format!("_{stem}") } else { stem.to_string() };
+    stem.truncate(stem.floor_char_boundary(room.saturating_sub(ext.len()).max(8)));
+    (stem.trim_end().into(), ext)
+}
+/// Where a download goes: your folder, and never on top of another file, also not of one that is still on its way.
+pub fn download_path(name: &str) -> String {
     let own = std::path::PathBuf::from(pref("folder"));
-    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
-    let dir = if own.is_dir() { own } else { std::path::PathBuf::from(home).join("Downloads") };
-    let (stem, ext) = name.rsplit_once('.').filter(|(s, _)| !s.is_empty()).map_or((name, String::new()), |(s, e)| (s, format!(".{e}")));
-    (1..).map(|i| dir.join(if i == 1 { name.to_string() } else { format!("{stem} {i}{ext}") })).find(|p| !p.exists()).unwrap().display().to_string()
+    let dir = if own.is_dir() { own } else { plat::downloads_dir() };
+    let _ = std::fs::create_dir_all(&dir);
+    // Windows counts the whole way to a file, others only its name. The engine adds an ending of its own until it is there.
+    let room = if cfg!(windows) { 235_usize.saturating_sub(dir.as_os_str().len()) } else { 230 };
+    let (stem, ext) = file_name(name, room);
+    let coming: Vec<String> = with(|a| a.downloads.borrow().iter().filter(|d| d.state == State::Running).map(|d| d.path.clone()).collect());
+    let taken = |p: &std::path::PathBuf| p.exists() || coming.iter().any(|c| std::path::Path::new(c) == p);
+    (1..).map(|i| dir.join(if i == 1 { format!("{stem}{ext}") } else { format!("{stem} {i}{ext}") })).find(|p| !taken(p)).unwrap().display().to_string()
 }
 impl Download {
     fn name(&self) -> &str { self.path.rsplit(['/', '\\']).next().unwrap_or("") }
@@ -626,6 +672,7 @@ pub fn set_pref(k: &str, v: &str) {
         "wrapped" => with(|a| drop(a.store.borrow().year_gone())),
         "dock" => for w in windows() { w.place() },
         "update" => crate::update::started(),
+        "channel" => crate::update::channel_changed(),
         "home_beat" => if v == "1" { crate::listen::again() },
         #[cfg(target_os = "macos")]
         "clock" | "accent" | "home_dates" | "weather_place" | "weather_unit" => plat::widgets::tell(),
@@ -669,7 +716,7 @@ fn drop_profile(id: u32) {
 pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
     let st = |f: &dyn Fn(&Store)| with(|a| f(&a.store.borrow()));
     match a {
-        "go" => w.go(&crate::store::resolve(v, &w.engine())),
+        "go" => w.go_typed(v),
         #[cfg(feature = "drive")]
         "oops" => println!("js error by itself: {v} | {}", view.url()),
         // While someone types on the home screen, and what they then choose.
@@ -859,7 +906,7 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
     let zoom = |f: &dyn Fn(f64) -> f64| if let (Some(v), Some(t)) = (v.clone(), cur.clone()) {
         let z = f(v.zoom()).clamp(0.4, 4.0);
         v.set_zoom(z);
-        if t.web() && w.private { w.zooms.borrow_mut().insert(t.host(), z); } else if t.web() { with(|a| a.store.borrow().set(&format!("zoom:{}", t.host()), &format!("{z:.2}")).ok()); }
+        w.keep_zoom(&t, z);
     };
     if let Some(h) = match tag { 1 => Some(Hit::New), 10 => Some(Hit::Reload), 17 => Some(Hit::Split), 20 => Some(Hit::Back), 21 => Some(Hit::Forward), 30 => Some(Hit::Star), _ => None } { w.tapped(h) }
     match tag {
@@ -904,6 +951,7 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
         60 => w.page("settings"),
         62 => w.page("settings#profiles"),
         63 => w.page("settings#about"),
+        66 => w.page("settings#updates"),
         64 => w.page("settings#keys"),
         65 => drop(normal().new_tab("https://aphelionbrowser.com/support", true)),
         61 => crate::update::restart(),
@@ -918,5 +966,19 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
         95 => w.write(),
         96 => { w.new_tab(ext::STORE, true); }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::file_name;
+    #[test]
+    fn names_every_system_takes() {
+        let whole = |n: &str, room| { let (s, e) = file_name(n, room); s + &e };
+        for (n, to) in [("a.pdf", "a.pdf"), ("a/b:c\\d.txt", "a_b_c_d.txt"), ("..hidden", "hidden"), ("", "download"), ("...", "download"), ("CON", "_CON"), ("nul.txt", "_nul.txt"), ("com1.tar.gz", "_com1.tar.gz"), ("com10.txt", "com10.txt"), ("console.log", "console.log"), ("name. . ", "name"), ("a\u{202e}gpj.exe", "agpj.exe"), (" räksmörgås.zip ", "räksmörgås.zip")] { assert_eq!(whole(n, 200), to, "{n}") }
+        // Cut in the middle, never in the middle of a letter, and what kind of file it is stays.
+        let long = whole(&format!("{}.jpeg", "å".repeat(300)), 101);
+        assert!(long.len() <= 101 && long.ends_with("å.jpeg"), "{long}");
+        assert!(whole(&"x".repeat(500), 100).len() == 100 && whole(&format!("a.{}", "b".repeat(300)), 100).len() == 100);
     }
 }

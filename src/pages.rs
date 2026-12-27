@@ -95,7 +95,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
             "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "accents": ui::ACCENTS.iter().map(|a| json!([a.0, hex(a.1)])).collect::<Vec<_>>(),
             "profiles": store.profiles().iter().map(|p| profile_json(store, p)).collect::<Vec<_>>(), "fixes": store.fixes().ok()?,
             "logins": store.all_accounts().ok()?, "allowed": store.all_allowed().ok()?, "open": store.open_sites().ok()?, "menus": app::MENUS,
-            "browsers": crate::store::browsers().iter().map(|o| json!([o.0, o.1])).collect::<Vec<_>>(), "version": VERSION, "home": SOURCE, "mac": cfg!(target_os = "macos"), "locks": plat::locks(), "vault": plat::VAULT, "passkeys": passkeys(), "update": crate::update::look(), "default": plat::is_default(), "show": plat::SHOW_FILE,
+            "browsers": crate::store::browsers().iter().map(|o| json!([o.0, o.1])).collect::<Vec<_>>(), "version": crate::update::words(VERSION), "home": SOURCE, "mac": cfg!(target_os = "macos"), "locks": plat::locks(), "vault": plat::VAULT, "passkeys": passkeys(), "update": crate::update::look(), "default": plat::is_default(), "show": plat::SHOW_FILE,
         })),
         "wrapped" => ("Wrapped", include_str!("pages/wrapped.html"), json!({"year": store.year(), "you": crate::me::look(store), "galaxy": store.pref("home_galaxy"), "h24": store.pref("clock") != "12"})),
         "journey" => ("Journey", include_str!("pages/journey.html"), json!({"playing": playing, "was": store.pref("journey_was"), "beat": store.pref("home_beat"), "self": app::windows().iter().any(|w| w.on_journey() && w.alone.get())})),
@@ -149,10 +149,14 @@ fn own_font() -> String { format!("@font-face{{font-family:Aphelion;src:url(data
 pub fn plain(url: &str) -> String {
     said("This site isn’t secure", url, "It has no encrypted connection. Others on the network can see what you do there, and change it.", "Open anyway", "btn", "")
 }
+/// A device on your own network that vouches for itself. The button is a link to the same address, as above.
+pub fn own_device(url: &str) -> String { said("Is this your device?", url, "It vouches for itself, as most routers and home servers do, so nobody else can confirm that it is the right one. Open it if it is yours.", "Open anyway", "btn", "") }
 /// One of Tor's own sites, in a tab without Tor. The button is a link to the same address, and the tab knows what it means.
 pub fn onion(url: &str) -> String { said("This site needs Tor", url, "It can only be reached through Tor. It opens in a private window.", "Open with Tor", "btn primary", "") }
 /// A site that Focus keeps closed.
 pub fn shut(url: &str, left: i64) -> String { said("Closed for now", url, &format!("Focus is on for {} more.", crate::kit::minutes(left)), "Try again", "btn", "") }
+/// A page that stopped several times in a row.
+pub fn stopped(url: &str) -> String { said("This page keeps stopping", url, "It stopped several times in a row. It may need more memory than this computer has free.", "Try again", "btn primary", "") }
 /// `look`: Aphelion is finding out where the problem is, and says so here in a moment.
 pub fn error(url: &str, reason: &str, look: bool) -> String { said("Can’t open this page", url, reason, "Try again", "btn primary", if look { "<p id=aphelion-why role=status>Finding out where the problem is…</p>" } else { "" }) }
 /// There is no internet: the page says so, opens by itself once it is back, and has a game to pass the time. `name`: what Aphelion asks it for the best score by.

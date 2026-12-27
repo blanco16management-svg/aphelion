@@ -1,0 +1,36 @@
+size 1280 800
+wait 8
+say 1 a device that vouches for itself
+new https://127.0.0.1:8934/white
+wait 4
+dump
+shot repair-device.png
+on a.btn
+wait 4
+dump
+say 2 a page that crashes comes back
+new http://127.0.0.1:8931/peeked
+wait 3
+die
+wait 4
+dump
+say 3 one that keeps crashing stops trying
+die
+wait 4
+die
+wait 4
+dump
+shot repair-stopped.png
+on a.btn
+wait 4
+dump
+say 4 one in the back waits until you come to it
+bg http://127.0.0.1:8931/dark
+wait 3
+die 4
+wait 3
+dump
+hit Tab(4)
+wait 4
+dump
+quit

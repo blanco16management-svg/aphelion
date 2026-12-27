@@ -1,0 +1,22 @@
+wait 3
+update check
+wait 2
+say channel beta
+set channel beta
+wait 5
+ask
+go aphelion://settings#updates
+wait 2
+shot update-channel.png
+say back to stable
+set channel stable
+wait 4
+ask
+go aphelion://settings#updates
+wait 2
+shot update-stable.png
+say beta again
+set channel beta
+wait 5
+ask
+update restart

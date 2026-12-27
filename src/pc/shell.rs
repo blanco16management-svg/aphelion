@@ -767,6 +767,18 @@ fn moves() -> bool { let mut on = BOOL(1); unsafe { let _ = SystemParametersInfo
 
 /// How far to go for a turn of the wheel: three lines a notch. Wheels that tilt count to the right.
 fn turned(wp: WPARAM) -> f64 { -((wp.0 >> 16) as i16 as f64) / WHEEL_DELTA as f64 * 72.0 }
+/// A taskbar that hides itself comes up when the mouse touches the edge it is behind. A window over the whole screen would keep it
+/// from ever noticing, so a maximized one leaves a line free there.
+fn leave_for_taskbar(h: HWND, at: &mut RECT) {
+    let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    if !unsafe { GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut m) }.as_bool() { return }
+    let bar = |edge: u32| { let mut q = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, uEdge: edge, rc: m.rcMonitor, ..Default::default() }; unsafe { SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &mut q) != 0 } };
+    const LINE: i32 = 2;
+    if bar(ABE_BOTTOM) { at.bottom = at.bottom.min(m.rcMonitor.bottom - LINE) }
+    if bar(ABE_LEFT) { at.left = at.left.max(m.rcMonitor.left + LINE) }
+    if bar(ABE_RIGHT) { at.right = at.right.min(m.rcMonitor.right - LINE) }
+    if bar(ABE_TOP) { at.top = at.top.max(m.rcMonitor.top + LINE) }
+}
 fn watch_leave(h: HWND) { unsafe { let _ = TrackMouseEvent(&mut TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 }); } }
 /// One page covers nearly the whole area, so only the strips around it are worth painting.
 fn around(cards: &[(R, bool)], w: f64, h: f64) -> Vec<R> {
@@ -788,7 +800,10 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             let p = &mut *(lp.0 as *mut NCCALCSIZE_PARAMS);
             let top = p.rgrc[0].top;
             let done = next();
-            if GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0 { p.rgrc[0].top = top + if IsZoomed(h).as_bool() { edge(h) } else { 0 } }
+            if GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0 {
+                p.rgrc[0].top = top + if IsZoomed(h).as_bool() { edge(h) } else { 0 };
+                if IsZoomed(h).as_bool() { leave_for_taskbar(h, &mut p.rgrc[0]) }
+            }
             return done;
         }
         if m == WM_GETMINMAXINFO {
