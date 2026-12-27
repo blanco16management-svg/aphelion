@@ -43,6 +43,23 @@ pub fn film(w: &Rc<Win>, name: String, left: u32, n: u32) {
     let w = w.clone();
     super::later(0.03, move || film(&w, name, left - 1, n + 1));
 }
+/// What the window server shows of this window, right now and in the moments after: `left` pictures, as small as they can be and still tell a page from an empty one.
+pub fn seen(w: &Rc<Win>, name: String, left: u32, since: std::time::Instant) {
+    type Take = unsafe extern "C" fn(NSRect, u32, u32, u32) -> *mut objc2_core_graphics::CGImage;
+    unsafe extern "C" { fn dlsym(from: *mut std::ffi::c_void, name: *const std::ffi::c_char) -> *mut std::ffi::c_void; }
+    let f = unsafe { dlsym(-2isize as *mut _, c"CGWindowListCreateImage".as_ptr()) };
+    if f.is_null() { return println!("seen: this macOS has no pictures of windows") }
+    let take: Take = unsafe { std::mem::transmute(f) };
+    // Only this window, without its shadow, one point to a pixel.
+    let nowhere = NSRect::new(NSPoint::new(f64::INFINITY, f64::INFINITY), NSSize::new(0.0, 0.0));
+    let at = since.elapsed().as_millis();
+    let Some(img) = std::ptr::NonNull::new(unsafe { take(nowhere, 8, w.shell.window.windowNumber() as u32, 1 | 16) }) else { return println!("seen: no picture") };
+    let rep = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), unsafe { img.as_ref() });
+    let none = NSDictionary::<NSString, AnyObject>::new();
+    unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &none) }.unwrap().writeToFile_atomically(&NSString::from_str(&format!("{name}-{at:04}.png")), true);
+    println!("seen {name} at {at} ms, {} x {}", rep.pixelsWide(), rep.pixelsHigh());
+    if left > 1 { let w = w.clone(); super::later(0.012, move || seen(&w, name, left - 1, since)) }
+}
 /// Aphelion photographs its own window: the parts it draws, then each visible page on top.
 pub fn shot(w: &Rc<Win>, path: String) {
     let root = w.shell.window.contentView().unwrap();

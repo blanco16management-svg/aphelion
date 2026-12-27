@@ -73,11 +73,11 @@ pub fn start() {
     }
 }
 
-fn stalls(from: std::time::Instant, was: std::time::Instant) {
+fn stalls(from: std::time::Instant, was: std::time::Instant, over: f64) {
     let gap = was.elapsed().as_secs_f64() * 1000.0;
-    if gap > 24.0 { println!("stall at {:.0} for {gap:.0}", (was - from).as_secs_f64() * 1000.0) }
+    if gap > over { println!("stall at {:.0} for {gap:.0}", (was - from).as_secs_f64() * 1000.0) }
     let was = std::time::Instant::now();
-    later(0.004, move || stalls(from, was));
+    later(0.004, move || stalls(from, was, over));
 }
 
 fn run(line: &str) {
@@ -112,8 +112,8 @@ fn run(line: &str) {
         "memory" => { let o = std::process::Command::new("powershell").args(["-NoProfile", "-Command", "$p = Get-Process msedgewebview2; '{0} engines, {1:N0} MB' -f $p.Count, (($p | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)"]).output(); return println!("memory {}", o.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()) }
         #[cfg(windows)]
         "spare" => { crate::plat::web::KEEPS.set(arg != "off"); crate::plat::web::HASTY.set(arg == "hasty"); if arg == "off" { crate::plat::web::no_spare(None) } return println!("spare {}", crate::plat::web::spare().is_some()) }
-        // stalls: from now on, every time Aphelion itself stood still for longer than a picture takes.
-        "stalls" => { let now = std::time::Instant::now(); return stalls(now, now) }
+        // stalls: from now on, every time Aphelion itself stood still for longer than a picture takes. stalls 12: for longer than that.
+        "stalls" => { let now = std::time::Instant::now(); return stalls(now, now, arg.parse().unwrap_or(24.0)) }
         // cost: how long each thing that Settings asks for takes, in milliseconds.
         "cost" => {
             fn t<T>(what: &str, f: impl FnOnce() -> T) { let a = std::time::Instant::now(); let _ = f(); println!("cost {what} {:.1}", a.elapsed().as_secs_f64() * 1000.0) }
@@ -159,6 +159,9 @@ fn run(line: &str) {
         "parts" => hands::parts(&w, arg.into()),
         // film name 12: that many pictures of the bar, one after the other, to look at how it moves.
         "film" => { let (n, k) = arg.split_once(' ').unwrap_or((arg, "12")); hands::film(&w, n.into(), k.parse().unwrap(), 0) }
+        // seen 3 name 6: goes to the third tab, and what is on the screen from that moment on.
+        #[cfg(target_os = "macos")]
+        "seen" => { let p: Vec<&str> = arg.split(' ').collect(); let id = w.tabs.borrow().get(p[0].parse::<usize>().unwrap() - 1).map(|t| t.id); if let Some(id) = id { let now = std::time::Instant::now(); w.select(id); println!("select took {} ms", now.elapsed().as_millis()); hands::seen(&w, p[1].into(), p[2].parse().unwrap(), now) } }
         // pace 120: how evenly the bar gets drawn, and how long it takes.
         "pace" => pace(&w, arg.parse().unwrap_or(120), vec![], std::time::Instant::now()),
         "tor" => w.set_tor(arg == "on"),

@@ -203,6 +203,13 @@ unsafe fn hear(c: &WKUserContentController, d: &Delegate) {
 }
 /// Only for bench/: APHELION_WITHOUT=scripts,lists,ext leaves those out, to see what each of them costs.
 fn without(what: &str) -> bool { cfg!(feature = "drive") && std::env::var("APHELION_WITHOUT").is_ok_and(|v| v.split(',').any(|w| w == what)) }
+/// What all pages share. Apple says this has no effect any more, but every pool finds out for itself which fonts there are, and
+/// that takes a while in which nothing else happens. With one of its own that was so for every new tab. Tor keeps to itself.
+#[allow(deprecated)]
+fn pool(tor: bool, mtm: MainThreadMarker) -> Retained<WKProcessPool> {
+    thread_local!(static POOLS: [std::cell::OnceCell<Retained<WKProcessPool>>; 2] = const { [const { std::cell::OnceCell::new() }; 2] });
+    POOLS.with(|p| p[tor as usize].get_or_init(|| unsafe { WKProcessPool::new(mtm) }).clone())
+}
 impl View {
     /// There is no secure connection, so without one after all. Only in normal windows: private ones ask first.
     fn go_plain(&self) { if let Some(url) = self.info.plain.take() { app::let_plain(&url, false); self.load(&url) } }
@@ -224,7 +231,12 @@ impl View {
                 if let Some(g) = a.plat.guard.borrow().as_ref().filter(|_| tor) { control.addContentRuleList(g) }
             });
             if !ext { c.setUserContentController(&control) }
+            // When a page comes back to the window, WebKit lets the whole app wait until that page has painted itself, up to a quarter
+            // of a second. A busy site would hold up everything that way. What it looked like last is there at once anyway.
+            if !without("nowait") && c.respondsToSelector(sel!(_setWaitsForPaintAfterViewDidMoveToWindow:)) { let _: () = msg_send![c, _setWaitsForPaintAfterViewDidMoveToWindow: false]; }
+            #[allow(deprecated)]
             if popup.is_none() {
+                if !without("pool") { c.setProcessPool(&pool(tor, mtm)) }
                 // Extensions stay out of everything that goes through Tor.
                 if !tor && !without("ext") { super::ext::join(c) }
                 c.setWebsiteDataStore(&data);

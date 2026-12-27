@@ -123,7 +123,15 @@ impl Shell {
     }
     /// Test builds, for measuring on a Mac that somebody works on: the window is there and draws, but nobody sees it and no click lands in it.
     #[cfg(feature = "drive")]
-    fn behind(&self) { self.window.setAlphaValue(0.0); self.window.setIgnoresMouseEvents(true); self.window.orderBack(None); }
+    fn behind(&self) {
+        // "far": beside every screen instead of see-through, for pictures of what would be seen.
+        let far = std::env::var("APHELION_UNSEEN").is_ok_and(|v| v == "far");
+        self.window.setAlphaValue(if far { 1.0 } else { 0.0 });
+        self.window.setIgnoresMouseEvents(true);
+        if far { self.window.setFrameOrigin(NSPoint::new(-9000.0, -9000.0)) }
+        self.window.orderBack(None);
+        if far { self.window.setFrameOrigin(NSPoint::new(-9000.0, -9000.0)) }
+    }
     /// Where a point of this window is on the screen, both from the top left of the window.
     fn on_screen(&self, x: f64, y: f64) -> NSPoint { let f = self.window.frame(); NSPoint::new(f.origin.x + x, f.origin.y + f.size.height - y) }
     /// The same point, from the top left of another window.
