@@ -7,4 +7,5 @@ js window.took
 new https://www.aftonbladet.se/
 wait 6
 js (t=>'page ready '+Math.round(t.domContentLoadedEventEnd)+' ms, loaded '+Math.round(t.loadEventEnd)+' ms, '+performance.getEntriesByType('resource').length+' files')(performance.getEntriesByType('navigation')[0])
+wait 1
 quit

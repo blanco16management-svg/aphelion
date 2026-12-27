@@ -50,4 +50,5 @@ js 'Beta is chosen: '+D.channel
 key 53
 wait 3
 js 'Esc goes '+(location.href.startsWith('aphelion://newtab')?'home':'WRONG: '+location.href)
+wait 1
 quit

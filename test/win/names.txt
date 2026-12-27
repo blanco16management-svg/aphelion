@@ -13,4 +13,5 @@ wait 2
 new http://127.0.0.1:8931/names
 wait 4
 js window.all
+wait 1
 quit

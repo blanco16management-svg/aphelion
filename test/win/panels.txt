@@ -45,4 +45,5 @@ hit Shield
 wait .8
 panels
 js document.hasFocus()
+wait 1
 quit
