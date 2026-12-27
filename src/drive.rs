@@ -268,6 +268,8 @@ fn run(line: &str) {
                 match n[..] { [x, y] => hands::tap(&w, at.x + x * z, crate::ui::BAR + at.y + y * z), _ => println!("on: nothing there") }
             });
         }
+        // fall panic, fall fault: Aphelion itself stops, in one way or the other.
+        "fall" => crate::crash::fall(arg),
         // die: the engine under the page you see stops, die 3: under tab 3.
         "die" => { let t = arg.parse().ok().and_then(|id| w.tab(id)).or_else(|| w.current()); if let Some(v) = t.and_then(|t| t.view.borrow().clone()) { v.cut_short() } }
         "tap" => { let p = nums(arg); hands::tap(&w, p[0], p[1]) }

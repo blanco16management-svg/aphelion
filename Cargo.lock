@@ -127,6 +127,7 @@ dependencies = [
  "block2",
  "dispatch2",
  "getrandom 0.4.4",
+ "libc",
  "miniz_oxide",
  "objc2",
  "objc2-app-kit",

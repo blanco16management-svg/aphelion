@@ -78,7 +78,7 @@ pub fn windows() -> Vec<Rc<Win>> { with(|a| a.wins.borrow().clone()) }
 pub fn begin() {
     let dir = data_dir();
     if let Err(e) = std::fs::create_dir_all(&dir) { eprintln!("aphelion: data folder: {e}") }
-    let (store, found) = Store::start(&dir, false);
+    let (store, found) = Store::start(&dir, crate::crash::begin(&dir));
     FOUND.set(found);
     if store.on("quit_clear") { store.clear_history().ok(); }
     if let Some(d) = keeps(&store) { store.tidy(d).ok(); }
@@ -100,13 +100,14 @@ fn say_found() {
 pub fn started() {
     ext::start();
     if windows().is_empty() {
-        // After an update the tabs come back, whatever the setting says.
-        let again = with(|a| { let s = a.store.borrow(); let y = s.get("resume").is_some_and(|r| r == "1"); if y { s.set("resume", "0").ok(); } y });
+        // After an update the tabs come back, whatever the setting says. The same when Aphelion didn't get to end.
+        let again = with(|a| { let s = a.store.borrow(); let y = s.get("resume").is_some_and(|r| r == "1"); if y { s.set("resume", "0").ok(); } y }) || crate::crash::bad();
         if new_here() { crate::update::news(); window(false).new_tab(WELCOME, true); } else {
             if !restore(again || pref("start") == "tabs") { fresh() }
             if crate::update::news() { if let Some(w) = windows().into_iter().find(|w| !w.private) { w.page("new") } }
         }
     }
+    crate::crash::started();
     plat::later(1.5, say_found);
     // The tabs from the last time come back in silence.
     plat::later(1.0, sound::wake);
@@ -298,6 +299,7 @@ pub fn save() {
 }
 /// Aphelion is about to end.
 pub fn leaving() {
+    crate::crash::ended();
     // Questions nobody answered are over now, while everything they need is still there.
     for w in windows() { w.drop_asks() }
     save();
@@ -317,6 +319,8 @@ fn restore(all: bool) -> bool {
         win.regroup();
         any = true;
         if !all { win.new_tab(HOME, true); continue }
+        // The page you were on may be what closed it, again and again. This time you decide.
+        if crate::crash::careful() { win.new_tab(HOME, true); continue }
         win.select(ids[(w["at"].as_u64().unwrap_or(0) as usize).min(ids.len() - 1)]);
     }
     any

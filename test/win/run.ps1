@@ -59,7 +59,8 @@ foreach ($n in $Names -split ' ') {
     "installer ran with: $got" | Add-Content "$out\$n.log"
     if (($n -in 'update', 'update-beta') -ne ($got -match '/UPDATE=1 /RELAUNCH=1')) { "WRONG" | Add-Content "$out\$n.log"; $bad++ }
   }
-  if ($p.ExitCode -ne 0) { $bad++ }
+  # These two have to stop by themselves.
+  if (($p.ExitCode -ne 0) -ne ($n -in 'panic', 'fault')) { $bad++ }
   if ($n -eq 'signin') { Start-Sleep 3; Get-Content $links -ErrorAction SilentlyContinue | ForEach-Object { "app got $_" } | Add-Content "$out\$n.log" }
   if (Test-Path "$here\$n.want") {
     # In this order: every line of the list has to be in there, after the one before it.

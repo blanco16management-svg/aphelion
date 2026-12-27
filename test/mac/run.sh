@@ -34,7 +34,9 @@ for n in $@; do
   (cd $out; exec $app/Contents/MacOS/aphelion > $log 2> $out/$n.err) & p=$!
   for i in {1..90}; do kill -0 $p 2>/dev/null || break; sleep 1; done
   if kill -0 $p 2>/dev/null; then sample $p 1 -file $out/$n.sample >/dev/null 2>&1; kill -9 $p; echo STUCK >> $log; fi
-  wait $p; code=$?; echo "exit $code" >> $log; (( code )) && bad=1
+  wait $p; code=$?; echo "exit $code" >> $log
+  # These two have to stop by themselves.
+  if [[ $n == (panic|fault) ]]; then (( code )) || bad=1; else (( code )) && bad=1; fi
   if [[ $n == signin ]]; then sleep 3; [[ -f $links ]] && sed 's/^/app got /' $links >> $log; fi
   # In this order: every line of the list has to be in there, after the one before it.
   if [[ -f $w ]]; then python3 - $log $w >> $log <<'PY' || bad=1

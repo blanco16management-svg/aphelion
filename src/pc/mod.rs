@@ -849,6 +849,7 @@ pub fn main() {
             DispatchMessageW(&m);
         }
     }
+    crate::crash::ended();
     save_count();
     drop_all_downloads();
     // Pages first, so the engine writes down its cookies and lets go of the private folders.

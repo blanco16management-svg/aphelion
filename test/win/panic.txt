@@ -1,0 +1,9 @@
+size 1280 800
+wait 8
+new http://127.0.0.1:8931/moon
+wait 2
+new http://127.0.0.1:8931/pasta
+wait 3
+dump
+say now it stops
+fall panic
