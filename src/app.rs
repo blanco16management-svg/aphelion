@@ -766,6 +766,10 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         "cities" => view.run(&format!("cities({},{})", Value::from(v), Value::from(crate::weather::cities(v))), false),
         "hearing" => { plat::hear::allow(); crate::listen::again() }
         "faviconless" => favorite_icons(w, view),
+        // From one list to the next, in the same tab.
+        "list" if matches!(v, "history" | "bookmarks" | "downloads") => w.go(&format!("aphelion://{v}")),
+        "find" => if let Some((rows, icons)) = with(|a| pages::found(&a.store.borrow(), v)) { view.run(&format!("found({},{rows},{icons})", Value::from(v)), false) },
+        "putback" => if let Ok([kind, url, name, last]) = serde_json::from_str::<[String; 4]>(v) { st(&|s| drop(s.put_back(&kind, &url, &name, last.parse().unwrap_or_else(|_| now())))) },
         "forget" => { st(&|s| drop(s.forget(v))); with(|a| { let mut l = a.shut.borrow_mut(); l.iter_mut().for_each(|s| s.tabs.retain(|t| t.url != v)); l.retain(|s| !s.tabs.is_empty()) }) }
         "unbookmark" => st(&|s| if s.is_bookmarked(v) { s.toggle_bookmark(v, "").ok(); }),
         "clear" => { st(&|s| drop(match v.parse() { Ok(secs) if secs > 0 => s.clear_since(secs), _ => s.clear_history() })); with(|a| a.shut.borrow_mut().clear()) }

@@ -1274,6 +1274,7 @@ pub fn drop(p: &dyn Paint, rows: &[Row], picked: Option<usize>, w: f64, over: At
 #[cfg(any(windows, test))]
 mod menu;
 #[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(unused_imports))]
 pub use menu::*;
 
 pub const NOTE: f64 = 380.0;

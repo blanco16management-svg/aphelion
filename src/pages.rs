@@ -59,6 +59,15 @@ pub fn keep_picture(v: &str) -> Option<Value> {
 
 /// Whether the home screen was shown since Aphelion started. The first time, the logo opens into the galaxy.
 static OPENED: AtomicBool = AtomicBool::new(false);
+/// As many pages of the history as its list has at once. A search goes through all of them.
+const MOST: usize = 1500;
+/// What a search in the whole history found, for the list: rows and icons.
+pub fn found(store: &Store, find: &str) -> Option<(Value, Value)> {
+    let rows = store.history(find, 500).ok()?;
+    let mut icons = serde_json::Map::new();
+    for h in rows.iter().map(|r| crate::store::host_of(&r.url)) { if icons.len() < 80 && !icons.contains_key(&h) { if let Some(i) = store.icon(&h) { icons.insert(h, data_url(&i).into()); } } }
+    Some((json!(rows), icons.into()))
+}
 pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped: u32, playing: Value) -> Option<String> {
     let icon = |url: &str| store.icon(&crate::store::host_of(url)).map(|d| data_url(&d));
     let rows = |kind: &str, rows: Vec<crate::store::Page>| {
@@ -67,7 +76,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
             let h = crate::store::host_of(&r.url);
             if icons.len() < 150 && !icons.contains_key(&h) { if let Some(i) = store.icon(&h) { icons.insert(h, data_url(&i).into()); } }
         }
-        json!({"kind": kind, "rows": rows, "icons": icons})
+        json!({"kind": kind, "rows": rows, "icons": icons, "most": MOST})
     };
     let (title, body, data) = match name {
         "newtab" if private => ("New tab", include_str!("pages/private.html"), json!({"tor": with_tor, "always": !with_tor && crate::profile::get(0).route == crate::profile::Route::Tor, "state": tor::state(), "engine": if with_tor { "DuckDuckGo".into() } else { crate::store::engine(store, true) }, "stopped": stopped})),
@@ -83,9 +92,9 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
         "groups" => ("Groups", include_str!("pages/groups.html"), json!({})),
         // Private windows see none of what normal ones keep.
         _ if private => return None,
-        "history" => ("History", include_str!("pages/list.html"), rows("history", store.history("", 1500).ok()?)),
+        "history" => ("History", include_str!("pages/list.html"), rows("history", store.history("", MOST).ok()?)),
         "bookmarks" => ("Bookmarks", include_str!("pages/list.html"), rows("bookmarks", store.bookmarks().ok()?)),
-        "downloads" => ("Downloads", include_str!("pages/files.html"), json!({"rows": store.downloads().ok()?.into_iter().map(|d| {
+        "downloads" => ("Downloads", include_str!("pages/list.html"), json!({"kind": "downloads", "icons": {}, "most": MOST, "rows": store.downloads().ok()?.into_iter().map(|d| {
             let name = d.title.rsplit(['/', '\\']).next().unwrap_or("");
             let size = std::fs::metadata(&d.title).ok().map(|m| m.len());
             json!({"path": d.title, "name": name, "url": d.url, "last": d.last, "size": size.map(|s| ui::bytes(s as f64))})
@@ -301,6 +310,30 @@ mod tests {
         for id in ["hello", "edges", "again", "stuck", "device", "channel", "done"] { assert_eq!(p.matches(&format!("<section id={id}")).count(), 1, "{id}") }
         if let Ok(to) = std::env::var("TOUR_FILE") { std::fs::write(to, p).unwrap() }
         assert!(super::render("tour", &store, true, false, 0, serde_json::Value::Null).is_none());
+    }
+    /// Every page that shows what you did, with something on it. PAGES_DIR: written there, to look at.
+    #[test]
+    fn the_lists_are_whole() {
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        store.pretend();
+        for name in ["history", "bookmarks", "downloads"] {
+            let p = super::render(name, &store, false, false, 0, serde_json::Value::Null).unwrap();
+            assert!(!p.contains("{{") && !p.contains("/*ROWS*/"), "{name}");
+            if let Ok(to) = std::env::var("PAGES_DIR") { std::fs::write(format!("{to}/{name}.html"), p).unwrap() }
+            assert!(super::render(name, &store, true, false, 0, serde_json::Value::Null).is_none(), "{name}");
+        }
+    }
+    /// Settings with made-up values: what the app knows needs the app.
+    #[test]
+    fn the_settings_are_whole() {
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let prefs: serde_json::Map<_, _> = super::PREFS.iter().map(|p| (p.0.to_string(), store.pref(p.0).into())).collect();
+        let d = serde_json::json!({"you": {"me": null}, "year": null, "counted": false, "picture": false, "more": true, "except": [[], []], "exts": [], "extable": null, "extprivate": false, "prefs": prefs, "engines": super::ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(),
+            "accents": crate::ui::ACCENTS.iter().map(|a| serde_json::json!([a.0, super::hex(a.1)])).collect::<Vec<_>>(), "profiles": store.profiles().iter().map(|p| super::profile_json(&store, p)).collect::<Vec<_>>(), "fixes": [], "logins": [], "allowed": [["example.org", "camera", true]], "open": [],
+            "menus": crate::app::MENUS, "browsers": [], "version": super::VERSION, "home": "", "mac": false, "locks": true, "vault": "the vault", "passkeys": null, "default": false, "update": {"is": "fresh", "at": 0, "beta": false}, "agents": "aphelion"});
+        let p = super::shell("Settings", include_str!("pages/settings.html"), &d, "#0a84ff");
+        assert!(!p.contains("{{") && !p.contains("/*ROWS*/"));
+        if let Ok(to) = std::env::var("PAGES_DIR") { std::fs::write(format!("{to}/settings.html"), p).unwrap() }
     }
     #[test]
     fn says_hello_to_its_own_website_only() {

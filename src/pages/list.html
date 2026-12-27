@@ -1,18 +1,67 @@
-<style>@media(max-width:620px){.row span{display:none}.head{flex-wrap:wrap}.head input{width:100%;order:3}}</style>
-<div class=page><div class=head><h1 id=h></h1><input id=q placeholder=Search aria-label=Search autocomplete=off spellcheck=false><button id=c hidden></button></div><div id=l></div></div>
+<style>
+.page>.head{gap:12px;padding:48px 0 18px;z-index:3}.where{flex:1;display:flex;align-items:baseline;gap:20px}
+.where h1{flex:none}.where h1,.where button{font-size:28px;font-weight:590;letter-spacing:-.024em;line-height:35px}.where button{height:auto;padding:0;background:none;border-radius:4px;color:#686d75;--give:.98;transition:color .16s,scale .42s var(--spring)}.where button:hover{color:var(--mid)}
+.head label{position:relative;display:flex;align-items:center;color:var(--dim)}.head label svg{position:absolute;left:10px;pointer-events:none}.head input{width:230px;height:32px;padding-left:33px;border-radius:16px}
+.part{padding-top:26px}.part>div:first-child{position:sticky;top:101px;z-index:2;background:var(--bg);padding:8px 0}.part h3{font-size:13px;font-weight:510;color:var(--dim);letter-spacing:0}
+.row{height:44px;gap:14px;--at:0ms}.row i{width:18px;height:18px}.row b{flex:0 1 auto;font-size:14px}.row span{flex:1 1 80px;max-width:none;min-width:60px;transition:none}.row time{width:auto}.row .do{position:absolute;right:10px;display:flex;gap:4px;padding-left:24px;background:linear-gradient(90deg,transparent,var(--card) 24px);opacity:0}.row .do button{position:static;opacity:1}
+.row:hover .do,.row:focus-within .do{opacity:1}.row:hover span,.row:has(button:focus-visible) span{opacity:1}.row:hover time,.row:focus-within time{opacity:0}.row:focus-visible{outline:none;background:var(--card)}.row:active{background:none}
+.row.gone b,.row.gone i{color:var(--dim)}.row i svg{color:var(--dim)}
+/* While you search, the words you typed stand out. */
+.finding .row b{color:var(--dim)}.row em{font-style:normal;color:var(--text)}
+/* Rows come in one after the other, and only when the page opens. */
+.fresh .row{animation:rise .46s var(--calm) var(--at) backwards}@keyframes rise{from{opacity:0;transform:translateY(10px)}}
+#undo{position:fixed;left:50%;bottom:26px;z-index:4;display:flex;align-items:center;gap:14px;height:40px;padding:0 6px 0 18px;border-radius:20px;background:var(--card2);box-shadow:0 12px 40px #0009;translate:-50% 0;transition:opacity .16s,transform .42s var(--spring),visibility 0s}#undo:not(.on){opacity:0;visibility:hidden;transform:translateY(14px);transition:opacity .14s,transform .2s,visibility 0s .14s}#undo button{background:#2f3136}#undo button:hover{background:#3a3c42}
+.none{padding-top:20vh}@media(max-width:720px){.page{padding:0 22px 96px}.head{flex-wrap:wrap}.where{flex-basis:100%}.head label{flex:1}.head input{width:100%}.part>div:first-child{position:static}.row span{display:none}.row b{flex:1}}
+</style>
+<div class=page><div class=head><div class=where id=w></div><label>{{icon:search 14}}<input id=q aria-label=Search autocomplete=off spellcheck=false></label><button id=c class=quiet hidden></button></div><div id=l></div></div><div id=undo role=status><span id=u></span><button id=b>Undo</button></div>
 <script>
 const $=i=>document.getElementById(i),K=D.kind,el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
-const W={history:['History','No history yet','Pages you visit show up here.'],bookmarks:['Bookmarks','No bookmarks yet','Click the star in the address field to save a page.']}[K];
-lamp($('l'),'.row');$('h').textContent=W[0];document.title=W[0];const host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch{return''}};
+// What each list is called, what it says with nothing in it, and what happens to a row you remove and to all of them.
+const W={
+history:['History','No history yet','Pages you visit show up here.','Search history','forget','clear','Delete all','Delete all history?'],
+bookmarks:['Bookmarks','No bookmarks yet','Click the star in the address field to save a page.','Search bookmarks','unbookmark'],
+downloads:['Downloads','No downloads yet','Files you save show up here.','Search downloads','undownload','undownloads','Clear list','Clear list? Files are kept.']},my=W[K];
+document.title=my[0];$('q').placeholder=my[3];
+for(const k in W){if(k===K){$('w').append(el('h1','',W[k][0]));continue}const b=el('button','',W[k][0]);b.onclick=()=>send('list',k);$('w').append(b)}
+const ICONS={picture:'{{icon:picture 18}}',play:'{{icon:play 18}}',note:'{{icon:note 18}}',code:'{{icon:code 18}}',folder:'{{icon:folder 18}}',file:'{{icon:file 18}}'},KINDS=[['picture','png jpg jpeg gif webp svg heic avif bmp tiff psd'],['play','mp4 mov mkv webm avi m4v'],['note','mp3 wav flac m4a aac ogg aiff'],['code','html css js ts json rs py toml sh c h cpp java go swift xml yml yaml'],['folder','zip rar 7z tar gz xz dmg iso']];
+const kind=n=>{const e=n.split('.').pop().toLowerCase();return(KINDS.find(k=>k[1].split(' ').includes(e))||['file'])[0]};
+const host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch{return''}},time=d=>d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',hour12:false});
 const now=new Date(),same=(a,b)=>a.toDateString()===b.toDateString(),day=d=>same(d,now)?'Today':same(d,new Date(now-864e5))?'Yesterday':d.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long',year:d.getFullYear()===now.getFullYear()?undefined:'numeric'});
-let room=250,box;const part=s=>{const p=el('div','part'),d=el('div');d.append(el('h3','',s));box=el('div');p.append(d,box);return p};
-function show(){const f=$('q').value.trim().toLowerCase(),L=$('l');L.replaceChildren();let was='',n=0;box=null;
-for(const r of D.rows){if(f&&!(r.title+r.url).toLowerCase().includes(f))continue;if(n++>=room){const b=el('button','quiet','Show more');b.style.margin='16px auto';b.style.display='flex';b.onclick=()=>{room+=500;show()};L.append(b);break}
-const d=new Date(r.last*1000),s=day(d);if(K!=='bookmarks'&&s!==was){was=s;L.append(part(s))}
-const a=el('a','row'),h=host(r.url),i=el('i'),x=el('button','quiet','Remove');if(D.icons[h]){const m=el('img');plate(m,i);m.src=D.icons[h];m.alt='';i.append(m)}else i.textContent=(h[0]||'·').toUpperCase();
-if(K==='history')a.append(el('time','',d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',hour12:false})));
-a.append(i,el('b','',r.title||r.url),el('span','',h),x);
-a.href=r.url;x.onclick=e=>{e.preventDefault();e.stopPropagation();send(K==='history'?'forget':'unbookmark',r.url);D.rows.splice(D.rows.indexOf(r),1);leave(a,show)};if(!box){box=el('div');box.style.paddingTop='28px';L.append(box)}box.append(a)}
-if(!n){const p=el('div','none');p.append(el('b','',f?'No results':W[1]),f?'Try another word.':W[2]);L.append(p)}if(K==='history')$('c').hidden=!D.rows.length}
-$('q').oninput=()=>{room=250;show()};$('c').textContent='Delete all';$('c').onclick=()=>{const c=$('c');if(c.dataset.y){send('clear');D.rows=[];show()}else{c.dataset.y=1;c.textContent='Delete all history?';c.classList.add('sure')}};$('c').onblur=()=>{delete $('c').dataset.y;$('c').textContent='Delete all';$('c').classList.remove('sure')};show();
+const btn=(t,f,l)=>{const b=el('button','quiet',t);if(l){b.title=l;b.setAttribute('aria-label',l)}b.onclick=e=>{e.preventDefault();e.stopPropagation();f()};return b};
+const words=(b,t,f)=>{if(!f)return b.textContent=t;const low=t.toLowerCase();let at=0;for(let i;(i=low.indexOf(f,at))>=0&&low.length===t.length;at=i+f.length)b.append(t.slice(at,i),el('em','',t.slice(i,i+f.length)));b.append(t.slice(at))};
+// More than the page has at once: Aphelion looks through all of it. `far`: what it found, and for which words.
+const FULL=D.rows.length>=D.most;let room=250,far=null,asked=0;
+window.found=(q,rows,icons)=>{if(q!==find())return;Object.assign(D.icons,icons);far=[q,rows];show()};
+const find=()=>$('q').value.trim().toLowerCase();
+function line(r,f){const file=K==='downloads',gone=file&&r.size==null,h=host(r.url),d=new Date(r.last*1000),a=el(file&&gone?'div':'a','row'+(gone?' gone':'')),i=el('i'),b=el('b'),act=el('div','do');
+if(file)i.innerHTML=ICONS[kind(r.name)];else if(D.icons[h]){const m=el('img');plate(m,i);m.src=D.icons[h];m.alt='';i.append(m)}else i.textContent=(h[0]||'·').toUpperCase();
+words(b,(file?r.name:r.title)||r.url,f);
+if(file){if(gone){if(/^https?:/.test(r.url))act.append(btn('Download again',()=>send('redownload',r.path)))}else{a.href='#';a.onclick=e=>{e.preventDefault();send('openfile',r.path)};act.append(btn('Show in folder',()=>send('reveal',r.path)))}if(gone)a.tabIndex=0}else a.href=r.url;
+act.append(btn('Remove',()=>remove(r,a),file?'Remove from this list. The file is kept.':''));
+a.append(i,b,el('span','',file?[gone?'Moved or deleted':r.size,h].filter(Boolean).join(' · '):h),el('time','',K==='bookmarks'?'':time(d)),act);a.r=r;return a}
+function show(){const f=find(),L=$('l'),all=f&&FULL&&far?.[0]===f?far[1]:D.rows;L.replaceChildren();document.body.classList.toggle('finding',!!f);let was='',n=0,box=null;
+for(const r of all){if(f&&!((r.title??r.name)+r.url).toLowerCase().includes(f))continue;
+if(n++>=room){const b=el('button','quiet','Show more');b.style.cssText='margin:16px auto;display:flex';b.onclick=()=>{room+=500;show()};L.append(b);break}
+const s=K==='bookmarks'?'-':day(new Date(r.last*1000));if(s!==was){was=s;const p=el('div','part'),d=el('div');if(s!=='-'){d.append(el('h3','',s));p.append(d)}box=el('div');p.append(box);L.append(p)}
+const a=line(r,f);a.style.setProperty('--at',Math.min(n,22)*16+'ms');box.append(a)}
+if(!n){const p=el('div','none');p.append(el('b','',f?'No results':my[1]),f?'Try another word.':my[2]);L.append(p)}
+if(my[5])$('c').hidden=!D.rows.length}
+// ── removing, and taking that back ──
+let last=null,hide=0;
+function remove(r,a){const rows=[...document.querySelectorAll('.row')],next=rows[rows.indexOf(a)+1]||rows[rows.indexOf(a)-1],held=a.contains(document.activeElement);send(my[4],K==='downloads'?r.path:r.url);const at=D.rows.indexOf(r);if(at>=0)D.rows.splice(at,1);if(far)far[1]=far[1].filter(x=>x!==r);
+last=[r,Math.max(at,0)];$('u').textContent='Removed';$('undo').classList.add('on');clearTimeout(hide);hide=setTimeout(()=>$('undo').classList.remove('on'),6000);
+const to=next?.r;leave(a,()=>{show();if(held&&to)[...document.querySelectorAll('.row')].find(x=>x.r===to)?.focus()})}
+$('b').onclick=()=>{if(!last)return;const[r,at]=last;last=null;send('putback',JSON.stringify([K,r.url,K==='downloads'?r.path:r.title,String(r.last)]));D.rows.splice(at,0,r);if(far)far=null;$('undo').classList.remove('on');ask();show()};
+// ── searching ──
+function ask(){const f=find();if(FULL&&f&&far?.[0]!==f){clearTimeout(asked);asked=setTimeout(()=>send('find',f),110)}}
+$('q').oninput=()=>{room=250;ask();show();scrollTo(0,0)};
+if(my[5]){const c=$('c'),back=()=>{delete c.dataset.y;c.textContent=my[6];c.classList.remove('sure')};back();c.onclick=()=>{if(c.dataset.y){send(my[5]);D.rows=[];far=null;last=null;$('undo').classList.remove('on');back();show()}else{c.dataset.y=1;c.textContent=my[7];c.classList.add('sure')}};c.onblur=back}
+// Up and down through the rows, Return opens, Delete removes, and any letter starts a search.
+addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;const q=$('q'),on=document.activeElement,rows=[...document.querySelectorAll('.row')],at=rows.findIndex(r=>r.contains(on));
+if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const n=at+(e.key==='ArrowDown'?1:-1);if(n<0)q.focus();else{const r=rows[Math.min(n,rows.length-1)];r?.focus({preventScroll:true});r?.scrollIntoView({block:'nearest'})}}
+else if((e.key==='Delete'||e.key==='Backspace')&&at>=0&&on===rows[at]){e.preventDefault();remove(on.r,on)}
+else if(e.key==='Escape'&&on===q&&q.value){q.value='';q.oninput()}
+else if(e.key.length===1&&e.key!==' '&&on!==q)q.focus()});
+lamp($('l'),'.row');$('l').classList.add('fresh');show();setTimeout(()=>$('l').classList.remove('fresh'),1000);
 </script>
+<style>.row{scroll-margin:150px 0 40px}</style>

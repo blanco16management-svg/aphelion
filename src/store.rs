@@ -355,6 +355,22 @@ impl Store {
         )
     }
 
+    /// A week of made-up pages, bookmarks and downloads, to look at Aphelion's own pages with something on them.
+    #[cfg(test)]
+    pub fn pretend(&self) {
+        let sites = [("https://en.wikipedia.org/wiki/", "Wikipedia", ["Aphelion", "Andromeda Galaxy", "Halley’s Comet", "Lagrange point"]), ("https://www.youtube.com/watch?v=", "YouTube", ["How a black hole bends light", "Lo-fi for a long night", "Building a telescope at home", "The quiet of deep space"]),
+            ("https://github.com/rust-lang/", "GitHub", ["rust-lang/rust: Empowering everyone to build reliable software", "Pull requests", "Issues", "cargo"]), ("https://www.nytimes.com/", "The New York Times", ["A long look at the night sky", "Cooking: weeknight pasta", "The Crossword", "Travel"]),
+            ("https://mail.example.com/", "", ["Inbox (3)", "Your ticket for Friday", "Re: photos", "Drafts"]), ("https://www.dn.se/", "DN", ["Senaste nytt", "Kultur", "Ekonomi", "Väder"])];
+        for i in 0..96usize {
+            let (base, site, names) = &sites[(i * 5 + i / 7) % sites.len()];
+            let name = names[(i / 3) % 4];
+            let (url, title) = (format!("{base}{}?{i}", name.replace(' ', "_")), if site.is_empty() { name.to_string() } else { format!("{name} - {site}") });
+            let at = now() - (i * i * 60 + i * 420) as i64;
+            self.db.execute("INSERT OR REPLACE INTO visits VALUES(?1,?2,?3,1,?4)", params![url, title, host_of(&url), at]).unwrap();
+            if i % 9 == 0 { self.db.execute("INSERT OR REPLACE INTO bookmarks VALUES(?1,?2,?3)", params![url, title, at]).unwrap(); }
+        }
+        for (i, f) in ["Cargo.toml", "Cargo.lock", "README.md", "gone/telescope-manual.pdf", "gone/moon.png"].iter().enumerate() { self.add_download(f, "https://files.example.org/x").unwrap(); self.db.execute("UPDATE downloads SET added=?2 WHERE path=?1", params![f, now() - 50000 * i as i64]).unwrap(); }
+    }
     pub fn history(&self, find: &str, limit: usize) -> rusqlite::Result<Vec<Page>> {
         self.pages(
             "SELECT url,title,last FROM visits WHERE instr(lower(title||' '||url), lower(?1))>0 ORDER BY last DESC LIMIT ?2",
@@ -419,6 +435,15 @@ impl Store {
     }
 
     /// Returns whether the page is bookmarked afterwards.
+    /// Something you removed from a list, and want back after all.
+    pub fn put_back(&self, kind: &str, url: &str, name: &str, last: i64) -> rusqlite::Result<()> {
+        match kind {
+            "history" => self.db.execute("INSERT OR IGNORE INTO visits VALUES(?1,?2,?3,1,?4)", params![url, name, host_of(url), last]),
+            "bookmarks" => self.db.execute("INSERT OR IGNORE INTO bookmarks VALUES(?1,?2,?3)", params![url, name, last]),
+            "downloads" => self.db.execute("INSERT OR IGNORE INTO downloads(path,url,added) VALUES(?1,?2,?3)", params![name, url, last]),
+            _ => Ok(0),
+        }.map(|_| ())
+    }
     pub fn toggle_bookmark(&self, url: &str, title: &str) -> rusqlite::Result<bool> {
         if self.db.execute("DELETE FROM bookmarks WHERE url=?1", [url])? > 0 {
             return Ok(false);
