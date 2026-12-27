@@ -73,6 +73,24 @@ impl Info {
     /// WebKit may ask a second time, for the secure address it made itself.
     fn asked_same(&self, url: &str) -> bool { self.plain.borrow().as_deref().and_then(net::secure).is_some_and(|s| s == url) }
 }
+/// What a website brought along to prove who it is. Named the way the system names it: a test build compares the two and stops at any other name.
+#[repr(C)]
+struct Trust { _own: [u8; 0] }
+// SAFETY: only ever behind a pointer that comes from the system and goes back to it.
+unsafe impl objc2::encode::RefEncode for Trust { const ENCODING_REF: objc2::encode::Encoding = objc2::encode::Encoding::Pointer(&objc2::encode::Encoding::Struct("__SecTrust", &[])); }
+#[cfg(test)]
+mod trust {
+    use objc2::encode::RefEncode;
+    use objc2::{class, sel};
+    /// Both calls that carry it, compared with what this very system says about them.
+    #[test]
+    fn is_named_the_way_the_system_does() {
+        let ours = super::Trust::ENCODING_REF.to_string();
+        let gives = class!(NSURLProtectionSpace).instance_method(sel!(serverTrust)).unwrap().return_type().to_string_lossy().into_owned();
+        let takes = class!(NSURLCredential).class_method(sel!(credentialForTrust:)).unwrap().argument_type(2).unwrap().to_string_lossy().into_owned();
+        assert_eq!((ours.as_str(), ours.as_str()), (gives.as_str(), takes.as_str()));
+    }
+}
 /// Who asks for a login, and how often that went wrong. WebKit gives us a stand-in that only passes calls on to the real thing.
 /// objc2 looks for the method first in a test build, doesn't find it on a stand-in, and stops. So these two are called without looking.
 fn asked(c: &NSURLAuthenticationChallenge) -> Option<(Retained<NSURLProtectionSpace>, isize)> {
@@ -743,7 +761,7 @@ define_class!(
             if how == "NSURLAuthenticationMethodServerTrust" {
                 if !app::trusted(&url, me.info.private) { return usual() }
                 // SAFETY: both are plain Foundation calls. The trust is the one this very challenge brought along.
-                let own: Option<Retained<NSURLCredential>> = unsafe { let t: *const std::ffi::c_void = msg_send![&at, serverTrust]; if t.is_null() { None } else { msg_send![class!(NSURLCredential), credentialForTrust: t] } };
+                let own: Option<Retained<NSURLCredential>> = unsafe { let t: *const Trust = msg_send![&at, serverTrust]; if t.is_null() { None } else { msg_send![class!(NSURLCredential), credentialForTrust: t] } };
                 return match own { Some(o) => done.call((D::UseCredential, Retained::as_ptr(&o).cast_mut())), None => usual() };
             }
             let asks = ["HTTPBasic", "HTTPDigest", "NTLM"].iter().any(|m| how == format!("NSURLAuthenticationMethod{m}"));
