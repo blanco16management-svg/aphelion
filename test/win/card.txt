@@ -5,7 +5,7 @@ wait 2.5
 new http://127.0.0.1:8931/pasta
 wait 2.5
 say 1 the mouse rests on a tab
-hover 260 22
+hover tab2 22
 wait 0.2
 card
 wait 1.5
@@ -13,7 +13,7 @@ card
 panels
 shot card-1.png
 say 2 on to the next one, which it does at once
-hover 430 22
+hover tab3 22
 wait 0.9
 card
 shot card-2.png
@@ -23,9 +23,11 @@ wait 0.7
 card
 panels
 say 4 a click takes it away
-hover 260 22
+hover tab2 22
 wait 1.2
 card
-click 260 22
+hit #2
 wait 0.4
 card
+wait 0.4
+quit

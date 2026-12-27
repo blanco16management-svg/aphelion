@@ -10,7 +10,7 @@ use crate::net;
 use crate::pages;
 use crate::profile::{Profile, Route};
 use crate::socks::Door;
-use crate::ui::R;
+use crate::ui::{self, R};
 use crate::win::Win;
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
@@ -40,6 +40,8 @@ unsafe fn engine_of(all: &ICoreWebView2ProcessExtendedInfoCollection, page: u32)
     unsafe {
         for i in 0..num(|p| all.Count(p)) {
             let Ok(one) = all.GetValueAtIndex(i) else { continue };
+            // Only these show pages. What the others say about pages is not to be trusted: asking them stopped the whole app.
+            if !one.ProcessInfo().is_ok_and(|q| num::<COREWEBVIEW2_PROCESS_KIND>(|p| q.Kind(p)) == COREWEBVIEW2_PROCESS_KIND_RENDERER) { continue }
             let Ok(frames) = one.AssociatedFrameInfos().and_then(|f| f.GetIterator()) else { continue };
             while flag(|p| frames.HasCurrent(p)) {
                 if frames.GetCurrent().and_then(|f| f.cast::<ICoreWebView2FrameInfo2>()).is_ok_and(|f| num::<u32>(|p| f.FrameId(p)) == page) { return one.ProcessInfo().ok().map(|i| num::<i32>(|p| i.ProcessId(p)) as u32) }
@@ -217,6 +219,9 @@ pub struct Inner {
     stale: Cell<bool>,
     /// Another page just came to lie on top of it.
     under: Cell<bool>,
+    /// Where it comes from, when it is about to glide in: left, -1, or right, 1. And which glide this is.
+    aside: Cell<f64>,
+    glide: Cell<u32>,
     /// When somebody asked for it, until something of the page is there.
     born: Cell<Option<std::time::Instant>>,
     /// The window it is in. A tab can be moved to another one.
@@ -307,7 +312,7 @@ impl View {
         took!("page made");
         let slot = window(w!("AphelionSlot"), "", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, WINDOW_EX_STYLE(0), Some(shell.stage));
         let v = View(Rc::new(Inner {
-            slot, told: Cell::new(None), outline: Cell::new(None), bounds: Cell::new(None), stale: Cell::new(false), under: Cell::new(false), born: Cell::new(Some(std::time::Instant::now())), main: Cell::new(shell.hwnd), private, live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
+            slot, told: Cell::new(None), outline: Cell::new(None), bounds: Cell::new(None), stale: Cell::new(false), under: Cell::new(false), aside: Cell::new(0.0), glide: Cell::new(0), born: Cell::new(Some(std::time::Instant::now())), main: Cell::new(shell.hwnd), private, live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
             agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), download: Cell::new(false), spared: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None),
             profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), cleaned: RefCell::default(), plain: RefCell::default(), warn: RefCell::default(), own: RefCell::default(), shut: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), away: Cell::new(0), env: env.clone(),
         }));
@@ -591,8 +596,13 @@ impl View {
         self.when(|l| unsafe {
             let (Ok(env), Ok(web)) = (l.env.cast::<ICoreWebView2Environment13>(), l.web.cast::<ICoreWebView2_20>()) else { return done(None) };
             let mine: u32 = num(|p| web.FrameId(p));
+            #[cfg(feature = "drive")]
+            println!("memory of page {mine}");
             let _ = env.GetProcessExtendedInfos(&GetProcessExtendedInfosCompletedHandler::create(Box::new(move |r, all| {
-                done(r.ok().and(all).and_then(|all| engine_of(&all, mine)).and_then(weight));
+                let process = r.ok().and(all).and_then(|all| engine_of(&all, mine));
+                #[cfg(feature = "drive")]
+                println!("is process {}", process.is_some());
+                done(process.and_then(weight));
                 Ok(())
             })));
         })
@@ -713,6 +723,20 @@ impl View {
         let me = Rc::downgrade(&self.0);
         later(0.3, move || if let Some(v) = me.upgrade().map(View).filter(|v| v.0.under.take() && !v.0.closed.get()) { v.settle() });
     }
+    /// The next time it is placed it comes from there. The page you leave lies under it until it has arrived.
+    pub fn aside(&self, side: f64) { self.0.aside.set(side) }
+    /// One step of that. Only its window moves: the page itself hears nothing of it.
+    fn slip(&self, p: Put, mut x: f64, mut v: f64, last: std::time::Instant) {
+        let (me, n) = (Rc::downgrade(&self.0), self.0.glide.get());
+        super::frame(0.0, move || {
+            let Some(w) = me.upgrade().map(View).filter(|w| w.0.glide.get() == n && !w.0.closed.get() && w.0.told.get() == Some(Some(p))) else { return };
+            let now = std::time::Instant::now();
+            ui::swing(&mut x, &mut v, 0.0, ui::GLIDE, (now - last).as_secs_f64().min(0.05));
+            if x.abs() < 0.5 { x = 0.0 }
+            unsafe { let _ = SetWindowPos(w.0.slot, None, p.x + x.round() as i32, p.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
+            if x != 0.0 { w.slip(p, x, v, now) }
+        });
+    }
     /// Tells the engine only what is new. With many tabs open most of them stay as they are, and each word to the engine holds the window up.
     fn settle(&self) {
         let slot = self.0.slot;
@@ -735,7 +759,10 @@ impl View {
                 later(20.0, move || if let Some(v) = me.upgrade().filter(|v| v.at.get().is_none() && !v.closed.get()) { if let Some(l) = &*v.live.borrow() { if let Ok(w) = l.web.cast::<ICoreWebView2_19>() { let _ = w.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW); } } });
                 return;
             };
-            { took!("  put there"); let _ = SetWindowPos(slot, Some(HWND_TOP), p.x, p.y, p.w, p.h, SWP_NOACTIVATE | SWP_SHOWWINDOW); }
+            let from = self.0.aside.take() * ui::ASIDE * k;
+            self.0.glide.set(self.0.glide.get() + 1);
+            { took!("  put there"); let _ = SetWindowPos(slot, Some(HWND_TOP), p.x + from.round() as i32, p.y, p.w, p.h, SWP_NOACTIVATE | SWP_SHOWWINDOW); }
+            if from != 0.0 { self.slip(p, from, 0.0, std::time::Instant::now()) }
             // A new outline draws the whole page again.
             if self.0.outline.replace(Some((p.w, p.h, p.round))) != Some((p.w, p.h, p.round)) { took!("  outline"); SetWindowRgn(slot, if p.round > 0 { Some(CreateRoundRectRgn(0, 0, p.w + 1, p.h + 1, p.round, p.round)) } else { None }, true); }
             if let Some(l) = &l {

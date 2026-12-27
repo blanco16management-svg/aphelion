@@ -39,7 +39,7 @@ wait 1.5
 dump
 menus
 say 4 a tab, and a menu inside the menu
-rclick 200 20
+rclick 640 20
 wait .6
 menus
 shot menus-3-tab.png
@@ -58,7 +58,7 @@ wait .8
 menus
 dump
 say 6 a page
-hit #2
+hit #3
 wait .5
 rclick 110 130
 wait .8
@@ -67,10 +67,10 @@ shot menus-5-page.png
 press esc
 wait .3
 menus
-rclick 70 210
+rclick 110 130
 wait .8
 menus
-rclick 110 130
+rclick 70 210
 wait .8
 menus
 menu Copy Link

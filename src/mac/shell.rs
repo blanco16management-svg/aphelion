@@ -103,7 +103,15 @@ impl Shell {
 
     // ── window ──
 
-    pub fn show(&self) { self.window.makeKeyAndOrderFront(None); }
+    /// It rises into its place, unless it is the first one: that one shouldn't keep you waiting. Its size stays the same, so nothing in it has work to do.
+    pub fn show(&self, first: bool) {
+        if first || self.calm() { return self.window.makeKeyAndOrderFront(None) }
+        let to = self.window.frame();
+        self.window.setAlphaValue(0.0);
+        self.window.setFrameOrigin(NSPoint::new(to.origin.x, to.origin.y - 18.0));
+        self.window.makeKeyAndOrderFront(None);
+        glide(&self.window, 0.3, (0.2, 1.15, 0.35, 1.0), to, 1.0, || {});
+    }
     /// Leaves the window out of screenshots and shared screens.
     pub fn unseen(&self, on: bool) { self.window.setSharingType(if on { NSWindowSharingType::None } else { NSWindowSharingType::ReadOnly }) }
     pub fn front(&self) { self.window.makeKeyAndOrderFront(None); }
@@ -424,21 +432,9 @@ impl Small {
             me.window.setAlphaValue(0.0);
             me.window.setFrameOrigin(NSPoint::new(to.origin.x, to.origin.y - 34.0));
             me.hide(false);
-            me.glide(0.36, (0.2, 1.25, 0.35, 1.0), to, 1.0, || {});
+            glide(&me.window, 0.36, (0.2, 1.25, 0.35, 1.0), to, 1.0, || {});
         } else { me.hide(false) }
         me
-    }
-    fn glide(&self, secs: f64, (a, b, c, d): (f32, f32, f32, f32), to: NSRect, alpha: f64, done: impl Fn() + 'static) {
-        let w = self.window.clone();
-        let go = RcBlock::new(move |x: std::ptr::NonNull<NSAnimationContext>| {
-            let x = unsafe { x.as_ref() };
-            x.setDuration(secs);
-            x.setTimingFunction(Some(&CAMediaTimingFunction::functionWithControlPoints(a, b, c, d)));
-            let w = w.animator();
-            w.setFrame_display(to, true);
-            w.setAlphaValue(alpha);
-        });
-        NSAnimationContext::runAnimationGroup_completionHandler(&go, Some(&RcBlock::new(done)));
     }
     /// It drops out of sight, and only then `done` closes it.
     pub fn fall(&self, calm: bool, done: impl FnOnce() + 'static) {
@@ -448,7 +444,7 @@ impl Small {
         // Nothing in it can be pressed any more.
         self.window.setIgnoresMouseEvents(true);
         let done = Cell::new(Some(done));
-        self.glide(0.17, (0.4, 0.0, 1.0, 1.0), to, 0.0, move || if let Some(f) = done.take() { f() });
+        glide(&self.window, 0.17, (0.4, 0.0, 1.0, 1.0), to, 0.0, move || if let Some(f) = done.take() { f() });
     }
     pub fn name(&self, name: &str) { self.window.setTitle(&s(name)); }
     pub fn window(&self) -> &NSWindow { &self.window }
@@ -508,6 +504,18 @@ pub(super) fn build(items: &[Item], target: &Bar) -> Retained<NSMenu> {
     m
 }
 
+fn glide(w: &Retained<NSWindow>, secs: f64, (a, b, c, d): (f32, f32, f32, f32), to: NSRect, alpha: f64, done: impl Fn() + 'static) {
+    let w = w.clone();
+    let go = RcBlock::new(move |x: std::ptr::NonNull<NSAnimationContext>| {
+        let x = unsafe { x.as_ref() };
+        x.setDuration(secs);
+        x.setTimingFunction(Some(&CAMediaTimingFunction::functionWithControlPoints(a, b, c, d)));
+        let w = w.animator();
+        w.setFrame_display(to, true);
+        w.setAlphaValue(alpha);
+    });
+    NSAnimationContext::runAnimationGroup_completionHandler(&go, Some(&RcBlock::new(done)));
+}
 /// Panels open out of their button and spring into place, and are gone in a blink. One that turns around halfway goes on from there.
 /// Where you press is where it ends up, so nothing has to be waited for. `side`: from its left end, 0, to its right end, 1.
 fn slide(v: &NSView, on: bool, side: f64) -> f64 {

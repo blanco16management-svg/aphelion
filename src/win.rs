@@ -215,6 +215,8 @@ pub struct Win {
     pub small: RefCell<Vec<Small>>,
     pub active: Cell<u32>,
     pub split: Cell<Option<u32>>,
+    /// The page you go to comes from this side, -1 or 1: the one its tab is on.
+    side: Cell<f64>,
     /// The active tab is the right half of the split.
     pub right: Cell<bool>,
     pub ratio: Cell<f64>,
@@ -304,7 +306,7 @@ pub struct Win {
 impl Win {
     pub fn new(shell: Shell, private: bool) -> Rc<Win> {
         Rc::new_cyclic(|me| Win {
-            me: me.clone(), shell, private, tor: Cell::new(false), tabs: RefCell::default(), small: RefCell::default(), active: Cell::new(0), split: Cell::new(None), right: Cell::new(false), ratio: Cell::new(0.5), notch: Cell::new(0), travel: Default::default(),
+            me: me.clone(), shell, private, tor: Cell::new(false), tabs: RefCell::default(), small: RefCell::default(), active: Cell::new(0), split: Cell::new(None), side: Cell::new(0.0), right: Cell::new(false), ratio: Cell::new(0.5), notch: Cell::new(0), travel: Default::default(),
             sorted: Cell::new(0), dotted: RefCell::default(), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), heard: RefCell::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
             touch: Default::default(), tall: Default::default(), card: Default::default(), held: Cell::new(None), asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), fold: RefCell::default(), fields: RefCell::default(), telling: Cell::new(false), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
         })
@@ -668,6 +670,7 @@ impl Win {
         let Some(tab) = self.tab(id) else { return };
         if id != self.active.get() { self.end_trip(); self.end_field(); self.show_site(false); self.show_kit(false); self.beside_peek(None) }
         crate::plat::later(0.2, crate::listen::look);
+        let before = self.current().map(|t| t.id).filter(|o| *o != id && self.split.get().is_none());
         if let Some(old) = self.current() {
             // Whoever goes to another tab has left the journey.
             if old.id != id && *old.url.borrow() == JOURNEY { let (me, gone) = (self.me.clone(), old.id); crate::plat::later(0.0, move || if let Some(w) = me.upgrade() { w.close_tab(gone) }) }
@@ -687,7 +690,9 @@ impl Win {
         self.active.set(id);
         self.wake(&tab);
         self.regroup();
+        if let Some(old) = before { self.side.set(self.side_of(old, id)) }
         self.place();
+        self.side.set(0.0);
         self.find_bar(false);
         self.end_picks();
         self.shell.stop_typing();
@@ -697,6 +702,14 @@ impl Win {
         if *tab.url.borrow() == HOME { self.shell.focus_address("", TYPE) } else if let Some(v) = self.web() { v.focus() }
     }
 
+    /// Which side the tab `to` is on, seen from `from`. 0: nothing moves, because one of them isn't there yet or you want less movement.
+    fn side_of(&self, from: u32, to: u32) -> f64 {
+        let there = |id: u32| self.tab(id).is_some_and(|t| !t.bare.get() && !t.asleep.get() && t.device.get().is_none() && t.view.borrow().is_some());
+        if self.shell.calm() || self.shell.bare() || self.split.get().is_some() || !there(from) || !there(to) { return 0.0 }
+        let order = self.order();
+        let at = |id: u32| order.iter().position(|t| t.id == id);
+        match (at(from), at(to)) { (Some(a), Some(b)) if a != b => if b > a { 1.0 } else { -1.0 }, _ => 0.0 }
+    }
     pub fn close_tab(&self, id: u32) {
         took!("close_tab");
         if self.close_small(id, false) { return }
@@ -950,13 +963,12 @@ impl Win {
             t.at.set(at.unwrap_or_default());
             // Until its page arrives there is nothing in the view, so it stays out of the way instead of flashing white.
             let at = at.filter(|_| !t.bare.get());
-            if let Some(v) = t.view.borrow().clone() { if let Some(a) = at { shown.push(a); v.place(&self.shell, Some((a, round))) } else { gone.push(v) } }
+            if let Some(v) = t.view.borrow().clone() { if let Some(a) = at { shown.push(a); if on && self.side.get() != 0.0 { v.aside(self.side.get()) } v.place(&self.shell, Some((a, round))) } else { gone.push(v) } }
             if let Some(d) = t.dev.borrow().clone() { d.place(&self.shell, tools.filter(|_| on).map(|t| (t, round))) }
         }
         // The new page is there before the old one goes, so there is never a hole between them.
         for v in gone {
-            #[cfg(windows)]
-            if v.spot().is_some_and(|a| shown.contains(&a)) { v.covered(); continue }
+            if (cfg!(windows) || self.side.get() != 0.0) && v.spot().is_some_and(|a| shown.contains(&a)) { v.covered(); continue }
             v.place(&self.shell, None);
         }
         cards.extend(tools.map(|t| (t, false)));

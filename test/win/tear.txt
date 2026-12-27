@@ -30,11 +30,6 @@ wait 1.5
 wins
 dump
 js 'here '+location.pathname
-there 700
-wait 1.5
-wins
-dump
-js 'here '+location.pathname
 shot tear-back.png
 say 4 beside the page
 grip tab2 20 1200 400
@@ -42,3 +37,5 @@ let 1200 400
 wait 1.5
 shot tear-beside.png
 dump
+wait 0.4
+quit

@@ -304,7 +304,7 @@ fn run(line: &str) {
         "drop" => { let p = if arg.is_empty() { vec![-1.0, -1.0] } else { nums(arg) }; w.release(p[0], p[1]) }
         // Moves the mouse with the button down.
         "carry" => { let p = nums(arg); w.pull(p[0], p[1]) }
-        "hover" => { let p = nums(arg); w.hover(Some((p[0], p[1]))) }
+        "hover" => { let p = spots(&w, arg); w.hover(Some((p[0], p[1]))) }
         "drag" => { let p = spots(&w, arg); hands::mouse(&w, &(0..=8).map(|i| { let k = i as f64 / 8.0; (p[0] + (p[2] - p[0]) * k, p[1] + (p[3] - p[1]) * k) }).collect::<Vec<_>>()) }
         "key" => { let (code, chars) = arg.split_once(' ').unwrap_or((arg, "")); hands::key(&w, code.parse().unwrap(), chars) }
         "press" => hands::press(arg),

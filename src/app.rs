@@ -336,8 +336,9 @@ fn window_at(private: bool, place: impl FnOnce(&plat::Shell)) -> Rc<Win> {
     place(&w.shell);
     w.shell.bind(&w);
     if private { w.shell.unseen(pref_on("private_hide")) }
+    let first = windows().is_empty();
     with(|a| a.wins.borrow_mut().push(w.clone()));
-    w.shell.show();
+    w.shell.show(first);
     sound::play(Sound::Open);
     if !private { plat::later(1.5, crate::update::say) }
     w

@@ -237,7 +237,8 @@ impl Shell {
         let big = p.showCmd == SW_SHOWMAXIMIZED.0 as u32 || p.flags.contains(WPF_RESTORETOMAXIMIZED);
         app::with(|a| a.store.borrow().set("frame", &format!("{} {} {} {} {}", r.left, r.top, r.right - r.left, r.bottom - r.top, big as i32)).ok());
     }
-    pub fn show(&self) {
+    /// Windows itself lets it grow into its place.
+    pub fn show(&self, _first: bool) {
         unsafe {
             let _ = ShowWindow(self.hwnd, if self.zoomed.get() { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL });
             let _ = SetForegroundWindow(self.hwnd);

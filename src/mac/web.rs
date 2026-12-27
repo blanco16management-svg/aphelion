@@ -5,7 +5,7 @@ use super::{BLOCK, CLEAN, LOCAL, SIGNAL, ways};
 use crate::app::{self, End};
 use crate::{block, lookup, net, pages};
 use crate::profile::{Profile, Route};
-use crate::ui::R;
+use crate::ui::{self, R};
 use crate::win::Win;
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
@@ -13,7 +13,7 @@ use objc2::runtime::{AnyObject, Bool, ProtocolObject, Sel};
 use objc2::{AllocAnyThread, DefinedClass, class, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::*;
 use objc2_foundation::*;
-use objc2_quartz_core::CATransaction;
+use objc2_quartz_core::{CABasicAnimation, CAMediaTiming, CASpringAnimation, CATransaction};
 use objc2_web_kit::*;
 use serde_json::{Value, json};
 use std::cell::{Cell, OnceCell};
@@ -54,6 +54,8 @@ struct Info {
     says: Cell<(u32, bool)>,
     /// On its way to full screen, and full screen that broke off on the way.
     filling: Cell<bool>,
+    /// Another page lies on top of it, and it goes in a moment.
+    under: Cell<bool>,
     broken: Cell<bool>,
     /// It shows an extension's own pages, and nothing else.
     ext: bool,
@@ -484,7 +486,8 @@ impl View {
     /// Where the page goes under the bar, and how round its corners are.
     pub fn place(&self, shell: &Shell, at: Option<(R, f64)>) {
         let v = &self.web;
-        let Some((at, round)) = at else { return v.removeFromSuperview() };
+        let Some((at, round)) = at else { if !self.info.under.get() { v.removeFromSuperview() } return };
+        let under = self.info.under.replace(false);
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         v.setFrame(ns(at));
@@ -497,8 +500,35 @@ impl View {
             // In a small window it grew along with that one.
             v.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
             shell.stage.addSubview(v)
+        } else if under {
+            // You came back before it had left: in front again.
+            shell.stage.addSubview(v)
         }
         CATransaction::commit();
+    }
+    /// Where it is, unless it is on its way out.
+    pub fn spot(&self) -> Option<R> { (unsafe { self.web.superview() }.is_some() && !self.info.under.get()).then(|| { let f = self.web.frame(); R { x: f.origin.x, y: f.origin.y, w: f.size.width, h: f.size.height } }) }
+    /// Another page is on top of all of it now. It stays until that one has arrived.
+    pub fn covered(&self) {
+        self.info.under.set(true);
+        let me = self.clone();
+        super::later(0.3, move || if me.info.under.replace(false) { me.web.removeFromSuperview() });
+    }
+    /// Comes in from the left, -1, or the right, 1, over the page you leave.
+    pub fn aside(&self, side: f64) {
+        let Some(l) = self.web.layer() else { return };
+        let number = |n: f64| NSNumber::new_f64(n);
+        let a = CASpringAnimation::animationWithKeyPath(Some(&s("transform.translation.x")));
+        let (pull, held) = ui::GLIDE;
+        a.setStiffness(pull);
+        a.setDamping(2.0 * held * pull.sqrt());
+        a.setDuration(a.settlingDuration());
+        unsafe { a.setFromValue(Some(&number(side * ui::ASIDE))); a.setToValue(Some(&number(0.0))) };
+        l.addAnimation_forKey(&a, Some(&s("aside")));
+        let a = CABasicAnimation::animationWithKeyPath(Some(&s("opacity")));
+        unsafe { a.setFromValue(Some(&number(0.0))); a.setToValue(Some(&number(1.0))) };
+        a.setDuration(0.12);
+        l.addAnimation_forKey(&a, Some(&s("comes")));
     }
     /// From one window to another, while it goes on with whatever it does.
     pub fn adopt(&self, from: &Shell, to: &Shell) {

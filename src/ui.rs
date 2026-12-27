@@ -248,6 +248,8 @@ pub struct Motion {
     order: RefCell<Vec<(Slot, Option<TabLook>)>>,
     /// How far each tab is on its way to being the active one, .
     front: RefCell<HashMap<Slot, f64>>,
+    /// How far each has come up into the bar. A closed one sinks out of it.
+    risen: RefCell<HashMap<Slot, f64>>,
     /// How far each tab has been picked up, from 0 to 1.
     lift: RefCell<HashMap<Slot, f64>>,
     /// The island: how wide it is and how fast that changes, and how near the mouse is.
@@ -592,6 +594,10 @@ impl Fit {
     fn name(&self, wide: f64) -> f64 { wide.min(self.names).max(self.dot) }
 }
 
+/// Another page comes in from this far, and this quickly. It never goes past its place: its edge would show.
+pub const ASIDE: f64 = 24.0;
+pub const GLIDE: Spring = (560.0, 1.0);
+
 /// Draws the bar and returns what can be clicked. Later entries lie on top.
 pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion) -> Vec<(R, Hit)> {
     let lit = |h: &Hit| m.lit(h, over);
@@ -729,6 +735,9 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     // `whole`: where a press belongs to it.
     let tab = |t: &TabLook, at: R, lifted: f64, hits: &mut Vec<(R, Hit)>, to: R, whole: R| {
         let front = m.ease(&m.front, &Slot::Tab(t.id), (t.id == l.active) as u8 as f64, if first { 1.0 } else { 0.0 }, 28.0);
+        let here = l.tabs.iter().any(|q| q.id == t.id);
+        let risen = m.ease(&m.risen, &Slot::Tab(t.id), here as u8 as f64, if first || !here { 1.0 } else { 0.0 }, if here { 13.0 } else { 20.0 });
+        let at = R { y: at.y + 11.0 * (1.0 - risen).powi(2), ..at };
         let half = Some(t.id) == l.half;
         let (own, closing, sound) = (lit(&Hit::Tab(t.id)), lit(&Hit::Close(t.id)), lit(&Hit::Sound(t.id)));
         let hover = own.max(closing).max(sound).min(1.0);
@@ -757,7 +766,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         let mid = (at.w - size) / 2.0;
         let said = seen.borrow().get(&Slot::Tab(t.id)).map_or(1.0, |c| c.name);
         let pad = mid + (12.0_f64.min(mid) - mid) * soft(said * 1.4);
-        let pic = if t.pinned { at.mid(17.0, 17.0) } else { r(at.x + pad, Y + (H - size) / 2.0, size, size) };
+        let pic = if t.pinned { at.mid(17.0, 17.0) } else { r(at.x + pad, at.y + (H - size) / 2.0, size, size) };
         let tight = at.w < 34.0;
         if tight { p.clip(at) }
         if t.home {
@@ -773,13 +782,13 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         // Room for buttons and words: none in a narrow tab, which has its sound on its picture instead.
         let broad = !t.pinned && at.w >= 92.0;
         if loud && !broad && at.w > 18.0 {
-            let dot = if t.pinned { r(at.x + at.w - 16.0, Y + 1.0, 15.0, 15.0) } else { r(pic.x + size - 7.0, Y + 1.0, 14.0, 14.0) };
+            let dot = if t.pinned { r(at.x + at.w - 16.0, at.y + 1.0, 15.0, 15.0) } else { r(pic.x + size - 7.0, at.y + 1.0, 14.0, 14.0) };
             p.fill(dot, dot.w / 2.0, NIGHT);
             p.sign(if t.muted { "mute" } else { "sound" }, dot, 10.5, if t.muted { RED } else { INK });
         }
         if !t.pinned {
             // Buttons in a tab: as high as the tab for the mouse, a smaller circle for the eye.
-            let place = |n: f64| r(at.x + at.w - 2.0 - 28.0 * n, Y, 28.0, H);
+            let place = |n: f64| r(at.x + at.w - 2.0 - 28.0 * n, at.y, 28.0, H);
             let there = |n: f64| r(to.x + to.w - 2.0 - 28.0 * n, Y, 28.0, H).cut(&strip);
             if loud && broad {
                 let s = place(2.0);
@@ -799,9 +808,9 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
             if said > 0.0 && now > 4.0 {
                 p.dim(life * (said * 1.6 - 0.6).clamp(0.0, 1.0));
                 let cut = most - now > 0.5;
-                if cut { p.clip(r(at.x + 35.0, Y, now, H)) }
+                if cut { p.clip(r(at.x + 35.0, at.y, now, H)) }
                 let name = brief(&t.name).filter(|_| p.width(&t.name, 12.5, Medium) > most).unwrap_or(&t.name);
-                p.text(name, r(at.x + 35.0, Y, most, H), 12.5, Medium, blend(blend(quiet, SOFT, hover), INK, front), Left);
+                p.text(name, r(at.x + 35.0, at.y, most, H), 12.5, Medium, blend(blend(quiet, SOFT, hover), INK, front), Left);
                 if cut { p.unclip() }
                 p.dim(life);
             }
