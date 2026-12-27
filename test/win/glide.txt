@@ -11,6 +11,21 @@ film glide-a 16
 hit #3
 wait 1.5
 dump
+say glide 1
+hit #2
+wait 0.03
+shot glide-page-1.png
+wait 1
+say glide 2
+hit #4
+wait 0.06
+shot glide-page-2.png
+wait 1
+say glide 3
+hit #3
+wait 0.1
+shot glide-page-3.png
+wait 1
 say 2 quickly back and forth
 hit #4
 hit #3

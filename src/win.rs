@@ -217,6 +217,8 @@ pub struct Win {
     pub split: Cell<Option<u32>>,
     /// The page you go to comes from this side, -1 or 1: the one its tab is on.
     side: Cell<f64>,
+    /// The tab that just opened in front, and the one you were on. Forgotten once you go to another tab yourself.
+    came: Cell<(u32, u32)>,
     /// The active tab is the right half of the split.
     pub right: Cell<bool>,
     pub ratio: Cell<f64>,
@@ -306,7 +308,7 @@ pub struct Win {
 impl Win {
     pub fn new(shell: Shell, private: bool) -> Rc<Win> {
         Rc::new_cyclic(|me| Win {
-            me: me.clone(), shell, private, tor: Cell::new(false), tabs: RefCell::default(), small: RefCell::default(), active: Cell::new(0), split: Cell::new(None), side: Cell::new(0.0), right: Cell::new(false), ratio: Cell::new(0.5), notch: Cell::new(0), travel: Default::default(),
+            me: me.clone(), shell, private, tor: Cell::new(false), tabs: RefCell::default(), small: RefCell::default(), active: Cell::new(0), split: Cell::new(None), side: Cell::new(0.0), came: Cell::new((0, 0)), right: Cell::new(false), ratio: Cell::new(0.5), notch: Cell::new(0), travel: Default::default(),
             sorted: Cell::new(0), dotted: RefCell::default(), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), heard: RefCell::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
             touch: Default::default(), tall: Default::default(), card: Default::default(), held: Cell::new(None), asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), fold: RefCell::default(), fields: RefCell::default(), telling: Cell::new(false), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
         })
@@ -366,7 +368,7 @@ impl Win {
         self.wake(&tab);
         // One that opens behind this page is a small thing.
         if self.tabs.borrow().len() > 1 { sound::play(if front { Sound::Down } else { Sound::Tick }) }
-        if front { self.select(tab.id) } else { self.regroup() }
+        if front { self.open_front(tab.id) } else { self.regroup() }
         tab
     }
 
@@ -397,7 +399,7 @@ impl Win {
         }
         sound::play(Sound::Down);
         self.put_in(&t, true);
-        self.select(t.id);
+        self.open_front(t.id);
         v
     }
 
@@ -665,11 +667,18 @@ impl Win {
         }
     }
 
+    /// A new tab comes to the front, and knows where you were.
+    fn open_front(&self, id: u32) {
+        let was = self.active.get();
+        self.select(id);
+        self.came.set((id, was));
+    }
     pub fn select(&self, id: u32) {
         took!("select");
         let Some(tab) = self.tab(id) else { return };
         if id != self.active.get() { self.end_trip(); self.end_field(); self.show_site(false); self.show_kit(false); self.beside_peek(None) }
         crate::plat::later(0.2, crate::listen::look);
+        if id != self.active.get() { self.came.set((0, 0)) }
         let before = self.current().map(|t| t.id).filter(|o| *o != id && self.split.get().is_none());
         if let Some(old) = self.current() {
             // Whoever goes to another tab has left the journey.
@@ -715,6 +724,7 @@ impl Win {
         if self.close_small(id, false) { return }
         let order = self.order();
         let Some(tab) = self.tab(id) else { return };
+        let came = self.came.get();
         // Nobody waits for what happens in them any more.
         self.close_smalls(|t| t.from == id);
         self.remember(vec![tab.clone()], false);
@@ -733,8 +743,8 @@ impl Win {
             return self.shell.close();
         }
         if self.active.get() == id {
-            let i = order.iter().position(|t| t.id == id).unwrap_or(0);
-            if let Some(n) = self.split.take().or_else(|| order.get(i + 1).or(i.checked_sub(1).and_then(|i| order.get(i))).map(|t| t.id)) {
+            let all: Vec<_> = order.iter().map(|t| (t.id, if t.strayed.get() { 0 } else { t.from })).collect();
+            if let Some(n) = self.split.take().or_else(|| after(&all, id, if came.0 == id { came.1 } else { 0 })) {
                 self.select(n);
             }
         } else {
@@ -2798,8 +2808,37 @@ impl Win {
     }
 }
 
+/// Which tab is in front once `id` is closed. `all`: each tab and the one it was opened from. `was`: where you were when it opened.
+/// Back to where you were; else on to the next one from the same page, then to that page, then to the one beside it.
+fn after(all: &[(u32, u32)], id: u32, was: u32) -> Option<u32> {
+    let i = all.iter().position(|t| t.0 == id)?;
+    let (there, from) = (|n: u32| (n != 0 && n != id && all.iter().any(|t| t.0 == n)).then_some(n), all[i].1);
+    let next = all.get(i + 1).map(|t| t.0);
+    there(was)
+        .or_else(|| next.filter(|_| from != 0 && all[i + 1].1 == from))
+        .or_else(|| there(from))
+        .or(next)
+        .or_else(|| i.checked_sub(1).map(|i| all[i].0))
+}
+
 #[cfg(all(test, not(feature = "drive")))]
 mod tests {
+    #[test]
+    fn closing_a_tab_goes_back_to_where_you_were() {
+        use super::after;
+        // 2 and 3 were opened from 1.
+        let all = [(1, 0), (2, 1), (3, 1), (4, 0), (5, 0)];
+        assert_eq!(after(&all, 2, 0), Some(3));
+        assert_eq!(after(&all, 3, 0), Some(1));
+        assert_eq!(after(&all, 5, 1), Some(1));
+        assert_eq!(after(&all, 5, 0), Some(4));
+        assert_eq!(after(&all, 4, 0), Some(5));
+        assert_eq!(after(&all, 1, 0), Some(2));
+        // Where it came from is gone, or it is the only one.
+        assert_eq!(after(&[(2, 1), (4, 0)], 2, 1), Some(4));
+        assert_eq!(after(&[(2, 1)], 2, 1), None);
+        assert_eq!(after(&all, 9, 1), None);
+    }
     #[test]
     fn normal_builds_offer_no_vpn() { assert!(!crate::net::vpn::offered() && crate::net::vpn::places().is_empty()) }
 }
