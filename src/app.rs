@@ -678,6 +678,8 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads" | "welcome" | "speed" | "new" | "profile" | "handle" | "wrapped") => w.page(v),
         // The wheels of your @handle, each of which clicks into place.
         "click" => sound::hit(v.parse().unwrap_or(1.0)),
+        // Another one of several is chosen: nothing to hear, but on a Mac's trackpad you feel it.
+        "feel" => plat::tap(),
         "policy" => drop(w.new_tab("https://aphelionbrowser.com/privacy", true)),
         "media" => media(w.private, v),
         // A private window changes nothing outside itself.
@@ -713,7 +715,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         "set" => if let Ok([k, v]) = serde_json::from_str::<[String; 2]>(v) {
             set_pref(&k, &v);
             // A new sound is there to hear: down, and up again.
-            if k.starts_with("sound") { sound::play(Sound::Down); plat::later(0.16, || sound::play(Sound::Up)) } else if v == "1" { sound::play(Sound::Tick) } else if v == "0" { sound::play(Sound::Tock) }
+            if k.starts_with("sound") { sound::play(Sound::Down); plat::later(0.16, || sound::play(Sound::Up)) } else if v == "1" { sound::snap() } else if v == "0" { plat::tap(); sound::play(Sound::Tock) }
         },
         "allow" => if let Ok((h, k, y)) = serde_json::from_str::<(String, String, Option<bool>)>(v) {
             st(&|s| drop(s.allow(&h, &k, y)));
