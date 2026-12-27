@@ -296,7 +296,7 @@ impl Sheet {
         let c = small.as_ref().unwrap_or(c);
         let p = POINT { x: self.at.x - (SHADE * k).round() as i32, y: self.at.y - (SHADE * k).round() as i32 };
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (t * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
-        let (w, h) = c.size();
+        let (w, h) = (c.w, c.h);
         unsafe { let _ = UpdateLayeredWindow(self.hwnd, None, Some(&p), Some(&SIZE { cx: w, cy: h }), Some(c.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA); }
     }
 }

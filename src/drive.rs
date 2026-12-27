@@ -251,6 +251,7 @@ fn run(line: &str) {
         "pop" => w.pop_video(w.active.get()),
         // over Site fix, or: down Site fix. How a button looks under the mouse, and while it is pressed.
         "over" | "down" => { let (f, what) = arg.split_once(' ').unwrap(); w.shell.point_for_test(FLOATS.into_iter().find(|x| format!("{x:?}") == f).unwrap(), what, cmd == "down") }
+        "card" => println!("card {}", w.card_words()),
         "panels" => println!("panels {:?}", w.shell.seen_for_test()),
         "press_on" => { let (f, what) = arg.split_once(' ').unwrap(); let f = FLOATS.into_iter().find(|x| format!("{x:?}") == f).unwrap(); w.shell.press_for_test(f, what) }
         "state" => println!("state reader {:?} video {} found {:?} shelf {:?}", w.current().and_then(|t| t.reader.get()), w.current().is_some_and(|t| t.video.get()), w.found(), app::shelf(w.private).iter().map(|d| { let l = d.look(); (l.name, l.line, l.state) }).collect::<Vec<_>>()),

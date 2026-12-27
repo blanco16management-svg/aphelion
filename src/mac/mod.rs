@@ -1,6 +1,6 @@
 //! The Mac version: the app itself, its menus, block rules, notifications, keychain and small helpers.
 pub mod agents;
-mod draw;
+pub mod draw;
 pub mod ext;
 #[cfg(feature = "drive")]
 pub mod hands;

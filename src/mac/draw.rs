@@ -66,6 +66,8 @@ pub fn attrs(size: f64, w: Weight, c: C, a: Align) -> (Retained<NSFont>, Retaine
     (font, d)
 }
 
+/// How wide words are, also while nothing is being drawn.
+pub fn wide(s: &str, size: f64, w: Weight) -> f64 { Brush.width(s, size, w) }
 pub struct Brush;
 // Pictures don't follow the strength of the canvas, so they are told.
 thread_local!(static DIM: std::cell::Cell<f64> = const { std::cell::Cell::new(1.0) });

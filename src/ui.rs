@@ -1309,6 +1309,26 @@ pub fn note(p: &dyn Paint, title: &str, sub: &str, bar: Option<f64>, names: &[&s
     }).collect()
 }
 
+/// The card under a tab.
+pub const CARD: f64 = 280.0;
+pub fn card_height(lines: usize, uses: bool) -> f64 { 13.0 + 19.0 * lines as f64 + 20.0 + if uses { 20.0 } else { 0.0 } + 11.0 }
+pub fn card(p: &dyn Paint, title: &[String], site: &str, uses: Option<&str>) {
+    sheet(p, r(0.0, 0.0, CARD, card_height(title.len(), uses.is_some())));
+    let line = |i: f64, y: f64| r(16.0, 13.0 + 19.0 * title.len() as f64 + y + 20.0 * i, CARD - 32.0, 20.0);
+    for (i, t) in title.iter().enumerate() { p.text(t, r(16.0, 13.0 + 19.0 * i as f64, CARD - 32.0, 19.0), 13.5, Medium, INK, Left) }
+    p.text(site, line(0.0, 0.0), 13.0, Regular, GREY, Left);
+    if let Some(u) = uses { p.text(u, line(1.0, 0.0), 13.0, Regular, GREY, Left) }
+}
+/// Cut between words into two lines at most. What doesn't fit in the second one stays there, for the drawing to cut.
+pub fn two_lines(s: &str, room: f64, wide: impl Fn(&str) -> f64) -> Vec<String> {
+    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if wide(&s) <= room { return vec![s] }
+    let cut = s.match_indices(' ').map(|q| q.0).take_while(|i| wide(&s[..*i]) <= room).last();
+    let cut = cut.unwrap_or_else(|| s.char_indices().map(|q| q.0).skip(1).take_while(|i| wide(&s[..*i]) <= room).last().unwrap_or(s.len()));
+    let (a, b) = s.split_at(cut);
+    [a, b.trim_start()].into_iter().filter(|l| !l.is_empty()).map(String::from).collect()
+}
+
 /// The find field. The text box itself lies on top, from `FIND_TEXT`.
 pub const FIND: (f64, f64) = (412.0, 46.0);
 pub const FIND_TEXT: R = R { x: 42.0, y: 13.0, w: 190.0, h: 20.0 };

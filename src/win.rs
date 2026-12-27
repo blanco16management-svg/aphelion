@@ -175,11 +175,11 @@ fn notch(at: f64) -> i32 { (at / 28.0).round() as i32 }
 
 /// What floats over the page, from the lowest to the topmost.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Float { Fill, Find, Shelf, Player, Site, Vpn, Kit, Group, Note, Drop }
+pub enum Float { Fill, Find, Shelf, Player, Site, Vpn, Kit, Group, Note, Drop, Card }
 /// Keys for a panel: to the next or the last button, use it, away from it, and to the panel in the first place.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Key { Next, Back, Down, Up, Go, Leave, Into }
-pub const FLOATS: [Float; 10] = [Float::Fill, Float::Find, Float::Shelf, Float::Player, Float::Site, Float::Vpn, Float::Kit, Float::Group, Float::Note, Float::Drop];
+pub const FLOATS: [Float; 11] = [Float::Fill, Float::Find, Float::Shelf, Float::Player, Float::Site, Float::Vpn, Float::Kit, Float::Group, Float::Note, Float::Drop, Float::Card];
 /// The one text field for panels, and where it lies in those that have it: what you look for on the page, or the name of a group.
 pub fn field_in(f: Float) -> Option<R> { match f { Float::Find => Some(ui::FIND_TEXT), Float::Group => Some(ui::GROUP_TEXT), _ => None } }
 
@@ -240,6 +240,7 @@ pub struct Win {
     /// The panels that made their sound when they opened.
     heard: RefCell<Vec<Float>>,
     ticking: Cell<bool>,
+    pub card: crate::card::Card,
     drag: Cell<Option<Drag>>,
     /// What the tabs were like when they were last sorted.
     sorted: Cell<u64>,
@@ -303,9 +304,11 @@ impl Win {
         Rc::new_cyclic(|me| Win {
             me: me.clone(), shell, private, tor: Cell::new(false), tabs: RefCell::default(), small: RefCell::default(), active: Cell::new(0), split: Cell::new(None), right: Cell::new(false), ratio: Cell::new(0.5), notch: Cell::new(0), travel: Default::default(),
             sorted: Cell::new(0), dotted: RefCell::default(), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), heard: RefCell::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
-            touch: Default::default(), tall: Default::default(), asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), fold: RefCell::default(), fields: RefCell::default(), telling: Cell::new(false), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
+            touch: Default::default(), tall: Default::default(), card: Default::default(), asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), fold: RefCell::default(), fields: RefCell::default(), telling: Cell::new(false), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
         })
     }
+    /// A tab or a group is in your hand.
+    pub fn dragging(&self) -> bool { self.drag.get().is_some_and(|d| d.moved) }
     fn rc(&self) -> Rc<Win> { self.me.upgrade().expect("window alive") }
 
     // ── tabs ──
@@ -1134,6 +1137,7 @@ impl Win {
         if at.is_none_or(|(_, y)| y > ROW1) && self.motion.hold.take().is_some() { self.shell.redraw() }
         if *self.over.borrow() != h {
             self.shell.tip(h.as_ref().and_then(|h| self.tip(h)));
+            self.card_over(h.as_ref());
             if self.over.borrow().is_none() { sound::soon() }
             *self.over.borrow_mut() = h;
             self.shell.redraw();
@@ -1142,9 +1146,10 @@ impl Win {
     fn tip(&self, h: &Hit) -> Option<String> {
         let t = self.current();
         Some(match h {
-            Hit::Tab(id) => { let t = self.tab(*id)?; match profile::get(t.profile.get()) { p if p.id == 0 => t.name(), p => format!("{} · {}", t.name(), p.name) } }
+            // The card says it.
+            Hit::Tab(_) | Hit::Close(_) => return None,
             Hit::Sound(id) => if self.tab(*id)?.muted.get() { "Unmute tab" } else { "Mute tab" }.into(),
-            Hit::Close(_) => "Close tab".into(), Hit::New => "New tab".into(), Hit::Tabs => "All tabs".into(), Hit::Reader => if t?.reader.get() == Some(true) { "Close reader" } else { "Open in reader" }.into(), Hit::Pop => "Pop out video".into(), Hit::Group(g) => crate::groups::look(g, self.private).name, Hit::Back => "Back".into(), Hit::Forward => "Forward".into(),
+            Hit::New => "New tab".into(), Hit::Tabs => "All tabs".into(), Hit::Reader => if t?.reader.get() == Some(true) { "Close reader" } else { "Open in reader" }.into(), Hit::Pop => "Pop out video".into(), Hit::Group(g) => crate::groups::look(g, self.private).name, Hit::Back => "Back".into(), Hit::Forward => "Forward".into(),
             Hit::Reload => if t?.loading.get() { "Stop" } else { "Reload" }.into(), Hit::Star => "Bookmark".into(), Hit::Split => "Split view".into(), Hit::Shield => "About this site".into(), Hit::Vpn => "VPN".into(), Hit::Kit => "Extensions".into(),
             Hit::Login => "Fill in saved password".into(), Hit::Music => "Music player".into(), Hit::Downloads => "Downloads".into(), Hit::Menu => if crate::update::ready().is_some() { "Menu (update ready)" } else { "Menu" }.into(),
             _ => return None,
@@ -1155,6 +1160,7 @@ impl Win {
     pub fn press(&self, x: f64, y: f64) -> bool {
         self.drag.set(None);
         let h = self.hit(x, y);
+        self.card_away();
         *self.motion.down.borrow_mut() = h.clone();
         self.shell.redraw();
         self.close_panels(match h { Some(Hit::Music) => Some(Float::Player), Some(Hit::Downloads) => Some(Float::Shelf), Some(Hit::Shield) => Some(Float::Site), Some(Hit::Vpn) => Some(Float::Vpn), Some(Hit::Kit) => Some(Float::Kit), Some(Hit::Group(_)) => Some(Float::Group), _ => None });
@@ -1647,7 +1653,7 @@ impl Win {
 
     // ── what floats over the page ──
 
-    fn is_on(&self, f: Float) -> bool {
+    pub fn is_on(&self, f: Float) -> bool {
         match f {
             Float::Fill => self.fields.borrow().is_some(),
             Float::Drop => self.listing.get() || !self.picks.borrow().is_empty(),
@@ -1659,6 +1665,7 @@ impl Win {
             Float::Kit => self.kit.get(),
             Float::Group => self.fold.borrow().is_some(),
             Float::Note => self.now_asking().is_some(),
+            Float::Card => self.card.tab.get().is_some(),
         }
     }
     /// A key was pressed that a panel may want. True when it did.
@@ -1708,19 +1715,20 @@ impl Win {
     fn heard(&self, f: Float) {
         let on = self.is_on(f);
         let was = { let mut l = self.heard.borrow_mut(); let was = l.contains(&f); if on && !was { l.push(f) } else if !on { l.retain(|x| *x != f) } was };
-        if on != was && !matches!(f, Float::Drop | Float::Fill) { sound::play(match (f, on) { (Float::Note, true) => Sound::Ask, (_, true) => Sound::Tick, _ => Sound::Tock }) }
+        if on != was && !matches!(f, Float::Drop | Float::Fill | Float::Card) { sound::play(match (f, on) { (Float::Note, true) => Sound::Ask, (_, true) => Sound::Tick, _ => Sound::Tock }) }
     }
     /// Shows, hides or repaints it, and moves the ones around it out of the way.
     pub fn show(&self, f: Float) {
+        if f != Float::Card && self.is_on(f) { self.card_away() }
         self.heard(f);
         if !self.is_on(f) && self.focus.get().is_some_and(|q| q.0 == f) { self.focus.set(None) }
         // Opened again, nothing on it is lit from the last time.
         if !self.is_on(f) { self.touch[f as usize].0.take(); self.tall[f as usize].0.set(None); }
         self.shell.float(f, self.is_on(f));
         if f == Float::Fill { self.shell.hold_return(self.fields.borrow().as_ref().is_some_and(|f| f.picked.is_some())) }
-        if f != Float::Note && self.is_on(Float::Note) { self.shell.float(Float::Note, true) }
+        if !matches!(f, Float::Note | Float::Card) && self.is_on(Float::Note) { self.shell.float(Float::Note, true) }
         // The last panel closed: the page gets the keyboard back, unless something else took it by then.
-        if !self.is_on(f) && self.shell.has_keys() && let Some(v) = self.web() {
+        if f != Float::Card && !self.is_on(f) && self.shell.has_keys() && let Some(v) = self.web() {
             plat::later(0.0, move || if let Some(w) = app::windows().into_iter().find(|w| w.tab_of(&v).is_some()) {
                 let open = [Float::Site, Float::Vpn, Float::Kit, Float::Group, Float::Player, Float::Shelf, Float::Note].into_iter().any(|f| w.is_on(f));
                 if !open && w.shell.has_keys() { v.focus() }
@@ -1737,7 +1745,8 @@ impl Win {
             let me = self.me.clone();
             plat::frame(0.008, move || if let Some(w) = me.upgrade() { w.tall[f as usize].1.set(false); if w.is_on(f) { w.shell.float(f, true) } });
         }
-        R { h: q.h, ..at }
+        let at = R { h: q.h, ..at };
+        if f == Float::Card { self.card_glide(at) } else { at }
     }
     pub fn float_at(&self, f: Float) -> R {
         let (w, _) = self.shell.stage();
@@ -1767,10 +1776,11 @@ impl Win {
             Float::Vpn => r(under(Hit::Menu, ui::VPN), top, ui::VPN, ui::vpn_height(net::vpn::places().len())),
             Float::Kit => { let n = ext::here(self.private).len(); let fits = self.kit_fits(n); r(under(Hit::Kit, ui::KIT), top, ui::KIT, ui::kit_height(fits, n - fits)) }
             Float::Group => self.group_at(),
+            Float::Card => self.card_at(),
             // In the middle, below whatever is open there.
             Float::Note => {
                 let x = ((w - ui::NOTE) / 2.0).max(8.0);
-                let y = FLOATS.into_iter().filter(|q| !matches!(q, Float::Note | Float::Fill) && self.is_on(*q)).map(|q| self.float_at(q)).filter(|q| q.x < x + ui::NOTE + 10.0 && q.x + q.w > x - 10.0).map(|q| q.y + q.h + 10.0).fold(top, f64::max);
+                let y = FLOATS.into_iter().filter(|q| !matches!(q, Float::Note | Float::Fill | Float::Card) && self.is_on(*q)).map(|q| self.float_at(q)).filter(|q| q.x < x + ui::NOTE + 10.0 && q.x + q.w > x - 10.0).map(|q| q.y + q.h + 10.0).fold(top, f64::max);
                 r(x, y, ui::NOTE, self.asking(|a| ui::note_height(&a.sub, a.bar.is_some())).unwrap_or(0.0))
             }
         }
@@ -1820,6 +1830,7 @@ impl Win {
             }
             Float::Kit => self.kit_look(|k| ui::kit(p, k, app::accent(), over)),
             Float::Group => self.group_draw(p, over),
+            Float::Card => { self.card_draw(p); vec![] }
             Float::Note => self.asking(|a| { let names: Vec<&str> = a.acts.iter().map(|a| a.0).collect(); ui::note(p, &a.title, &a.sub, a.bar.as_ref().map(|b| b.get()), &names, over) }).unwrap_or_default(),
         }
     }
@@ -1905,6 +1916,7 @@ impl Win {
     /// Only one panel is open at a time, and a click anywhere else closes it.
     pub fn close_panels(&self, but: Option<Float>) -> bool {
         let open = [Float::Player, Float::Shelf, Float::Site, Float::Vpn, Float::Kit, Float::Group].into_iter().any(|f| Some(f) != but && self.is_on(f));
+        if but != Some(Float::Card) { self.card_away() }
         if but != Some(Float::Fill) { self.end_field() }
         if but != Some(Float::Player) { self.show_player(false) }
         if but != Some(Float::Shelf) { self.show_shelf(false) }

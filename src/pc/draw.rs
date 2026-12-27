@@ -253,6 +253,8 @@ impl Canvas {
     }
 }
 
+/// How wide words are, also while nothing is being drawn.
+pub fn wide(s: &str, size: f64, w: Weight) -> f64 { Brush { scale: 1.0, dim: Cell::new(1.0), only: None }.width(s, size, w) }
 /// Only valid inside `Canvas::paint`.
 pub struct Brush { scale: f64, dim: Cell<f64>, /// Nothing outside of this shows, so it needn't be drawn.
     only: Option<R> }

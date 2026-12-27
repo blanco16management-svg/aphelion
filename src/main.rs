@@ -8,6 +8,7 @@ mod agents;
 mod app;
 mod beat;
 mod block;
+mod card;
 mod cloud;
 mod crash;
 mod does;

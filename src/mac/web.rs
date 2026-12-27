@@ -280,6 +280,21 @@ impl View {
     pub fn restore(&self, saved: Saved, url: &str) { let web = self.web.clone(); self.calm(url, move || unsafe { web.setInteractionState(Some(&saved.0)) }) }
     /// Words of Aphelion in the place of the page at this address, whose engine is gone.
     pub fn instead(&self, url: &str, html: &str) { self.stand_in(url, html) }
+    /// How much memory the page's own engine uses, in bytes. None: this WebKit doesn't say which one that is.
+    pub fn memory(&self, done: impl FnOnce(Option<u64>) + 'static) {
+        // What the system counts for a process. Only the number that is asked for has a name here.
+        #[repr(C)]
+        struct Counts { before: [u64; 9], footprint: u64, after: [u64; 27] }
+        const _: () = assert!(size_of::<Counts>() == 296 && std::mem::offset_of!(Counts, footprint) == 72);
+        unsafe extern "C" { fn proc_pid_rusage(pid: i32, flavor: i32, into: *mut Counts) -> i32; }
+        if !self.web.respondsToSelector(sel!(_webProcessIdentifier)) { return done(None) }
+        // SAFETY: a private WebKit call, checked first. `Counts` has the size and the places of rusage_info_v4, which flavor 4 fills.
+        done(unsafe {
+            let pid: i32 = msg_send![&*self.web, _webProcessIdentifier];
+            let mut c = Counts { before: [0; 9], footprint: 0, after: [0; 27] };
+            (pid > 1 && proc_pid_rusage(pid, 4, &mut c) == 0).then_some(c.footprint)
+        })
+    }
     /// Ends the engine under a page that doesn't answer. `on_died` hears about it, and the page loads again.
     pub fn cut_short(&self) {
         unsafe extern "C" { fn kill(pid: i32, signal: i32) -> i32; }

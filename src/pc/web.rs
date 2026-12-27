@@ -35,6 +35,32 @@ fn flag(f: impl FnOnce(*mut BOOL) -> Result<()>) -> bool { let mut b = BOOL(0); 
 fn num<T: Default>(f: impl FnOnce(*mut T) -> Result<()>) -> T { let mut n = T::default(); let _ = f(&mut n); n }
 /// The engine writes aphelion://newtab as aphelion://newtab/.
 fn tidy(u: String) -> String { if u.starts_with("aphelion://") { u.replacen("/#", "#", 1).trim_end_matches('/').to_string() } else { u } }
+/// Which process shows the page with this number.
+unsafe fn engine_of(all: &ICoreWebView2ProcessExtendedInfoCollection, page: u32) -> Option<u32> {
+    unsafe {
+        for i in 0..num(|p| all.Count(p)) {
+            let Ok(one) = all.GetValueAtIndex(i) else { continue };
+            let Ok(frames) = one.AssociatedFrameInfos().and_then(|f| f.GetIterator()) else { continue };
+            while flag(|p| frames.HasCurrent(p)) {
+                if frames.GetCurrent().and_then(|f| f.cast::<ICoreWebView2FrameInfo2>()).is_ok_and(|f| num::<u32>(|p| f.FrameId(p)) == page) { return one.ProcessInfo().ok().map(|i| num::<i32>(|p| i.ProcessId(p)) as u32) }
+                if !flag(|p| frames.MoveNext(p)) { break }
+            }
+        }
+        None
+    }
+}
+/// What the process has for itself. Older versions of Windows 10 don't know that number, and give how much it asked for.
+fn weight(process: u32) -> Option<u64> {
+    use windows::Win32::System::{ProcessStatus::*, Threading::*};
+    unsafe {
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process).ok()?;
+        let mut m = PROCESS_MEMORY_COUNTERS_EX2::default();
+        let mut ask = |size: usize| K32GetProcessMemoryInfo(p, (&raw mut m).cast(), size as u32).as_bool();
+        let ok = ask(size_of::<PROCESS_MEMORY_COUNTERS_EX2>()) || ask(size_of::<PROCESS_MEMORY_COUNTERS_EX>());
+        let _ = CloseHandle(p);
+        ok.then_some(if m.PrivateWorkingSetSize > 0 { m.PrivateWorkingSetSize } else { m.PrivateUsage } as u64)
+    }
+}
 fn host(u: &str) -> String { url::Url::parse(u).ok().and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string())).unwrap_or_default() }
 
 // ── the engine's own process and data folder ──
@@ -559,6 +585,17 @@ impl View {
 
     // ── controls ──
 
+    /// How much memory the page's own engine uses, in bytes, as the Task Manager counts it. None: this version of WebView2 doesn't say.
+    pub fn memory(&self, done: impl FnOnce(Option<u64>) + 'static) {
+        self.when(|l| unsafe {
+            let (Ok(env), Ok(web)) = (l.env.cast::<ICoreWebView2Environment13>(), l.web.cast::<ICoreWebView2_20>()) else { return done(None) };
+            let mine: u32 = num(|p| web.FrameId(p));
+            let _ = env.GetProcessExtendedInfos(&GetProcessExtendedInfosCompletedHandler::create(Box::new(move |r, all| {
+                done(r.ok().and(all).and_then(|all| engine_of(&all, mine)).and_then(weight));
+                Ok(())
+            })));
+        })
+    }
     pub fn same(&self, o: &View) -> bool { Rc::ptr_eq(&self.0, &o.0) }
     pub fn load(&self, url: &str) {
         let (v, url) = (self.clone(), url.to_string());

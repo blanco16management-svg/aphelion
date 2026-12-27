@@ -719,10 +719,10 @@ impl Panel {
     fn show(&self, w: &Win, on: bool) {
         let was = self.on.replace(on);
         unsafe {
-            // Clicks go through it once it is on its way out.
+            // Clicks go through it once it is on its way out, and always through the card under a tab.
             if on != was {
                 let style = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
-                SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, if on { style & !(WS_EX_TRANSPARENT.0 as isize) } else { style | WS_EX_TRANSPARENT.0 as isize });
+                SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, if on && self.kind != Float::Card { style & !(WS_EX_TRANSPARENT.0 as isize) } else { style | WS_EX_TRANSPARENT.0 as isize });
                 self.over.set(None);
                 self.held.set(None);
                 // The find panel is there at once, because its text box can't fade along.

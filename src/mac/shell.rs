@@ -659,26 +659,26 @@ fn scrolled(e: &NSEvent) -> f64 {
 }
 
 define_class!(
-    /// What a panel lies in, and whether it is open. Clicks go through it once it is on its way out.
+    /// What a panel lies in, whether it is open, and whether clicks always go through it. They do for any once it is on its way out.
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
     #[name = "AphelionBase"]
-    #[ivars = Cell<bool>]
+    #[ivars = (Cell<bool>, bool)]
     struct Base;
 
     impl Base {
         #[unsafe(method_id(hitTest:))]
-        fn under(&self, p: NSPoint) -> Option<Retained<NSView>> { if self.ivars().get() { unsafe { msg_send![super(self), hitTest: p] } } else { None } }
+        fn under(&self, p: NSPoint) -> Option<Retained<NSView>> { if self.ivars().0.get() && !self.ivars().1 { unsafe { msg_send![super(self), hitTest: p] } } else { None } }
     }
 );
 impl Base {
-    fn new(mtm: MainThreadMarker) -> Retained<Self> { unsafe { msg_send![super(Self::alloc(mtm).set_ivars(Cell::new(false))), init] } }
+    fn new(mtm: MainThreadMarker, through: bool) -> Retained<Self> { unsafe { msg_send![super(Self::alloc(mtm).set_ivars((Cell::new(false), through))), init] } }
 }
 /// A panel over the page: a shadow, and what Aphelion draws on it.
 struct Floating { base: Retained<Base>, panel: Retained<Panel> }
 impl Floating {
     fn new(mtm: MainThreadMarker, f: Float) -> Floating {
-        let (base, panel) = (Base::new(mtm), Panel::new(mtm, Kind::Float(f)));
+        let (base, panel) = (Base::new(mtm, f == Float::Card), Panel::new(mtm, Kind::Float(f)));
         base.setHidden(true);
         base.setWantsLayer(true);
         if let Some(l) = base.layer() {
@@ -691,9 +691,9 @@ impl Floating {
         base.addSubview(&panel);
         Floating { base, panel }
     }
-    fn on(&self) -> bool { self.base.ivars().get() }
+    fn on(&self) -> bool { self.base.ivars().0.get() }
     fn show(&self, on: bool) {
-        if self.base.ivars().replace(on) == on { return }
+        if self.base.ivars().0.replace(on) == on { return }
         if on { self.base.setHidden(false) }
         // On its way out it stays as it was drawn last, whatever happens to what it was about.
         self.panel.setLayerContentsRedrawPolicy(if on { NSViewLayerContentsRedrawPolicy::DuringViewResize } else { NSViewLayerContentsRedrawPolicy::Never });
@@ -702,7 +702,7 @@ impl Floating {
         let takes = slide(&self.base, on, side);
         if on { return }
         let base = self.base.clone();
-        super::later(takes, move || if !base.ivars().get() { base.setHidden(true) });
+        super::later(takes, move || if !base.ivars().0.get() { base.setHidden(true) });
     }
     fn place(&self, at: NSRect) {
         if self.base.frame() == at { return }
