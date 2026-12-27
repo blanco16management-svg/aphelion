@@ -277,9 +277,8 @@ pub struct Motion {
 }
 /// The falling star that runs around the address while a page loads. When the page is there it falls the rest of the way, back to where it began.
 #[derive(Clone, Copy, Default)]
-struct Run { tab: u32, star: Star, /// Since the page began.
-    since: f64, /// The rest of the way: since when, and from where.
-    fall: Option<(f64, f64)> }
+struct Run { tab: u32, star: Star, /// Since the page began, and since it is there.
+    since: f64, fall: f64 }
 /// Where a tab is in the row, how wide, how fast both change, and how much of its name is there: all of it or nothing, once it rests.
 #[derive(Clone, Copy, Default)]
 struct Card { x: f64, w: f64, vx: f64, vw: f64, name: f64 }
@@ -416,34 +415,36 @@ impl Motion {
         }
         // Another tab: its star is where that page is.
         if s.tab != id { s = Run { star: if on { at(to.max(0.06)) } else { Star::default() }, ..none } }
-        let was = s.star.head;
         if on {
-            if s.star.over.is_some() || was == 0.0 && s.since >= 1.0 { s = Run { tab: id, ..Default::default() } }
+            if s.star.over.is_some() || s.star.head == 0.0 && s.since >= 1.0 { s = Run { tab: id, ..Default::default() } }
             s.since += dt;
-            s.fall = None;
+            s.fall = 0.0;
             let q = &mut s.star;
-            if !slow || s.since > 0.16 { q.head = (q.head + (to.max(0.06) - q.head).max(0.0) * (1.0 - (-dt * 5.0).exp()) + dt * 0.012 * (1.0 - q.head)).min(1.0) }
+            if !slow || s.since > 0.16 {
+                // A spring draws it on, so it never starts, stops or turns faster at once. It always creeps on a little, and never goes back.
+                let least = 0.014 * (1.0 - q.head);
+                if to.max(0.06) > q.head { swing(&mut q.head, &mut q.speed, to.max(0.06), (34.0, 1.0), dt) } else { q.head += q.speed * dt; q.speed *= (-dt * 9.0).exp() }
+                if q.speed < least { q.head += (least - q.speed) * dt; q.speed = least }
+                q.head = q.head.min(0.985);
+            }
             // A page that never ends has a star that comes to rest. Nothing has to be drawn for that.
             q.flow += dt * ((20.0 - s.since) / 5.0).clamp(0.0, 1.0);
             if s.since < 20.0 { self.moving.set(true) }
-        } else if was > 0.0 {
+        } else if s.star.head > 0.0 {
             let q = &mut s.star;
             q.flow += dt;
+            s.fall += dt;
+            // It goes on just as fast as it was, and from there faster and faster.
+            swing(&mut q.head, &mut q.speed, 1.0, (star::pull(s.fall), 1.0), dt);
+            q.head = q.head.min(1.0);
             if let Some(t) = q.over {
                 q.over = Some(t + dt);
+                if t < star::SNAP && t + dt >= star::SNAP { self.met.set(true) }
                 if t > star::LAND { s = none }
-            } else {
-                let (t, from) = s.fall.unwrap_or((0.0, was));
-                let k = (t + dt) / star::falling(1.0 - from);
-                q.head = from + (1.0 - from) * star::fallen(k);
-                s.fall = Some((t + dt, from));
-                if k >= 1.0 { (q.head, q.over) = (1.0, Some(0.0)); self.met.set(true) }
-            }
+            } else if q.head > 0.995 { q.over = Some(0.0) }
             self.moving.set(true);
         } else { s = none }
-        // Its tail gets longer and shorter a little later than it gets faster and slower.
-        let speed = ((s.star.head - was) / dt.max(0.001)).clamp(0.0, 6.0);
-        s.star.speed += (speed - s.star.speed) * (1.0 - (-dt * 14.0).exp());
+        s.star.drag += (s.star.speed.clamp(0.0, 6.0) - s.star.drag) * (1.0 - (-dt * 14.0).exp());
         self.run.set(s);
         s.star
     }
@@ -2044,18 +2045,21 @@ mod tests {
         let m = Motion::default();
         m.dt.set(1.0 / 60.0);
         m.loading(1, false, 0.0, false);
-        let (mut last, mut seen) = (0.0, 0);
+        let (mut last, mut seen, mut pace) = (0.0, 0, 0.0);
         for i in 0..240 {
             let q = m.loading(1, i < 60, if i < 30 { 0.2 } else { 0.8 }, false);
             if q.head == 0.0 { assert!(i > 100); continue }
             // Always on in the same direction, without a jump, and it lands once.
             assert!(q.head >= last && q.head - last < 0.12 && q.head <= 1.0, "{i} {last} {q:?}");
             assert!(i >= 60 || q.head < 1.0 && q.over.is_none());
-            assert!(q.over.is_none() || q.head == 1.0);
+            assert!(q.over.is_none() || q.head > 0.995);
+            // It never gets faster or slower at once.
+            assert!((q.head - last - pace).abs() < 0.016, "{i} {pace} {q:?}");
+            pace = q.head - last;
             last = q.head;
             seen += m.met.take() as u8;
         }
-        assert!(last == 1.0 && seen == 1);
+        assert!(last > 0.9999 && seen == 1);
         // Then it is gone, and nothing keeps drawing.
         m.moving.set(false);
         assert_eq!((m.loading(1, false, 1.0, false).head, m.moving.get()), (0.0, false));

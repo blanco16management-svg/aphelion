@@ -128,7 +128,7 @@ const S=[
 ['look','Appearance','{{icon:look 16}}','',()=>[
  part('Color','',row('Accent color','Used for switches and selected items.',colors),sw('tint','Tint the top bar','The bar takes a little color from the page you are on.')),
  part('Sound','Short recordings of real things: keys, a wine glass, a light switch.',...kin(sw('sounds','Sounds','When you open or close something, flip a switch, or a page or a download is there. They get softer while something plays.'),pick('sound_style','Sound of tabs and buttons','Each one is a different real keyboard.',[['Deep','Deep'],['Soft','Soft'],['Crisp','Crisp']]),pick('sound_volume','Volume','',[['quiet','Quiet'],['normal','Normal'],['loud','Loud']]))),
- part('Address','',sw('light','Moving light while a page loads','A thin line runs around the address until the page is there. Drawing it takes extra power, so turn it off to save battery.'))]],
+ part('Address','',sw('light','Moving light while a page loads','A falling star runs around the address until the page is there. Drawing it takes extra power, so turn it off to save battery.'))]],
 ['tabs','Tabs','{{icon:tabs 16}}','',()=>[
  part('Tab groups','',sw('groups','Group tabs automatically','Puts tabs about the same thing together, whatever site they are on. This happens on your computer.'),row('What you showed it','When you move a tab to a group, similar pages go there next time.',sure('Reset','Reset groups?',()=>send('unlearn'),'Reset done'))),
  part('Memory','',pick('sleep','Put unused tabs to sleep','Saves memory. A tab loads again when you click it.',[['10','After 10 minutes'],['15','After 15 minutes'],['30','After 30 minutes'],['120','After 2 hours'],['0','Never']]))]],
