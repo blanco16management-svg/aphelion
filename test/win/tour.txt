@@ -21,7 +21,7 @@ js go()
 wait 1.8
 shot tour-3-gone.png
 wait 3
-js 'step '+step()+', '+document.querySelector('#ask.on b')?.textContent+', '+document.querySelectorAll('#tabs .in').length+' tabs'
+js 'step '+step()+', '+document.querySelector('#ask.on b')?.textContent+', '+[...document.querySelectorAll('#tabs div')].filter(e=>getComputedStyle(e).opacity>.5).length+' tabs'
 shot tour-3-again.png
 js go()
 wait 3.4
