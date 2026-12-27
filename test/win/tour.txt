@@ -11,35 +11,35 @@ wait 4
 js 'opened '+location.href
 shot tour-1-hello.png
 js window.late=0;let a=performance.now();(function f(){const n=performance.now();if(n-a>50)window.late++;a=n;requestAnimationFrame(f)})();0
-js window.go=id=>{document.querySelector('section.on .primary').click();return 0};window.at=()=>document.querySelector('section.on')?.id;go()
+js window.go=id=>{document.querySelector('section.on .primary').click();return 0};window.step=()=>document.querySelector('section.on')?.id;go()
 wait 2.6
-js 'step '+at()
+js 'step '+step()
 shot tour-2-edges.png
 wait 1.4
-js 'step '+at()+', tab '+document.querySelector('#tabs .on').textContent+', '+(document.getElementById('win').className||'WRONG: not full')
+js 'step '+step()+', tab '+document.querySelector('#tabs .on').textContent+', '+(document.getElementById('win').className||'WRONG: not full')
 js go()
 wait 1.8
 shot tour-3-gone.png
 wait 3
-js 'step '+at()+', '+document.querySelector('#ask.on b')?.textContent+', '+document.querySelectorAll('#tabs .in').length+' tabs'
+js 'step '+step()+', '+document.querySelector('#ask.on b')?.textContent+', '+document.querySelectorAll('#tabs .in').length+' tabs'
 shot tour-3-again.png
 js go()
 wait 3.4
-js 'step '+at()+', '+document.querySelector('#ask.on b')?.textContent
+js 'step '+step()+', '+document.querySelector('#ask.on b')?.textContent
 shot tour-4-stuck.png
 js go()
 wait 5
-js 'step '+at()+', '+document.querySelector('#page h4').textContent
+js 'step '+step()+', '+document.querySelector('#page h4').textContent
 shot tour-5-device.png
 js go()
 wait 2
-js 'step '+at()+', '+[...document.querySelectorAll('#ways button')].map(b=>b.textContent+' '+b.getAttribute('aria-checked')).join(', ')
+js 'step '+step()+', '+[...document.querySelectorAll('#ways button')].map(b=>b.textContent+' '+b.getAttribute('aria-checked')).join(', ')
 js document.querySelectorAll('#ways button')[1].click();0
 wait 0.8
 shot tour-6-channel.png
 js go()
 wait 3
-js 'step '+at()+', late '+late
+js 'step '+step()+', late '+late
 shot tour-7-done.png
 js go()
 wait 4

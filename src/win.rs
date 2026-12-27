@@ -1494,7 +1494,7 @@ impl Win {
     /// What the address says while you don't type.
     fn words(&self) -> String {
         let url = self.current().map(|t| t.url.borrow().clone()).unwrap_or_default();
-        if url == HOME { String::new() } else if url.starts_with(crate::meter::PAGE) { "Speed test".into() } else if url.starts_with(crate::update::PAGE) { "What’s new".into() } else if url.starts_with("http") { host_of(&url) } else { url.strip_prefix("aphelion://").map(|n| { let mut c = n.split(['#', '?']).next().unwrap_or("").chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }).unwrap_or(url) }
+        if url == HOME { String::new() } else if url.starts_with(crate::meter::PAGE) { "Speed test".into() } else if url.starts_with(crate::update::PAGE) || url.starts_with(crate::update::TOUR) { "What’s new".into() } else if url.starts_with("http") { host_of(&url) } else { url.strip_prefix("aphelion://").map(|n| { let mut c = n.split(['#', '?']).next().unwrap_or("").chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }).unwrap_or(url) }
     }
     pub fn focus_address(&self) {
         let url = self.current().map(|t| t.url.borrow().clone()).unwrap_or_default();

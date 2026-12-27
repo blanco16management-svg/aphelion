@@ -17,11 +17,12 @@ codesign --force --sign - $l
 # Windows finds these by itself. Only where nobody has to type a password for it.
 grep -q login.localhost /etc/hosts || echo "127.0.0.1 login.localhost ads.localhost" | sudo -n tee -a /etc/hosts >/dev/null
 python3 $here/../server.py & server=$!
-sleep 1
+# It makes itself a certificate first, and that takes a slow Mac a while.
+for i in {1..60}; do curl -s -o /dev/null http://127.0.0.1:8931/white && break; sleep .5; done; echo "=== the test server answers after $((i / 2)) s"
 # The first start on a computer prepares the block lists, and pages wait for that. A slow Mac needs longer than a test waits.
-{ echo 'new http://127.0.0.1:8931/white'; for i in {1..12}; do printf 'wait 3\ndump\n'; done; echo quit } > $tmp/warm.txt
+{ echo 'new http://127.0.0.1:8931/white'; for i in {1..12}; do printf 'wait 3\ndump\n'; done; echo "js document.body.innerText.trim().slice(0,200)"; echo quit } > $tmp/warm.txt
 echo "=== first start, a look every 3 seconds"
-(export APHELION_DATA=$tmp/data-warm APHELION_DRIVE=$tmp/warm.txt; exec $app/Contents/MacOS/aphelion 2>/dev/null) | grep white & p=$!
+(export APHELION_DATA=$tmp/data-warm APHELION_DRIVE=$tmp/warm.txt; exec $app/Contents/MacOS/aphelion 2>/dev/null) | grep "white\|^js" & p=$!
 for i in {1..60}; do kill -0 $p 2>/dev/null || break; sleep 1; done; pkill -f AphelionTest.app || true
 bad=0
 for n in $@; do
