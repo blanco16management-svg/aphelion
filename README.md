@@ -164,7 +164,7 @@ Aphelion is Hush with a new name. Download it once by hand, because Hush can't u
 - Apple has checked the Mac download, so it opens like any other app.
 - The Windows download isn't signed yet, so Windows says it doesn't know the maker. Choose **More info**, then **Run anyway**.
 - Extensions from others can read a lot, sometimes everything on every page. Only add the ones you trust. They stay out of pages that go through Tor. Some that Chrome runs don't work in Aphelion.
-- The iPhone version is in open beta on [TestFlight](https://testflight.apple.com/join/12z9z2F6), and its code is in [ios](ios). The Microsoft Store is coming.
+- Aphelion is also [on the App Store](https://apps.apple.com/app/id6850816559) for iPhone, and its code is in [ios](ios). The Microsoft Store is coming.
 - Google turns most Tor visitors away, so those windows search with DuckDuckGo.
 
 ## Build it
@@ -189,6 +189,8 @@ cargo build --release     # Windows: target/release/aphelion.exe
 | `src/mcp.rs`, `src/pc/agents.rs` | What an AI agent can ask for, and the pages that open for it (`Aphelion.exe --mcp`) |
 | `src/pages` | Home screen, settings, developer tools and the scripts Aphelion adds to pages |
 | `lists` | Block lists, compiled into the app |
+| `ios` | The iPhone app (SwiftUI, WebKit), with its own [README](ios/README.md) |
+| `server` | The small server for @handles and the weather (Cloudflare) |
 | `test` | Scripts that drive the real app and photograph it |
 
 There is no framework and no second browser inside.
