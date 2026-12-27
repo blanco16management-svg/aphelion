@@ -22,7 +22,12 @@ xcrun stapler validate dist/Aphelion.dmg >/dev/null || stop "Apple hasn't checke
 rm -f dist/Aphelion-Setup.exe dist/Aphelion-Windows.zip
 gh run download $run -n windows-download -D dist
 # The code this version is made from, because the license promises it.
-git archive --format=zip --prefix=Aphelion-$v/ -o dist/Aphelion-Source.zip $at
+# SOURCE=folder takes a folder instead, for a copy that also has the iPhone app in it (ios/store/move/export.sh makes one).
+rm -f dist/Aphelion-Source.zip
+if [[ -n ${SOURCE:-} ]]; then
+  for f in Cargo.toml Cargo.lock; do cmp -s $SOURCE/$f $f || stop "The code in $SOURCE is not this version."; done
+  t=$(mktemp -d); cp -R $SOURCE $t/Aphelion-$v; (cd $t && zip -qry $OLDPWD/dist/Aphelion-Source.zip Aphelion-$v); rm -rf $t
+else git archive --format=zip --prefix=Aphelion-$v/ -o dist/Aphelion-Source.zip $at; fi
 # What Aphelion asks aphelionbrowser.com for: the newest number, its two files and their checksums.
 python3 - $v > dist/newest.json <<'E'
 import hashlib, json, sys
