@@ -199,8 +199,7 @@ impl Open {
 pub fn key(k: VIRTUAL_KEY) -> bool {
     let Some(o) = now() else { return false };
     if matches!(k, VK_SHIFT | VK_CONTROL | VK_LSHIFT | VK_RSHIFT | VK_LCONTROL | VK_RCONTROL | VK_CAPITAL) { return true }
-    let n = o.deep() - 1;
-    let Some(s) = o.sheet(n) else { return false };
+    let Some((n, s)) = o.deep().checked_sub(1).and_then(|n| Some((n, o.sheet(n)?))) else { return false };
     o.turn.set(o.turn.get() + 1);
     let to = |i: Option<usize>| if i.is_some() { s.pick(i); s.bring(i) };
     match k {
