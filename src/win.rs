@@ -981,7 +981,7 @@ impl Win {
         }
         // The new page is there before the old one goes, so there is never a hole between them.
         for v in gone {
-            if (cfg!(windows) || self.side.get() != 0.0) && v.spot().is_some_and(|a| shown.contains(&a)) { v.covered(); continue }
+            if v.spot().is_some_and(|a| shown.contains(&a)) { v.covered(); continue }
             v.place(&self.shell, None);
         }
         cards.extend(tools.map(|t| (t, false)));
