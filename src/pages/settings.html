@@ -175,7 +175,7 @@ const S=[
 ['updates','Updates','{{icon:download 16}}','Version '+D.version+(D.mac?' for Mac':' for Windows'),()=>[
  part('','',say,...D.update.is==='store'?[]:[sw('update','Update automatically','Asks aphelionbrowser.com every six hours and installs new versions when you restart. A small note tells you.')]),
  ...D.update.is==='store'?[]:[part('Channel','Stable is tested for longer. Beta gets new things first, and something in it may not work yet.',channel)],
- part('What’s new','',row('The last large update','What it brought.',btn('Show',()=>send('open','new'))))]],
+ part('What’s new','',row('A short walkthrough','See the newest things, one after the other.',btn('Show',()=>send('open','tour'))))]],
 ['dev','Developer','{{icon:code 16}}','',()=>[
  part('Developer tools','Look at the code, network, storage and speed of a page.',row('Open developer tools','',el('kbd','',[...sym[2],'I'].join(D.mac?'':' + '))),pick('dock','Position','',[['bottom','Below the page'],['right','Next to the page']]))]],
 ['about','About','{{icon:info 16}}','Version '+D.version+(D.mac?' for Mac':' for Windows'),()=>[

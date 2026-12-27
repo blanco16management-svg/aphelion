@@ -144,7 +144,7 @@ fn small_name(t: &Tab, url: &str) -> String {
 const STUCK: &str = "This page isn’t answering";
 const TYPE: &str = "Search or type a site";
 /// Aphelion's own pages that a private window doesn't have.
-const PAGES: [&str; 10] = ["downloads", "history", "bookmarks", "settings", "speed", "new", "journey", "handle", "profile", "wrapped"];
+const PAGES: [&str; 11] = ["downloads", "history", "bookmarks", "settings", "speed", "new", "tour", "journey", "handle", "profile", "wrapped"];
 const FIND_TAB: &str = "Search tabs";
 /// How it is going with Tor, in words. `on`: also when all is well.
 fn tor_says(on: bool) -> Option<&'static str> {

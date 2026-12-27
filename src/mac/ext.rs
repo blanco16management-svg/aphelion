@@ -437,3 +437,10 @@ define_class!(
         }
     }
 );
+
+#[cfg(test)]
+mod classes {
+    /// In a test, a class says when the system doesn't know one of the methods it claims to stand in for.
+    #[test]
+    fn the_system_knows_every_method() { <super::TabFace as objc2::ClassType>::class(); <super::WinFace as objc2::ClassType>::class(); <super::Agent as objc2::ClassType>::class(); }
+}

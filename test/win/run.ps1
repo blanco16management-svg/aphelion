@@ -41,6 +41,8 @@ foreach ($n in $Names -split ' ') {
   if ($n -eq 'offline') { Set-Content $env:APHELION_UNPLUGGED 'x'; Start-Process powershell -ArgumentList "-NoProfile -Command Start-Sleep 46; Remove-Item '$env:APHELION_UNPLUGGED'" -WindowStyle Hidden }
   # The same, without the empty page the engine itself keeps ready.
   $env:APHELION_ARGS = if ($n -eq 'memory-lean') { ',SpareRendererForSitePerProcess' } else { $null }
+  # What is new, as after an update.
+  $env:APHELION_NEWS = if ($n -eq 'again-tour') { '1' } else { $null }
   # Only the song may be heard, by Aphelion itself.
   $env:APHELION_SOUND = if ($n -in 'beat', 'feel') { '1' } else { $null }
   $env:APHELION_UPDATE = if ($n -match '^update') { "http://127.0.0.1:8931/up/$n.json" } else { $null }; Remove-Item $ran -ErrorAction SilentlyContinue

@@ -30,6 +30,7 @@ for n in $@; do
   # "again-x" opens what "x" left behind.
   export APHELION_DATA=$tmp/data-${n#again-} APHELION_DRIVE=$s
   if [[ $n == locked ]]; then export APHELION_SIGN="ada lovelace"; else unset APHELION_SIGN; fi
+  if [[ $n == again-tour ]]; then export APHELION_NEWS=1; else unset APHELION_NEWS; fi
   if [[ $n == (beat|feel) ]]; then export APHELION_SOUND=1; else unset APHELION_SOUND; fi
   (cd $out; exec $app/Contents/MacOS/aphelion > $log 2> $out/$n.err) & p=$!
   for i in {1..90}; do kill -0 $p 2>/dev/null || break; sleep 1; done

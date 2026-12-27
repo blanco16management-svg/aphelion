@@ -901,3 +901,10 @@ pub fn main() {
     let _hold = d.retain();
     a.run();
 }
+
+#[cfg(test)]
+mod classes {
+    /// In a test, a class says when the system doesn't know one of the methods it claims to stand in for.
+    #[test]
+    fn the_system_knows_every_method() { <super::Beat as objc2::ClassType>::class(); <super::AppDelegate as objc2::ClassType>::class(); }
+}

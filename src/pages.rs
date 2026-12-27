@@ -109,6 +109,10 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
             OPENED.store(true, Ordering::Relaxed);
             json!({"version": VERSION.strip_suffix(".0").unwrap_or(VERSION), "you": crate::me::look(store), "galaxy": store.pref("home_galaxy"), "h24": store.pref("clock") != "12", "favs": store.favorites().iter().map(|(u, t)| json!({"title": t, "icon": icon(u)})).collect::<Vec<_>>()})
         }),
+        "tour" => ("What’s new", include_str!("pages/tour.html"), {
+            OPENED.store(true, Ordering::Relaxed);
+            json!({"version": crate::update::words(VERSION), "galaxy": store.pref("home_galaxy"), "channel": store.pref("channel"), "store": plat::update::elsewhere()})
+        }),
         "handle" => ("Your @handle", include_str!("pages/handle.html"), json!({"you": crate::me::look(store)})),
         // `type`: what Aphelion Wrapped says about you, for its badge.
         "profile" => ("Profile", include_str!("pages/profile.html"), json!({"you": crate::me::look(store), "type": store.year()["type"][0]})),
@@ -286,6 +290,17 @@ mod tests {
         for left in ["%CSP%", "%FONT%", "%CSS%", "%ACCENT%", "%BEST%", "%NAME%", "%WHY%", "%HOST%", "%URL%", "/*GALAXY*/", "/*DIAL*/"] { assert!(!p.contains(left), "{left}") }
         assert!(p.contains("let best=12") && p.contains("window['abc']") && p.contains("<b>a.com</b>") && p.contains("No &lt;b>internet"));
         assert!(!p.contains("<script>x()") && !p.contains("\"><script>"));
+    }
+    #[test]
+    fn the_walkthrough_is_whole() {
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let p = super::render("tour", &store, false, false, 0, serde_json::Value::Null).unwrap();
+        assert!(!p.contains("{{") && !["GALAXY", "FILM", "FILMCSS", "NAMES", "WORDS"].iter().any(|n| p.contains(&format!("/*{n}*/"))));
+        assert!(p.contains(&crate::update::words(super::VERSION)));
+        // Every step it names is there.
+        for id in ["hello", "edges", "again", "stuck", "device", "channel", "done"] { assert_eq!(p.matches(&format!("<section id={id}")).count(), 1, "{id}") }
+        if let Ok(to) = std::env::var("TOUR_FILE") { std::fs::write(to, p).unwrap() }
+        assert!(super::render("tour", &store, true, false, 0, serde_json::Value::Null).is_none());
     }
     #[test]
     fn says_hello_to_its_own_website_only() {

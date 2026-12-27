@@ -550,6 +550,9 @@ define_class!(
         fn found_none(&self, v: &WKWebView, _t: &NSString) { if let Some(w) = self.win() { w.on_found(&self.view(v), Some(0), 0) } }
         #[unsafe(method(_webView:contentRuleListWithIdentifier:performedAction:forURL:))]
         fn acted_(&self, v: &WKWebView, list: &NSString, a: &AnyObject, url: &NSURL) { self.acted(v, &list.to_string(), a, url) }
+        /// The page has been busy with itself for so long that it doesn't hear the mouse any more.
+        #[unsafe(method(_webViewWebProcessDidBecomeUnresponsive:))]
+        unsafe fn stuck(&self, v: &WKWebView) { let (v, w) = (self.view(v), self.win()); super::later(0.0, move || if let Some(w) = w { w.on_stuck(&v) }) }
         #[unsafe(method(_webViewDidBeginNavigationGesture:))]
         fn swipes(&self, v: &WKWebView) { SWIPED.set(true); swipe(v.retain(), false) }
         #[unsafe(method(_webViewWillEndNavigationGesture:withNavigationToBackForwardListItem:))]
@@ -751,9 +754,6 @@ define_class!(
             // Not from inside this call: the page may go away with it.
             super::later(0.0, move || if let Some(w) = w { w.on_died(&v) });
         }
-        /// The page has been busy with itself for so long that it doesn't hear the mouse any more.
-        #[unsafe(method(_webViewWebProcessDidBecomeUnresponsive:))]
-        unsafe fn stuck(&self, v: &WKWebView) { let (v, w) = (self.view(v), self.win()); super::later(0.0, move || if let Some(w) = w { w.on_stuck(&v) }) }
     }
 
     unsafe impl WKUIDelegate for Delegate {
@@ -1231,4 +1231,11 @@ impl Delegate {
         if p.suppressionButton().is_some_and(|b| b.state() == NSControlStateValueOn) { let me = self.view(v); me.info.says.set((me.info.says.get().0, true)) }
         yes
     }
+}
+
+#[cfg(test)]
+mod classes {
+    /// In a test, a class says when the system doesn't know one of the methods it claims to stand in for.
+    #[test]
+    fn the_system_knows_every_method() { <super::Delegate as objc2::ClassType>::class(); }
 }

@@ -860,3 +860,10 @@ impl GripView {
 
 /// Runs a block for a completion handler Aphelion doesn't need.
 pub fn nothing() -> RcBlock<dyn Fn()> { RcBlock::new(|| {}) }
+
+#[cfg(test)]
+mod classes {
+    /// In a test, a class says when the system doesn't know one of the methods it claims to stand in for.
+    #[test]
+    fn the_system_knows_every_method() { <super::Bar as objc2::ClassType>::class(); <super::Base as objc2::ClassType>::class(); <super::Panel as objc2::ClassType>::class(); <super::GripView as objc2::ClassType>::class(); }
+}

@@ -104,7 +104,7 @@ pub fn started() {
         let again = with(|a| { let s = a.store.borrow(); let y = s.get("resume").is_some_and(|r| r == "1"); if y { s.set("resume", "0").ok(); } y }) || crate::crash::bad();
         if new_here() { crate::update::news(); window(false).new_tab(WELCOME, true); } else {
             if !restore(again || pref("start") == "tabs") { fresh() }
-            if crate::update::news() { if let Some(w) = windows().into_iter().find(|w| !w.private) { w.page("new") } }
+            if let Some(p) = crate::update::news() && let Some(w) = windows().into_iter().find(|w| !w.private) { w.page(p) }
         }
     }
     crate::crash::started();
@@ -728,7 +728,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         "do" => if let Some(n) = v.parse().ok().filter(|n| crate::does::known(*n)) { let w = w.clone(); plat::later(0.0, move || command(n, Some(w))) },
         "totab" => if let Some(t) = v.parse().ok().and_then(|id| w.tab(id)) { w.select(t.id) },
         "nums" => view.run(&format!("nums({})", with(|a| pages::nums(&a.store.borrow()))), false),
-        "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads" | "welcome" | "speed" | "new" | "profile" | "handle" | "wrapped") => w.page(v),
+        "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads" | "welcome" | "speed" | "new" | "tour" | "profile" | "handle" | "wrapped") => w.page(v),
         // The wheels of your @handle, each of which clicks into place.
         "click" => sound::hit(v.parse().unwrap_or(1.0)),
         // Another one of several is chosen: nothing to hear, but on a Mac's trackpad you feel it.
