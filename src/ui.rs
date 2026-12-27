@@ -288,9 +288,9 @@ struct Ring { tail: f64, head: f64, pull: f64, over: Option<f64> }
 fn shutting(open: f64) -> f64 { 0.13 + 0.25 * open.sqrt() }
 /// How long it takes to melt.
 const MELT: f64 = 0.62;
-/// Where a tab is in the row, how wide, and how fast both change.
+/// Where a tab is in the row, how wide, how fast both change, and how much of its name is there: all of it or nothing, once it rests.
 #[derive(Clone, Copy, Default)]
-struct Card { x: f64, w: f64, vx: f64, vw: f64 }
+struct Card { x: f64, w: f64, vx: f64, vw: f64, name: f64 }
 /// A spring that goes a little past its goal, like the island on an iPhone.
 fn bounce(x: &mut f64, v: &mut f64, to: f64, dt: f64) { swing(x, v, to, (420.0, 0.756), dt) }
 /// How hard a spring pulls, and how much of its swing is held back: 1 never goes past its goal, 0 never stops.
@@ -616,7 +616,7 @@ impl BarLook {
     fn group(&self, key: &str) -> GroupLook { self.groups.iter().find(|g| g.key == key).cloned().unwrap_or_else(|| GroupLook { key: key.into(), name: key.into(), color: group_color(key), open: false }) }
 }
 /// From this width on a tab shows its name and how to close it.
-const NAMED: f64 = 74.0;
+const NAMED: f64 = 80.0;
 /// A title without the name of its site at the end, for when there is no room for both. The picture says that already.
 fn brief(name: &str) -> Option<&str> {
     let at = [" | ", " - ", " – ", " — ", " · ", " • "].iter().filter_map(|s| name.rfind(s)).max()?;
@@ -713,8 +713,17 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     let was = m.seen.borrow().clone();
     let still = m.still.get();
     // `new`: where one starts that wasn't there before.
+    // A name comes and goes in its own time, however slowly the tab gets wider.
+    let called = |s: &Slot, w: f64| {
+        let to = if w >= NAMED { 1.0 } else { 0.0 };
+        if still || first { return to }
+        let (now, step) = (was.get(s).map_or(0.0, |c| c.name), m.dt.get() / 0.18);
+        if now != to { m.moving.set(true) }
+        if to > now { (now + step).min(to) } else { (now - step).max(to) }
+    };
     let glide = |s: Slot, to: (f64, f64), new: Option<(f64, f64)>| {
         let mut c = was.get(&s).copied().unwrap_or_else(|| { let (x, w) = if first { to } else { new.unwrap_or((to.0, 0.0)) }; Card { x, w, ..Card::default() } });
+        let name = called(&s, to.1);
         if still { c = Card { x: to.0, w: to.1, ..Card::default() } } else {
             const LIVELY: Spring = (620.0, 0.8);
             swing(&mut c.x, &mut c.vx, to.0, LIVELY, m.dt.get());
@@ -723,6 +732,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
             c.w = c.w.max(0.0);
             if (c.x - to.0).abs() < 0.3 && (c.w - to.1).abs() < 0.3 && c.vx.abs() < 6.0 && c.vw.abs() < 6.0 { c = Card { x: to.0, w: to.1, ..Card::default() } } else { m.moving.set(true) }
         }
+        c.name = name;
         seen.borrow_mut().insert(s, c);
         (c.x, c.w)
     };
@@ -744,7 +754,8 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
             let vx = if still { 0.0 } else { thrown(was.get(s), x - from, m.dt.get()) };
             // Drawn on until the hand really rests, or a tab you hold still for a while would fly off.
             if vx.abs() > 12.0 { m.moving.set(true) }
-            seen.borrow_mut().insert(s.clone(), Card { x: x - from, w: to.1, vx, vw: 0.0 });
+            let name = called(s, to.1);
+            seen.borrow_mut().insert(s.clone(), Card { x: x - from, w: to.1, vx, vw: 0.0, name });
             return r(x, Y, to.1, H)
         }
         // A group grows out of its first tab.
@@ -809,7 +820,8 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         let size = (at.w - 4.0).clamp(4.0, 16.0);
         // Without room for its name the picture stands in the middle, so all of them are equally far apart.
         let mid = (at.w - size) / 2.0;
-        let pad = mid + (12.0_f64.min(mid) - mid) * soft((at.w - NAMED) / 10.0 + 1.0);
+        let said = seen.borrow().get(&Slot::Tab(t.id)).map_or(1.0, |c| c.name);
+        let pad = mid + (12.0_f64.min(mid) - mid) * soft(said * 1.4);
         let pic = if t.pinned { at.mid(17.0, 17.0) } else { r(at.x + pad, Y + (H - size) / 2.0, size, size) };
         let tight = at.w < 34.0;
         if tight { p.clip(at) }
@@ -849,8 +861,8 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
             let words = |w: f64| w - 35.0 - 9.0 - 21.0 * clear - if loud && w >= 92.0 { 26.0 } else { 0.0 };
             let (now, most) = (words(at.w), words(at.w.max(to.w)));
             // A title of two letters says nothing.
-            if at.w > NAMED {
-                p.dim(life * ((at.w - NAMED) / 12.0).min(1.0));
+            if said > 0.0 && now > 4.0 {
+                p.dim(life * (said * 1.6 - 0.6).clamp(0.0, 1.0));
                 let cut = most - now > 0.5;
                 if cut { p.clip(r(at.x + 35.0, Y, now, H)) }
                 let name = brief(&t.name).filter(|_| p.width(&t.name, 12.5, Medium) > most).unwrap_or(&t.name);

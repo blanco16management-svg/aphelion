@@ -183,12 +183,13 @@ fn about(p: &Page, brands: &HashMap<String, String>) -> About {
     About { words, kind: kind.map(|k| k.0), sure: kind.is_some_and(|k| k.1 >= 3.0), place, repo: if repo.contains('/') { repo } else { String::new() }, asked }
 }
 const ENDS: [&str; 6] = [" - ", " | ", " – ", " — ", " · ", " • "];
-/// What a site puts at the end of all its titles. Two pages that share only that are from the same site, and no more.
+/// What a site puts at the end of most of its titles. Two pages that share only that are from the same site, and no more.
 fn brands(pages: &[Page]) -> HashMap<String, String> {
     let end = |p: &Page| ENDS.iter().filter_map(|s| p.title.rfind(s).map(|i| (i, i + s.len()))).max().map(|(_, i)| p.title[i..].trim().to_string()).filter(|t| (2..=30).contains(&t.chars().count()));
     let mut seen: HashMap<(&str, String), u32> = HashMap::new();
     for p in pages { if let Some(e) = end(p) { *seen.entry((&p.host, e)).or_default() += 1 } }
-    seen.into_iter().filter(|x| x.1 > 1 && !x.0.0.is_empty()).map(|((h, e), _)| (h.to_string(), e)).collect()
+    let all = |h: &str| pages.iter().filter(|p| p.host == h).count() as u32;
+    seen.into_iter().filter(|x| x.1 > 1 && !x.0.0.is_empty() && x.1 * 2 > all(x.0.0)).map(|((h, e), _)| (h.to_string(), e)).collect()
 }
 /// A title without the name of its site at the end.
 fn title(p: &Page, brands: &HashMap<String, String>) -> String {
@@ -377,6 +378,9 @@ fn name(b: &[usize], pages: &[Page], all: &[About], brands: &HashMap<String, Str
     let travel = count(&|i| all[i].kind == Some("Travel")) > 0 || place.is_some_and(|p| b.iter().all(|i| pages[*i].was.as_deref() == Some(&*format!("{p} trip"))));
     if let Some(p) = place && (travel || kind.is_none()) { return Some(if travel { format!("{p} trip") } else { p.into() }) }
     if let Some(r) = b.iter().map(|i| &all[*i].repo).find(|r| !r.is_empty() && most(count(&|i| all[i].repo == **r))) { return Some(proper(&r.rsplit('/').next().unwrap_or(r).replace(['-', '_'], " "))) }
+    // Pages that say the very same thing are called just that, not by one word of it.
+    let said = |i: usize| { let t = title(&pages[i], brands); ENDS.iter().filter_map(|s| t.rfind(s)).max().map_or(&*t, |at| &t[..at]).trim().to_string() };
+    if let Some(t) = b.iter().map(|i| said(*i)).find(|t| (3..=24).contains(&t.chars().count()) && most(count(&|i| said(i) == *t))) { return Some(proper(&t)) }
     // Words as they are written in the titles, one or two at a time.
     let mut found: HashMap<String, (HashSet<usize>, String, f32)> = HashMap::new();
     for i in b {
@@ -591,6 +595,17 @@ mod tests {
         for (is, want) in [("iPhone 18", "iPhone 18"), ("breaking news", "Breaking news"), ("BBC", "BBC"), ("SUMMER SALE", "Summer sale"), ("a very long name that nobody could read", "A very long name that")] { assert_eq!(proper(is), want) }
         // Nothing to call it: then it is no group either.
         assert_eq!(sets(&[("a.example", "Jarvis Bamboo", "p/1", 0), ("b.example", "V3 Frame", "p/2", 1)]), []);
+    }
+    #[test]
+    fn a_few_pages_do_not_name_a_whole_address() {
+        let t = |title: &'static str, u: &'static str| ("127.0.0.1", title, u, 0);
+        let all = sets(&[t("The quiet room | Demo Times", "a"), t("White", "b"), t("Dark", "c"), t("Links", "d"), t("A form", "e"), t("The quiet room | Demo Times", "a2")]);
+        assert!(!all.is_empty() && all.iter().all(|a| a.0 != "Demo Times"), "{all:?}");
+    }
+    #[test]
+    fn pages_with_the_same_title_are_called_that() {
+        let all = sets(&[("example.org", "Example Domain", "", 0), ("example.com", "Example Domain", "", 0), ("news.ycombinator.com", "Hacker News", "", 0)]);
+        assert!(all.iter().all(|a| a.0 == "Example Domain"), "{all:?}");
     }
     #[test]
     fn one_site_you_look_around_on_stays_together() {
