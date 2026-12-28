@@ -1,13 +1,13 @@
 size 1440 810
 wait 6
 go https://science.nasa.gov/saturn/
-wait 12
 bg https://science.nasa.gov/jupiter/
-wait 12
+wait 9
+js document.querySelectorAll('dialog,[role=dialog],[class*=survey],[id*=survey],[class*=feedback],[id*=feedback]').forEach(e=>e.remove());scrollTo(0,0);1
 cmd 17
-wait 8
+wait 3
 hover 1100 22
-wait 2
+wait 1
 shot 6-split.png
 wait 0.5
 quit
