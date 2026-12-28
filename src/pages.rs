@@ -230,7 +230,7 @@ fn hello_js(tor: bool, private: bool) -> String {
 pub fn page_js(tor: bool, private: bool) -> String { format!("{}\n;{}", scripts_js(tor, private), hello_js(tor, private)) }
 fn scripts_js(tor: bool, private: bool) -> String {
     // copy.js before page.js: the other half stops listening when it has met page.js.
-    format!("{}\n;if(!{}){{{}\n{}\n{}\n;{}\n}}", if tor { tor::GUARD_JS } else { "" }, crate::net::door_js(), app::fixes_js(), include_str!("pages/youtube.js"), crate::kit::copy(private).unwrap_or_default(), fill_in(include_str!("pages/page.js")).replace("%NOTIFY%", if plat::NOTIFY_SHIM { "true" } else { "false" }))
+    format!("{}\n;if(!{}){{{}\n{}\n;{}\n}}", if tor { tor::GUARD_JS } else { "" }, crate::net::door_js(), app::fixes_js(), crate::kit::copy(private).unwrap_or_default(), fill_in(include_str!("pages/page.js")).replace("%NOTIFY%", if plat::NOTIFY_SHIM { "true" } else { "false" }))
 }
 /// Makes this computer harder to recognize, where the engine doesn't do that itself.
 #[cfg_attr(not(windows), allow(dead_code))]

@@ -176,21 +176,42 @@ pub fn check(e: &Engine, url: &str, page: &str, kind: &str, strict: bool) -> Doe
 /// The names a fix goes by in the lists. The first is what it is called in fixes.js.
 const FIXES: &[&[&str]] = &[
     &["aopr", "abort-on-property-read"], &["aopw", "abort-on-property-write"], &["acs", "acis", "abort-current-script", "abort-current-inline-script"], &["aost", "abort-on-stack-trace"],
-    &["set", "set-constant", "trusted-set", "trusted-set-constant"], &["nostif", "no-setTimeout-if", "prevent-setTimeout"], &["nosiif", "no-setInterval-if", "prevent-setInterval"],
+    &["set", "set-constant", "trusted-set", "trusted-set-constant"], &["nostif", "no-setTimeout-if", "prevent-setTimeout", "setTimeout-defuser"], &["nosiif", "no-setInterval-if", "prevent-setInterval"],
     &["nano-stb", "nano-setTimeout-booster", "adjust-setTimeout"], &["nano-sib", "nano-setInterval-booster", "adjust-setInterval"], &["aeld", "addEventListener-defuser", "prevent-addEventListener"],
     &["nowoif", "no-window-open-if", "window.open-defuser", "prevent-window-open"], &["no-xhr-if", "prevent-xhr", "trusted-prevent-xhr"], &["no-fetch-if", "prevent-fetch", "trusted-prevent-fetch"],
     &["json-prune"], &["json-prune-fetch-response"], &["json-prune-xhr-response"], &["noeval", "silent-noeval"], &["noeval-if", "prevent-eval-if"], &["nowebrtc"],
     &["ra", "remove-attr"], &["rc", "remove-class"], &["rmnt", "remove-node-text"], &["rpnt", "replace-node-text", "trusted-rpnt", "trusted-replace-node-text"],
     &["set-cookie"], &["set-local-storage-item"], &["remove-cookie", "cookie-remover"], &["refresh-defuser", "prevent-refresh"],
+    // These go through what a page reads and writes, by path or by its text. YouTube and Facebook need them.
+    &["json-edit", "trusted-json-edit"], &["edit-in", "edit-inbound-object", "trusted-edit-inbound-object"], &["edit-out", "edit-outbound-object", "trusted-edit-outbound-object"],
+    &["json-edit-fetch-response", "trusted-json-edit-fetch-response"], &["json-edit-xhr-response", "trusted-json-edit-xhr-response"], &["jsonl-edit-fetch-response", "trusted-jsonl-edit-fetch-response"], &["jsonl-edit-xhr-response", "trusted-jsonl-edit-xhr-response"],
+    &["text-fetch", "trusted-rpfr", "trusted-replace-fetch-response"], &["text-xhr", "trusted-replace-xhr-response"], &["text-out", "trusted-replace-outbound-text"], &["argument", "trusted-replace-argument"],
+    &["set-any-local", "trusted-set-local-storage-item"], &["set-session-storage-item"], &["set-cookie-reload"], &["set-attr", "trusted-set-attr"], &["href-sanitizer"], &["disable-newtab-links"],
+    &["norafif", "no-requestAnimationFrame-if", "prevent-requestAnimationFrame"], &["not-on", "trusted-override-element-method"],
     &["suppress-native", "trusted-suppress-native-method"], &["same-window", "trusted-prevent-dom-bypass"], &["nofab", "nobab", "fuckadblock.js-3.2.0"], &["popads", "popads-dummy", "popads.net", "popads.net.js"],
 ];
+/// What stands between the commas. One that is written as "\\," doesn't end anything, and neither does one between quotes.
+fn args(call: &str) -> Vec<String> {
+    let (mut l, mut rest) = (vec![], call);
+    loop {
+        rest = rest.trim_start();
+        // In quotes: up to the next one like it, if a comma or the end comes after it.
+        let quoted = rest.chars().next().filter(|c| "\"'`".contains(*c)).and_then(|q| {
+            let end = rest.char_indices().skip(1).find(|(i, c)| *c == q && !rest[..*i].ends_with('\\'))?.0;
+            let after = rest[end + 1..].trim_start();
+            (after.is_empty() || after.starts_with(',')).then(|| (rest[1..end].replace(&format!("\\{q}"), &q.to_string()), after))
+        });
+        let (one, after) = quoted.unwrap_or_else(|| {
+            let end = rest.char_indices().find(|(i, c)| *c == ',' && !rest[..*i].ends_with('\\')).map_or(rest.len(), |p| p.0);
+            (rest[..end].trim_end().into(), &rest[end..])
+        });
+        l.push(one.replace("\\,", ","));
+        match after.strip_prefix(',') { Some(r) => rest = r, None => return l }
+    }
+}
 /// One fix as the page's half reads it: its name and what it is given.
 fn fix(call: &str) -> Option<String> {
-    let mut l: Vec<String> = call.replace("\\,", "\u{1}").split(',').map(|a| {
-        let a = a.trim().replace('\u{1}', ",");
-        let q = a.chars().next().filter(|c| "\"'`".contains(*c));
-        match q { Some(q) if a.len() > 1 && a.ends_with(q) && a[1..a.len() - 1].find(q).is_none() => a[1..a.len() - 1].to_string(), _ => a }
-    }).collect();
+    let mut l = args(call);
     let name = l[0].strip_suffix(".js").filter(|n| *n != "popads.net").unwrap_or(&l[0]);
     l[0] = FIXES.iter().find(|f| f.contains(&name) || f.contains(&&*l[0]))?[0].into();
     serde_json::to_string(&l).ok()
@@ -222,7 +243,7 @@ pub fn fixes_js(texts: &[impl AsRef<str>]) -> String {
     let (sites, calls) = fixes(texts);
     let own = |n: &str| stand(n).map(|s| String::from_utf8_lossy(s.1).into_owned()).unwrap_or_default();
     let quote = |s: &str| Value::from(s).to_string().replace('<', "\\u003c").replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
-    include_str!("pages/fixes.js").replace("%NOFAB%", &own("nofab.js")).replace("%POPADS%", &own("popads.js")).replace("%SITES%", &quote(&sites)).replace("%RULES%", &quote(&calls))
+    include_str!("pages/fixes.js").replace("%JSONPATH%", include_str!("pages/jsonpath.js")).replace("%NOFAB%", &own("nofab.js")).replace("%POPADS%", &own("popads.js")).replace("%SITES%", &quote(&sites)).replace("%RULES%", &quote(&calls))
 }
 
 /// Changes whenever the lists do, so WebKit's compiled copy is reused until then.
@@ -375,6 +396,11 @@ mod tests {
         assert_eq!(fix("abort-on-property-read.js, a").unwrap(), r#"["aopr","a"]"#);
         assert_eq!(fix(r"nostif, /a{1\,2}/, 500").unwrap(), r#"["nostif","/a{1,2}/","500"]"#);
         assert_eq!(fix("something-new, a"), None);
+        assert_eq!(fix(r#"json-edit, ..node[?.a=="B"], matches, '/^.{1000,}/'"#).unwrap(), r#"["json-edit","..node[?.a==\"B\"]","matches","/^.{1000,}/"]"#);
+        assert_eq!(fix(r#"trusted-rpfr, '"adSlots"', '"no_ads"', player?"#).unwrap(), r#"["text-fetch","\"adSlots\"","\"no_ads\"","player?"]"#);
+        assert_eq!(fix(r#"rmnt, script, 'window,"fetch"'"#).unwrap(), r#"["rmnt","script","window,\"fetch\""]"#);
+        assert_eq!(fix("nostif, 'a' + 'b', 5").unwrap(), r#"["nostif","'a' + 'b'","5"]"#);
+        assert_eq!(fix("rmnt, script, ").unwrap(), r#"["rmnt","script",""]"#);
         let (sites, calls) = fixes(&["a.com,b.*##+js(set, x, true)\na.com##+js(nowoif)\nb.com#@#+js(set, x, true)\nc.com#@#+js()"]);
         assert_eq!((sites.as_str(), calls.as_str()), ("\na.com 0 1\nb.* 0\nb.com -0\nc.com -*\n", "[\"set\",\"x\",\"true\"]\n[\"nowoif\"]"));
         let all = all();
