@@ -1,0 +1,12 @@
+size 1440 810
+wait 4
+new https://en.wikipedia.org/wiki/Saturn
+bg https://en.wikipedia.org/wiki/Voyager_1
+wait 9
+js document.querySelector('#skin-client-pref-skin-theme-value-night')?.click();1
+wait 1
+cmd 17
+wait 4
+shot 6-split.png
+wait 0.5
+quit
