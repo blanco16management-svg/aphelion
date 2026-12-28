@@ -1,5 +1,5 @@
 size 1280 800
-wait 6
+wait 15
 pref version 2.2.2
 pref note 2.3.2
 go aphelion://newtab

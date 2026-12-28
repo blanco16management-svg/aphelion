@@ -48,6 +48,9 @@ chat off
 wait .5
 go http://127.0.0.1:1/
 wait 3
+js 'soon '+document.body?.innerText.trim().slice(0,60)
+wait 6
+js 'later '+document.body?.innerText.trim().slice(0,60)
 shot chat-8-error.png
 js const s=document.querySelector('a[href^="aphelion-support"]');s?.click();'support '+!!s
 wait 2.5
