@@ -91,15 +91,17 @@ turn(h){const a=live.get(h),old=made.get(h);if(!a||a.out||!old)return this.forge
 /// Something may stand somewhere else now, or is on its way there: the dust goes along.
 look(){seen=Math.max(seen,performance.now()-Math.max(0,long-700));if(live.size)wake()},
 dim(h,v){const a=live.get(h);if(a){a.want=v;touch()}},
-hide(h,ahead,into){const was=live.get(h),there=h.classList.contains('solid')||h.classList.contains('dusty');h.classList.remove('solid','dusty');if(!there&&!(was&&!was.out&&was.t>.5))return live.delete(h);if(!g||g.isContextLost()||document.hidden)return;live.set(h,{t:0,out:true,way:ahead?1:-1,into,was:was?.stay,gold:was?.gold,light:was?.light??1,want:was?.want??1,near:was?.near});touch()},
+hide(h,ahead,into){const was=live.get(h),there=h.classList.contains('solid')||h.classList.contains('dusty');h.classList.remove('solid','dusty');if(!there&&!(was&&!was.out&&was.t>.5))return live.delete(h);if(!g||g.isContextLost()||document.hidden)return void live.delete(h);live.set(h,{t:0,out:true,way:ahead?1:-1,into,was:was?.stay,gold:was?.gold,light:was?.light??1,want:was?.want??1,near:was?.near});touch()},
 ready(h,stay){of(h,stay)},forget(h){for(const[e,m]of h?[[h,made.get(h)]]:[...made])if(m){g.deleteBuffer(m.b);if(m.was)g.deleteBuffer(m.was);g.deleteVertexArray(m.v)}h?made.delete(h):made.clear()},
+/// No more dust: what still lies there goes, and the letters themselves stand in its place.
+clear(){for(const h of live.keys()){h.classList.remove('dusty');h.classList.add('solid')}live.clear();canvas.hidden=true},
 /// It is no longer on the page.
 drop(h){this.forget(h);live.delete(h)}}}})();
 /// The headings of pages that come one after the other: each gathers from stardust and becomes sharp letters. With `stay` it remains dust.
 /// Without a graphics chip, on a slow computer, or with reduced motion, the words come in as plain text.
 const starry=G=>{const D=!G?.next||SERENE?null:words();if(!D)return null;document.body.classList.add('starry');addEventListener('resize',()=>D.forget());
 // How fast it is, is known by the time the first title comes.
-let plain=null;const off=()=>{if(plain===null){const s=G.slow;if(s===undefined)return false;plain=s;if(plain){document.body.classList.remove('starry');document.body.classList.add('lean')}}return plain};const mid=()=>[innerWidth/2,innerHeight*.26],of=s=>s?.querySelector('h1');
+let plain=null;const off=()=>{if(plain===null){const s=G.slow;if(s===undefined)return false;plain=s;if(plain){D.clear();document.body.classList.remove('starry');document.body.classList.add('lean')}}return plain};const mid=()=>[innerWidth/2,innerHeight*.26],of=s=>s?.querySelector('h1');
 return{get D(){return off()?null:D},show(s,ahead,stay){if(off())return;const h=of(s);if(h)D.show(h,ahead,null,stay&&mid)},hide(s,ahead){if(off())return;const h=of(s);if(h)D.hide(h,ahead)},
 /// The next one is made while nothing else happens, so it is there at once.
 soon(s,stay){if(!off())setTimeout(()=>{const h=of(s);if(h)D.ready(h,stay&&mid)},1300)},again(s){if(off())return;const h=of(s);D.forget(h);h.classList.remove('solid','dusty');D.show(h,true,null)}}};
