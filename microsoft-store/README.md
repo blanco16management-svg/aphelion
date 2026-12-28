@@ -56,7 +56,7 @@ In Partner Center: your product → **Start your submission**. Go through the pa
 | **Properties** | Category: **Utilities & tools**. Does it handle personal information: **Yes**. Paste the privacy policy, website and support links |
 | **Age ratings** | It is an app, not a game. Is it a web browser, or does it open the whole internet: **Yes**. Can users talk to each other or share things with each other in the app: **No**. The chat only goes to you, and an @handle is only a name. Does it share the user's location with others: **No**. Violence, gambling, purchases and the rest: **No** |
 | **Packages** | Drag in the `.msix` file. Keep only **Windows Desktop** ticked |
-| **Store listings** | Choose **English**. Paste the texts and drag in the pictures (below) |
+| **Store listings** | Run `node microsoft-store/pictures/make.mjs listing ~/Downloads/Aphelion-Store`, then **Import listings** → **Import folder** and choose that folder. It has every text and picture. Or do it by hand: choose **English**, paste the texts and drag in the pictures (below) |
 | **Submission options** | Paste **Notes for certification**, and the reason for **runFullTrust** where it asks |
 
 **The pictures** are in the folder [`pictures`](pictures):
