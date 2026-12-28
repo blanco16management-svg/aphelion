@@ -13,4 +13,28 @@ shield
 wait 1
 dump
 say still here
+new http://127.0.0.1:8931/white
+wait 2
+js new Image().src='https://securepubads.g.doubleclick.net/one.gif';1
+wait 1.5
+say blocking is on
+report
+shield
+wait 2
+js new Image().src='https://securepubads.g.doubleclick.net/two.gif';1
+wait 1.5
+say blocking is off
+report
+set blocking strict
+wait 9
+js new Image().src='https://securepubads.g.doubleclick.net/three.gif';1
+wait 1.5
+say new lists came while it was open
+report
+shield
+wait 2
+js new Image().src='https://securepubads.g.doubleclick.net/four.gif';1
+wait 1.5
+say blocking is on again
+report
 quit

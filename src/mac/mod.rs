@@ -618,8 +618,7 @@ fn use_rules(name: &'static str, r: Option<Retained<WKContentRuleList>>) {
         let before = with(|a| { let mut l = a.plat.rules.borrow_mut(); l.iter().position(|x| x.0 == name).map(|i| l.remove(i).1) });
         for w in app::windows() {
             for v in w.tabs.borrow().iter().filter_map(|t| t.view.borrow().clone()).filter(|v| v.wants(name)) {
-                let c = unsafe { v.web.configuration().userContentController() };
-                unsafe { if let Some(b) = &before { c.removeContentRuleList(b) } c.addContentRuleList(&r) }
+                v.swap_rules(name, before.as_ref(), &r);
             }
         }
         with(|a| if name == GUARD { *a.plat.guard.borrow_mut() = Some(r) } else { a.plat.rules.borrow_mut().push((name, r)) });
