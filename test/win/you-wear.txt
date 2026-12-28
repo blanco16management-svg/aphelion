@@ -1,0 +1,32 @@
+size 1280 1000
+wait 3
+go aphelion://profile
+wait 3
+js send('me',JSON.stringify(['recover','00000000000000000900']));0
+wait 2.5
+js 'back '+D.you.me?.name
+js window.N=()=>JSON.parse(JSON.stringify(D.you));window.B=()=>document.querySelector('[role=switch]').getAttribute('aria-checked')+' '+JSON.stringify(D.you.me.badges);window.P=n=>[...document.querySelectorAll('#pick button')].find(b=>b.getAttribute('aria-label')===n).click();me(N(),'look',{});document.querySelector('[role=switch]').click();0
+wait 1.5
+js 'after the page heard news, one goes on '+B()
+js location.reload();0
+wait 3
+js window.N=()=>JSON.parse(JSON.stringify(D.you));window.B=()=>document.querySelector('[role=switch]').getAttribute('aria-checked')+' '+JSON.stringify(D.you.me.badges);window.P=n=>[...document.querySelectorAll('#pick button')].find(b=>b.getAttribute('aria-label')===n).click();'opened again '+B()
+shot you-wear.png
+js const s=document.querySelector('[role=switch]');for(let i=0;i<5;i++)s.click();0
+wait 2
+js 'five quick ones '+B()
+js document.getElementById('pic').click();0
+wait .6
+js P('Cat');0
+wait 1
+js P('Moon');0
+wait 1
+js P('Cat');P('Moon');P('Satellite');0
+wait 1.5
+js document.querySelector('#pick .end button').click();0
+wait .5
+js window.F=[...document.querySelectorAll('input')].find(i=>i.getAttribute('aria-label')==='Rare code');F.focus();F.value='half a co';F.oninput();const d=N();d.me.invited+=1;me(d,'look',{});const f=[...document.querySelectorAll('input')].find(i=>i.getAttribute('aria-label')==='Rare code');'news while typing '+(f!==F)+' '+f.value+' '+(document.activeElement===f)
+js location.reload();0
+wait 3
+js 'in the end '+D.you.me.face+' '+JSON.stringify(D.you.me.badges)+' '+document.querySelector('[role=switch]').getAttribute('aria-checked')
+quit

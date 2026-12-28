@@ -70,7 +70,7 @@ const plain=()=>gold&&phase==='name'?GOLD:WHITE,spin=(v,s=0)=>{if(G){G.spin=-v;G
 const view=()=>seat?seat(phase):null,fly=(s=1.7)=>{if(G&&!CALM_)G.go(view(),s);else G?.sit?.(view())};
 // ── what you type ──
 const isCode=t=>/-/.test(t)||t.replace(/[^0-9A-Za-z]/g,'').length===16&&/\d/.test(t)&&/[A-Z]/.test(t);
-const clean=v=>{if(phase==='code'){v=v.trimStart().replace(/^@/,'').replace(/[^0-9A-Za-z_-]/g,'').slice(0,20);return isCode(v)?v.toUpperCase():v.toLowerCase()}return v.toLowerCase().replace(/[^a-z0-9_]/g,'').slice(0,20)};
+const clean=v=>{if(phase==='code'){v=v.trimStart().replace(/^@/,'').replace(/[^0-9A-Za-z_-]/g,'').slice(0,24);return isCode(v)?v.toUpperCase():v.toLowerCase()}return v.toLowerCase().replace(/[^a-z0-9_]/g,'').slice(0,20)};
 function type(v,quiet){i.value=v;if(!quiet)i.setSelectionRange(v.length,v.length);typed()}
 function typed(){if(busy)return;const v=clean(i.value),from=i.value.length-(i.selectionEnd??i.value.length);if(v!==i.value){i.value=v;const c=Math.max(0,v.length-from);i.setSelectionRange(c,c)}W.set(v);W.caret(i.selectionStart??v.length);box.classList.toggle('typing',!!v);W.sign(!(phase==='code'&&isCode(v)));clearTimeout(t);ok=false;hold.disabled=true;ideas.replaceChildren();
 if(phase==='code'){go.disabled=!v;say('');W.tint(WHITE,.0);return}

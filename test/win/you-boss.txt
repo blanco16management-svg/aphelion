@@ -26,14 +26,29 @@ shot you-boss-2.png
 js W('Gold-2o27');0
 wait 1.5
 js 'twice '+S()
-js W('');0
+js O.focus();O.value='';const k=r=>O.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true,repeat:r}));'enter alone '+(k(false)?'WRONG: makes a code':'makes nothing')+', '+R().split(' // ').length
+js O.form.querySelector('button').click();0
 wait 1.5
 js 'by itself '+/^([0-9A-Z]{4}-){3}[0-9A-Z]{4}$/.test(document.querySelector('.fresh b').textContent)+', before it '+R().split(' // ').slice(1).join()
 shot you-boss-3.png
-js const b=document.querySelector('.codes .set:not(.fresh) button');b.click();b.click();0
+js const b=document.querySelectorAll('.codes .set')[1].querySelector('button.danger')||[...document.querySelectorAll('.codes .set')[1].querySelectorAll('button')].pop();b.click();b.click();0
 wait 2
 js 'taken back '+R().split(' // ').length+' '+S()
+js 'can copy '+(isSecureContext&&typeof navigator.clipboard?.writeText==='function')
 js W('for a friend');0
 wait 1.5
 js 'spaces '+document.querySelector('.fresh b').textContent
+wait 1
+js W('two clicks');O.form.requestSubmit();0
+wait .3
+js O.form.requestSubmit();0
+wait 1.5
+js 'two clicks '+R().split(' // ').length+' '+document.querySelector('.fresh b').textContent
+wait 1
+js W('thank you for testing');0
+wait 1.5
+js 'too long '+S()
+go aphelion://profile
+wait 4
+js 'opened again '+[...document.querySelectorAll('.codes .set')].map(r=>r.querySelector('b').textContent.slice(0,5)).filter(t=>/…/.test(t)).join(' ')
 quit

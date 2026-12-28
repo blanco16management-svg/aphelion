@@ -33,9 +33,12 @@ const LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ', newCode = () => [...crypto.g
 /// A rare code that nobody has used. Nothing for one that was used, and nothing for one that never was.
 const rare = async (env, c) => RARE.test(c) ? env.DB.prepare('SELECT * FROM codes WHERE code = ?').bind(await hash('rare', c)).first() : null;
 /// The owner can choose a code. It says exactly what they typed, in capitals with - in between. Nothing for something that can't be one.
-const chosen = s => { const c = s.trim().toUpperCase().replace(/[\s_-]+/g, '-'); return /^[0-9A-Z]+(-[0-9A-Z]+)*$/.test(c) && c.length <= 24 && RARE.test(typed(c)) ? c : null };
+/// 20 with every -, because the field where people type it takes no more in 2.3.2 and older.
+const chosen = s => { const c = s.trim().toUpperCase().replace(/[\s_-]+/g, '-'); return /^[0-9A-Z]+(-[0-9A-Z]+)*$/.test(c) && c.length <= 20 && RARE.test(typed(c)) ? c : null };
 /// Nobody's name is a code. People type names in the same field, and would get what was meant for someone else.
 const called = (env, c) => [...TAKEN].some(n => typed(n) === c) || env.DB.prepare("SELECT 1 FROM people WHERE replace(replace(replace(replace(upper(name), '_', ''), 'O', '0'), 'I', '1'), 'L', '1') = ?").bind(c).first();
+/// The other way around: a new name that is an unused code, unless it is the one that was brought along. Whoever typed that name would get the code.
+const hidden = async (env, name, c) => { const w = typed(name), i = RARE.test(w) && await hash('rare', w); return !!i && i !== c?.code && !!await env.DB.prepare('SELECT 1 FROM codes WHERE code = ? AND used IS NULL').bind(i).first() };
 const unique = e => /UNIQUE/i.test(String(e?.message));
 
 async function me(req, env) {
@@ -65,14 +68,16 @@ const API = {
     const b = await req.json().catch(() => ({})), name = String(b.name ?? '').toLowerCase(), code = typed(b.code), by = String(b.by ?? '').trim().toLowerCase().replace(/^@/, ''), ticket = typed(b.rare);
     if (!good(name)) return no('name');
     if (!SECRET.test(b.key) || !CODE.test(code) || !SECRET.test(b.computer)) return no('broken');
+    // First of all: if the answer got lost the last time, this device has its name already, and its code was used by itself.
+    const key = await hash('key', b.key);
+    if (await env.DB.prepare('SELECT 1 FROM keys WHERE key = ?').bind(key).first()) return no('have', 409);
     const c = ticket ? await rare(env, ticket) : null;
     if (ticket && !c) return no('rare', 404);
     if (c?.used != null) return no('used', 409);
-    if (held(name, c)) return no('taken', 409);
+    if (held(name, c) || await hidden(env, name, c)) return no('taken', 409);
     if (needs(name) && !c) return no('short', 403);
     if (by && !(good(by) && await env.DB.prepare('SELECT 1 FROM people WHERE name = ?').bind(by).first())) return no('by', 404);
-    const key = await hash('key', b.key), computer = await mark(env, b.computer);
-    if (await env.DB.prepare('SELECT 1 FROM keys WHERE key = ?').bind(key).first()) return no('have', 409);
+    const computer = await mark(env, b.computer);
     const seen = !!await env.DB.prepare('SELECT 1 FROM computers WHERE id = ?').bind(computer).first();
     // All of it happens, or none of it. Two who want the same name at the same time: the second is told it is taken.
     const all = [
@@ -84,7 +89,7 @@ const API = {
     // Without OR IGNORE: when the same computer asks twice at once, only one of them counts.
     if (!seen) all.push(env.DB.prepare('INSERT INTO computers (id) VALUES (?)').bind(computer));
     if (by && !seen) all.push(env.DB.prepare('UPDATE people SET invited = invited + 1 WHERE name = ?').bind(by));
-    try { await env.DB.batch(all) } catch (e) { if (unique(e)) return no(/codes\./.test(e.message) ? 'used' : 'taken', 409); throw e }
+    try { await env.DB.batch(all) } catch (e) { if (unique(e)) return no(/codes\./.test(e.message) ? 'used' : /keys\./.test(e.message) ? 'have' : 'taken', 409); throw e }
     return json({ ...tell(await env.DB.prepare('SELECT * FROM people WHERE name = ?').bind(name).first()), counted: !!by && !seen });
   },
   /// Another name instead. The old one is free at once.
@@ -92,7 +97,7 @@ const API = {
     const p = await me(req, env), b = await req.json().catch(() => ({})), name = String(b.name ?? '').toLowerCase();
     if (!p) return no('key', 401);
     if (!good(name)) return no('name');
-    if (held(name, p)) return no('taken', 409);
+    if (held(name, p) || name !== p.name && await hidden(env, name)) return no('taken', 409);
     if (p.invited < needs(name) && !p.rare) return no('short', 403);
     try { await env.DB.prepare('UPDATE people SET name = ? WHERE no = ?').bind(name, p.no).run() } catch (e) { if (unique(e)) return no('taken', 409); throw e }
     return json(tell({ ...p, name }));
@@ -114,9 +119,12 @@ const API = {
     const p = await me(req, env), b = await req.json().catch(() => ({})), c = await rare(env, typed(b.rare));
     if (!p) return no('key', 401);
     if (!c || c.boss) return no('rare', 404);
-    if (p.rare) return no('have', 409);
-    if (c.used != null || !(await env.DB.prepare('UPDATE codes SET used = ? WHERE code = ? AND used IS NULL').bind(p.no, c.code).run()).meta.changes) return no('used', 409);
-    await env.DB.prepare('UPDATE people SET rare = 1 WHERE no = ?').bind(p.no).run();
+    // The same person with the same code again: the last answer got lost.
+    if (p.rare) return c.used === p.no ? json(tell(p)) : no('have', 409);
+    if (c.used != null) return no('used', 409);
+    // Both, or neither: a code is never gone without giving anything.
+    const [took] = await env.DB.batch([env.DB.prepare('UPDATE codes SET used = ? WHERE code = ? AND used IS NULL').bind(p.no, c.code), env.DB.prepare('UPDATE people SET rare = 1 WHERE no = ?1 AND EXISTS (SELECT 1 FROM codes WHERE code = ?2 AND used = ?1)').bind(p.no, c.code)]);
+    if (!took.meta.changes) return no('used', 409);
     return json(tell({ ...p, rare: 1 }));
   },
   /// Only for the owner: a new rare code, made here or chosen by the owner, and which ones were used. Anyone else hears that there is nothing here.
@@ -124,13 +132,22 @@ const API = {
     if (!(await me(req, env))?.boss) return no('nothing here', 404);
     const b = await req.json().catch(() => ({}));
     // Takes back a code that nobody has used.
-    if (b.gone) return (await env.DB.prepare('DELETE FROM codes WHERE code = ? AND boss = 0 AND used IS NULL').bind(String(b.gone)).run()).meta.changes ? json({ gone: true }) : no('used', 409);
-    const own = String(b.code ?? '').trim(), c = own ? chosen(own) : newCode().match(/.{4}/g).join('-');
+    // One that isn't there any more is just as gone: maybe the answer got lost the last time.
+    if (b.gone) {
+      await env.DB.prepare('DELETE FROM codes WHERE code = ? AND boss = 0 AND used IS NULL').bind(String(b.gone)).run();
+      return await env.DB.prepare('SELECT 1 FROM codes WHERE code = ?').bind(String(b.gone)).first() ? no('used', 409) : json({ gone: true });
+    }
+    const own = String(b.code ?? '').trim(), c = own ? chosen(own) : newCode().match(/.{4}/g).join('-'), mine = own && b.random !== true;
     if (!c) return no('own');
-    if (own && await called(env, typed(c))) return no('person', 409);
+    if (mine && await called(env, typed(c))) return no('person', 409);
     const id = await hash('rare', typed(c));
-    // The beginning tells them apart in the list. One that the owner chose ends in dots.
-    try { await env.DB.prepare('INSERT INTO codes (code, start, made) VALUES (?, ?, ?)').bind(id, c.slice(0, 4) + (own ? '…' : ''), Math.floor(Date.now() / 1000)).run() } catch (e) { if (unique(e)) return no('made', 409); throw e }
+    // The beginning tells them apart in the list. One that the owner chose ends in dots. `random`: Aphelion made it, and sends the same one again when no answer came.
+    try { await env.DB.prepare('INSERT INTO codes (code, start, made) VALUES (?, ?, ?)').bind(id, c.slice(0, 4) + (mine ? '…' : ''), Math.floor(Date.now() / 1000)).run() } catch (e) {
+      if (!unique(e)) throw e;
+      // It is there already. As long as nobody has used it, that is what was asked for: maybe the answer got lost the last time.
+      const old = await env.DB.prepare('SELECT used, boss FROM codes WHERE code = ?').bind(id).first();
+      return !old || old.boss || old.used != null ? no('used', 409) : json({ code: c, id, again: true });
+    }
     return json({ code: c, id });
   },
   async 'GET me/codes'(req, env) {
@@ -215,7 +232,7 @@ ${badges.length ? `<ul class=badges aria-label=Badges>${badges.map(([k, title, l
 <a class=have href="aphelion-invite:${p.name}">I already have Aphelion</a></div>
 </main></body></html>`;
 }
-const PAGE = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'public, max-age=60', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'strict-transport-security': 'max-age=31536000; includeSubDomains',
+const PAGE = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'strict-transport-security': 'max-age=31536000; includeSubDomains',
   'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" };
 
 /// The website asks here for an address it has no page for. That can only be a name. On its front page you can also look whether one is free.
@@ -228,6 +245,8 @@ async function person(req, env, url) {
 }
 
 // Nobody needs more than this. Cloudflare counts for a minute and forgets.
+/// These take a key nobody can guess, so they count like reading. Someone who tries all pictures isn't stopped after twelve.
+const OFTEN = new Set(['POST me/look', 'POST me/codes']);
 const flood = async (req, slow) => slow && !(await slow.limit({ key: req.headers.get('cf-connecting-ip') || '' })).success;
 
 export default {
@@ -237,7 +256,7 @@ export default {
     const path = url.pathname.slice(1).split('/'), [a, b] = path;
     const what = `${req.method} ${a}`, whole = `${what}/${b}`, f = API[whole] || (b === undefined) === (a === 'me' || a === 'enter') && API[what];
     if (!f || path.length > 2) return no('nothing here', 404);
-    if (await flood(req, req.method === 'GET' ? env.READS : env.WRITES)) return no('slow', 429);
+    if (await flood(req, req.method === 'GET' || OFTEN.has(whole) ? env.READS : env.WRITES)) return no('slow', 429);
     if (+req.headers.get('content-length') > 2000) return no('broken', 413);
     try { return await f(req, env, b ?? '', ctx) } catch { return no('server', 500) }
   },

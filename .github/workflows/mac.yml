@@ -1,7 +1,7 @@
 name: Mac
 on:
   push:
-    paths: ["src/**", "sounds/**", "app/**", "test/server.py", "test/mac/**", "Cargo.*", "build.rs", ".github/workflows/mac.yml"]
+    paths: ["src/**", "sounds/**", "app/**", "test/server.py", "test/mac/**", "test/win/you*", "Cargo.*", "build.rs", ".github/workflows/mac.yml"]
   workflow_dispatch:
     inputs:
       names: { description: 'Only these, like ["kit", "names frames"]', required: false, default: "" }
@@ -34,9 +34,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        names: ${{ fromJSON(inputs.names || '["signin peek does", "split two home kit feel panels repair locked panic again-panic fault again-fault", "tour again-tour", "card tear glide hide moves chat wrong"]') }}
+        names: ${{ fromJSON(inputs.names || '["signin peek does", "split two home kit feel panels repair locked panic again-panic fault again-fault", "tour again-tour", "card tear glide hide moves chat wrong", "you you-boss you-wear"]') }}
     steps:
       - uses: actions/checkout@v5
+      # The pretend server keeps its database in memory with node:sqlite.
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
       - uses: actions/download-artifact@v6
         with: { name: aphelion-mac, path: exe }
       - run: ./test/mac/run.sh exe/aphelion ${{ matrix.names }}

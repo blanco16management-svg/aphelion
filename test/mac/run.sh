@@ -19,6 +19,8 @@ grep -q login.localhost /etc/hosts || echo "127.0.0.1 login.localhost ads.localh
 python3 $here/../server.py & server=$!
 # It makes itself a certificate first, and that takes a slow Mac a while.
 for i in {1..60}; do curl -s -o /dev/null http://127.0.0.1:8931/white && break; sleep .5; done; echo "=== the test server answers after $((i / 2)) s"
+# Aphelion's own server, with a database in memory. The key to an @handle goes into the Mac's keychain, so never run these on somebody's own Mac.
+if [[ " $@ " == *" you"* ]]; then [[ -n ${GITHUB_ACTIONS:-} ]] || { echo "These write into the keychain. Only on GitHub."; exit 1; }; node $here/../../server/test.mjs serve 8933 >/dev/null & names=$!; export APHELION_SERVER=http://127.0.0.1:8933; fi
 # The other side of the chat: a server and an owner who answers. It says the key that chats are locked for.
 if [[ " $@ " == *" chat "* ]]; then node $here/../chat.mjs 8936 > $out/owner.txt & owner=$!; for i in {1..40}; do [[ -s $out/owner.txt ]] && break; sleep .25; done; export APHELION_CHAT=http://127.0.0.1:8936 APHELION_OWNER=$(head -1 $out/owner.txt); fi
 # The first start on a computer prepares the block lists, and pages wait for that. A slow Mac needs longer than a test waits.
@@ -58,9 +60,10 @@ PY
   fi
   # One of Aphelion's own pages that stops halfway is always wrong.
   grep -q "js error by itself" $log && bad=1
+  [[ $n == you* ]] && grep -q "WRONG\|js error\|STUCK" $log && bad=1
   echo "=== $n"; cat $log $out/$n.err; [[ -f $out/$n.sample ]] && head -120 $out/$n.sample
 done
-kill $server ${owner:-}
+kill $server ${owner:-} ${names:-}
 # SHOW="a.png b.png": these in the log as well, small, for whoever can only read the log.
 for i in ${=SHOW:-}; do [[ -f $out/$i ]] && sips -s format jpeg -s formatOptions 60 -Z 1100 $out/$i --out $tmp/show.jpg >/dev/null && echo "PICTURE $i $(base64 -i $tmp/show.jpg | tr -d '\n')"; done
 for c in ~/Library/Logs/DiagnosticReports/aphelion*; do echo "=== $c"; head -c 9000 $c; done

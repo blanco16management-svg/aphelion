@@ -3,7 +3,7 @@
 use crate::store::{Store, now};
 use crate::{app, plat};
 use serde_json::{Value, json};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 /// Where the key and the code lie in the vault.
 const PLACE: (&str, &str) = ("aphelion", "username");
@@ -26,6 +26,8 @@ fn tidy(name: &str) -> String { name.trim().trim_start_matches('@').to_lowercase
 
 fn hex(b: &[u8]) -> String { b.iter().map(|b| format!("{b:02x}")).collect() }
 fn random<const N: usize>() -> [u8; N] { let mut b = [0; N]; getrandom::fill(&mut b).expect("random numbers"); b }
+/// A rare code, like the server makes them.
+fn rare_word() -> String { let c: Vec<char> = random::<16>().iter().map(|b| LETTERS[*b as usize & 31] as char).collect(); c.chunks(4).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join("-") }
 fn new_code() -> String { random::<20>().iter().map(|b| LETTERS[*b as usize & 31] as char).collect() }
 /// Test computers share one vault.
 fn place() -> String {
@@ -70,13 +72,63 @@ fn now_is(what: &str, more: Value) {
     let d = app::with(|a| look(&a.store.borrow()));
     tell(&format!("me({d},{},{more})", Value::from(what)));
 }
+/// Whether a name is known here.
+fn has() -> bool { app::with(|a| look(&a.store.borrow())["me"].is_object()) }
+
+/// What you choose for your page. One request at a time, and then only the newest of what came in meanwhile. Two at once could
+/// arrive the other way around, and the server would keep the older one.
+#[derive(Default)]
+struct Wear { busy: bool, next: Option<Value>, turns: Vec<String> }
+thread_local! {
+    static WEAR: RefCell<Wear> = RefCell::default();
+    /// Goes up with every change. An answer to something asked before that is old news.
+    static CHANGES: Cell<u32> = const { Cell::new(0) };
+    /// A random rare code that was sent, and no answer came. The next try sends the same one, so none is lost.
+    static UNHEARD: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+fn changed() { CHANGES.set(CHANGES.get().wrapping_add(1)) }
+/// `turn` is the page's own mark for this choice. The answer names all it stands for, so a page can tell its own from an older one.
+fn wear(body: Value, turn: String) {
+    changed();
+    let first = WEAR.with_borrow_mut(|w| { w.turns.push(turn); if w.busy { w.next = Some(body); None } else { w.busy = true; Some(body) } });
+    if let Some(body) = first { send_wear(body) }
+}
+fn send_wear(body: Value) {
+    let key = match key() { Ok(k) => k, Err(e) => return worn(Err(e.into())) };
+    ask("POST", "me/look", Some(&key), Some(body), |r| {
+        // The name can be deleted while this was on its way.
+        if let Ok(v) = &r && has() { set(v) }
+        match WEAR.with_borrow_mut(|w| w.next.take()) { Some(next) => send_wear(next), None => worn(r) }
+    });
+}
+fn worn(r: Said) {
+    let turns = WEAR.with_borrow_mut(|w| std::mem::take(w)).turns;
+    now_is("wear", match r { Ok(_) => json!({"turns": turns}), Err(e) => json!({"error": e, "turns": turns}) });
+}
+/// Whether the server may have done it although no answer says so.
+fn unheard(e: &str) -> bool { matches!(e, "away" | "server") }
+/// Makes a rare code. Asking twice for the same one makes one, so a lost answer is simply asked for again.
+fn rare_code(key: String, body: Value, again: bool) {
+    let sent = body.clone();
+    ask("POST", "me/codes", Some(&key.clone()), Some(body), move |r| match r {
+        // Whoever asks twice here is Aphelion, so the page doesn't say that you made it before.
+        Ok(mut v) => { if !again || sent["random"] == true { v["again"] = false.into() } now_is("newcode", v) }
+        Err(e) if again && unheard(&e) => rare_code(key, sent, false),
+        Err(e) => {
+            if unheard(&e) && sent["random"] == true { UNHEARD.set(sent["code"].as_str().map(String::from)) }
+            failed("newcode", &e);
+        }
+    });
+}
 fn failed(what: &str, why: &str) { now_is(what, json!({"error": why})) }
 fn set(v: &Value) {
+    changed();
     let me = json!({"no": v["no"], "name": v["name"], "invited": v["invited"], "joined": v["joined"], "rare": v["rare"] == true, "boss": v["boss"] == true,
         "face": v["face"].as_str().unwrap_or(""), "badges": v["badges"].as_array().cloned().unwrap_or_default(), "type": v["type"].as_str().unwrap_or("")});
     app::with(|a| { let s = a.store.borrow(); s.set("me", &me.to_string()).ok(); s.set("me_at", &now().to_string()).ok(); s.set("me_by", "").ok(); });
 }
 fn forget() {
+    changed();
     app::with(|a| { let s = a.store.borrow(); s.set("me", "").ok(); s.set("me_by", "").ok(); });
     plat::drop_secret(PLACE.0, &place());
 }
@@ -99,11 +151,20 @@ pub fn act(v: &str) {
             ask("POST", "me/rare", Some(&key), Some(json!({"rare": word(1)})), |r| match r { Ok(v) => { set(&v); now_is("rare", json!({})) } Err(e) => failed("rare", &e) });
         }
         // Only the owner gets an answer to these three.
-        what @ ("codes" | "newcode" | "dropcode") => {
-            let key = match key() { Ok(k) => k, Err(e) => return failed(what, e) };
-            // Without a word the server makes one that nobody can guess.
-            let (what, body) = match what { "codes" => ("codes", None), "newcode" => ("newcode", Some(json!({"code": word(1)}))), _ => ("dropcode", Some(json!({"gone": word(1)}))) };
-            ask(if body.is_some() { "POST" } else { "GET" }, "me/codes", Some(&key), body, move |r| match r { Ok(v) => now_is(what, v), Err(e) => failed(what, &e) });
+        "codes" => {
+            let key = match key() { Ok(k) => k, Err(e) => return failed("codes", e) };
+            ask("GET", "me/codes", Some(&key), None, |r| match r { Ok(v) => now_is("codes", v), Err(e) => failed("codes", &e) });
+        }
+        "newcode" => {
+            let key = match key() { Ok(k) => k, Err(e) => return failed("newcode", e) };
+            let own = word(1).trim().to_string();
+            // Without a word it is one that nobody can guess.
+            let body = if own.is_empty() { json!({"code": UNHEARD.take().unwrap_or_else(rare_word), "random": true}) } else { json!({"code": own}) };
+            rare_code(key, body, true);
+        }
+        "dropcode" => {
+            let (key, id) = (match key() { Ok(k) => k, Err(e) => return failed("dropcode", e) }, word(1));
+            ask("POST", "me/codes", Some(&key), Some(json!({"gone": id})), move |r| match r { Ok(_) => now_is("dropcode", json!({"gone": id})), Err(e) => failed("dropcode", &e) });
         }
         "name" => {
             let key = match key() { Ok(k) => k, Err(e) => return failed("name", e) };
@@ -111,10 +172,9 @@ pub fn act(v: &str) {
         }
         // The picture, and which badges are on your page. What Aphelion Wrapped says only goes along when you show it.
         "wear" => {
-            let key = match key() { Ok(k) => k, Err(e) => return failed("wear", e) };
             let badges: Vec<String> = word(2).split(',').filter(|b| !b.is_empty()).map(String::from).collect();
             let kind = badges.iter().any(|b| b == "wrapped").then(|| word(3)).unwrap_or_default();
-            ask("POST", "me/look", Some(&key), Some(json!({"face": word(1), "badges": badges, "type": kind})), |r| match r { Ok(v) => { set(&v); now_is("wear", json!({})) } Err(e) => failed("wear", &e) });
+            wear(json!({"face": word(1), "badges": badges, "type": kind}), word(4));
         }
         "recover" => {
             let (code, key) = (word(1), hex(&random::<32>()));
@@ -131,8 +191,7 @@ pub fn act(v: &str) {
         }
         // The page with your name is open, so its numbers should be right.
         "look" => {
-            let has = app::with(|a| look(&a.store.borrow())["me"].is_object());
-            match key() { Err(e) if has => failed("look", e), _ => refresh(20) }
+            match key() { Err(e) if has() => failed("look", e), _ => refresh(20) }
         }
         "home" => refresh(DAY),
         _ => {}
@@ -165,7 +224,10 @@ fn refresh(after: i64) {
     if now() - at < after || now() - ASKED.get() < 20 { return }
     let Some((key, _)) = kept() else { return };
     ASKED.set(now());
-    ask("GET", "me", Some(&key), None, |r| match r {
+    let then = CHANGES.get();
+    ask("GET", "me", Some(&key), None, move |r| match r {
+        // You changed something in the meantime, and this doesn't know about it yet.
+        _ if CHANGES.get() != then => {}
         Ok(v) => { set(&v); now_is("look", json!({})) }
         // The name was deleted on another computer.
         Err(e) if e == "key" => { forget(); now_is("look", json!({})) }
@@ -211,6 +273,8 @@ mod tests {
         assert_eq!(c.len(), 20);
         assert!(c.bytes().all(|b| LETTERS.contains(&b)));
         assert_ne!(c, new_code());
+        let r = rare_word();
+        assert!(r.len() == 19 && r.split('-').all(|p| p.len() == 4 && p.bytes().all(|b| LETTERS.contains(&b))), "{r}");
         assert_eq!(spaced("abcde fghjk-mnpqr01234"), "ABCDE-FGHJK-MNPQR-01234");
     }
 }
