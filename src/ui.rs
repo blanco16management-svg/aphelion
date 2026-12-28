@@ -421,7 +421,8 @@ impl Motion {
         if on {
             if s.over.is_some() || s.part == 0.0 && s.since >= 1.0 { s = Run { tab: id, ..Default::default() } }
             s.since += dt;
-            if !slow || s.since > 0.16 { s.part += (to.max(0.06) - s.part).max(0.0) * (1.0 - (-dt * 5.0).exp()) + dt * 0.012 * (1.0 - s.part) }
+            // Our own pages are there at once. A new tab shouldn't flash for that.
+            if !slow || s.since > 0.6 { s.part += (to.max(0.06) - s.part).max(0.0) * (1.0 - (-dt * 5.0).exp()) + dt * 0.012 * (1.0 - s.part) }
             // A page that never ends has a line that stands still. Nothing has to be drawn for that.
             if s.since < 20.0 { self.moving.set(true) }
         } else if s.part > 0.0 {

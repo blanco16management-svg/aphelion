@@ -1,0 +1,21 @@
+1 a favorite
+field y[outube.com] picks [(Url("https://www.youtube.com/"), "YouTube")]
+field yo[utube.com]
+field yox[] picks [(Url("https://www.google.com/search?q=yox"), "Search Google for
+field yo[] picks [(Url("https://www.google.com/search?q=yo"
+field you[tube.com]
+2 return goes there
+| https://www.youtube.com/ |
+3 a page that is no site
+"Go to 127.0.0.1:8931/white"
+White | http://127.0.0.1:8931/white |
+field example.com[] picks [(Url("https://example.com"), "Go to example.com")
+4 once isn't enough
+field loc[] picks [(Url("https://www.google.com/search?q=loc"
+field loc[alhost] picks [(Url("http://localhost:8931/"), "Localhost")
+| http://localhost:8931/ |
+5 every word
+(Url("http://127.0.0.1:8931/white"), "White")
+arrow down Some("White")
+arrow up Some("Search Google for
+exit 0
