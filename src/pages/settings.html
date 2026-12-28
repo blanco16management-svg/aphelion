@@ -51,7 +51,7 @@ const paste=t=>{const r=el('div','set cmd'),b=btn('Copy',()=>navigator.clipboard
 const $id=(i,e)=>{e.id=i;return e},NOLOCK=D.mac?'Your Mac account needs a password before private windows can lock.':'Set up Windows Hello in Windows Settings before private windows can lock.';
 // ── pages ──
 const folder=btn('Change',()=>send('folder')),place=row('Download folder',P.folder||'Your Downloads folder',folder);window.folder=p=>{place.querySelector('span').textContent=p};
-const from={},others=D.browsers.map(([key,name])=>row('Import from '+name,'Copies your bookmarks and history, but not passwords or cookies.',from[key]=btn('Import',b=>{b.textContent='Importing…';b.disabled=true;setTimeout(()=>send('import',key),60)})));window.imported=(t,key)=>{from[key].textContent=t};
+const from={},others=D.browsers.map(([key,name])=>row('Import from '+name,'Copies your bookmarks and history, but not passwords or cookies.',from[key]=btn('Import',b=>{b.textContent='Importing…';b.disabled=true;setTimeout(()=>send('import',key),60)})));others.push(row('Import from a file','Bookmarks from Safari, Firefox or any other browser. Export them there first, as an HTML file.',from.file=btn('Choose file',b=>{b.disabled=true;send('importfile')})));window.imported=(t,key)=>{from[key].textContent=t||'Choose file';if(key==='file')from.file.disabled=false};
 const colors=el('div','colors');for(const[n,c]of D.accents){const b=el('button',P.accent===n?'on':'');b.style.setProperty('--c',c);b.title=n;b.setAttribute('aria-label',n);b.onclick=()=>{for(const x of colors.children)x.classList.toggle('on',x===b);document.documentElement.style.setProperty('--ac',c);set('accent',n)};colors.append(b)}
 const shieldOff=D.open.map(s=>{const r=row(s,'',btn('Block again',()=>{send('reblock',s);r.gone()},'quiet'));return r});
 const fixed=D.fixes.map(([s,n])=>{const r=row(s,n>1?'Ads and trackers are allowed.':'Links are not cleaned and nothing is hidden.',btn('Undo',()=>{send('unfix',s);r.gone()},'quiet'));return r});
@@ -146,7 +146,7 @@ const S=[
   pick('start','When Aphelion opens','',[['tabs','Open my last tabs'],['home','Open the home screen']])),
  part('Video','',sw('pop','Pop out videos when I switch tabs','The video keeps playing in a small window on top.')),
  part('Downloads','',place,sw('ask_save','Ask where to save each file')),
- ...others.length?[part('Import','',...others)]:[]]],
+ part('Import','',...others)]],
 ['home','Home screen','{{icon:home 16}}','',()=>[
  part('Background','Give the galaxy your own colors and shape with the button in the corner of the home screen.',scenes(),sw('home_motion','Animate the background','For Water, Field and Silk. The galaxy is a picture, and only moves with the music.'),sw('home_beat','Move with the music','The background follows the beat, tempo and key. Aphelion only listens to its own tabs while you see it, and saves nothing.'+(D.mac?' macOS asks for permission the first time.':''))),
  part('Music journey','A flight through a galaxy that follows the song, over the whole screen. It is different every time. Open it from the music player.',pick('journey','Start by itself','When music plays and you don’t use the computer. Any key or a move of the mouse ends it.',[['0','Never'],['2','After 2 minutes'],['5','After 5 minutes'],['10','After 10 minutes'],['20','After 20 minutes']])),

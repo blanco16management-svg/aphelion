@@ -129,7 +129,7 @@ pub fn others() -> Vec<Other> {
     };
     let mut all: Vec<(std::time::SystemTime, Other)> = OTHERS.iter().filter_map(|&(key, name, mac, pc)| {
         let dir = last_used(&base.join(if cfg!(windows) { pc } else { mac }))?;
-        let when = ["History", "Bookmarks"].iter().filter_map(|f| dir.join(f).metadata().ok()?.modified().ok()).max()?;
+        let when = ["History"].iter().chain(&MARKS).filter_map(|f| dir.join(f).metadata().ok()?.modified().ok()).max()?;
         Some((when, Other { key, name, dir }))
     }).collect();
     all.sort_by_key(|o| std::cmp::Reverse(o.0));
@@ -150,7 +150,7 @@ fn find_browsers() -> Vec<(&'static str, &'static str)> {
 pub fn look_for_browsers() { std::thread::spawn(find_browsers); }
 /// These browsers have profiles too: the one that was open last, or the first.
 fn last_used(dir: &Path) -> Option<PathBuf> {
-    let full = |d: &PathBuf| d.join("History").exists() || d.join("Bookmarks").exists();
+    let full = |d: &PathBuf| ["History"].iter().chain(&MARKS).any(|f| d.join(f).exists());
     let named = || {
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("Local State")).ok()?).ok()?;
         let name = v["profile"]["last_used"].as_str()?;
@@ -666,36 +666,32 @@ impl Store {
         Ok(())
     }
 
-    /// Bookmarks and history from Brave. Works on a copy, so Brave can stay open. Never reads passwords or cookies.
+    /// Bookmarks and history from another browser. Works on a copy, so that one can stay open. Never reads passwords or cookies.
+    /// What can't be read doesn't take the rest with it: it only matters when there is nothing else.
     pub fn import(&mut self, profile: &Path) -> Result<(usize, usize), String> {
-        let mut marks = vec![];
-        if let Ok(text) = std::fs::read_to_string(profile.join("Bookmarks")) {
-            let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-            if let Some(roots) = v["roots"].as_object() {
-                roots.values().for_each(|r| walk_bookmarks(r, &mut marks));
+        let (mut marks, mut wrong) = (vec![], None);
+        for f in MARKS {
+            let Ok(text) = std::fs::read_to_string(profile.join(f)) else { continue };
+            match serde_json::from_str::<serde_json::Value>(&text) {
+                Ok(v) => if let Some(roots) = v["roots"].as_object() { roots.values().for_each(|r| walk_bookmarks(r, &mut marks)) },
+                Err(e) => wrong = Some(e.to_string()),
             }
         }
-        let tmp = data_dir().join("import.tmp");
-        let mut visits: Vec<(String, String, i64, i64)> = vec![];
-        if profile.join("History").exists() {
-            std::fs::copy(profile.join("History"), &tmp).map_err(|e| e.to_string())?;
-            let read = || -> rusqlite::Result<Vec<(String, String, i64, i64)>> {
-                let src = Connection::open(&tmp)?;
-                // Chromium counts microseconds from 1601.
-                let mut q = src.prepare(
-                    "SELECT url, title, visit_count, last_visit_time/1000000-11644473600 FROM urls WHERE hidden=0 AND url LIKE 'http%' ORDER BY last_visit_time DESC LIMIT 20000",
-                )?;
-                q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect()
-            };
-            let got = read();
-            for ext in ["", "-wal", "-shm", "-journal"] {
-                let _ = std::fs::remove_file(format!("{}{ext}", tmp.display()));
-            }
-            visits = got.map_err(|e| e.to_string())?;
-        }
-        if marks.is_empty() && visits.is_empty() {
-            return Err("There was nothing to copy.".into());
-        }
+        let visits = if profile.join("History").exists() { read_visits(&profile.join("History")).unwrap_or_else(|e| { wrong = Some(e); vec![] }) } else { vec![] };
+        if marks.is_empty() && visits.is_empty() { return Err(wrong.unwrap_or_else(|| "There was nothing to copy.".into())) }
+        self.take_in(marks, visits)
+    }
+    /// The file that every browser can save its bookmarks to: Safari, Firefox and all the others.
+    pub fn import_file(&mut self, file: &Path) -> Result<usize, String> {
+        if file.metadata().map_err(|e| e.to_string())?.len() > 50_000_000 { return Err("That file is too large.".into()) }
+        let marks = marks_in(&String::from_utf8_lossy(&std::fs::read(file).map_err(|e| e.to_string())?));
+        if marks.is_empty() { return Err("There are no bookmarks in that file.".into()) }
+        self.take_in(marks, vec![]).map(|n| n.0)
+    }
+    /// Every address once, in all of it or in nothing.
+    fn take_in(&mut self, mut marks: Vec<(String, String)>, visits: Vec<Visit>) -> Result<(usize, usize), String> {
+        let mut seen = std::collections::HashSet::new();
+        marks.retain(|m| seen.insert(m.0.clone()));
         let mut save = || -> rusqlite::Result<()> {
             let tx = self.db.transaction()?;
             for (url, title) in &marks {
@@ -709,6 +705,60 @@ impl Store {
         save().map_err(|e| e.to_string())?;
         Ok((marks.len(), visits.len()))
     }
+}
+
+/// Where Chrome and its relatives keep bookmarks. The second holds those of the account, for whoever is signed in to the browser.
+const MARKS: [&str; 2] = ["Bookmarks", "AccountBookmarks"];
+type Visit = (String, String, i64, i64);
+fn read_visits(from: &Path) -> Result<Vec<Visit>, String> {
+    let tmp = data_dir().join("import.tmp");
+    let read = || -> rusqlite::Result<Vec<Visit>> {
+        let src = Connection::open(&tmp)?;
+        // Chromium counts microseconds from 1601.
+        let mut q = src.prepare(
+            "SELECT url, ifnull(title,''), visit_count, last_visit_time/1000000-11644473600 FROM urls WHERE hidden=0 AND url LIKE 'http%' ORDER BY last_visit_time DESC LIMIT 20000",
+        )?;
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect()
+    };
+    let got = std::fs::copy(from, &tmp).map_err(|e| e.to_string()).and_then(|_| read().map_err(|e| e.to_string()));
+    for ext in ["", "-wal", "-shm", "-journal"] {
+        let _ = std::fs::remove_file(format!("{}{ext}", tmp.display()));
+    }
+    got
+}
+
+/// The links in a saved file of bookmarks: <A HREF="address" …>Title</A>, in any case and with either kind of quotes.
+fn marks_in(html: &str) -> Vec<(String, String)> {
+    // Only plain letters change, so every place in it is the same as in the original.
+    let low = html.to_ascii_lowercase();
+    let (mut out, mut at) = (vec![], 0);
+    while let Some(i) = low[at..].find("<a ") {
+        let from = at + i;
+        let Some(open) = low[from..].find('>').map(|n| from + n) else { break };
+        let Some(end) = low[open..].find("</a").map(|n| open + n) else { break };
+        at = end;
+        let url = low[from..open].find("href=").and_then(|n| {
+            let v = &html[from + n + 5..open];
+            let q = v.chars().next().filter(|c| "\"'".contains(*c))?;
+            v[1..].split_once(q).map(|v| plain(v.0))
+        });
+        if let Some(url) = url.filter(|u| u.starts_with("http://") || u.starts_with("https://")) { out.push((url, plain(html[open + 1..end].trim()))) }
+    }
+    out
+}
+/// "Q &amp; A" is "Q & A".
+fn plain(s: &str) -> String {
+    let (mut out, mut left) = (String::with_capacity(s.len()), s);
+    while let Some(i) = left.find('&') {
+        out.push_str(&left[..i]);
+        left = &left[i..];
+        let c = left[1..].split_once(';').and_then(|(n, rest)| Some((match n {
+            "amp" => '&', "lt" => '<', "gt" => '>', "quot" => '"', "apos" => '\'', "nbsp" => ' ',
+            _ => { let n = n.strip_prefix('#')?; char::from_u32(match n.strip_prefix(['x', 'X']) { Some(h) => u32::from_str_radix(h, 16).ok()?, None => n.parse().ok()? })? }
+        }, rest)));
+        match c { Some((c, rest)) => { out.push(c); left = rest } None => { out.push('&'); left = &left[1..] } }
+    }
+    out + left
 }
 
 fn walk_bookmarks(v: &serde_json::Value, out: &mut Vec<(String, String)>) {
@@ -1096,9 +1146,45 @@ mod tests {
         assert_eq!(s.import(&d).unwrap(), (1, 1));
         assert_eq!(s.history("", 9).unwrap()[0].last, 13400000000 - 11644473600);
         assert!(!d.join("import.tmp").exists());
+        // A history that can't be read, or a broken second file, doesn't take the bookmarks with it.
+        std::fs::write(d.join("History"), "this is no database, and it is long enough to be looked at as one".repeat(20)).unwrap();
+        std::fs::write(d.join("AccountBookmarks"), "{").unwrap();
+        let mut s = mem();
+        assert_eq!(s.import(&d).unwrap(), (1, 0));
+        // With nothing else to show, it says what went wrong.
+        std::fs::remove_file(d.join("Bookmarks")).unwrap();
+        assert!(mem().import(&d).is_err());
+        assert!(!d.join("import.tmp").exists());
         std::fs::remove_dir_all(d).unwrap();
     }
 
+    /// Saved by Safari, Firefox and Chrome: small and large letters, folders, signs written out, and links that aren't pages.
+    #[test]
+    fn imports_a_saved_file() {
+        let t = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DL><p>\n<DT><H3 FOLDED>Åäö</H3>\n<DL><p>\n<DT><A HREF=\"https://a.se/?x=1&amp;y=2\" ADD_DATE=\"1\">Q &amp; A &#39;ö&#x27; &x</A>\n<dt><a add_date='1' href='http://b.se/'>B</a>\n<DT><A HREF=\"javascript:alert(1)\">No</A>\n<DT><A HREF=\"place:sort=8\">No</A>\n<DT><A HREF=\"https://b.se\"></A></DL></DL><a href=\"https://cut.se";
+        assert_eq!(marks_in(t), [("https://a.se/?x=1&y=2".into(), "Q & A 'ö' &x".into()), ("http://b.se/".into(), "B".into()), ("https://b.se".to_string(), String::new())]);
+        let f = std::env::temp_dir().join(format!("aphelion-saved-{}.html", std::process::id()));
+        std::fs::write(&f, format!("{t}\"></a><A HREF=\"http://b.se/\">Again</A>")).unwrap();
+        let mut s = mem();
+        assert_eq!(s.import_file(&f).unwrap(), 4);
+        assert_eq!(s.bookmarks().unwrap().len(), 4);
+        std::fs::write(&f, "a text with & and < in it").unwrap();
+        assert!(s.import_file(&f).is_err());
+        std::fs::remove_file(&f).unwrap();
+        assert!(s.import_file(&f).is_err());
+    }
+    /// Chrome keeps the bookmarks of whoever is signed in to it in a second file.
+    #[test]
+    fn imports_what_belongs_to_the_account() {
+        let d = std::env::temp_dir().join(format!("aphelion-account-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("Bookmarks"), r#"{"roots":{"bookmark_bar":{"type":"folder","children":[{"type":"url","url":"https://both.se/","name":"Both"}]}}}"#).unwrap();
+        std::fs::write(d.join("AccountBookmarks"), r#"{"roots":{"other":{"type":"folder","children":[{"type":"url","url":"https://both.se/","name":"Both"},{"type":"folder","children":[{"type":"url","url":"https://mine.se/","name":"Mine"}]}]}}}"#).unwrap();
+        let mut s = mem();
+        assert_eq!(s.import(&d).unwrap(), (2, 0));
+        assert_eq!(s.bookmarks().unwrap().len(), 2);
+        std::fs::remove_dir_all(d).unwrap();
+    }
     #[test]
     fn a_damaged_database_is_no_dead_end() {
         let d = std::env::temp_dir().join(format!("aphelion-damaged-{}", std::process::id()));

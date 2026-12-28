@@ -848,6 +848,13 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
             let (say, marks, visits) = match with(|a| a.store.borrow_mut().import(&o.dir)) { Ok((b, h)) => (format!("{b} bookmarks, {h} pages"), b, h), Err(e) => (e, 0, 0) };
             view.run(&format!("imported({})", json!([say, o.key, marks, visits]).to_string().trim_matches(['[', ']'])), false);
         }
+        "importfile" => {
+            let (say, marks) = match w.shell.pick_file("html") {
+                None => (String::new(), 0),
+                Some(p) => match with(|a| a.store.borrow_mut().import_file(std::path::Path::new(&p))) { Ok(n) => (format!("{n} bookmark{}", if n == 1 { "" } else { "s" }), n), Err(e) => (e, 0) },
+            };
+            view.run(&format!("imported({})", json!([say, "file", marks, 0]).to_string().trim_matches(['[', ']'])), false);
+        }
         // The introduction for new people.
         "bank" => if !profile::all().iter().any(|p| p.name == "Bank") {
             let p = profile::add("Bank", "Green", Route::Normal);
