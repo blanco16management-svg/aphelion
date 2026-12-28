@@ -36,7 +36,6 @@ mod pages;
 mod profile;
 mod socks;
 mod sound;
-mod star;
 mod store;
 mod tor;
 mod travel;

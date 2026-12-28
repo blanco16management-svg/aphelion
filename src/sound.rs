@@ -18,7 +18,7 @@ pub enum Sound {
     /// Something you waited for is there.
     Done,
     Star, Ask,
-    /// The star that runs around the address lands: the page is there.
+    /// The line of light around the address closes: the page is there.
     Meet,
     /// A switch, and one step of a slider.
     On, Off, Notch,

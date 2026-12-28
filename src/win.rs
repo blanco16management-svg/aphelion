@@ -1231,7 +1231,7 @@ impl Win {
         }
         look
     }
-    /// The star around the address landed. You hear and feel that, if you are there: a page that loads itself again and again
+    /// The line of light around the address closed. You hear and feel that, if you are there: a page that loads itself again and again
     /// while you are away, or behind another app, has nothing to say.
     fn page_there(&self) {
         if plat::idle() > 45.0 || plat::front_win().is_none_or(|w| !std::ptr::eq(&*w, self)) { return }

@@ -134,20 +134,4 @@ impl Paint for Brush {
         unsafe { img.0.drawInRect_fromRect_operation_fraction_respectFlipped_hints(rect(at.x + (at.w - w) / 2.0, at.y + (at.h - h) / 2.0, w, h), NSRect::ZERO, NSCompositingOperation::SourceOver, DIM.get(), true, None) };
         NSGraphicsContext::restoreGraphicsState_class();
     }
-    fn scale(&self) -> f64 {
-        NSGraphicsContext::currentContext().map_or(2.0, |c| { let m = CGContext::ctm(Some(&c.CGContext())); m.a.hypot(m.b).max(1.0) })
-    }
-    fn pixels(&self, x: f64, y: f64, w: usize, h: usize, data: &mut [u8]) {
-        let (Some(c), k) = (NSGraphicsContext::currentContext(), self.scale()) else { return };
-        // SAFETY: the data is a copy, and as long as h rows of w pixels.
-        let img = unsafe { CGImage::new(w, h, 8, 32, w * 4, CGColorSpace::with_name(Some(kCGColorSpaceSRGB)).as_deref(), CGBitmapInfo(CGImageAlphaInfo::PremultipliedLast.0),
-            CGDataProvider::with_cf_data(Some(&CFData::from_bytes(data))).as_deref(), std::ptr::null(), false, CGColorRenderingIntent::RenderingIntentDefault) };
-        let c = c.CGContext();
-        CGContext::save_g_state(Some(&c));
-        // The view counts downwards, and pictures begin at the bottom.
-        CGContext::translate_ctm(Some(&c), x, y + h as f64 / k);
-        CGContext::scale_ctm(Some(&c), 1.0, -1.0);
-        CGContext::draw_image(Some(&c), rect(0.0, 0.0, w as f64 / k, h as f64 / k), img.as_deref());
-        CGContext::restore_g_state(Some(&c));
-    }
 }
