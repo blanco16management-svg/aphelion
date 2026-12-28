@@ -51,4 +51,5 @@ js 'too long '+S()
 go aphelion://profile
 wait 4
 js 'opened again '+[...document.querySelectorAll('.codes .set')].map(r=>r.querySelector('b').textContent.slice(0,5)).filter(t=>/…/.test(t)).join(' ')
+wait 1
 quit
