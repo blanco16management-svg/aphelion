@@ -169,6 +169,8 @@ fn run(line: &str) {
         "features" => println!("features off: {}", hands::hardened()),
         "lists" => app::update_lists(),
         "shield" => app::toggle_shield(&w),
+        // The page says its address while somebody is reading the old one: that ended everything once, but only now and then.
+        "reading" => if let (Some(v), Some(t)) = (v, w.current()) { let u = t.url.borrow(); w.on_url(&v, v.url()); println!("reading {u}") },
         "fill" => w.logins(),
         // offered: the logins under the field you are in. offered 1: a real click on the second one.
         "offered" => { println!("offered {}", w.offered()); if let Some(i) = arg.parse::<f64>().ok().filter(|_| w.offered() != "nothing") { let a = w.float_at(Float::Fill); hands::mouse(&w, &[(a.x + 60.0, a.y + 6.0 + crate::ui::PICK * (i + 0.5))]) } }

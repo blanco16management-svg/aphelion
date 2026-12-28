@@ -2284,6 +2284,11 @@ impl Win {
     }
     pub fn on_url(&self, v: &View, url: String) {
         let Some(t) = self.tab_of(v).filter(|_| url != "about:blank" && !url.is_empty()) else { return };
+        // WebKit can say it in the middle of `load`. Whoever is reading the address right then gets to finish, instead of everything stopping.
+        if t.url.try_borrow_mut().is_err() {
+            let (me, v) = (self.me.clone(), v.clone());
+            return plat::later(0.0, move || if let Some(w) = me.upgrade() { w.on_url(&v, v.url()) });
+        }
         let host = host_of(&url);
         // Back to another part of the same page: nothing loads for that, so this is all there is to hear of it.
         if t.id == self.active.get() { let me = self.me.clone(); plat::later(0.02, move || if let Some(w) = me.upgrade().filter(|w| w.current().is_some_and(|t| !t.loading.get())) { w.landed() }) }

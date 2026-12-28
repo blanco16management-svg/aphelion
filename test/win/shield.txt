@@ -12,5 +12,9 @@ fix
 shield
 wait 1
 dump
+reading
+wait .5
+js location.pathname
+wait .3
 say still here
 quit
