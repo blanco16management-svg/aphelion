@@ -46,7 +46,7 @@ const $=i=>document.getElementById(i),STEPS=['hello','engine',...D.browsers.leng
 const main=()=>$(STEPS[at])?.querySelector('.primary');
 // ── the galaxy ──
 const calm=SERENE,B={core:0,all:0,spots:[]},WHERE={hello:'hello',engine:'engine',import:'import',favorites:'favorites',light:'engine',bank:'lock',default:'lock',done:'done'},view=()=>STEPS[at]==='hs'?handleSeat('code'):seats(innerWidth,innerHeight)[WHERE[STEPS[Math.max(0,at)]]];
-const G=galaxy($('g'),{ready(){if(G&&!calm)G.pour(view(),true)}});
+const G=galaxy($('g'),{test:true,least:5,ready(){if(G&&!calm)G.pour(view(),true)}});
 if(G)G.spin=-.03;else setTimeout(()=>open(),300);
 function place(glide){if(!G)return;if(!glide){G.size(innerWidth,innerHeight,Math.min(devicePixelRatio||1,2));G.sit(view())}else swoop(G,view(),document.body.classList.contains('back'),STEPS[at]==='done'?.22:.5)}
 addEventListener('resize',()=>place(false));addEventListener('pointermove',e=>G?.lean(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),{passive:true});
@@ -86,7 +86,7 @@ let wait=[],sum=[0,0],bad='';const ask=()=>wait.length?setTimeout(()=>send('impo
 $('take').onclick=()=>{wait=[...from];if(!wait.length)return;$('take').style.minWidth=$('take').offsetWidth+'px';$('take').disabled=true;$('take').textContent='Importing…';ask()};
 function imported(text,key,marks,pages){sum[0]+=marks||0;sum[1]+=pages||0;if(!marks&&!pages)bad=text;wait.shift();ask()}
 // ── your @handle: the last thing, and from there straight into Aphelion ──
-const H=D.you.me?null:handle($('hs'),G,{last:'Continue',by:D.you.by,grains:DUST?.D,seat:handleSeat,over(how){if(how!=='mine')return show(at+1);if(!D.you.me||D.you.me.face)return off();dressed=dressing($('ps'),{G,wear:m=>send('me',JSON.stringify(['wear',m.face||'',(m.badges||[]).join(','),m.type||''])),over:off})||true}});let dressed=false;window.me=(d,what,r)=>{if(what==='wear'){if(r.error&&$('named'))$('named').textContent='That wasn’t saved. '+why(r.error,'');return}D.you=d;H?.me(d,what,r)};window.named=(n,r)=>H?.named(n,r);
+const H=D.you.me?null:handle($('hs'),G,{last:'Continue',by:D.you.by,grains:()=>DUST?.D,seat:handleSeat,over(how){if(how!=='mine')return show(at+1);if(!D.you.me||D.you.me.face)return off();dressed=dressing($('ps'),{G,wear:m=>send('me',JSON.stringify(['wear',m.face||'',(m.badges||[]).join(','),m.type||''])),over:off})||true}});let dressed=false;window.me=(d,what,r)=>{if(what==='wear'){if(r.error&&$('named'))$('named').textContent='That wasn’t saved. '+why(r.error,'');return}D.you=d;H?.me(d,what,r)};window.named=(n,r)=>H?.named(n,r);
 // ── bank ──
 const host=t=>{t=t.trim();if(!t)return'';try{const h=new URL(/^https?:\/\//i.test(t)?t:'https://'+t).hostname.replace(/^www\./,'');return/^[^.]+(\.[^.]+)+$/.test(h)?h:null}catch{return null}};
 $('site').oninput=()=>$('make').disabled=host($('site').value)===null;

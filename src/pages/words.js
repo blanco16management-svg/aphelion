@@ -46,7 +46,7 @@ return(rolls=false)=>{if(!window.WebGL2RenderingContext)return null;const canvas
 // It begins when the first heading is asked for, so the galaxy goes first. Without graphics the headings are simply there.
 const start=()=>{if(g!==null)return g;g=canvas.getContext('webgl2',{alpha:true,premultipliedAlpha:true,antialias:false,depth:false})||false;if(!g)return g;prog=g.createProgram();for(const[t,s]of[[g.VERTEX_SHADER,VERT],[g.FRAGMENT_SHADER,FRAG]]){const o=g.createShader(t);g.shaderSource(o,s);g.compileShader(o);g.attachShader(prog,o)}g.linkProgram(prog);document.body.append(canvas);return g};
 // Compiled beside the page, and asked for with the first picture.
-const look=()=>{if(!g.getProgramParameter(prog,g.LINK_STATUS))console.error('words',g.getProgramInfoLog(prog));at=Object.fromEntries(['V','P','K','M','T_','N','Au','Li'].map(n=>[n,g.getUniformLocation(prog,n)]))};
+const par=()=>g.getExtension('KHR_parallel_shader_compile'),done=()=>{const p=par();return!p||g.getProgramParameter(prog,p.COMPLETION_STATUS_KHR)},look=()=>{if(!g.getProgramParameter(prog,g.LINK_STATUS))console.error('words',g.getProgramInfoLog(prog));at=Object.fromEntries(['V','P','K','M','T_','N','Au','Li'].map(n=>[n,g.getUniformLocation(prog,n)]))};
 const made=new Map,live=new Map,FINE=matchMedia('(hover:hover)').matches;let k=1,raf=0,last=0;
 /// Where the letters are. Each is drawn where the page itself has put it, and stars are thrown at them until there are enough.
 function make(h,stay,old){if(!start())return null;const box=h.getBoundingClientRect(),st=getComputedStyle(h);if(!box.width)return null;const size=parseFloat(st.fontSize),c=document.createElement('canvas'),q=Math.min(1.5,900/size),pad=8;c.width=Math.ceil((box.width+2*pad)*q);c.height=Math.ceil((box.height*1.3+2*pad)*q);const x=c.getContext('2d',{willReadFrequently:true});x.scale(q,q);x.font=`${st.fontWeight} ${st.fontSize} ${st.fontFamily}`;x.fillStyle='#fff';x.textBaseline='alphabetic';const up=x.measureText('A'),asc=up.fontBoundingBoxAscent??size*.96;
@@ -69,7 +69,10 @@ let box={x:0,y:0,w:0,h:0},lies='';function size(rest){const q=Math.min(devicePix
 if(b.w!==box.w||b.h!==box.h||q!==k){k=q;canvas.width=Math.round(b.w*q);canvas.height=Math.round(b.h*q);canvas.style.width=b.w+'px';canvas.style.height=b.h+'px'}const to=`${b.x+(rolls?scrollX:0)}px ${b.y+(rolls?scrollY:0)}px`;if(to!==lies)canvas.style.translate=lies=to;box=b}
 const around=l=>{let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const h of l){const r=h.getBoundingClientRect();a=Math.min(a,r.left);b=Math.min(b,r.top);c=Math.max(c,r.right);d=Math.max(d,r.bottom)}return{left:a,top:b,right:c,bottom:d,width:c-a,height:d-b}};
 const FULL=1.02,DONE=1.5;
-function draw(t){raf=0;const all=[...live],rest=all.length&&all.every(([,a])=>a.stay&&!a.out&&a.t>1.9&&a.light===a.want&&!a.turn)?all.map(l=>l[0]):null,tight=rest||all.length&&all.every(([,a])=>a.near)&&all.map(l=>l[0]);
+function draw(t){raf=0;
+// Asked too early, everything on the page would stand still until the program is there.
+if(!at&&!g.isContextLost()&&!done()){last=t;raf=requestAnimationFrame(draw);return}
+const all=[...live],rest=all.length&&all.every(([,a])=>a.stay&&!a.out&&a.t>1.9&&a.light===a.want&&!a.turn)?all.map(l=>l[0]):null,tight=rest||all.length&&all.every(([,a])=>a.near)&&all.map(l=>l[0]);
 // Lying there, every other picture is enough, unless the mouse is in it.
 if(rest&&near<.02&&(odd^=1)&&t-last<30){raf=requestAnimationFrame(draw);return}
 const dt=Math.min(.05,(t-last)/1000||.016);if(rest){slow=t-last>70?slow+1:Math.max(0,slow-1);if(slow>25)for(const[,a]of all){a.stay=false;a.t=FULL}}last=t;if(!at)look();const R=tight&&around(tight);size(R);const{w:W,h:H}=box;
@@ -93,8 +96,10 @@ ready(h,stay){of(h,stay)},forget(h){for(const[e,m]of h?[[h,made.get(h)]]:[...mad
 /// It is no longer on the page.
 drop(h){this.forget(h);live.delete(h)}}}})();
 /// The headings of pages that come one after the other: each gathers from stardust and becomes sharp letters. With `stay` it remains dust.
-/// Without a graphics chip, or with reduced motion, the words come in as plain text.
-const starry=G=>{const D=!G?.next||SERENE?null:words();if(!D)return null;document.body.classList.add('starry');addEventListener('resize',()=>D.forget());const mid=()=>[innerWidth/2,innerHeight*.26],of=s=>s?.querySelector('h1');
-return{D,show(s,ahead,stay){const h=of(s);if(h)D.show(h,ahead,null,stay&&mid)},hide(s,ahead){const h=of(s);if(h)D.hide(h,ahead)},
+/// Without a graphics chip, on a slow computer, or with reduced motion, the words come in as plain text.
+const starry=G=>{const D=!G?.next||SERENE?null:words();if(!D)return null;document.body.classList.add('starry');addEventListener('resize',()=>D.forget());
+// How fast it is, is known by the time the first title comes.
+let plain=null;const off=()=>{if(plain===null){const s=G.slow;if(s===undefined)return false;plain=s;if(plain){document.body.classList.remove('starry');document.body.classList.add('lean')}}return plain};const mid=()=>[innerWidth/2,innerHeight*.26],of=s=>s?.querySelector('h1');
+return{get D(){return off()?null:D},show(s,ahead,stay){if(off())return;const h=of(s);if(h)D.show(h,ahead,null,stay&&mid)},hide(s,ahead){if(off())return;const h=of(s);if(h)D.hide(h,ahead)},
 /// The next one is made while nothing else happens, so it is there at once.
-soon(s,stay){setTimeout(()=>{const h=of(s);if(h)D.ready(h,stay&&mid)},1300)},again(s){const h=of(s);D.forget(h);h.classList.remove('solid','dusty');D.show(h,true,null)}}};
+soon(s,stay){if(!off())setTimeout(()=>{const h=of(s);if(h)D.ready(h,stay&&mid)},1300)},again(s){if(off())return;const h=of(s);D.forget(h);h.classList.remove('solid','dusty');D.show(h,true,null)}}};

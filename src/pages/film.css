@@ -8,3 +8,6 @@ h1:has(.word){text-wrap:wrap}.word{display:inline-block}section.on .word{animati
 /* Where stars gather into the titles (words.js): the letters themselves stand still and stay unseen until the stars have arrived. */
 .starry section:not(.hs) h1{opacity:0!important;animation:none!important;transform:none!important;filter:none!important;transition:opacity .12s!important}.starry section:not(.hs) .word{animation:none!important;opacity:1;transform:none;filter:none}.starry section.on h1.solid{opacity:1!important;transition:opacity .34s ease-out!important}
 #dust{position:fixed;left:0;top:0;pointer-events:none;z-index:1}
+/* A slow computer: nothing is blurred or scaled, which it would have to paint anew. What is on screen has a layer of its own from the start, so
+   it only gets lighter when it leaves. */
+.lean section.on{will-change:opacity}.lean section.on .word{animation-name:in}.lean section.off{will-change:opacity;animation:gone .26s ease-in forwards}@keyframes gone{to{opacity:0}}
