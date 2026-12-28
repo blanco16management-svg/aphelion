@@ -146,7 +146,7 @@ pub fn bed(p: &dyn Paint, w: f64, h: f64, look: &Backdrop, cards: &[(R, bool)]) 
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Hit {
     Tab(u32), Close(u32), Sound(u32), Group(String), New, Tabs,
-    Back, Forward, Reload, Star, Split, Shield, Login, Reader, Pop, Address, Music, Downloads, Vpn, Kit, Menu,
+    Back, Forward, Reload, Star, Split, Shield, Login, Reader, Pop, Address, Music, Downloads, Vpn, Kit, Talk, Menu,
     Minimize, Maximize, Exit,
 }
 
@@ -221,6 +221,8 @@ pub struct BarLook {
     pub download: Option<f64>,
     /// One of the extensions is doing something in this tab.
     pub kit: bool,
+    /// The chat with whoever makes Aphelion: whether there is an answer you haven't read. None: there is no chat.
+    pub talk: Option<bool>,
     /// A new version waits for a restart.
     pub update: bool,
 }
@@ -230,6 +232,8 @@ pub enum Slot { Tab(u32), Group(String), New }
 /// How the tabs are moving right now. The bar is drawn from scratch every time; this is what it remembers.
 #[derive(Default)]
 pub struct Motion {
+    /// Since when an answer waits in the chat.
+    pub news: Cell<Option<std::time::Instant>>,
     /// Tabs keep this width while the mouse is still up there closing them.
     pub hold: Cell<Option<Width>>,
     pub width: Cell<Width>,
@@ -484,12 +488,15 @@ pub fn group_color(name: &str) -> Rgb {
 }
 
 const TOOL: f64 = 32.0;
+/// The one color for "somebody is there", and how long an answer keeps asking for your eyes, in seconds.
+const EMERALD: Rgb = (0.23, 0.82, 0.53);
+pub const NEWS: f64 = 30.0;
 const ROW2: f64 = ROW1 + 1.0;
 /// Where the address is right now. Matches `bar`.
 pub fn address_box(l: &BarLook, full: f64) -> R { let m = address_most(l, full); if l.isle > 0.0 { m.mid(l.isle.min(m.w), m.h) } else { m } }
 /// All the room it can take, in the middle of the window when there is enough for that.
 pub fn address_most(l: &BarLook, full: f64) -> R {
-    let tools = 3.0 + [l.music.is_some(), l.download.is_some(), l.vpn.is_some()].iter().filter(|b| **b).count() as f64;
+    let tools = 3.0 + [l.music.is_some(), l.download.is_some(), l.vpn.is_some(), l.talk.is_some()].iter().filter(|b| **b).count() as f64;
     let (left, right) = (10.0 + TOOL * 3.0 + 8.0, full - 10.0 - TOOL * tools - 8.0);
     let half = (full / 2.0 - left).min(right - full / 2.0).min(330.0);
     if half < 210.0 { r(left, ROW2, right - left, 32.0) } else { r(full / 2.0 - half, ROW2, half * 2.0, 32.0) }
@@ -606,6 +613,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     if l.alone { return if l.caption { caption(p, full, l.zoomed, over, m.down.borrow().as_ref()) } else { hits } }
     let blue = tone(l.accent, 1.0);
     m.begin();
+    if l.talk != Some(true) { m.news.set(None) }
 
     // Row 1: pinned tabs, then groups and tabs. Every one of them is always there.
     const Y: f64 = 8.0;
@@ -940,7 +948,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     button("down", r(full - end - 30.0, Y, 30.0, H), Hit::Tabs, 15.0, if l.listing { INK } else { GREY });
 
     // Row 2: buttons and address, each on an island of its own.
-    let tools = 3.0 + [l.music.is_some(), l.download.is_some(), l.vpn.is_some()].iter().filter(|b| **b).count() as f64;
+    let tools = 3.0 + [l.music.is_some(), l.download.is_some(), l.vpn.is_some(), l.talk.is_some()].iter().filter(|b| **b).count() as f64;
     for b in [r(8.0, ROW2, TOOL * 3.0 + 4.0, 32.0), r(full - 12.0 - TOOL * tools, ROW2, TOOL * tools + 4.0, 32.0)] { p.fill(b, 16.0, white(0.045)) }
     let dim = |on: bool| if on { GREY } else { FAINT };
     let spot = |i: f64| r(10.0 + TOOL * i, ROW2, TOOL, 32.0);
@@ -958,6 +966,18 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     button("split", r(x, ROW2, TOOL, 32.0), Hit::Split, 18.0, if l.half.is_some() { INK } else { GREY });
     x -= TOOL;
     button("kit", r(x, ROW2, TOOL, 32.0), Hit::Kit, 17.0, if l.kit { INK } else { GREY });
+    if let Some(news) = l.talk {
+        x -= TOOL;
+        button("talk", r(x, ROW2, TOOL, 32.0), Hit::Talk, 17.0, if news { INK } else { GREY });
+        // It breathes for half a minute, and then it simply stays.
+        if news {
+            let t = m.news.get().unwrap_or_else(|| { let t = std::time::Instant::now(); m.news.set(Some(t)); t }).elapsed().as_secs_f64();
+            let breath = if t < NEWS && !m.still.get() { (0.5 - 0.5 * (t * std::f64::consts::TAU / 2.4).cos()) * ((NEWS - t) / 2.0).min(1.0) } else { 0.0 };
+            let (cx, cy, halo) = (x + 24.5, ROW2 + 8.5, 3.5 + 4.5 * breath);
+            p.fill(r(cx - halo, cy - halo, 2.0 * halo, 2.0 * halo), halo, tone(EMERALD, 0.26 * breath));
+            p.fill(r(cx - 3.5, cy - 3.5, 7.0, 7.0), 3.5, tone(EMERALD, 1.0));
+        }
+    }
     if let Some(d) = l.download {
         x -= TOOL;
         let at = r(x, ROW2, TOOL, 32.0);

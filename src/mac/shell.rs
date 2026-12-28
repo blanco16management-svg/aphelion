@@ -37,7 +37,7 @@ pub struct Shell {
     cover: Retained<Panel>,
     /// Darkens the page while you look at another one over it.
     shade: OnceCell<Retained<CALayer>>,
-    grips: [Retained<GripView>; 2],
+    grips: [Retained<GripView>; 3],
     pub escapes: Cell<(u8, f64)>,
 }
 
@@ -88,7 +88,7 @@ impl Shell {
             find.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         }
         window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-        let grips = [GripView::new(mtm, Grip::Split), GripView::new(mtm, Grip::Dev)];
+        let grips = [GripView::new(mtm, Grip::Split), GripView::new(mtm, Grip::Dev), GripView::new(mtm, Grip::Chat)];
         Shell { trip: RefCell::default(), window, bar, stage, address, find, kept: RefCell::default(), delegate, data: RefCell::new(store_for(private, mtm)), private, floats, cover, shade: OnceCell::new(), grips, escapes: Cell::new((0, 0.0)) }
     }
     pub fn bind(&self, w: &Rc<Win>) {

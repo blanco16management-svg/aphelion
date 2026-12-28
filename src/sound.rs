@@ -24,6 +24,8 @@ pub enum Sound {
     On, Off, Notch,
     /// A private window and everything in it is gone.
     Erase,
+    /// The chat: your words fly off, and an answer lands.
+    Sent, Got,
 }
 
 macro_rules! wav { ($($n:literal),+) => { &[$(include_bytes!(concat!("../sounds/", $n, ".wav"))),+] } }
@@ -40,6 +42,7 @@ fn takes(s: Sound, style: &str) -> Takes {
         (Sound::Open, _) => wav!("open"), (Sound::Close, _) => wav!("close"), (Sound::Done, _) => wav!("done"),
         (Sound::Meet, _) => wav!("meet"), (Sound::On, _) => wav!("on"), (Sound::Off, _) => wav!("off"), (Sound::Notch, _) => wav!("notch"),
         (Sound::Star, _) => wav!("star"), (Sound::Ask, _) => wav!("ask"), (Sound::Erase, _) => wav!("erase"),
+        (Sound::Sent, _) => wav!("sent"), (Sound::Got, _) => wav!("got"),
     }
 }
 /// The one that comes most often.

@@ -119,6 +119,7 @@ pub fn started() {
     // Counting what was stopped needs a table of every ad company, which takes a moment to read.
     plat::later(0.8, || plat::beside(block::hosts, |h| with(|a| { a.hosts.set(h).ok(); })));
     crate::update::started();
+    crate::chat::started();
     minute();
     kit::wait();
     watch_idle();
@@ -225,6 +226,24 @@ pub fn update_lists() {
                 if n == 1 && (any || kept) { with(|a| a.store.borrow().set("lists_at", &t.to_string()).ok()); when_calm(plat::lists_changed) }
             });
         });
+    }
+}
+/// The newest ones right now, because someone asked for them. True: they are in use.
+pub fn renew_lists(done: impl FnOnce(bool) + 'static) {
+    let (left, done) = (Rc::new(Cell::new((block::LISTS.len(), 0))), Rc::new(Cell::new(Some(done))));
+    for (name, _, url) in block::LISTS {
+        let (left, done) = (left.clone(), done.clone());
+        plat::fetch(url, move |d| plat::beside(move || d.is_some_and(|d| block::keep(name, &d)), move |kept| {
+            let (n, got) = left.get();
+            left.set((n - 1, got + kept as usize));
+            if n > 1 { return }
+            let Some(done) = done.take() else { return };
+            if got + kept as usize == 0 { return done(false) }
+            with(|a| a.store.borrow().set("lists_at", &now().to_string()).ok());
+            plat::lists_changed();
+            // The system needs a moment to read them.
+            plat::later(if cfg!(feature = "drive") { 0.4 } else { 4.0 }, move || done(true));
+        }));
     }
 }
 /// The lists are read: here are their small fixes for sites.
@@ -438,7 +457,7 @@ pub fn closed(w: &Rc<Win>) {
     // Freed after the system is done closing it. For a private window this also erases its data store.
     plat::later(0.0, move || {
         with(|a| a.wins.borrow_mut().retain(|x| !Rc::ptr_eq(x, &w)));
-        if w.private { sound::play(Sound::Erase); private_gone(&w) }
+        if w.private { sound::play(Sound::Erase); private_gone(&w); crate::chat::private_gone(&w, crate::chat::way(&w)) }
         drop(w);
         for w in windows() { w.media_changed() }
         if windows().is_empty() { plat::no_windows() }
@@ -749,6 +768,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         "toragain" => crate::tor::again(),
         "startover" => { let w = w.clone(); plat::later(0.0, move || w.start_over()) }
         "groups" => w.groups_act(v),
+        "chat" => crate::chat::act(w, v),
         "torstate" => view.run(&format!("tor({})", crate::tor::state()), false),
         _ if w.private => {}
         "favs" => if serde_json::from_str::<Vec<(String, String)>>(v).is_ok_and(|f| f.len() <= 12 && f.iter().all(|f| f.0.starts_with("http"))) {
@@ -966,7 +986,8 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
         63 => w.page("settings#about"),
         66 => w.page("settings#updates"),
         64 => w.page("settings#keys"),
-        65 => drop(normal().new_tab("https://aphelionbrowser.com/support", true)),
+        65 => w.show_chat(true, ""),
+        67 => drop(normal().new_tab("https://aphelionbrowser.com/support", true)),
         61 => crate::update::restart(),
         70 => w.dev(""),
         71 => w.dev("console"),

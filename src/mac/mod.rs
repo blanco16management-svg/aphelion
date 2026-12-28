@@ -175,23 +175,28 @@ fn fetch_how(profile: u32, url: &str, seen: Option<Box<dyn Fn(f64)>>, done: impl
 }
 
 /// Asks Aphelion's own server, the way Everyday goes. The status and what it said, or None when nobody answered.
-pub fn ask(method: &str, url: &str, key: Option<&str>, body: Option<String>, done: impl FnOnce(Option<(u16, Vec<u8>)>) + 'static) {
+pub fn ask(method: &'static str, url: &str, key: Option<&str>, body: Option<String>, done: impl FnOnce(Option<(u16, Vec<u8>)>) + 'static) { send(method, url, key, "application/json", body.map(String::into_bytes), 100_000, done) }
+/// The same with anything in it. `most`: a longer answer than that is no answer.
+pub fn send(method: &'static str, url: &str, key: Option<&str>, kind: &str, body: Option<Vec<u8>>, most: u64, done: impl FnOnce(Option<(u16, Vec<u8>)>) + 'static) {
     type Asked = Box<dyn FnOnce(Option<(u16, Vec<u8>)>)>;
     thread_local!(static ASKED: RefCell<HashMap<u32, Asked>> = RefCell::default());
     let Some(u) = NSURL::URLWithString(&s(url)) else { return done(None) };
     let r = objc2_foundation::NSMutableURLRequest::requestWithURL(&u);
     r.setHTTPMethod(&s(method));
-    r.setTimeoutInterval(25.0);
+    r.setTimeoutInterval(if body.as_ref().is_some_and(|b| b.len() > 100_000) { 60.0 } else { 25.0 });
+    // Left to itself, macOS would also say which version it is and which languages you read.
+    r.setValue_forHTTPHeaderField(Some(ns_string!("Aphelion")), ns_string!("User-Agent"));
+    r.setValue_forHTTPHeaderField(Some(ns_string!("en")), ns_string!("Accept-Language"));
     if let Some(k) = key { r.setValue_forHTTPHeaderField(Some(&s(&format!("Bearer {k}"))), ns_string!("Authorization")) }
     if let Some(b) = body {
-        r.setValue_forHTTPHeaderField(Some(ns_string!("application/json")), ns_string!("Content-Type"));
-        r.setHTTPBody(Some(&NSData::with_bytes(b.as_bytes())));
+        r.setValue_forHTTPHeaderField(Some(&s(kind)), ns_string!("Content-Type"));
+        r.setHTTPBody(Some(&NSData::with_bytes(&b)));
     }
     let id = app::next_id();
     ASKED.with(|a| a.borrow_mut().insert(id, Box::new(done)));
     let got = RcBlock::new(move |d: *mut NSData, r: *mut NSURLResponse, _: *mut NSError| {
         let status = unsafe { r.as_ref() }.and_then(|r| r.downcast_ref::<NSHTTPURLResponse>()).map(|r| r.statusCode() as u16);
-        let said = status.zip(unsafe { d.as_ref() }.map(|d| d.to_vec()));
+        let said = status.zip(unsafe { d.as_ref() }.filter(|d| d.len() as u64 <= most).map(|d| d.to_vec()));
         DispatchQueue::main().exec_async(move || if let Some(f) = ASKED.with(|a| a.borrow_mut().remove(&id)) { f(said) });
     });
     let how = NSURLSessionConfiguration::ephemeralSessionConfiguration();
@@ -200,6 +205,8 @@ pub fn ask(method: &str, url: &str, key: Option<&str>, body: Option<String>, don
     unsafe { c.dataTaskWithRequest_completionHandler(&r, &got) }.resume();
     c.finishTasksAndInvalidate();
 }
+/// macOS 27.2: the version, as everyone with it has.
+pub fn system() -> String { let v = objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion(); format!("macOS {}.{}", v.majorVersion, v.minorVersion) }
 /// The number this Mac has.
 pub fn computer() -> Option<String> {
     unsafe extern "C" { fn gethostuuid(id: *mut u8, wait: *const [i64; 2]) -> i32; }
@@ -866,8 +873,10 @@ fn menus(target: &AppDelegate) {
     m.addItem(&item("Bring All to Front", Some(sel!(arrangeInFront:)), ""));
     app.setWindowsMenu(Some(&m));
     let m = add("Help");
+    m.addItem(&own("Aphelion Help", "", 67));
     m.addItem(&own("Keyboard Shortcuts", "", 64));
-    m.addItem(&own("Report a Problem", "", 65));
+    m.addItem(&NSMenuItem::separatorItem(mtm));
+    m.addItem(&own("Send Feedback…", "", 65));
     app.setHelpMenu(Some(&m));
     app.setMainMenu(Some(&bar));
 }

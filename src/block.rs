@@ -276,6 +276,21 @@ mod tests {
         }
         assert!(!sane("<!doctype html><html>", "!"));
     }
+    /// Rules that look at the words in a box, or go up from it, only exist while the list reader checks selectors (`css-validation` in
+    /// Cargo.toml). Without it they were taken for plain ones no engine can read, and nothing said so.
+    #[test]
+    fn reads_rules_about_words() {
+        let e = engine_for(&texts_bundled());
+        let (l, _) = look(&e, "https://www.youtube.com/watch?v=abc", false);
+        let has = |l: &Value, t: &str| l["acts"].as_array().unwrap().iter().any(|a| a.to_string().contains(t));
+        assert!(has(&l, "Experiencing interruptions?"), "{l}");
+        // None of them is among the plain ones, where it would be lost.
+        for u in ["https://www.youtube.com/", "https://www.reddit.com/", "https://www.facebook.com/", "https://www.google.com/search?q=a", "https://www.linkedin.com/feed/"] {
+            let (l, _) = look(&e, u, false);
+            // Inside another one they stay unread, and the page leaves them out.
+            for s in l["css"].as_array().unwrap() { let s = s.as_str().unwrap().split(":has(").next().unwrap(); assert!(![":has-text(", ":upward(", ":matches-css", ":matches-path(", ":matches-attr(", ":xpath(", ":min-text-length("].iter().any(|k| s.contains(k)), "{u} {s}") }
+        }
+    }
     #[test]
     fn knows_ad_hosts() {
         let h = hosts();

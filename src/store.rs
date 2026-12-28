@@ -170,7 +170,7 @@ pub const PREFS: &[(&str, &str)] = &[
     // A Mac asks for permission first, so there it waits until you turn it on.
     ("home_beat", if cfg!(windows) { "1" } else { "" }),
     ("groups", "1"), ("sleep", "10"), ("shield", "1"), ("blocking", "standard"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
-    ("ask_save", "0"), ("folder", ""), ("quit_clear", "0"), ("dock", "bottom"), ("dock_size", "360"), ("dock_width", "480"),
+    ("ask_save", "0"), ("folder", ""), ("quit_clear", "0"), ("dock", "bottom"), ("dock_size", "360"), ("dock_width", "480"), ("chat_width", "384"),
     ("update", "1"),
     // Which new versions it gets. Whoever begins with a beta stays with them.
     ("channel", if env!("CARGO_PKG_VERSION_PRE").is_empty() { "stable" } else { "beta" }), ("pop", "0"), ("clean", "1"), ("signal", "1"), ("local", "1"), ("resolver", "Quad9"),

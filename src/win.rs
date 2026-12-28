@@ -84,6 +84,8 @@ pub struct Tab {
     pub empty: Cell<bool>,
     /// It shows Aphelion's own page about what went wrong, which doesn't belong in the history.
     pub failed: Cell<bool>,
+    /// The same, for as long as that page stands there. Only then its Support button counts.
+    pub broken: Cell<bool>,
     /// The engine under it stopped while nobody was looking. It loads again when you come back.
     pub died: Cell<bool>,
     /// How often that happened in sight lately, and when last.
@@ -143,6 +145,8 @@ fn small_name(t: &Tab, url: &str) -> String {
     if t.peek.get() { format!("{name}   ·   {} keeps it as a tab", if cfg!(windows) { "Ctrl+O" } else { "⌘O" }) } else { name }
 }
 
+/// The chat is never narrower or wider than this.
+const CHAT: (f64, f64) = (320.0, 560.0);
 const STUCK: &str = "This page isn’t answering";
 const TYPE: &str = "Search or type a site";
 /// Aphelion's own pages that a private window doesn't have.
@@ -171,7 +175,7 @@ impl Drop for Ask {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Grip { Split, Dev }
+pub enum Grip { Split, Dev, Chat }
 /// Which click of a divider this is: one every 28 points.
 fn notch(at: f64) -> i32 { (at / 28.0).round() as i32 }
 
@@ -247,6 +251,11 @@ pub struct Win {
     heard: RefCell<Vec<Float>>,
     ticking: Cell<bool>,
     pub card: crate::card::Card,
+    /// The chat beside your tabs, how much room it takes, and whether it is about to come in.
+    pub chat: RefCell<Option<View>>,
+    talks: Cell<f64>,
+    coming: Cell<bool>,
+    glowing: Cell<bool>,
     /// The tab in your hand off the row, where the mouse is, and what happens when you let go.
     pub held: Cell<Option<(u32, f64, f64, crate::hand::Drop)>>,
     drag: Cell<Option<Drag>>,
@@ -312,7 +321,7 @@ impl Win {
         Rc::new_cyclic(|me| Win {
             me: me.clone(), shell, private, tor: Cell::new(false), tabs: RefCell::default(), small: RefCell::default(), active: Cell::new(0), split: Cell::new(None), side: Cell::new(0.0), came: Cell::new((0, 0)), right: Cell::new(false), ratio: Cell::new(0.5), notch: Cell::new(0), travel: Default::default(),
             sorted: Cell::new(0), dotted: RefCell::default(), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), heard: RefCell::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
-            touch: Default::default(), tall: Default::default(), card: Default::default(), held: Cell::new(None), asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), fold: RefCell::default(), fields: RefCell::default(), telling: Cell::new(false), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
+            touch: Default::default(), tall: Default::default(), card: Default::default(), chat: RefCell::default(), talks: Cell::new(0.0), coming: Cell::new(false), glowing: Cell::new(false), held: Cell::new(None), asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), fold: RefCell::default(), fields: RefCell::default(), telling: Cell::new(false), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
         })
     }
     /// A tab or a group is in your hand.
@@ -355,7 +364,7 @@ impl Win {
             id: app::next_id(), view: RefCell::default(), url: RefCell::new(url.into()), title: RefCell::new(title.into()), unnamed: RefCell::default(),
             about: RefCell::default(), fixed: RefCell::default(), rests: RefCell::default(), group: RefCell::default(), from: cur.as_ref().filter(|t| near && t.web()).map_or(0, |t| t.id), strayed: Cell::new(false),
             used: Cell::new(now()), saved: RefCell::default(), asleep: Cell::new(false), tint: Cell::new(None), icon: RefCell::default(), loading: Cell::new(false), progress: Cell::new(0.0), login: RefCell::default(), called: RefCell::default(),
-            noise: Cell::new(false), muted: Cell::new(false), media: RefCell::default(), art: RefCell::default(), heard: Cell::new(0), pinned: Cell::new(false), reader: Cell::new(None), video: Cell::new(false), empty: Cell::new(true), died: Cell::new(false), falls: Cell::new((0, 0)), patient: Cell::new(0), failed: Cell::new(false), plain: RefCell::default(), bare: Cell::new(false), peek: Cell::new(false), dots: RefCell::default(), at: Cell::default(), fixing: Cell::new(false), made: RefCell::default(), tuned: Default::default(), profile: Cell::new(0), report: RefCell::default(), tried: RefCell::default(), wanted: Cell::new(None), dev: RefCell::default(), device: Cell::new(None),
+            noise: Cell::new(false), muted: Cell::new(false), media: RefCell::default(), art: RefCell::default(), heard: Cell::new(0), pinned: Cell::new(false), reader: Cell::new(None), video: Cell::new(false), empty: Cell::new(true), died: Cell::new(false), falls: Cell::new((0, 0)), patient: Cell::new(0), failed: Cell::new(false), broken: Cell::new(false), plain: RefCell::default(), bare: Cell::new(false), peek: Cell::new(false), dots: RefCell::default(), at: Cell::default(), fixing: Cell::new(false), made: RefCell::default(), tuned: Default::default(), profile: Cell::new(0), report: RefCell::default(), tried: RefCell::default(), wanted: Cell::new(None), dev: RefCell::default(), device: Cell::new(None),
         };
         // Aphelion's own pages belong to no profile, so they start in Everyday.
         tab.profile.set(cur.as_ref().filter(|_| near && !url.starts_with("aphelion:")).map_or(0, |t| t.profile.get()));
@@ -631,6 +640,7 @@ impl Win {
         if n < 3 { return v.reload() }
         t.falls.set((0, 0));
         t.failed.set(true);
+        t.broken.set(true);
         let url = t.url.borrow().clone();
         v.instead(&url, &pages::stopped(&url));
     }
@@ -710,6 +720,7 @@ impl Win {
         self.shell.stop_typing();
         self.show_address();
         self.show_ask();
+        crate::chat::moved(self);
         if self.private && *tab.url.borrow() == HOME { if let Some(v) = self.web() { v.run(&format!("globalThis.stopped?.({})", self.stopped.get()), false) } }
         if *tab.url.borrow() == HOME { self.shell.focus_address("", TYPE) } else if let Some(v) = self.web() { v.focus() }
     }
@@ -824,6 +835,7 @@ impl Win {
         self.drop_asks();
         self.close_smalls(|_| true);
         for t in self.tabs.take() { self.detach(&t) }
+        if let Some(v) = self.chat.take() { v.close(&self.shell) }
         #[cfg(windows)]
         plat::web::no_spare(Some(self.shell.hwnd));
     }
@@ -948,6 +960,15 @@ impl Win {
         let dev = active.as_ref().and_then(|t| t.dev.borrow().clone());
         let bottom = app::pref("dock") != "right";
         let mut area = r(edge, 0.0, w - 2.0 * edge, full - edge);
+        // The chat stands at the right edge, over the whole height, and everything else moves up. A page that is a world of its own has nothing beside it.
+        let chat = self.chat.borrow().clone();
+        let alone = self.shell.bare() || active.as_ref().is_some_and(|t| [JOURNEY, WRAPPED, WELCOME].contains(&&**t.url.borrow()));
+        let talk = chat.as_ref().filter(|_| !alone).map(|_| {
+            let n = app::pref("chat_width").parse::<f64>().unwrap_or(384.0).clamp(CHAT.0, CHAT.1.min((area.w * 0.62).round()).max(CHAT.0)).round();
+            area.w -= n + GAP;
+            r(area.x + area.w + GAP, 0.0, n, area.h)
+        });
+        self.talks.set(talk.map_or(0.0, |t| t.w + GAP));
         let mut tools = None;
         if dev.is_some() {
             let n = app::pref(if bottom { "dock_size" } else { "dock_width" }).parse::<f64>().unwrap_or(400.0).round();
@@ -979,12 +1000,13 @@ impl Win {
             if let Some(v) = t.view.borrow().clone() { if let Some(a) = at { shown.push(a); if on && self.side.get() != 0.0 { v.aside(self.side.get()) } v.place(&self.shell, Some((a, round))) } else { gone.push(v) } }
             if let Some(d) = t.dev.borrow().clone() { d.place(&self.shell, tools.filter(|_| on).map(|t| (t, round))) }
         }
+        if let Some(c) = &chat { if let Some(t) = talk { if self.coming.take() && !self.shell.calm() { c.aside((t.w + GAP) / ui::ASIDE) } } c.place(&self.shell, talk.map(|t| (t, round))) }
         // The new page is there before the old one goes, so there is never a hole between them.
         for v in gone {
             if v.spot().is_some_and(|a| shown.contains(&a)) { v.covered(); continue }
             v.place(&self.shell, None);
         }
-        cards.extend(tools.map(|t| (t, false)));
+        cards.extend(tools.into_iter().chain(talk).map(|t| (t, false)));
         // What lies behind the pages takes longer to draw than anything else in here, and mostly nothing of it changed.
         let cards = if self.shell.bare() { vec![] } else { cards };
         let dots: Vec<u32> = self.waiting().iter().map(|t| t.id).collect();
@@ -993,6 +1015,7 @@ impl Win {
         *self.dotted.borrow_mut() = dots;
         self.shell.grip(Grip::Split, split.is_some().then(|| r(area.x + left - 1.0, 0.0, GAP + 2.0, area.h)));
         self.shell.grip(Grip::Dev, tools.map(|t| if bottom { r(t.x, t.y - GAP - 1.0, t.w, GAP + 2.0) } else { r(t.x - GAP - 1.0, 0.0, GAP + 2.0, t.h) }));
+        self.shell.grip(Grip::Chat, talk.map(|t| r(t.x - GAP - 1.0, 0.0, GAP + 2.0, t.h)));
         if !same { self.shell.redraw_stage() }
         self.shell.redraw();
     }
@@ -1046,10 +1069,12 @@ impl Win {
     /// A divider was dragged to this point under the bar.
     pub fn dragged_grip(&self, g: Grip, x: f64, y: f64) {
         const GAP: f64 = ui::FRAME;
-        let (w, h) = self.shell.stage();
+        let (whole, h) = self.shell.stage();
+        // What the chat doesn't take.
+        let w = whole - self.talks.get();
         match g {
             Grip::Split => {
-                let wide = self.cards.borrow().iter().map(|c| c.0).filter(|c| c.y == 0.0).fold(0.0_f64, |a, c| a.max(c.x + c.w));
+                let wide = self.cards.borrow().iter().map(|c| c.0).filter(|c| c.y == 0.0).fold(0.0_f64, |a, c| a.max(c.x + c.w)) - self.talks.get();
                 let wide = if self.current().is_some_and(|t| t.dev.borrow().is_some()) && app::pref("dock") == "right" { wide - app::pref("dock_width").parse::<f64>().unwrap_or(0.0) - GAP } else { wide };
                 let at = ((x - GAP * 1.5) / (wide - GAP * 2.0)).clamp(0.2, 0.8);
                 // The middle pulls a little, and you notice when you are there.
@@ -1062,9 +1087,46 @@ impl Win {
                 app::with(|a| a.store.borrow().set(k, &format!("{:.0}", n.max(160.0))).ok());
                 self.ratchet(n.max(160.0));
             }
+            Grip::Chat => {
+                let n = (whole - x - GAP * 1.5).clamp(CHAT.0, CHAT.1);
+                app::with(|a| a.store.borrow().set("chat_width", &format!("{n:.0}")).ok());
+                self.ratchet(n);
+            }
         }
         self.place();
     }
+
+    /// Opens the chat beside your tabs, or closes it. `about`: "site" when a website doesn't work, so it begins with that.
+    pub fn show_chat(&self, on: bool, about: &str) {
+        let open = self.chat.borrow().clone();
+        if on {
+            if self.locked.get() { return }
+            // Without the owner's key nothing could be locked, so then it is the page with the mail address.
+            if !crate::chat::offered() { drop(app::normal().new_tab("https://aphelionbrowser.com/support", true)); return }
+            if let Some(v) = open { v.focus(); return v.run(&format!("globalThis.begin?.({})", Value::from(about)), false) }
+            let v = self.shell.view(false, &profile::Profile::everyday());
+            *self.chat.borrow_mut() = Some(v.clone());
+            v.load(&format!("aphelion://chat#{about}"));
+            self.coming.set(true);
+            sound::play(Sound::Down);
+            self.place();
+            v.focus();
+        } else if let Some(v) = open {
+            self.chat.take();
+            v.close(&self.shell);
+            sound::play(Sound::Up);
+            self.place();
+            if let Some(v) = self.web() { v.focus() }
+        }
+    }
+    /// What is in it leaves first, and then says that it is gone.
+    fn leave_chat(&self) {
+        let Some(v) = self.chat.borrow().clone() else { return };
+        v.run("globalThis.bye?.()", false);
+        let me = self.me.clone();
+        plat::later(0.5, move || if let Some(w) = me.upgrade().filter(|w| w.chat.borrow().as_ref().is_some_and(|x| x.same(&v))) { w.show_chat(false, "") });
+    }
+    pub fn is_chat(&self, v: &View) -> bool { self.chat.borrow().as_ref().is_some_and(|x| x.same(v)) }
 
     pub fn toggle_split(&self) {
         if self.split.take().is_none() {
@@ -1143,7 +1205,7 @@ impl Win {
             reader: t.as_ref().and_then(|t| t.reader.get()), video: web && t.as_ref().is_some_and(|t| t.video.get()),
             words: self.words(), held: self.site.get(), isle, near,
             typing: self.shell.typing(), listing: self.listing.get(), tor, vpn,
-            music: app::now_playing(self.private).map(|(_, t)| t.loud() && !t.muted.get()), download: app::download_look(self.private), kit: t.as_ref().is_some_and(|t| t.tuned.on()), update: crate::update::ready().is_some(),
+            music: app::now_playing(self.private).map(|(_, t)| t.loud() && !t.muted.get()), download: app::download_look(self.private), kit: t.as_ref().is_some_and(|t| t.tuned.on()), talk: crate::chat::mark(self), update: crate::update::ready().is_some(),
         }
     }
 
@@ -1155,6 +1217,11 @@ impl Win {
         *self.hits.borrow_mut() = hits;
         // The area around the page takes the same faint tint.
         if self.back.replace(Some(look.back_drop)) != Some(look.back_drop) { self.shell.redraw_stage() }
+        // The dot of an answer breathes. That needs far fewer pictures than something that moves.
+        if self.motion.news.get().is_some_and(|t| t.elapsed().as_secs_f64() < ui::NEWS) && !self.shell.calm() && !self.glowing.replace(true) {
+            let me = self.me.clone();
+            plat::later(1.0 / 24.0, move || if let Some(w) = me.upgrade() { w.glowing.set(false); let at = w.hits.borrow().iter().find(|h| h.1 == Hit::Talk).map(|h| h.0); if let Some(at) = at { w.shell.redraw_in(at) } });
+        }
         if self.motion.met.take() { let me = self.me.clone(); plat::later(0.0, move || if let Some(w) = me.upgrade() { w.page_there() }) }
         if self.motion.moving.get() && !self.ticking.replace(true) {
             let me = self.me.clone();
@@ -1190,7 +1257,7 @@ impl Win {
             Hit::Tab(_) | Hit::Close(_) => return None,
             Hit::Sound(id) => if self.tab(*id)?.muted.get() { "Unmute tab" } else { "Mute tab" }.into(),
             Hit::New => "New tab".into(), Hit::Tabs => "All tabs".into(), Hit::Reader => if t?.reader.get() == Some(true) { "Close reader" } else { "Open in reader" }.into(), Hit::Pop => "Pop out video".into(), Hit::Group(g) => crate::groups::look(g, self.private).name, Hit::Back => "Back".into(), Hit::Forward => "Forward".into(),
-            Hit::Reload => if t?.loading.get() { "Stop" } else { "Reload" }.into(), Hit::Star => "Bookmark".into(), Hit::Split => "Split view".into(), Hit::Shield => "About this site".into(), Hit::Vpn => "VPN".into(), Hit::Kit => "Extensions".into(),
+            Hit::Reload => if t?.loading.get() { "Stop" } else { "Reload" }.into(), Hit::Star => "Bookmark".into(), Hit::Split => "Split view".into(), Hit::Shield => "About this site".into(), Hit::Vpn => "VPN".into(), Hit::Kit => "Extensions".into(), Hit::Talk => if crate::chat::mark(self) == Some(true) { "Aphelion answered you" } else { "Chat with Aphelion" }.into(),
             Hit::Login => "Fill in saved password".into(), Hit::Music => "Music player".into(), Hit::Downloads => "Downloads".into(), Hit::Menu => if crate::update::ready().is_some() { "Menu (update ready)" } else { "Menu" }.into(),
             _ => return None,
         })
@@ -1287,6 +1354,7 @@ impl Win {
             Hit::Shield => if plat::PROFILES { self.show_site(!self.site.get()) } else { app::toggle_shield(self) },
             Hit::Vpn => self.show_vpn(!self.vpn.get()),
             Hit::Kit => self.show_kit(!self.kit.get()),
+            Hit::Talk => if self.chat.borrow().is_some() { self.leave_chat() } else { self.show_chat(true, "") },
             Hit::Login => self.logins(),
             Hit::Music => { self.show_player(!self.player.get()) }
             Hit::Downloads => { self.peek.set(0); self.show_shelf(!self.shelf.get()); if self.shelf.get() { self.shell.take_keys() } }
@@ -1327,7 +1395,7 @@ impl Win {
         if t.as_ref().is_some_and(|t| t.video.get()) { all.push(c("Pop Out Video", 25)) }
         all.push(c("Extensions", 28));
         if !self.private { all.push(c("Speed Test", 29)) }
-        all.extend([c("Zoom In", 14), c("Zoom Out", 15), c("Print", 8), Item::Line, c("Developer Tools", 70), c("Settings", 60)]);
+        all.extend([c("Zoom In", 14), c("Zoom Out", 15), c("Print", 8), Item::Line, c("Developer Tools", 70), c("Settings", 60), c("Send Feedback…", 65)]);
         all
     }
 
@@ -2227,7 +2295,7 @@ impl Win {
         }
         *t.url.borrow_mut() = url;
         plat::ext::changed(&t, What::Url);
-        if t.id == self.active.get() { self.show_address() }
+        if t.id == self.active.get() { self.show_address(); crate::chat::moved(self) }
         self.shell.redraw();
     }
     /// You zoomed in on a site or out of it. The next time you are there it looks like that again.
@@ -2260,6 +2328,7 @@ impl Win {
         *t.media.borrow_mut() = None;
         *t.report.borrow_mut() = Default::default();
         t.tried.borrow_mut().clear();
+        t.broken.set(t.failed.get());
         self.arrived(&t);
         if t.id == self.active.get() && self.site.get() { if t.web() { self.show(Float::Site) } else { self.show_site(false) } }
         t.empty.set(false);
@@ -2504,6 +2573,7 @@ impl Win {
         let mut acts: Vec<(&'static str, Act)> = vec![("Yes", Box::new(|_| {}))];
         if !most { acts.push(("Try more", Box::new(|w| w.fix()))) }
         acts.push(("Undo", Box::new(|w| w.unfix())));
+        if most && crate::chat::offered() { acts.push(("Tell us", Box::new(|w| w.show_chat(true, "site")))) }
         self.ask(Ask {
             bar: None, title: "Does the page work now?".into(),
             sub: if most { "Aphelion’s protection is off on this site now.\nIf it still doesn’t work, the site itself may be broken." } else { "Aphelion no longer changes this page, but still blocks ads." }.into(),
@@ -2716,7 +2786,10 @@ impl Win {
         self.close_smalls(|_| true);
         let old: Vec<u32> = self.tabs.borrow().iter().map(|t| t.id).collect();
         self.close_panels(None);
+        if let Some(v) = self.chat.take() { v.close(&self.shell) }
+        let was = crate::chat::way(self);
         self.tor.set(tor);
+        crate::chat::private_gone(self, was);
         self.stopped.set(0);
         self.new_tab(HOME, true);
         for id in old { self.close_tab(id) }

@@ -371,6 +371,10 @@ impl View {
             self.web.takeSnapshotWithConfiguration_completionHandler(Some(&c), &done);
         }
     }
+    /// The same as a file, for you to look at and send.
+    pub fn snap(&self, f: impl FnOnce(Option<Vec<u8>>) + 'static) {
+        self.picture(move |i| f(i.and_then(|i| NSBitmapImageRep::imageRepWithData(&*i.TIFFRepresentation()?)).and_then(|r| unsafe { r.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) }).map(|d| d.to_vec())))
+    }
     /// `f` runs when what the page is now has been drawn.
     pub fn drawn(&self, f: impl FnOnce() + 'static) {
         if !self.web.respondsToSelector(sel!(_doAfterNextPresentationUpdate:)) { return super::later(0.05, f) }
@@ -546,6 +550,7 @@ impl View {
     }
     /// Comes in from the left, -1, or the right, 1, over the page you leave.
     pub fn aside(&self, side: f64) {
+        self.web.setWantsLayer(true);
         let Some(l) = self.web.layer() else { return };
         let number = |n: f64| NSNumber::new_f64(n);
         let a = CASpringAnimation::animationWithKeyPath(Some(&s("transform.translation.x")));
@@ -1033,7 +1038,7 @@ impl Delegate {
     }
     /// Aphelion's own handle for a WebKit view.
     fn view(&self, v: &WKWebView) -> View {
-        let known = self.win().and_then(|w| w.views().into_iter().chain(w.tabs.borrow().iter().filter_map(|t| t.dev.borrow().clone())).find(|x| std::ptr::eq(&*x.web, v)));
+        let known = self.win().and_then(|w| w.views().into_iter().chain(w.tabs.borrow().iter().filter_map(|t| t.dev.borrow().clone())).chain(w.chat.borrow().clone()).find(|x| std::ptr::eq(&*x.web, v)));
         known.unwrap_or_else(|| View { web: unsafe { Retained::retain(v as *const _ as *mut WKWebView) }.unwrap(), info: Rc::default() })
     }
 
@@ -1176,6 +1181,8 @@ impl Delegate {
         let main = unsafe { a.targetFrame() }.is_none_or(|f| unsafe { f.isMainFrame() });
         let kind = unsafe { a.navigationType() };
         let Some(w) = self.win() else { return P::Cancel };
+        // The chat is one page and never becomes another.
+        if scheme != "aphelion" && w.is_chat(&self.view(v)) { return P::Cancel }
         match scheme.as_str() {
             // Only Aphelion itself (the address bar and its own pages) may open aphelion:// or local files.
             "aphelion" | "file" => {
@@ -1249,6 +1256,12 @@ impl Delegate {
             // Someone's page, open right here. Only a click counts.
             "aphelion-invite" => {
                 if let Some(by) = crate::me::from_link(&text).filter(|_| main && kind == WKNavigationType::LinkActivated) { super::later(0.0, move || crate::me::invited(&by)) }
+                P::Cancel
+            }
+            // The button of a page that says why a site didn't open. Only there, and only a click counts.
+            pages::SUPPORT => {
+                let me = self.view(v);
+                if main && kind == WKNavigationType::LinkActivated && w.tab_of(&me).is_some_and(|t| t.broken.get()) { super::later(0.0, move || w.show_chat(true, "site")) }
                 P::Cancel
             }
             "about" | "blob" | "data" | "javascript" => if unsafe { a.shouldPerformDownload() } { P::Download } else { P::Allow },

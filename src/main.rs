@@ -9,6 +9,7 @@ mod app;
 mod beat;
 mod block;
 mod card;
+mod chat;
 mod cloud;
 mod crash;
 mod does;
@@ -27,6 +28,7 @@ mod me;
 // Windows has no profiles yet, so most of these two waits there.
 #[cfg_attr(windows, allow(dead_code))]
 mod listen;
+mod lock;
 mod lookup;
 #[cfg_attr(windows, allow(dead_code))]
 mod net;

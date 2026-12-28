@@ -71,7 +71,7 @@ pub struct Shell {
     font: Cell<HFONT>,
     /// How high a line of it is.
     line: Cell<i32>,
-    grips: [Cell<Option<R>>; 2],
+    grips: [Cell<Option<R>>; 3],
     dragging: Cell<Option<Grip>>,
     hot: Cell<Option<Grip>>,
     hint: RefCell<HSTRING>,
@@ -902,7 +902,7 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_ENTERSIZEMOVE => s.pulled.set(true),
             WM_EXITSIZEMOVE => { s.pulled.set(false); w.place() }
             WM_SIZE => {
-                if wp.0 as u32 == SIZE_MINIMIZED { for t in w.tabs.borrow().iter() { if let Some(v) = &*t.view.borrow() { v.unseen_now() } } } else {
+                if wp.0 as u32 == SIZE_MINIMIZED { for t in w.tabs.borrow().iter() { if let Some(v) = &*t.view.borrow() { v.unseen_now() } } if let Some(v) = &*w.chat.borrow() { v.unseen_now() } } else {
                     s.layout();
                     // While the edge is being pulled, the pages follow once for every picture on screen.
                     if !s.pulled.get() { w.place() } else if !s.placing.replace(true) { let me = Rc::downgrade(&w); super::frame(0.0, move || if let Some(w) = me.upgrade() { w.shell.placing.set(false); w.place() }) }
@@ -912,6 +912,7 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_MOVE => {
                 s.carry();
                 for t in w.tabs.borrow().iter() { if let Some(v) = &*t.view.borrow() { v.moved() } }
+                if let Some(v) = &*w.chat.borrow() { v.moved() }
             }
             WM_ACTIVATE if low(wp) != WA_INACTIVE => { super::touched(h); app::came(&w) }
             WM_ACTIVATE => { app::left(&w); if win_of(HWND(lp.0 as _)).is_none() { w.end_picks(); w.close_panels(None); } }
@@ -1020,7 +1021,7 @@ unsafe extern "system" fn stage_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
         let Some(w) = win_of(h) else { return DefWindowProcW(h, m, wp, lp) };
         let s = &w.shell;
         let k = s.scale();
-        let grip = |x: f64, y: f64| [Grip::Split, Grip::Dev].into_iter().find(|g| s.grips[*g as usize].get().is_some_and(|r| r.has(x, y)));
+        let grip = |x: f64, y: f64| [Grip::Split, Grip::Dev, Grip::Chat].into_iter().find(|g| s.grips[*g as usize].get().is_some_and(|r| r.has(x, y)));
         let (x, y) = (point(lp).0 as f64 / k, point(lp).1 as f64 / k);
         match m {
             WM_ERASEBKGND => return LRESULT(1),
@@ -1034,7 +1035,7 @@ unsafe extern "system" fn stage_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                 // Often it is only the small galaxy of a page that takes long, many times a second. The rest is there already.
                 let made = Canvas::paint_in(pw, ph, k, Some(dirty), |p| {
                     for at in parts { p.clip(at); w.paint_stage(p, sw, sh); p.unclip() }
-                    for g in [Grip::Split, Grip::Dev] { if let Some(at) = s.grips[g as usize].get() { ui::grip(p, at, s.hot.get() == Some(g)) } }
+                    for g in [Grip::Split, Grip::Dev, Grip::Chat] { if let Some(at) = s.grips[g as usize].get() { ui::grip(p, at, s.hot.get() == Some(g)) } }
                 });
                 if let Some(c) = made { c.copy_part(dc, dirty) }
             }),

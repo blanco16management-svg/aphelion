@@ -262,6 +262,9 @@ fn run(line: &str) {
         "press_on" => { let (f, what) = arg.split_once(' ').unwrap(); let f = FLOATS.into_iter().find(|x| format!("{x:?}") == f).unwrap(); w.shell.press_for_test(f, what) }
         "state" => println!("state reader {:?} video {} found {:?} shelf {:?}", w.current().and_then(|t| t.reader.get()), w.current().is_some_and(|t| t.video.get()), w.found(), app::shelf(w.private).iter().map(|d| { let l = d.look(); (l.name, l.line, l.state) }).collect::<Vec<_>>()),
         "dev" => w.dev(arg),
+        // chat: opens the chat beside the tabs. chat site: begins with a website. chat off: closes it. talkjs …: in its page.
+        "chat" => if arg == "off" { w.show_chat(false, "") } else { w.show_chat(true, arg) },
+        "talkjs" => { let v = w.chat.borrow().clone(); match v { Some(v) => v.js(arg, false, say("talkjs")), None => println!("talkjs no chat") } }
         "devjs" => if let Some(d) = w.current().and_then(|t| t.dev.borrow().clone()) { d.js(arg, false, say("devjs")) },
         "downloads" => println!("downloads {:?}", app::download_look(w.private)),
         "wins" => println!("windows {:?}", app::windows().iter().map(|w| (w.private, w.tabs.borrow().len())).collect::<Vec<_>>()),

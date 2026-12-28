@@ -127,6 +127,7 @@ fn set(n: Now) {
         w.unask(|a| a.bar.is_some());
         for t in w.tabs.borrow().iter().filter(|t| t.url.borrow().starts_with("aphelion://settings")) { if let Some(v) = t.view.borrow().clone() { v.run(&js, false) } }
     }
+    crate::chat::updated();
 }
 
 /// `by_hand`: someone pressed the button, so problems are said out loud on the Settings page.
@@ -233,6 +234,8 @@ fn parts(v: &str) -> Option<[u32; 4]> {
     let all = [n.next()??, n.next()??, n.next()??, beta];
     n.next().is_none().then_some(all)
 }
+/// 2.3.2 or 2.4.0-beta.1, and nothing else.
+pub fn is_version(v: &str) -> bool { v.len() < 24 && parts(v).is_some() }
 pub fn newer(a: &str, b: &str) -> bool { matches!((parts(a), parts(b)), (Some(a), Some(b)) if a > b) }
 pub fn is_same(d: &[u8], sha: &str) -> bool { ring::digest::digest(&ring::digest::SHA256, d).as_ref().iter().map(|b| format!("{b:02x}")).collect::<String>() == sha }
 

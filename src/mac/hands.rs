@@ -83,7 +83,7 @@ pub fn shot(w: &Rc<Win>, path: String) {
     img.unlockFocus();
     paste(&img, &picture(&w.shell.stage), w.shell.stage.frame());
     paste(&img, &picture(&w.shell.bar), w.shell.bar.frame());
-    let views: Vec<Retained<WKWebView>> = if w.locked.get() { vec![] } else { w.tabs.borrow().iter().flat_map(|t| [t.view.borrow().clone(), t.dev.borrow().clone()]).flatten().map(|v| v.web).filter(|v| unsafe { v.superview() }.is_some()).collect() };
+    let views: Vec<Retained<WKWebView>> = if w.locked.get() { vec![] } else { w.tabs.borrow().iter().flat_map(|t| [t.view.borrow().clone(), t.dev.borrow().clone()]).flatten().chain(w.chat.borrow().clone()).map(|v| v.web).filter(|v| unsafe { v.superview() }.is_some()).collect() };
     let over: Vec<_> = w.shell.panels().into_iter().filter(|v| !v.isHidden() && unsafe { v.superview() }.is_some()).map(|v| {
         let f = v.convertRect_toView(v.bounds(), None);
         (picture(&v), f)

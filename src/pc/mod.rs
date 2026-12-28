@@ -293,19 +293,29 @@ fn fetch_how(profile: u32, url: &str, seen: Option<Box<dyn Fn(f64)>>, done: impl
     });
 }
 /// Asks Aphelion's own server, the way Everyday goes. The status and what it said, or None when nobody answered.
-pub fn ask(method: &'static str, url: &str, key: Option<&str>, body: Option<String>, done: impl FnOnce(Option<(u16, Vec<u8>)>) + 'static) {
+pub fn ask(method: &'static str, url: &str, key: Option<&str>, body: Option<String>, done: impl FnOnce(Option<(u16, Vec<u8>)>) + 'static) { send(method, url, key, "application/json", body.map(String::into_bytes), 100_000, done) }
+/// The same with anything in it. `most`: a longer answer than that is no answer.
+pub fn send(method: &'static str, url: &str, key: Option<&str>, kind: &str, body: Option<Vec<u8>>, most: u64, done: impl FnOnce(Option<(u16, Vec<u8>)>) + 'static) {
     let way = match ways::env(0).port() { None => None, Some(p) => match ureq::Proxy::new(&format!("socks5h://127.0.0.1:{p}")) { Ok(p) => Some(p), Err(_) => return done(None) } };
     let mut r = ureq::http::Request::builder().method(method).uri(url);
     if let Some(k) = key { r = r.header("authorization", format!("Bearer {k}")) }
-    if body.is_some() { r = r.header("content-type", "application/json") }
+    if body.is_some() { r = r.header("content-type", kind) }
+    let wait = if body.as_ref().is_some_and(|b| b.len() > 100_000) { 60 } else { 25 };
     let Ok(r) = r.body(body.unwrap_or_default()) else { return done(None) };
     beside(move || {
         let how = ureq::Agent::config_builder().http_status_as_error(false);
-        let a: ureq::Agent = if way.is_some() { how.proxy(way) } else { how }.timeout_global(Some(Duration::from_secs(25))).user_agent("Aphelion").build().into();
+        let a: ureq::Agent = if way.is_some() { how.proxy(way) } else { how }.timeout_global(Some(Duration::from_secs(wait))).user_agent("Aphelion").build().into();
         let r = a.run(r).ok()?;
         let status = r.status().as_u16();
-        Some((status, r.into_body().with_config().limit(100_000).read_to_vec().ok()?))
+        Some((status, r.into_body().with_config().limit(most).read_to_vec().ok()?))
     }, done)
+}
+/// Windows 11, as everyone with it has.
+pub fn system() -> String {
+    let (mut b, mut n) = ([0u16; 32], 64);
+    let read = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, w!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"), w!("CurrentBuildNumber"), RRF_RT_REG_SZ, None, Some(b.as_mut_ptr().cast()), Some(&mut n)) }.ok();
+    let build = read.ok().and_then(|()| String::from_utf16_lossy(&b[..(n as usize / 2).min(32)]).trim_end_matches('\0').parse::<u32>().ok());
+    match build { Some(b) if b >= 22000 => "Windows 11", Some(_) => "Windows 10", None => "Windows" }.into()
 }
 /// The number Windows gave this computer when it was installed.
 pub fn computer() -> Option<String> {

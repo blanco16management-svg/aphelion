@@ -90,6 +90,8 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
         })),
         // The window tells it about its own tabs.
         "groups" => ("Groups", include_str!("pages/groups.html"), json!({})),
+        // Only a frame: what is in it comes from chat.rs, which knows which window it stands in.
+        "chat" => ("Chat", include_str!("pages/chat.html"), json!({"mac": cfg!(target_os = "macos")})),
         // Private windows see none of what normal ones keep.
         _ if private => return None,
         "history" => ("History", include_str!("pages/list.html"), rows("history", store.history("", MOST).ok()?)),
@@ -142,9 +144,11 @@ pub fn hex(c: ui::Rgb) -> String {
     format!("#{:02x}{:02x}{:02x}", b(c.0), b(c.1), b(c.2))
 }
 
+/// The button on a page that says why a site didn't open leads here: to the chat beside it. No app and no site has this address.
+pub const SUPPORT: &str = "aphelion-support";
 /// Data is JSON in a non-script element with `<` escaped, so a page title can't become code here.
 fn shell(title: &str, body: &str, data: &Value, accent: &str) -> String {
-    let body = crate::icons::fill_in(&body.replace("{{mark}}", include_str!("../design/mark.svg").trim()).replace("/*PICKSCSS*/", include_str!("pages/picks.css")).replace("/*SCENES*/", include_str!("pages/scenes.js")).replace("/*SHOT*/", include_str!("pages/shot.js")).replace("/*MUSIC*/", include_str!("pages/music.js")).replace("/*DIAL*/", include_str!("pages/dial.js")).replace("/*WIDGETS*/", include_str!("pages/widgets.js")).replace("/*CLOCK*/", include_str!("pages/clock.js")).replace("/*NAMES*/", include_str!("pages/names.js")).replace("/*HANDLE*/", include_str!("pages/handle.js")).replace("/*HANDLECSS*/", include_str!("pages/handle.css")).replace("/*FACES*/", include_str!("pages/faces.js")).replace("/*FACECSS*/", include_str!("pages/faces.css")).replace("/*ROWS*/", include_str!("pages/rows.js")).replace("/*HOLE*/", include_str!("pages/hole.js")).replace("/*PICKS*/", include_str!("pages/picks.js")).replace("/*WORDS*/", include_str!("pages/words.js")).replace("/*FILM*/", include_str!("pages/film.js")).replace("/*FILMCSS*/", include_str!("pages/film.css")).replace("/*GALAXY*/", &galaxy()));
+    let body = crate::icons::fill_in(&body.replace("{{mark}}", include_str!("../design/mark.svg").trim()).replace("/*PICKSCSS*/", include_str!("pages/picks.css")).replace("/*BUBBLESCSS*/", include_str!("pages/bubbles.css")).replace("/*BUBBLES*/", include_str!("pages/bubbles.js")).replace("/*CHAT*/", include_str!("pages/chat.js")).replace("/*SCENES*/", include_str!("pages/scenes.js")).replace("/*SHOT*/", include_str!("pages/shot.js")).replace("/*MUSIC*/", include_str!("pages/music.js")).replace("/*DIAL*/", include_str!("pages/dial.js")).replace("/*WIDGETS*/", include_str!("pages/widgets.js")).replace("/*CLOCK*/", include_str!("pages/clock.js")).replace("/*NAMES*/", include_str!("pages/names.js")).replace("/*HANDLE*/", include_str!("pages/handle.js")).replace("/*HANDLECSS*/", include_str!("pages/handle.css")).replace("/*FACES*/", include_str!("pages/faces.js")).replace("/*FACECSS*/", include_str!("pages/faces.css")).replace("/*ROWS*/", include_str!("pages/rows.js")).replace("/*HOLE*/", include_str!("pages/hole.js")).replace("/*PICKS*/", include_str!("pages/picks.js")).replace("/*WORDS*/", include_str!("pages/words.js")).replace("/*FILM*/", include_str!("pages/film.js")).replace("/*FILMCSS*/", include_str!("pages/film.css")).replace("/*GALAXY*/", &galaxy()));
     // A test may take a computer for one with less motion.
     #[cfg(feature = "drive")]
     let body = if std::env::var("APHELION_CALM").is_ok() { body.replace("matchMedia('(prefers-reduced-motion:reduce)').matches", "true") } else { body };
@@ -169,9 +173,9 @@ pub fn onion(url: &str) -> String { said("This site needs Tor", url, "It can onl
 /// A site that Focus keeps closed.
 pub fn shut(url: &str, left: i64) -> String { said("Closed for now", url, &format!("Focus is on for {} more.", crate::kit::minutes(left)), "Try again", "btn", "") }
 /// A page that stopped several times in a row.
-pub fn stopped(url: &str) -> String { said("This page keeps stopping", url, "It stopped several times in a row. It may need more memory than this computer has free.", "Try again", "btn primary", "") }
+pub fn stopped(url: &str) -> String { said("This page keeps stopping", url, "It stopped several times in a row. It may need more memory than this computer has free.", "Try again", "btn primary", HELP) }
 /// `look`: Aphelion is finding out where the problem is, and says so here in a moment.
-pub fn error(url: &str, reason: &str, look: bool) -> String { said("Can’t open this page", url, reason, "Try again", "btn primary", if look { "<p id=aphelion-why role=status>Finding out where the problem is…</p>" } else { "" }) }
+pub fn error(url: &str, reason: &str, look: bool) -> String { said("Can’t open this page", url, reason, "Try again", "btn primary", &format!("{HELP}{}", if look { "<p id=aphelion-why role=status>Finding out where the problem is…</p>" } else { "" })) }
 /// There is no internet: the page says so, opens by itself once it is back, and has a game to pass the time. `name`: what Aphelion asks it for the best score by.
 pub fn offline(url: &str, why: &str, best: u32, name: &str) -> String { without_net(url, why, best, name, &hex(app::accent())) }
 fn without_net(url: &str, why: &str, best: u32, name: &str, accent: &str) -> String {
@@ -179,11 +183,15 @@ fn without_net(url: &str, why: &str, best: u32, name: &str, accent: &str) -> Str
         .replace("%ACCENT%", accent).replace("%BEST%", &best.to_string()).replace("%NAME%", name).replace("%WHY%", &esc(why)).replace("%HOST%", &esc(&crate::store::host_of(url))).replace("%URL%", &esc(url))
 }
 fn esc(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;") }
+/// Where something is broken, the page also has a way to say so.
+const HELP: &str = "<!--help-->";
 fn said(title: &str, url: &str, reason: &str, act: &str, look: &str, more: &str) -> String {
     // A .onion name is a row of 56 letters nobody reads.
+    let help = if more.starts_with(HELP) && crate::chat::offered() { format!("<a class=\"btn quiet\" href=\"{SUPPORT}:\">Support</a>") } else { String::new() };
+    let more = more.trim_start_matches(HELP);
     let host = crate::store::host_of(url);
     let host = if crate::net::is_onion(&host) && host.is_ascii() && host.len() > 34 { format!("{}…{}", &host[..12], &host[host.len() - 14..]) } else { host };
-    format!(include_str!("pages/error.html"), CSP = CSP, CSS = CSS, accent = hex(app::accent()), font = own_font(), host = esc(&host), reason = esc(reason), url = esc(url), title = title, act = act, look = look, more = more)
+    format!(include_str!("pages/error.html"), CSP = CSP, CSS = CSS, accent = hex(app::accent()), font = own_font(), host = esc(&host), reason = esc(reason), url = esc(url), title = title, act = act, look = look, more = more, help = help)
 }
 
 // ── scripts for websites ──

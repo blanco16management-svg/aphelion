@@ -649,6 +649,20 @@ impl View {
     pub fn forward(&self) { self.when(|l| unsafe { let _ = l.web.GoForward(); }) }
     /// What the page looks like right now, for the moment it slides away.
     pub fn picture(&self, f: impl FnOnce(Option<Rc<super::draw::Canvas>>) + 'static) { took!("picture"); f(super::draw::Canvas::of(self.0.slot, crate::ui::ROUND * dpi(self.0.slot)).map(Rc::new)) }
+    /// The same as a file, for you to look at and send.
+    pub fn snap(&self, f: impl FnOnce(Option<Vec<u8>>) + 'static) {
+        self.when(move |l| unsafe {
+            let Some(s) = SHCreateMemStream(None) else { return f(None) };
+            let (from, f) = (s.clone(), Rc::new(Cell::new(Some(f))));
+            let done = f.clone();
+            let asked = l.web.CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, &s, &CapturePreviewCompletedHandler::create(Box::new(move |r| {
+                let Some(f) = done.take() else { return Ok(()) };
+                f(r.ok().and_then(|()| read_all(&from)));
+                Ok(())
+            })));
+            if asked.is_err() && let Some(f) = f.take() { f(None) }
+        })
+    }
     /// The address of the page before this one, or after it.
     pub fn beyond(&self, back: bool, f: impl FnOnce(String) + 'static) {
         self.when(move |l| unsafe {
@@ -931,6 +945,14 @@ impl View {
             let Some(w) = self.win() else { return };
             let now = self.url();
             let kind = a.cast::<ICoreWebView2NavigationStartingEventArgs3>().map(|a| num(|p| a.NavigationKind(p))).unwrap_or_default();
+            // The chat is one page and never becomes another.
+            if !url.starts_with("aphelion:") && !url.starts_with("about:") && w.is_chat(self) { let _ = a.SetCancel(true); return }
+            // The button of a page that says why a site didn't open. Only there, and only a click counts.
+            if url.split(':').next() == Some(pages::SUPPORT) {
+                let _ = a.SetCancel(true);
+                if flag(|p| a.IsUserInitiated(p)) && w.tab_of(self).is_some_and(|t| t.broken.get()) { later(0.0, move || w.show_chat(true, "site")) }
+                return;
+            }
             // Someone's page, open right here. Only a click counts.
             if let Some(by) = crate::me::from_link(&url) {
                 let _ = a.SetCancel(true);
@@ -1134,6 +1156,7 @@ impl View {
     /// A page of Aphelion in the place of the one at this address, which couldn't be opened.
     pub fn stand_in(&self, _url: &str, html: &str) { self.run(&format!("document.open();document.write({});document.close()", Value::from(html)), false) }
     fn failed(&self, url: &str, why: &str, look: bool) {
+        if let Some(t) = self.win().and_then(|w| w.tab_of(self)) { t.broken.set(true) }
         self.run(&format!("document.open();document.write({});document.close()", Value::from(pages::error(url, why, look))), false);
     }
 
@@ -1447,3 +1470,21 @@ const ENGINE: &[(&str, &str)] = &[
     ("pasteAndMatchStyle", "Paste as Plain Text"), ("selectAll", "Select All"), ("emoji", "Emoji"), ("copyLinkLocation", "Copy Link"), ("saveLinkAs", "Save Link As…"), ("copyImage", "Copy Image"), ("copyImageLocation", "Copy Image Address"),
     ("saveImageAs", "Save Image As…"), ("copyVideoFrame", "Copy Video Frame"), ("saveMediaAs", "Save As…"), ("loop", "Loop"), ("showAllControls", "Show Controls"), ("addToDictionary", "Add to Dictionary"),
 ];
+/// Everything that was written to a stream in memory.
+fn read_all(s: &windows::Win32::System::Com::IStream) -> Option<Vec<u8>> {
+    use windows::Win32::System::Com::{STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET};
+    unsafe {
+        let mut is = STATSTG::default();
+        s.Stat(&mut is, STATFLAG_NONAME).ok()?;
+        let mut out = vec![0u8; usize::try_from(is.cbSize).ok().filter(|n| *n < 80_000_000)?];
+        s.Seek(0, STREAM_SEEK_SET, None).ok()?;
+        let mut at = 0;
+        while at < out.len() {
+            let mut n = 0;
+            s.Read(out[at..].as_mut_ptr().cast(), (out.len() - at) as u32, Some(&mut n)).ok().ok()?;
+            if n == 0 { return None }
+            at += n as usize;
+        }
+        Some(out)
+    }
+}

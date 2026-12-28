@@ -15,7 +15,9 @@ Every sound in Aphelion is a piece of a recording. We picked only ones that thei
 | The star around an address lands | [A small case that its magnets pull shut](https://freesound.org/s/835523/) | Sadiquecat |
 | A switch, on and off | [A small light switch](https://freesound.org/s/718692/) | ccovi |
 | A step on a slider | [A toy with magnets](https://freesound.org/s/857285/) | dyingSatyr |
+| You send words in the chat | The Gateron key, Live Swoosh 28 and the wine glass, F6 | the three above |
+| Words arrive in the chat | Claves and the wine glass, F6 | the two above |
 
 The keyboards were cut into single keys by [Patter](https://github.com/supernovaia/patter), which also lists where they come from. The others come from the CC0 part of [FSD50K](https://zenodo.org/records/4060432).
 
-`make.py` cuts them: it trims, filters, levels and fades, and adds nothing. `python3 make.py <Patter's Packs> <the Freesound files>` makes all of them again. The last three in the list are cut by `small.py`, from the recordings the way Freesound plays them on its pages.
+`make.py` cuts them: it trims, filters, levels and fades, and adds nothing. `python3 make.py <Patter's Packs> <the Freesound files>` makes all of them again. The last three in the list are cut by `small.py`, from the recordings the way Freesound plays them on its pages. `chat.py` puts the two sounds of the chat together from sounds that are already in this folder.
