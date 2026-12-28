@@ -21,8 +21,8 @@ Start-Process python -ArgumentList "`"$here\..\server.py`"" -WindowStyle Hidden
 if ($Names -match 'you|place') { Start-Process node -ArgumentList "`"$here\..\..\server\test.mjs`" serve 8933" -WindowStyle Hidden; $env:APHELION_SERVER = 'http://127.0.0.1:8933' }
 # The other side of the chat: a server and an owner who answers. It says the key that chats are locked for.
 if ($Names -match 'chat') {
-  Start-Process node -ArgumentList "`"$here\..\chat.mjs`" 8934" -WindowStyle Hidden -RedirectStandardOutput "$out\owner.txt"
-  $env:APHELION_CHAT = 'http://127.0.0.1:8934'; for ($i = 0; $i -lt 40 -and -not $env:APHELION_OWNER; $i++) { Start-Sleep -Milliseconds 250; $env:APHELION_OWNER = Get-Content "$out\owner.txt" -TotalCount 1 -ErrorAction SilentlyContinue }
+  Start-Process node -ArgumentList "`"$here\..\chat.mjs`" 8936" -WindowStyle Hidden -RedirectStandardOutput "$out\owner.txt"
+  $env:APHELION_CHAT = 'http://127.0.0.1:8936'; for ($i = 0; $i -lt 40 -and -not $env:APHELION_OWNER; $i++) { Start-Sleep -Milliseconds 250; $env:APHELION_OWNER = Get-Content "$out\owner.txt" -TotalCount 1 -ErrorAction SilentlyContinue }
 }
 (New-Object -ComObject Shell.Application).MinimizeAll()
 Start-Sleep 2

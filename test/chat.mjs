@@ -1,11 +1,11 @@
 // The other side of the chat, for tests: a small server that keeps nothing, and an owner who answers. It opens what Aphelion sends with
 // the real lock, and says WRONG when something is not as it should be. node test/chat.mjs [port]
 import http from 'node:http'; import fs from 'node:fs'; import * as L from './chat-lock.mjs';
-const me = L.pair(L.unhex(JSON.parse(fs.readFileSync(new URL('./chat-vectors.json', import.meta.url))).seed)), named = await L.name(me.open), port = +process.argv[2] || 8934;
+const me = L.pair(L.unhex(JSON.parse(fs.readFileSync(new URL('./chat-vectors.json', import.meta.url))).seed)), named = await L.name(me.open), port = +process.argv[2] || 8936;
 const chats = new Map(), issues = [{ id: 7, title: 'Videos stop after ten seconds' }], wait = ms => new Promise(ok => setTimeout(ok, ms)); let pictures = 0;
 const answer = async (c, o) => { const mid = L.hex(L.random(8)); c.list.push({ n: ++c.n, mid, mine: 1, body: await L.write(c.key, mid, true, o), at: Date.now() / 1000 | 0, pic: 0 }); c.typing = false; c.rev++ };
 const heard = async (c, v) => {
-  const w = await L.read(c.key, v.mid, false, v.body); c.list.push({ n: ++c.n, mid: v.mid, mine: 0, body: v.body, at: Date.now() / 1000 | 0, pic: v.pic ? -1 : 0 }); c.rev++;
+  c.list.push({ n: ++c.n, mid: v.mid, mine: 0, body: v.body, at: Date.now() / 1000 | 0, pic: v.pic ? -1 : 0 }); c.rev++; const w = await L.read(c.key, v.mid, false, v.body);
   if (w.k !== 'text') return; await wait(500); c.seen = c.n; c.typing = true; c.rev++; await wait(1200);
   await answer(c, w.pic ? { k: 'card', card: 'thanks', name: 'Ada' } : { k: 'text', text: `You wrote: ${w.text}${w.info ? ` (${w.info.system}, ${w.info.version})` : ''}${w.site ? ` on ${w.site}` : ''}` });
 };

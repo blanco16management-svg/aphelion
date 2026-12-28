@@ -2,6 +2,7 @@ size 1280 800
 wait 6
 go http://127.0.0.1:8931/article
 wait 2
+js 'beside '+document.title
 chat 127.0.0.1
 wait 2.5
 talkjs window.B=t=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t||b.getAttribute('aria-label')===t);window.write=t=>{const b=document.querySelector('textarea');b.focus();b.value=t;b.dispatchEvent(new Event('input'));document.querySelector('.go').click();return 0};window.late=0;let a=performance.now();(function f(){const n=performance.now();if(n-a>50)late++;a=n;requestAnimationFrame(f)})();'start '+[document.querySelector('#is').textContent.trim(),document.querySelector('#safe').textContent.trim(),!!B('Broken site'),document.body.innerText.includes('Videos stop after ten seconds')].join(', ')
@@ -21,7 +22,8 @@ talkjs B('Add it').click();0
 wait .8
 talkjs write('Look')
 wait 5
-talkjs 'card '+[...document.querySelectorAll('.bub.card')].map(b=>b.innerText.trim().replace(/\n/g,' ')).join(' | ')+', stuck '+(document.body.innerText.match(/try (again|now)/g)||[]).length
+talkjs 'card '+[...document.querySelectorAll('.bub.card')].map(b=>b.innerText.trim().replace(/\n/g,' ')).join(' | ')
+talkjs 'stuck '+(document.body.innerText.match(/try (again|now)/g)||[]).length
 talkjs 'late '+late
 shot chat-4-picture.png
 chat off

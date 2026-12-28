@@ -20,7 +20,7 @@ python3 $here/../server.py & server=$!
 # It makes itself a certificate first, and that takes a slow Mac a while.
 for i in {1..60}; do curl -s -o /dev/null http://127.0.0.1:8931/white && break; sleep .5; done; echo "=== the test server answers after $((i / 2)) s"
 # The other side of the chat: a server and an owner who answers. It says the key that chats are locked for.
-if [[ " $@ " == *" chat "* ]]; then node $here/../chat.mjs 8934 > $out/owner.txt & owner=$!; for i in {1..40}; do [[ -s $out/owner.txt ]] && break; sleep .25; done; export APHELION_CHAT=http://127.0.0.1:8934 APHELION_OWNER=$(head -1 $out/owner.txt); fi
+if [[ " $@ " == *" chat "* ]]; then node $here/../chat.mjs 8936 > $out/owner.txt & owner=$!; for i in {1..40}; do [[ -s $out/owner.txt ]] && break; sleep .25; done; export APHELION_CHAT=http://127.0.0.1:8936 APHELION_OWNER=$(head -1 $out/owner.txt); fi
 # The first start on a computer prepares the block lists, and pages wait for that. A slow Mac needs longer than a test waits.
 { echo 'new http://127.0.0.1:8931/white'; for i in {1..12}; do printf 'wait 3\ndump\n'; done; echo "js document.body.innerText.trim().slice(0,200)"; echo quit } > $tmp/warm.txt
 echo "=== first start, a look every 3 seconds"
