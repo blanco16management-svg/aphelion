@@ -50,6 +50,8 @@ struct Info {
     /// somewhere else: a page leaves a list alone by its name, and the new ones have other names.
     pub off: Cell<bool>,
     kept: std::cell::RefCell<Vec<objc2::rc::Retained<WKContentRuleList>>>,
+    /// Newer lists came while it was open, and it doesn't have them.
+    old: Cell<bool>,
     /// How often each list has stopped an address on this page. Two lists often know the same one, and that is still one request.
     told: std::cell::RefCell<std::collections::HashMap<u64, Vec<(String, u32)>>>,
     /// The website it was last on its way to, also when that one only sends it on.
@@ -337,13 +339,18 @@ impl View {
     pub fn wants(&self, list: &str) -> bool { list != super::GUARD || self.tor() }
     /// A newer list in the place of `before`. Not while the page that is open has blocking turned off.
     pub fn swap_rules(&self, name: &str, before: Option<&objc2::rc::Retained<WKContentRuleList>>, new: &WKContentRuleList) {
-        if let Some(b) = before.filter(|_| self.info.off.get() && super::BLOCK.contains(&name)) { return self.info.kept.borrow_mut().push(b.clone()) }
+        if self.info.off.get() && super::BLOCK.contains(&name) {
+            // Without one before it, right after launch, this page has none, and it stays like that too.
+            self.info.old.set(true);
+            return self.info.kept.borrow_mut().extend(before.cloned());
+        }
         let c = unsafe { self.web.configuration().userContentController() };
         unsafe { if let Some(b) = before { c.removeContentRuleList(b) } c.addContentRuleList(new) }
     }
     /// It goes somewhere else, so now it gets the ones of today.
     fn todays_rules(&self) {
-        if self.info.kept.take().is_empty() { return }
+        self.info.kept.take();
+        if !self.info.old.take() { return }
         let c = unsafe { self.web.configuration().userContentController() };
         unsafe { c.removeAllContentRuleLists() }
         app::with(|a| {
@@ -354,7 +361,9 @@ impl View {
     pub fn same(&self, o: &View) -> bool { std::ptr::eq(&*self.web, &*o.web) }
     pub fn load(&self, url: &str) {
         let (web, Some(u)) = (self.web.clone(), NSURL::URLWithString(&s(url))) else { return };
-        self.calm(url, move || unsafe { web.loadRequest(&NSURLRequest::requestWithURL(&u)); });
+        // Also when the shield or "Fix this page" asks for it again: right after launch the block lists may not be there yet.
+        let me = self.clone();
+        app::when_ready(url, move || { me.calm(&u.absoluteString().map(|t| t.to_string()).unwrap_or_default(), move || unsafe { web.loadRequest(&NSURLRequest::requestWithURL(&u)); }) });
     }
     /// Until the page has painted itself, the window's own dark shows and not WebKit's white. Only for a page that has a color of its own.
     pub fn dark(&self) { if self.web.respondsToSelector(sel!(_setDrawsBackground:)) { let _: () = unsafe { msg_send![&self.web, _setDrawsBackground: false] }; } }
