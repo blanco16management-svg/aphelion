@@ -191,6 +191,8 @@ pub struct BarLook {
     pub progress: f64,
     /// Whether a line of light shows that. You may turn it off.
     pub light: bool,
+    /// The star is gold.
+    pub gold: bool,
     pub web: bool,
     /// Nothing is open yet, so the field invites you to type.
     pub empty: bool,
@@ -1010,7 +1012,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     let a = most.mid(wide.min(most.w), most.h);
     let body = r(a.x, a.y + 1.0 - rise, a.w, a.h - 2.0 + 2.0 * rise);
     let calm = !m.moving.get();
-    let falling = m.loading(l.active, l.loading && l.light, l.progress.clamp(0.0, 1.0), !l.web);
+    let falling = Star { gold: l.gold, ..m.loading(l.active, l.loading && l.light, l.progress.clamp(0.0, 1.0), !l.web) };
     m.lamp.set(Some(body.inset(-SHINE - 1.0)).filter(|_| calm));
     let bow = body.h / 2.0;
     p.fill(body, bow, (0.0, 0.0, 0.0, 1.0));

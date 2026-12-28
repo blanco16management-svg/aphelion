@@ -1199,7 +1199,7 @@ impl Win {
         let (isle, near) = self.motion.island();
         ui::BarLook {
             alone: url == WELCOME && self.tabs.borrow().len() == 1 && !self.shell.typing(), tabs, active: self.active.get(), groups, half: self.split.get(), back_drop: self.backdrop(), private: self.private, accent: app::accent(), start, caption, zoomed,
-            back: v.as_ref().is_some_and(|v| v.can_back()), forward: v.as_ref().is_some_and(|v| v.can_forward()), loading: t.as_ref().is_some_and(|t| t.loading.get()), progress: t.as_ref().map_or(0.0, |t| t.progress.get()), light: app::pref_on("light"),
+            back: v.as_ref().is_some_and(|v| v.can_back()), forward: v.as_ref().is_some_and(|v| v.can_forward()), loading: t.as_ref().is_some_and(|t| t.loading.get()), progress: t.as_ref().map_or(0.0, |t| t.progress.get()), light: app::pref_on("light"), gold: app::pref_on("gold") && crate::chat::thanked(),
             web, empty: url.is_empty() || url == HOME, insecure: url.starts_with("http:") && !net::is_onion(&host) && !matches!(host.as_str(), "localhost" | "127.0.0.1"), starred, open_shield,
             login: web && !self.private && !vault::offers(&url).is_empty(),
             reader: t.as_ref().and_then(|t| t.reader.get()), video: web && t.as_ref().is_some_and(|t| t.video.get()),

@@ -117,7 +117,7 @@ The key to your chat is kept in the Mac keychain or in Windows Credential Manage
 
 ### The Thanks page
 
-If you helped to fix something, you can choose to be thanked for it at aphelionbrowser.com/thanks. That is off until you turn it on, and only for people who are 16 or older. The server then keeps the nickname you typed, the version, a few words from us about what you helped with, and when you said yes. Anyone can see the name, the version and the words as soon as we have looked at them. The page asks search engines not to list it.
+If you helped to fix something, you can choose to be thanked for it at aphelionbrowser.com/thanks. That is off until you turn it on, and only for people who are 16 or older. The server then keeps the nickname you typed, the version, a few words from us about what you helped with, and when you said yes. Anyone can see the name, the version and the words as soon as we have looked at them. Until then, Aphelion asks once a day if your name is there. The page asks search engines not to list it.
 
 You can take your name off at any time, in the menu of the chat in Aphelion. Then it is deleted at once.
 
@@ -177,7 +177,7 @@ On the pages where you sign in to Google, Microsoft or Apple, Aphelion for Mac a
 | The speed test | Apple (mensura.cdn-apple.com) and Cloudflare (speed.cloudflare.com) | Only when you start it. It gets and sends test files, and never goes through Tor. The results are kept on your computer |
 | Optimize in the speed test | Quad9, Mullvad and Cloudflare | Only when you press it. It asks them for the addresses of a few well-known sites to see who is fastest. They aren't told which sites you visit |
 | @handles and weather | Aphelion's own server (api.aphelionbrowser.com) | Only if you use them, as it says above |
-| The chat with us, and the problems we know about | Aphelion's own server (aphelionbrowser.com) | Only when you open the chat, while you have one, and once a day if you pressed "Me too" |
+| The chat with us, and the problems we know about | Aphelion's own server (aphelionbrowser.com) | Only when you open the chat, while you have one, and once a day if you pressed "Me too" or wait for your name on the Thanks page |
 | A report when Aphelion closed by itself | Aphelion's own server (aphelionbrowser.com) | Only when you press Send report. It says the version, Mac or Windows, and the place in the code where it stopped. It has nothing about you, your websites or what you typed, and the server doesn't keep your IP address |
 | Extensions you added | Google (clients2.google.com) | When you add one, and once a day for new versions. Google sees which ones you have. You can turn the daily check off |
 

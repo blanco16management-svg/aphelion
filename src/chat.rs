@@ -464,9 +464,9 @@ pub fn opened(w: &Win) {
             tell(way)
         });
     }
-    if way == Way::Mine && pref("thanks") == "1" && let Some(key) = vault::get("thanks") {
+    if way == Way::Mine && !pref("thanks").is_empty() && let Some(key) = vault::get("thanks") {
         ask(way, "thanked", json!({"key": key}), move |is, v| {
-            if is == "gone" { vault::drop("thanks"); put("thanks", "") }
+            if is == "gone" { vault::drop("thanks"); put("thanks", "") } else if is == "shown" { put("thanks", "2") }
             if ["waiting", "shown", "gone"].contains(&is) { desk(|d| d.thanks = json!({"is": is, "nick": v["nick"]})); tell(way) }
         });
     }
@@ -559,8 +559,7 @@ pub fn act(w: &Rc<Win>, v: &str) {
             });
         }
         "source" => drop(w.new_tab(pages::SOURCE, true)),
-        // Your nickname stands after the #, which stays in the browser: the page brings you to it.
-        "thankspage" => { let nick: String = desk(|d| d.thanks["nick"].as_str().map(|n| url::form_urlencoded::byte_serialize(n.as_bytes()).collect::<String>().replace('+', "%20"))).unwrap_or_default(); w.new_tab(&format!("https://aphelionbrowser.com/thanks{}{nick}", if nick.is_empty() { "" } else { "#" }), true); }
+        "thankspage" => thanks_page(&w),
         "policy" => drop(w.new_tab("https://aphelionbrowser.com/privacy#chat", true)),
         "unthank" => if let Some(key) = vault::get("thanks").filter(|_| way == Way::Mine) {
             ask(way, "unthank", json!({"key": key}), move |is, _| { if is == "gone" { vault::drop("thanks"); put("thanks", ""); desk(|d| d.thanks = Value::Null) } tell(way) });
@@ -576,6 +575,8 @@ pub fn act(w: &Rc<Win>, v: &str) {
 // ── on its own ──
 
 /// The known problems you pressed "Me too" on.
+/// They are on the Thanks page, as far as this Aphelion has heard.
+pub fn thanked() -> bool { pref("thanks") == "2" }
 fn follows() -> Vec<i64> { serde_json::from_str(&pref("chat_follow")).unwrap_or_default() }
 /// Aphelion started. Only someone with a chat, or who waits for something to be fixed, makes it ask anything at all.
 pub fn started() {
@@ -585,6 +586,16 @@ pub fn started() {
     daily(if cfg!(feature = "drive") { 1.0 } else { 90.0 });
 }
 fn follow() {
+    // They asked to be on the Thanks page. Once they are, Aphelion says so, and asks no more.
+    if pref("thanks") == "1" && let Some(key) = vault::get("thanks") {
+        ask(Way::Mine, "thanked", json!({"key": key}), |is, v| {
+            if is == "gone" { vault::drop("thanks"); return put("thanks", "") }
+            let Some(w) = app::windows().into_iter().find(|w| is == "shown" && !w.private && !w.locked.get()) else { return };
+            put("thanks", "2");
+            desk(|d| d.thanks = json!({"is": is, "nick": v["nick"]}));
+            w.ask(Ask { bar: None, title: "You’re on the Thanks page".into(), sub: "Your loading star can be gold now, in Settings.".into(), acts: vec![("See it", Box::new(|w| thanks_page(w))), ("Good", Box::new(|_| {}))], tab: None, skip: None });
+        });
+    }
     let all = follows();
     if all.is_empty() { return }
     ask(Way::Mine, "fixed", json!({"issues": all}), move |is, v| {
@@ -600,6 +611,11 @@ fn follow() {
         acts.push((if new { "Later" } else { "Good" }, Box::new(|_| {})));
         w.ask(Ask { bar: None, title: "Something you reported is fixed".into(), sub: if new { format!("{title}\nIt is in Aphelion {}.", update::words(&version)) } else { title }, acts, tab: None, skip: None });
     });
+}
+/// Your nickname stands after the #, which stays in the browser: the page brings you to it.
+fn thanks_page(w: &Win) {
+    let nick: String = desk(|d| d.thanks["nick"].as_str().map(|n| url::form_urlencoded::byte_serialize(n.as_bytes()).collect::<String>().replace('+', "%20"))).unwrap_or_default();
+    w.new_tab(&format!("https://aphelionbrowser.com/thanks{}{nick}", if nick.is_empty() { "" } else { "#" }), true);
 }
 /// A private window starts over, or the last one closed: its chat goes with it. What you wrote stays with the owner, who sees that nobody can read an answer any more.
 pub fn private_gone(w: &Win, way: Way) {

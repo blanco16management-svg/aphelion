@@ -23,6 +23,8 @@ pub struct Star {
     pub flow: f64,
     /// Since when it is back.
     pub over: Option<f64>,
+    /// Its color, for people on the Thanks page who like it.
+    pub gold: bool,
 }
 
 fn soft(k: f64) -> f64 { let k = k.clamp(0.0, 1.0); k * k * (3.0 - 2.0 * k) }
@@ -119,7 +121,7 @@ pub fn picture(edge: &R, q: &Star, (x, y): (f64, f64), scale: f64, (w, h): (usiz
         let blur = ((i * 7 + j * 13) as u32).wrapping_mul(2654435761).rotate_left(9).wrapping_mul(1597334677) >> 24;
         let byte = |k: f32| (k * a * 255.0 + blur as f32 / 256.0).min(255.0) as u8;
         let solid = byte(1.0);
-        let c = [0.72 + 0.28 * hot + 0.28 * k.max(0.0), 0.84 + 0.16 * hot + 0.03 * k, 1.0 - 0.24 * k.max(0.0)];
+        let c = if q.gold { [1.0, 0.76 + 0.24 * hot - 0.07 * k, 0.4 + 0.6 * hot - 0.12 * k.max(0.0)] } else { [0.72 + 0.28 * hot + 0.28 * k.max(0.0), 0.84 + 0.16 * hot + 0.03 * k, 1.0 - 0.24 * k.max(0.0)] };
         out[(j * w + i) * 4..][..4].copy_from_slice(&[byte(c[0]).min(solid), byte(c[1]).min(solid), byte(c[2]).min(solid), solid]);
     };
     for j in 0..h {
@@ -211,7 +213,7 @@ mod tests {
     #[test]
     fn the_smallest_and_the_widest_address_can_be_drawn() {
         for (w, h) in [(30.0, 30.0), (20.0, 30.0), (660.0, 32.0)] { for scale in [1.0, 1.25, 2.0, 3.0] {
-            picture(&R { x: 9.0, y: 9.0, w, h }, &Star { head: 0.7, speed: 9.0, drag: 9.0, flow: 1.0, over: None }, (0.0, 0.0), scale, (((w + 18.0) * scale) as usize, ((h + 18.0) * scale) as usize), &mut vec![]);
+            picture(&R { x: 9.0, y: 9.0, w, h }, &Star { head: 0.7, speed: 9.0, drag: 9.0, flow: 1.0, over: None, gold: w > 100.0 }, (0.0, 0.0), scale, (((w + 18.0) * scale) as usize, ((h + 18.0) * scale) as usize), &mut vec![]);
         } }
     }
 }
