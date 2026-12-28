@@ -229,6 +229,8 @@ pub struct Inner {
     /// The window it is in. A tab can be moved to another one.
     main: Cell<HWND>,
     private: bool,
+    /// A website opened it, and can go on sending it places.
+    by_page: bool,
     live: RefCell<Option<Live>>,
     queue: RefCell<Vec<Todo>>,
     closed: Cell<bool>,
@@ -314,7 +316,7 @@ impl View {
         took!("page made");
         let slot = window(w!("AphelionSlot"), "", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, WINDOW_EX_STYLE(0), Some(shell.stage));
         let v = View(Rc::new(Inner {
-            slot, told: Cell::new(None), outline: Cell::new(None), bounds: Cell::new(None), stale: Cell::new(false), under: Cell::new(false), aside: Cell::new(0.0), glide: Cell::new(0), born: Cell::new(Some(std::time::Instant::now())), main: Cell::new(shell.hwnd), private, live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
+            slot, told: Cell::new(None), outline: Cell::new(None), bounds: Cell::new(None), stale: Cell::new(false), under: Cell::new(false), aside: Cell::new(0.0), glide: Cell::new(0), born: Cell::new(Some(std::time::Instant::now())), main: Cell::new(shell.hwnd), private, by_page: popup.is_some(), live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
             agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), download: Cell::new(false), spared: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None),
             profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), cleaned: RefCell::default(), plain: RefCell::default(), warn: RefCell::default(), own: RefCell::default(), shut: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), away: Cell::new(0), env: env.clone(),
         }));
@@ -970,7 +972,7 @@ impl View {
             }
             if url.starts_with("aphelion:") || url.starts_with("file:") {
                 // Only Aphelion itself (the address bar and its own pages) may open aphelion:// or local files.
-                let mine = now.is_empty() || now == "about:blank" || now.starts_with("aphelion:") || *self.0.asked.borrow() == url || kind != COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT;
+                let mine = (now.is_empty() || now == "about:blank") && !self.0.by_page || now.starts_with("aphelion:") || *self.0.asked.borrow() == url || kind != COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT;
                 if !mine { let _ = a.SetCancel(true); return }
             } else if w.dev_of(self).is_some() {
                 // The tools' own pane never turns into a website.

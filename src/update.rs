@@ -1,5 +1,6 @@
 //! New versions of Aphelion. Every six hours it asks aphelionbrowser.com for the newest one, downloads it, checks that it is genuine,
 //! and puts it in place when Aphelion closes. Nothing about you is sent, and it can be turned off in Settings.
+//! Genuine means signed with a key that never leaves the developer's computer: whoever gets into the website can't make a new version.
 //! There are two channels: Stable, and Beta, which gets new things first and is numbered 2.3.0-beta.1.
 //! The edition from the Microsoft Store does none of this: there, the Store brings new versions.
 use crate::{app, pages, plat};
@@ -30,6 +31,11 @@ const NEWEST: &str = "https://aphelionbrowser.com/update/newest.json";
 /// The same for the newest one of the Beta channel.
 const BETA: &str = "https://aphelionbrowser.com/update/beta.json";
 const FILES: &str = "https://aphelionbrowser.com/update/";
+/// Who may sign a new version: the key publish.sh uses, and a spare one for the day that is lost. These halves can only check (sign.mjs).
+const KEYS: &[&str] = &["C7JSB2t74BoY/ihS9RhXXu6klXwllFPWTXFImDfSCYE=", "8h561bmdhJlN0UDZAdh1/a+mE46nDYbUVbDDR7BtCbA="];
+/// Test builds also take the key in test/update-key.json, which everybody can read.
+#[cfg(any(test, feature = "drive"))]
+const TEST_KEY: &str = "mlK6q/GGWfMF0qKDJPx4f/e5lkplFEvVL2I9igd/tfg=";
 
 #[derive(Clone, Default, PartialEq, Debug)]
 enum Now {
@@ -141,6 +147,7 @@ fn check(by_hand: bool) {
         let Some(new) = new else { return quiet("Couldn’t reach aphelionbrowser.com.") };
         app::with(|a| a.store.borrow().set("update_at", &crate::store::now().to_string()).ok());
         if !newer(&new.version, pages::VERSION) { return set(Now::Fresh) }
+        if !new.ours { return quiet("The new version isn’t signed by Aphelion’s developer, so Aphelion left it alone.") }
         if let Err(why) = able() { set(Now::Told(new.version, why)); return say() }
         let v = new.version.clone();
         set(Now::Loading(v.clone(), 0.0));
@@ -206,7 +213,8 @@ pub fn leaving() {
     if let Some(p) = STAGED.take() { plat::update::put_in(&p, AGAIN.get()) }
 }
 
-struct New { version: String, url: String, sha: String }
+/// `ours`: signed with one of the keys.
+struct New { version: String, url: String, sha: String, ours: bool }
 /// The newest version of your channel. Beta hears of stable ones too, because each of those comes after its betas.
 fn find(done: impl FnOnce(Option<New>) + 'static) {
     let read = |d: Option<Vec<u8>>| d.and_then(|d| serde_json::from_slice::<Value>(&d).ok()).and_then(|v| newest(&v, plat::update::FILE));
@@ -217,14 +225,28 @@ fn find(done: impl FnOnce(Option<New>) + 'static) {
     });
 }
 fn later(a: Option<New>, b: Option<New>) -> Option<New> {
-    match (a, b) { (Some(a), Some(b)) => Some(if newer(&b.version, &a.version) { b } else { a }), (a, b) => a.or(b) }
+    // One that nobody signed never stands in the way of one that is.
+    match (a, b) { (Some(a), Some(b)) => Some(if if a.ours == b.ours { newer(&b.version, &a.version) } else { b.ours } { b } else { a }), (a, b) => a.or(b) }
 }
 fn newest(v: &Value, file: &str) -> Option<New> {
     let version = v["tag_name"].as_str()?.trim_start_matches('v').to_string();
     parts(&version)?;
     let a = v["assets"].as_array()?.iter().find(|a| a["name"] == file)?;
     let (url, sha) = (a["browser_download_url"].as_str()?, a["digest"].as_str()?.strip_prefix("sha256:")?);
-    (sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()) && from_us(url, &version, file)).then(|| New { version, url: url.into(), sha: sha.to_lowercase() })
+    (sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()) && from_us(url, &version, file)).then(|| {
+        let sha = sha.to_lowercase();
+        New { ours: signed(a["signature"].as_str().unwrap_or(""), &version, file, &sha), version, url: url.into(), sha }
+    })
+}
+/// The version, the file and its checksum in one signature, so none of them can be swapped for that of another release.
+fn signed(sign: &str, version: &str, file: &str, sha: &str) -> bool {
+    use base64::Engine;
+    let bytes = |s: &str| base64::engine::general_purpose::STANDARD.decode(s).unwrap_or_default();
+    let (sign, text) = (bytes(sign), format!("aphelion update\n{version}\n{file}\n{sha}\n"));
+    let keys = KEYS.iter();
+    #[cfg(any(test, feature = "drive"))]
+    let keys = keys.chain([&TEST_KEY]);
+    keys.into_iter().any(|k| ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, bytes(k)).verify(text.as_bytes(), &sign).is_ok())
 }
 /// The last number says which beta it is. The finished version comes after all of them.
 fn parts(v: &str) -> Option<[u32; 4]> {
@@ -266,12 +288,14 @@ mod tests {
     }
     #[test]
     fn beta_gets_whichever_is_newest() {
-        let v = |v: &str| Some(New { version: v.into(), url: String::new(), sha: String::new() });
+        let one = |v: &str, ours| Some(New { version: v.into(), url: String::new(), sha: String::new(), ours });
+        let v = |v: &str| one(v, true);
         let which = |a, b| later(a, b).map(|n| n.version);
         assert_eq!(which(v("2.2.3"), v("2.3.0-beta.1")).as_deref(), Some("2.3.0-beta.1"));
         assert_eq!(which(v("2.3.0"), v("2.3.0-beta.4")).as_deref(), Some("2.3.0"));
         // There may be no beta at all, or only one of the two answers.
         assert_eq!((which(v("2.2.3"), None).as_deref(), which(None, v("2.3.0-beta.1")).as_deref(), which(None, None)), (Some("2.2.3"), Some("2.3.0-beta.1"), None));
+        assert_eq!((which(v("2.3.0"), one("9.0.0-beta.1", false)).as_deref(), which(one("9.0.0", false), v("2.3.0-beta.1")).as_deref()), (Some("2.3.0"), Some("2.3.0-beta.1")));
     }
     #[test]
     fn takes_only_our_own_files() {
@@ -289,6 +313,21 @@ mod tests {
         assert!(newest(&r(&ok, &format!("sha256:{}", "z".repeat(64))), "Aphelion.dmg").is_none());
         assert!(newest(&r(&ok, ""), "Aphelion.dmg").is_none() && newest(&r(&ok, "md5:1"), "Aphelion.dmg").is_none() && newest(&json!({}), "Aphelion.dmg").is_none());
         assert!(newest(&r(&ok, &format!("sha256:{sha}")), "Aphelion-Setup.exe").is_none());
+    }
+    /// Whoever gets into the website can change the list and the files, but can't sign them.
+    #[test]
+    fn takes_only_what_the_developer_signed() {
+        // Made with sign.mjs and the test key: Aphelion-Setup.exe 9.1.0 with this checksum.
+        const SIGN: &str = "7qBPh96Q/ImSeVhsR4pvqsV7NNCW3eeaMLsB7ulVKOWyVs4EzO3CCnsTzec1hGjqDaKM21L+ClaY/I8Dr4YxAQ==";
+        let sha = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+        assert!(signed(SIGN, "9.1.0", "Aphelion-Setup.exe", sha));
+        // Not for another version, file or checksum, not damaged, and not without one.
+        assert!(!signed(SIGN, "9.1.1", "Aphelion-Setup.exe", sha) && !signed(SIGN, "9.1.0", "Aphelion.dmg", sha) && !signed(SIGN, "9.1.0", "Aphelion-Setup.exe", &"a".repeat(64)));
+        assert!(!signed(&SIGN.replacen(&SIGN[..1], if SIGN.starts_with('A') { "B" } else { "A" }, 1), "9.1.0", "Aphelion-Setup.exe", sha) && !signed("", "9.1.0", "Aphelion-Setup.exe", sha) && !signed("not base64!", "9.1.0", "Aphelion-Setup.exe", sha));
+        let list = |sign: Value| newest(&json!({"tag_name": "v9.1.0", "assets": [{"name": "Aphelion-Setup.exe", "browser_download_url": format!("{FILES}v9.1.0/Aphelion-Setup.exe"), "digest": format!("sha256:{sha}"), "signature": sign}]}), "Aphelion-Setup.exe").unwrap().ours;
+        assert!(list(SIGN.into()) && !list(Value::Null) && !list("".into()) && !list(json!([SIGN])));
+        // The real keys are whole.
+        for k in KEYS { use base64::Engine; assert_eq!(base64::engine::general_purpose::STANDARD.decode(k).unwrap().len(), 32) }
     }
     #[test]
     fn notices_a_damaged_download() {

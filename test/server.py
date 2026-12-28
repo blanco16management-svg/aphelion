@@ -29,6 +29,8 @@ P['/signin']="""<!doctype html><title>Sign in here</title><style>button{position
 <button style=top:280px onclick="setTimeout(()=>location='aphtest://again',50)">Open the app</button><script>onmessage=e=>document.title=e.data</script>"""
 P['/door']="<!doctype html><title>I am your bank</title><h1>Sign in</h1><script>function done(){opener.postMessage('signed in','*');close()}</script>"
 P['/app']="<!doctype html><title>Back to the app</title><h1>You are signed in</h1><script>setTimeout(()=>location='aphtest://login?code=a b&x=%201',300);setTimeout(()=>location='aphtest://pushy',5000)</script>"
+# A window that a site opened empty, and then sends to a page that is only Aphelion's own, or to a file.
+P['/popin']="<!doctype html><title>Pop in</title><style>button{position:absolute;left:0;width:300px;height:60px}</style>"+''.join(f"<button style=top:{70*i}px onclick=\"w=window.open('{o}');setTimeout(()=>w.location='{t}',400)\">{n}</button>" for i,(n,o,t) in enumerate([('Settings','','aphelion://settings'),('History','about:blank','aphelion://history'),('File','about:blank','file:///C:/Windows/win.ini')]))+"<button style=top:210px onclick=\"location='aphelion://settings'\">Itself</button>"
 # One nobody touches: three seconds in it says whether it believes it was clicked, and tries to open a window.
 P['/quiet']="<!doctype html><title>Quiet</title><script>setTimeout(()=>{const y=navigator.userActivation.isActive;document.title='clicked: '+y+', window: '+!!open('/white')},3000)</script>"
 # A page that keeps every processor busy for as long as it is open.

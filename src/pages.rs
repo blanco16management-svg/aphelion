@@ -7,7 +7,13 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const CSS: &str = include_str!("pages/style.css");
-pub const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: aphelion:; font-src aphelion: data:";
+/// Without a word about scripts, so none of them run.
+const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data: aphelion:; font-src aphelion: data:";
+/// Every time a page is made, its own scripts get a mark nobody can guess, and only what carries it runs. `body` has nothing in it yet that came from a website.
+fn marked(body: &str) -> (String, String, String) {
+    let mark = base64::engine::general_purpose::STANDARD.encode(crate::lock::random::<18>());
+    (body.replace("<script>", &format!("<script nonce=\"{mark}\">")), format!("{CSP}; script-src 'nonce-{mark}'"), mark)
+}
 /// Where Aphelion's own pages get their font. Websites can't load it, or they could tell who uses Aphelion.
 pub const FONT_AT: &str = "aphelion://font";
 /// Shown in Settings and on the release page.
@@ -156,10 +162,11 @@ fn shell(title: &str, body: &str, data: &Value, accent: &str) -> String {
     let body = if std::env::var("APHELION_CALM").is_ok() { body.replace("matchMedia('(prefers-reduced-motion:reduce)').matches", "true") } else { body };
     let data = data.to_string().replace('<', "\\u003c");
     // The home screen shows a picture it has drawn itself (shot.js). Only the page that made one can use a blob: address.
-    let csp = if body.contains("function shot(") { CSP.replace("img-src", "img-src blob:") } else { CSP.into() };
+    let (body, mut csp, mark) = marked(&body);
+    if body.contains("function shot(") { csp = csp.replace("img-src", "img-src blob:") }
     // A script that stops halfway leaves a page empty without a word. A test hears about it.
-    let oops = if cfg!(feature = "drive") { format!("<script>{{const f=m=>/^ResizeObserver/.test(m)||({})('aphelion','oops',String(m));addEventListener('error',e=>{{if(/^aphelion/.test(e.filename))f(e.message)}})}}</script>", plat::POST_JS) } else { String::new() };
-    format!("<!doctype html><html lang=en><meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"{csp}\">{oops}<title>{title}</title><style>@font-face{{font-family:Aphelion;src:url({FONT_AT});font-weight:100 900;font-display:block}}{CSS}:root{{--ac:{accent}}}</style><script type=application/json id=data>{data}</script><script>const D=JSON.parse(document.getElementById('data').textContent),send=(a,v='')=>({})('aphelion',a,String(v)),[SWING,GLIDE]=['--spring','--calm'].map(n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim()),plate=(m,box)=>{{m.addEventListener('load',()=>{{const c=document.createElement('canvas');c.width=c.height=12;const x=c.getContext('2d');x.drawImage(m,0,0,12,12);const d=x.getImageData(0,0,12,12).data;let s=0,l=0;for(let i=0;i<d.length;i+=4){{const a=d[i+3]/255;s+=a;l+=a*(.3*d[i]+.59*d[i+1]+.11*d[i+2])/255}}if(s&&s<130&&l/s<.27)box.style.background='#e8ecf2'}})}},lamp=(box,rows)=>{{const l=document.createElement('div');l.className='lamp';let on=null,was=0,out=0;box.classList.add('lit');const to=r=>{{if(r===on&&(!r||l.isConnected))return;on=r;if(!r){{l.style.opacity=0;out=performance.now();return}}const b=box.getBoundingClientRect(),q=r.getBoundingClientRect(),y=q.top-b.top,put=()=>{{l.style.top=y+'px';l.style.bottom=b.bottom-q.bottom+'px'}};if(!l.isConnected||l.style.opacity==='0'&&performance.now()-out>110){{box.prepend(l);l.style.transition='none';l.style.opacity=0;put();l.offsetTop}}const down=y>was;was=y;l.style.transition=`top ${{down?.42:.22}}s var(--calm),bottom ${{down?.22:.42}}s var(--calm),opacity .12s ease-out`;put();l.style.opacity=1}};if(rows){{box.addEventListener('pointerover',e=>to(e.target.closest(rows)));box.addEventListener('pointerleave',()=>to(null))}}return to}},leave=(r,then)=>{{const key=r.contains(document.activeElement)&&document.activeElement.matches(':focus-visible'),near=r.nextElementSibling||r.previousElementSibling,end=()=>{{r.remove();if(key)near?.querySelector('button,select')?.focus();then?.()}};if(matchMedia('(prefers-reduced-motion:reduce)').matches)return end();r.style.overflow='hidden';r.style.pointerEvents='none';r.style.minHeight=0;r.animate([{{height:r.offsetHeight+'px',opacity:1}},{{height:0,paddingTop:0,paddingBottom:0,marginTop:0,opacity:0}}],{{duration:340,easing:GLIDE}}).onfinish=end}};</script>{body}</html>", plat::POST_JS)
+    let oops = if cfg!(feature = "drive") { format!("<script nonce=\"{mark}\">{{const f=m=>/^ResizeObserver/.test(m)||({})('aphelion','oops',String(m));addEventListener('error',e=>{{if(/^aphelion/.test(e.filename))f(e.message)}})}}</script>", plat::POST_JS) } else { String::new() };
+    format!("<!doctype html><html lang=en><meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"{csp}\">{oops}<title>{title}</title><style>@font-face{{font-family:Aphelion;src:url({FONT_AT});font-weight:100 900;font-display:block}}{CSS}:root{{--ac:{accent}}}</style><script type=application/json id=data>{data}</script><script nonce=\"{mark}\">const D=JSON.parse(document.getElementById('data').textContent),send=(a,v='')=>({})('aphelion',a,String(v)),[SWING,GLIDE]=['--spring','--calm'].map(n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim()),plate=(m,box)=>{{m.addEventListener('load',()=>{{const c=document.createElement('canvas');c.width=c.height=12;const x=c.getContext('2d');x.drawImage(m,0,0,12,12);const d=x.getImageData(0,0,12,12).data;let s=0,l=0;for(let i=0;i<d.length;i+=4){{const a=d[i+3]/255;s+=a;l+=a*(.3*d[i]+.59*d[i+1]+.11*d[i+2])/255}}if(s&&s<130&&l/s<.27)box.style.background='#e8ecf2'}})}},lamp=(box,rows)=>{{const l=document.createElement('div');l.className='lamp';let on=null,was=0,out=0;box.classList.add('lit');const to=r=>{{if(r===on&&(!r||l.isConnected))return;on=r;if(!r){{l.style.opacity=0;out=performance.now();return}}const b=box.getBoundingClientRect(),q=r.getBoundingClientRect(),y=q.top-b.top,put=()=>{{l.style.top=y+'px';l.style.bottom=b.bottom-q.bottom+'px'}};if(!l.isConnected||l.style.opacity==='0'&&performance.now()-out>110){{box.prepend(l);l.style.transition='none';l.style.opacity=0;put();l.offsetTop}}const down=y>was;was=y;l.style.transition=`top ${{down?.42:.22}}s var(--calm),bottom ${{down?.22:.42}}s var(--calm),opacity .12s ease-out`;put();l.style.opacity=1}};if(rows){{box.addEventListener('pointerover',e=>to(e.target.closest(rows)));box.addEventListener('pointerleave',()=>to(null))}}return to}},leave=(r,then)=>{{const key=r.contains(document.activeElement)&&document.activeElement.matches(':focus-visible'),near=r.nextElementSibling||r.previousElementSibling,end=()=>{{r.remove();if(key)near?.querySelector('button,select')?.focus();then?.()}};if(matchMedia('(prefers-reduced-motion:reduce)').matches)return end();r.style.overflow='hidden';r.style.pointerEvents='none';r.style.minHeight=0;r.animate([{{height:r.offsetHeight+'px',opacity:1}},{{height:0,paddingTop:0,paddingBottom:0,marginTop:0,opacity:0}}],{{duration:340,easing:GLIDE}}).onfinish=end}};</script>{body}</html>", plat::POST_JS)
 }
 
 /// An error page has the website's address, so the font comes along inside it.
@@ -181,7 +188,8 @@ pub fn error(url: &str, reason: &str, look: bool) -> String { said("Can’t open
 /// There is no internet: the page says so, opens by itself once it is back, and has a game to pass the time. `name`: what Aphelion asks it for the best score by.
 pub fn offline(url: &str, why: &str, best: u32, name: &str) -> String { without_net(url, why, best, name, &hex(app::accent())) }
 fn without_net(url: &str, why: &str, best: u32, name: &str, accent: &str) -> String {
-    include_str!("pages/offline.html").replace("/*GALAXY*/", galaxy()).replace("/*DIAL*/", include_str!("pages/dial.js")).replace("%CSP%", CSP).replace("%FONT%", &own_font()).replace("%CSS%", CSS)
+    let (page, csp, _) = marked(&include_str!("pages/offline.html").replace("/*GALAXY*/", galaxy()).replace("/*DIAL*/", include_str!("pages/dial.js")));
+    page.replace("%CSP%", &csp).replace("%FONT%", &own_font()).replace("%CSS%", CSS)
         .replace("%ACCENT%", accent).replace("%BEST%", &best.to_string()).replace("%NAME%", name).replace("%WHY%", &esc(why)).replace("%HOST%", &esc(&crate::store::host_of(url))).replace("%URL%", &esc(url))
 }
 fn esc(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;") }
@@ -309,6 +317,22 @@ mod tests {
         for left in ["%CSP%", "%FONT%", "%CSS%", "%ACCENT%", "%BEST%", "%NAME%", "%WHY%", "%HOST%", "%URL%", "/*GALAXY*/", "/*DIAL*/"] { assert!(!p.contains(left), "{left}") }
         assert!(p.contains("let best=12") && p.contains("window['abc']") && p.contains("<b>a.com</b>") && p.contains("No &lt;b>internet"));
         assert!(!p.contains("<script>x()") && !p.contains("\"><script>"));
+    }
+    /// Every script of a page carries its mark, and the mark is another one every time. An error page has no scripts at all.
+    #[test]
+    fn only_our_own_scripts_run() {
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        store.pretend();
+        let made = |name: &str| if name == "offline" { super::without_net("https://a.com/", "why", 1, "abc", "#5e6ad2") } else { super::render(name, &store, false, false, 0, serde_json::Value::Null).unwrap() };
+        let mark = |p: &str| p.split_once("script-src 'nonce-").unwrap().1.split_once('\'').unwrap().0.to_string();
+        for name in ["history", "bookmarks", "downloads", "tour", "wrapped", "cards", "profile", "handle", "dev", "offline"] {
+            let (p, again) = (made(name), made(name)); let m = mark(&p);
+            assert!(m.len() == 24 && m != mark(&again), "{name}");
+            let json = p.matches("<script type=application/json").count();
+            assert_eq!(p.matches("<script").count(), p.matches(&format!("<script nonce=\"{m}\">")).count() + json, "{name}");
+            assert!(p.matches("<script nonce").count() > 0 && !p.contains("script-src 'unsafe-inline'"), "{name}");
+        }
+        assert!(!super::CSP.contains("script-src") && super::CSP.starts_with("default-src 'none'") && !include_str!("pages/error.html").contains("<script"));
     }
     #[test]
     fn the_walkthrough_is_whole() {

@@ -9,9 +9,10 @@ if ($Names -match 'update') {
   $code = 'public class P { public static void Main(string[] a) { System.IO.File.WriteAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "aphelion-was-updated.txt"), string.Join(" ", a)); } }'
   powershell -NoProfile -Command "Add-Type -TypeDefinition '$code' -OutputType ConsoleApplication -OutputAssembly '$up\Aphelion-Setup.exe'"
   $sum = (Get-FileHash "$up\Aphelion-Setup.exe" -Algorithm SHA256).Hash.ToLower()
-  # update-beta: nothing new in Stable, and one in Beta.
-  foreach ($v in @(@('update', $sum, '9.1.0'), @('update-bad', ('0' * 64), '9.1.0'), @('update-beta', $sum, '0.1.0'), @('update-beta-beta', $sum, '9.2.0-beta.1'))) {
-    @{ tag_name = "v$($v[2])"; assets = @(@{ name = 'Aphelion-Setup.exe'; browser_download_url = 'http://127.0.0.1:8931/up/Aphelion-Setup.exe'; digest = "sha256:$($v[1])" }) } | ConvertTo-Json -Depth 5 | Set-Content -Encoding ascii "$up\$($v[0]).json"
+  # update-beta: nothing new in Stable, and one in Beta. update-forged: somebody got into the website, but doesn't have the key.
+  foreach ($v in @(@('update', $sum, '9.1.0'), @('update-bad', ('0' * 64), '9.1.0'), @('update-beta', $sum, '0.1.0'), @('update-beta-beta', $sum, '9.2.0-beta.1'), @('update-forged', $sum, '9.1.0'))) {
+    $sign = node "$here\..\..\sign.mjs" test $(if ($v[0] -eq 'update-forged') { '9.0.0' } else { $v[2] }) Aphelion-Setup.exe $v[1]
+    @{ tag_name = "v$($v[2])"; assets = @(@{ name = 'Aphelion-Setup.exe'; browser_download_url = 'http://127.0.0.1:8931/up/Aphelion-Setup.exe'; digest = "sha256:$($v[1])"; signature = "$sign" }) } | ConvertTo-Json -Depth 5 | Set-Content -Encoding ascii "$up\$($v[0]).json"
   }
 }
 # Everybody's Windows moves things. A server's doesn't, unless it is told to.

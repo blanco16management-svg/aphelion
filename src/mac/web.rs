@@ -59,6 +59,8 @@ struct Info {
     broken: Cell<bool>,
     /// It shows an extension's own pages, and nothing else.
     ext: bool,
+    /// A website opened it, and can go on sending it places.
+    by_page: bool,
     /// The scripts Aphelion put in, so the ones of extensions stay when they are renewed.
     mine: std::cell::RefCell<Vec<Retained<WKUserScript>>>,
     /// The address without a secure connection that WebKit tries to open with one.
@@ -220,7 +222,7 @@ impl View {
         let d = &shell.delegate;
         let (data, route) = if !shell.private { ways::data(profile.id) } else { (shell.data.borrow().clone(), if tor { Route::Tor } else { ways::private_route() }) };
         let tor = route == Route::Tor;
-        let info = Rc::new(Info { private: shell.private, route, profile: profile.id, ext, ..Default::default() });
+        let info = Rc::new(Info { private: shell.private, route, profile: profile.id, ext, by_page: popup.is_some(), ..Default::default() });
         unsafe {
             let own = WKWebViewConfiguration::new(mtm);
             let c = popup.unwrap_or(&own);
@@ -1194,7 +1196,7 @@ impl Delegate {
                 let from = unsafe { v.URL() }.and_then(|u| u.scheme()).map(|s| s.to_string());
                 let typed = kind == WKNavigationType::Other && w.tab_of(&me).is_some_and(|t| *t.url.borrow() == text);
                 let history = matches!(kind, WKNavigationType::BackForward | WKNavigationType::Reload);
-                if main && (from.as_deref() == Some("aphelion") || from.is_none() || typed || history) { P::Allow } else { P::Cancel }
+                if main && (from.as_deref() == Some("aphelion") || from.is_none() && !me.info.by_page || typed || history) { P::Allow } else { P::Cancel }
             }
             // An extension's page only opens in a tab that was made for it, and that tab shows nothing else.
             super::ext::SCHEME if !main => P::Allow,
