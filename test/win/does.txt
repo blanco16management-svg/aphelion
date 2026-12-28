@@ -50,7 +50,7 @@ js {const f=document.getElementById('q');f.focus();f.value='incog';f.dispatchEve
 wait 1.6
 js document.getElementById('tips').innerText.replace(/\s+/g,' ')
 shot does-l-4.png
-js document.querySelector('#tips button').click();1
+js [...document.querySelectorAll('#tips button')].find(b=>b.innerText.includes('New private window')).click();1
 wait 2.5
 wins
 wait 5
