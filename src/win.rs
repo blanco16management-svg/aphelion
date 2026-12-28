@@ -617,7 +617,8 @@ impl Win {
     #[cfg(windows)]
     pub fn reopen(&self) {
         self.close_smalls(|_| true);
-        for t in self.tabs.borrow().clone() { self.detach(&t); t.asleep.set(true) }
+        let all = self.tabs.borrow().clone();
+        for t in all { self.detach(&t); t.asleep.set(true) }
         if let Some(t) = self.split.get().and_then(|s| self.tab(s)) { self.wake(&t) }
         self.select(self.active.get());
     }
@@ -2174,7 +2175,8 @@ impl Win {
     pub fn load_in(&self, t: &Rc<Tab>, url: &str) {
         self.wake(t);
         *t.url.borrow_mut() = url.into();
-        if let Some(v) = t.view.borrow().clone() { let u = url.to_string(); app::when_ready(url, move || v.load(&u)) }
+        let v = t.view.borrow().clone();
+        if let Some(v) = v { let u = url.to_string(); app::when_ready(url, move || v.load(&u)) }
         self.show_address();
     }
     /// A page of an extension: the tab that has it already, or a new one.
@@ -2255,7 +2257,8 @@ impl Win {
     /// Its pages load again, with the profile as it is now.
     pub fn profile_changed(&self, id: u32) {
         self.close_smalls(|t| t.profile.get() == id);
-        for t in self.tabs.borrow().clone().into_iter().filter(|t| t.profile.get() == id && t.view.borrow().is_some()) {
+        let all = self.tabs.borrow().clone();
+        for t in all.into_iter().filter(|t| t.profile.get() == id && t.view.borrow().is_some()) {
             self.detach(&t);
             t.asleep.set(true);
         }
