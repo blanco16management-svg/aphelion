@@ -6,6 +6,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::*;
+use windows::Win32::UI::Controls::EM_GETSEL;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::HSTRING;
@@ -18,6 +19,16 @@ pub fn size(w: &Win, x: f64, y: f64) {
 }
 pub fn write(w: &Win, t: &str) { w.shell.write_for_test(t, false); w.typed() }
 pub fn write_find(w: &Win, t: &str) { w.shell.write_for_test(t, true) }
+/// One letter after the other, as the keyboard does it. "<" takes one away.
+pub fn letters(w: &Win, t: &str) { for c in t.encode_utf16() { unsafe { SendMessageW(w.shell.edit, WM_CHAR, Some(WPARAM(if c == b'<' as u16 { 8 } else { c as usize })), Some(LPARAM(1))); } } }
+/// What the address says, with what is selected in brackets.
+pub fn field(w: &Win) -> String {
+    let t: Vec<u16> = w.shell.address().encode_utf16().collect();
+    let (mut a, mut b) = (0u32, 0u32);
+    unsafe { SendMessageW(w.shell.edit, EM_GETSEL, Some(WPARAM(&mut a as *mut _ as usize)), Some(LPARAM(&mut b as *mut _ as isize))); }
+    let of = |a: usize, b: usize| String::from_utf16_lossy(&t[a.min(t.len())..b.min(t.len())]);
+    format!("{}[{}]{}", of(0, a as usize), of(a as usize, b as usize), of(b as usize, t.len()))
+}
 pub fn hardened() -> String { "-".into() }
 pub fn rules() -> usize { super::engine(|_| 1).unwrap_or(0) }
 

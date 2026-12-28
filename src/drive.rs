@@ -131,6 +131,10 @@ fn run(line: &str) {
         "bg" => drop(w.new_tab(arg, false)),
         "go" => { w.end_typing(); w.go_typed(arg) }
         "type" => { w.focus_address(); hands::write(&w, arg); println!("picks {:?}", w.picks.borrow().iter().map(|p| (&p.to, &p.row.title)).collect::<Vec<_>>()) }
+        "letters" => { if !w.shell.typing() { w.focus_address() } hands::letters(&w, arg); println!("field {} picks {:?}", hands::field(&w), w.picks.borrow().iter().map(|p| (&p.to, &p.row.title)).collect::<Vec<_>>()) }
+        "leave" => w.end_typing(),
+        "arrow" => { w.pick_step(if arg == "up" { -1 } else { 1 }); println!("arrow {arg} {:?}", w.picked.get().map(|i| w.picks.borrow()[i].row.title.clone())) }
+        "field" => println!("field {}", hands::field(&w)),
         "submit" => w.submit(),
         // swipe 300 12: two fingers go so far to the side, in so many steps.
         #[cfg(target_os = "macos")]

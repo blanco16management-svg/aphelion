@@ -750,7 +750,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         #[cfg(feature = "drive")]
         "oops" => println!("js error by itself: {v} | {}", view.url()),
         // While someone types on the home screen, and what they then choose.
-        "guess" => view.run(&format!("guessed({},{})", Value::from(v), w.page_guesses(v)), false),
+        "guess" | "complete" => view.run(&format!("guessed({},{})", Value::from(v), w.page_guesses(v, a == "complete")), false),
         "do" => if let Some(n) = v.parse().ok().filter(|n| crate::does::known(*n)) { let w = w.clone(); plat::later(0.0, move || command(n, Some(w))) },
         "totab" => if let Some(t) = v.parse().ok().and_then(|id| w.tab(id)) { w.select(t.id) },
         "nums" => view.run(&format!("nums({})", with(|a| pages::nums(&a.store.borrow()))), false),

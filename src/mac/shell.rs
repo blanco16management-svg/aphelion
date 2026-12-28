@@ -217,6 +217,20 @@ impl Shell {
         self.place_address();
         self.redraw();
     }
+    fn editor(&self) -> Option<Retained<NSTextView>> { self.address.currentEditor()?.downcast::<NSTextView>().ok() }
+    /// The cursor stands behind the last letter, and nothing is being put together, as in Japanese or for an accent.
+    pub fn at_end(&self) -> bool {
+        self.editor().is_some_and(|e| { let at = NSText::selectedRange(&e); !NSTextInputClient::hasMarkedText(&*e) && at.length == 0 && at.location == e.string().length() })
+    }
+    /// Adds this behind what you typed, selected. It can be undone like anything else.
+    pub fn add(&self, rest: &str) {
+        let (Some(e), rest) = (self.editor(), s(rest)) else { return };
+        let at = NSRange::new(e.string().length(), 0);
+        if !e.shouldChangeTextInRange_replacementString(at, Some(&rest)) { return }
+        e.replaceCharactersInRange_withString(at, &rest);
+        e.didChangeText();
+        e.setSelectedRange(NSRange::new(at.location, rest.length()));
+    }
     pub fn stop_typing(&self) { if self.typing() { self.window.makeFirstResponder(None); } }
     pub fn focus_find(&self) { self.window.makeFirstResponder(Some(&self.find)); }
     pub fn finding(&self) -> String { self.find.stringValue().to_string() }

@@ -214,6 +214,8 @@ fn up<T>(host: &str, ask: impl Fn(&str) -> Option<T>) -> Option<T> {
     }
 }
 
+/// The favorites of someone who just came.
+const FIRST: [(&str, &str); 6] = [("https://www.youtube.com/", "YouTube"), ("https://open.spotify.com/", "Spotify"), ("https://soundcloud.com/", "SoundCloud"), ("https://claude.ai/", "Claude"), ("https://discord.com/app", "Discord"), ("https://github.com/", "GitHub")];
 pub fn host_of(url: &str) -> String {
     url::Url::parse(url)
         .ok()
@@ -348,15 +350,59 @@ impl Store {
         Ok(())
     }
 
-    /// Address bar matches: the start of a site name wins, then how often and how recently.
+    /// What fits the words you type, from your history, bookmarks and favorites. The start of a site's address wins, then the start of a
+    /// word, then how often and how recently you were there.
     pub fn suggest(&self, typed: &str, limit: usize) -> rusqlite::Result<Vec<Page>> {
-        let esc = typed.to_lowercase().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
-        let (start, any) = (format!("{esc}%"), format!("%{esc}%"));
-        self.pages(
-            "SELECT url,title,last FROM visits WHERE host LIKE ?1 ESCAPE '\\' OR title LIKE ?2 ESCAPE '\\' OR url LIKE ?2 ESCAPE '\\'
-             ORDER BY (host LIKE ?1 ESCAPE '\\') DESC, count * 1.0 / (1 + (?3 - last) / 604800.0) DESC, length(url) LIMIT ?4",
-            params![start, any, now(), limit as i64],
-        )
+        let typed = typed.to_lowercase();
+        let words: Vec<&str> = typed.split_whitespace().take(8).collect();
+        let Some(first) = words.first() else { return Ok(vec![]) };
+        let like = |w: &str| w.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+        let all = (0..words.len()).map(|i| format!("(title LIKE ?{0} ESCAPE '\\' OR url LIKE ?{0} ESCAPE '\\')", i + 3)).collect::<Vec<_>>().join(" AND ");
+        let mut args: Vec<rusqlite::types::Value> = vec![now().into(), format!("{}%", like(first)).into()];
+        args.extend(words.iter().map(|w| format!("%{}%", like(w)).into()));
+        let mut q = self.db.prepare_cached(&format!("SELECT url,title,last,count * 1.0 / (1 + max(0, ?1 - last) / 604800.0) AS worth FROM visits WHERE {all} ORDER BY (host LIKE ?2 ESCAPE '\\') DESC, worth DESC LIMIT 60"))?;
+        let mut found: Vec<(Page, f64)> = q.query_map(rusqlite::params_from_iter(&args), |r| Ok((Page { url: r.get(0)?, title: r.get(1)?, last: r.get(2)? }, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
+        // One page has one row, with www. or without.
+        fn same(u: &str) -> &str { let u = u.split_once("://").map_or(u, |p| p.1); u.strip_prefix("www.").unwrap_or(u).trim_end_matches('/') }
+        let mut seen = std::collections::HashSet::new();
+        found.retain(|f| seen.insert(same(&f.0.url).to_string()));
+        // What you kept yourself is worth a little more, also when you haven't been there with Aphelion yet.
+        let mut q = self.db.prepare_cached(&format!("SELECT url,title,added FROM bookmarks WHERE {all} AND ?1 = ?1 AND ?2 = ?2 LIMIT 60"))?;
+        let mut kept: Vec<Page> = q.query_map(rusqlite::params_from_iter(&args), |r| Ok(Page { url: r.get(0)?, title: r.get(1)?, last: r.get(2)? }))?.collect::<rusqlite::Result<_>>()?;
+        kept.extend(self.chosen().into_iter().map(|(url, title)| Page { url, title, last: 0 }).filter(|p| { let t = format!("{} {}", p.title, p.url).to_lowercase(); words.iter().all(|w| t.contains(w)) }));
+        for p in kept {
+            match found.iter_mut().find(|f| same(&f.0.url) == same(&p.url)) { Some(f) => f.1 += 1.0, None => found.push((p, 1.0)) }
+        }
+        let place = |p: &Page| {
+            let title = p.title.to_lowercase();
+            if host_of(&p.url).starts_with(first) { 2 } else if words.iter().all(|w| title.split(|c: char| !c.is_alphanumeric()).any(|t| t.starts_with(w))) { 1 } else { 0 }
+        };
+        found.sort_by(|a, b| place(&b.0).cmp(&place(&a.0)).then(b.1.total_cmp(&a.1)).then(a.0.url.len().cmp(&b.0.url.len())));
+        Ok(found.into_iter().map(|f| f.0).take(limit).collect())
+    }
+    /// The site whose address begins with what you type: "you" is youtube.com. Only one that you have as a favorite or a bookmark, or
+    /// opened more than once. What is still missing of its address, and its front door.
+    pub fn completes(&self, typed: &str) -> Option<(String, Page)> {
+        let t = typed.to_lowercase();
+        let t = t.strip_prefix("https://").or(t.strip_prefix("http://")).unwrap_or(&t);
+        let t = t.strip_prefix("www.").unwrap_or(t);
+        if t.is_empty() || !t.starts_with(char::is_alphanumeric) || !t.chars().all(|c| c.is_alphanumeric() || c == '.' || c == '-') { return None }
+        // Its address, what it is worth, its name if you gave it one.
+        let mut all: Vec<(String, f64, Option<String>)> = self.db.prepare_cached("SELECT host, sum(count * 1.0 / (1 + max(0, ?2 - last) / 604800.0)), sum(count) FROM visits WHERE host LIKE ?1 GROUP BY host").ok()?
+            .query_map(params![format!("{t}%"), now()], |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?, r.get::<_, i64>(2)?))).ok()?.flatten().filter(|h| h.2 > 1).map(|h| (h.0, h.1, None)).collect();
+        let favorites = self.chosen();
+        let marks: Vec<String> = self.db.prepare_cached("SELECT url FROM bookmarks WHERE url LIKE ?1").ok()?.query_map([format!("%{t}%")], |r| r.get(0)).ok()?.flatten().collect();
+        for (url, name, worth) in favorites.iter().map(|f| (&f.0, Some(&f.1), 2.0)).chain(marks.iter().map(|u| (u, None, 1.0))) {
+            let host = host_of(url);
+            if !host.starts_with(t) { continue }
+            match all.iter_mut().find(|h| h.0 == host) { Some(h) => { h.1 += worth; if h.2.is_none() { h.2 = name.cloned() } } None => all.push((host, worth, name.cloned())) }
+        }
+        let (host, _, name) = all.into_iter().max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.len().cmp(&a.0.len())).then(b.0.cmp(&a.0)))?;
+        let been: Option<String> = self.db.query_row("SELECT url FROM visits WHERE host=?1 ORDER BY (url LIKE 'https:%') DESC, count DESC LIMIT 1", [&host], |r| r.get(0)).ok();
+        let url = been.or_else(|| favorites.iter().map(|f| &f.0).chain(&marks).find(|u| host_of(u) == host).cloned())?;
+        let front = format!("{}/", url::Url::parse(&url).ok()?.origin().ascii_serialization());
+        let title = name.or_else(|| self.db.query_row("SELECT title FROM visits WHERE url=?1 AND title<>'' AND length(title)<40", [&front], |r| r.get(0)).ok()).unwrap_or_else(|| site_name(&host));
+        Some((host[t.len()..].into(), Page { url: front, title, last: 0 }))
     }
 
     /// A week of made-up pages, bookmarks and downloads, to look at Aphelion's own pages with something on them.
@@ -651,12 +697,16 @@ impl Store {
     }
 
     /// Favorites on the home screen: yours once you change them, your most visited sites until then.
+    /// The favorites you chose, or those that Aphelion begins with. Not the ones that only stand there because you go there often.
+    fn chosen(&self) -> Vec<(String, String)> {
+        self.get("favs").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(|| FIRST.map(|(u, t)| (u.into(), t.into())).into())
+    }
     pub fn favorites(&self) -> Vec<(String, String)> {
         if let Some(v) = self.get("favs").and_then(|s| serde_json::from_str(&s).ok()) {
             return v;
         }
         let mut out: Vec<(String, String)> = self.top_sites(6).unwrap_or_default().into_iter().map(|p| (p.url, p.title)).collect();
-        for (u, t) in [("https://www.youtube.com/", "YouTube"), ("https://open.spotify.com/", "Spotify"), ("https://soundcloud.com/", "SoundCloud"), ("https://claude.ai/", "Claude"), ("https://discord.com/app", "Discord"), ("https://github.com/", "GitHub")] {
+        for (u, t) in FIRST {
             if out.len() < 6 && !out.iter().any(|f| f.1 == t) {
                 out.push((u.into(), t.into()));
             }
@@ -968,12 +1018,41 @@ mod tests {
         }
     }
     #[test]
+    fn a_site_is_completed_while_you_type() {
+        let s = mem();
+        let of = |t: &str| s.completes(t).map(|(rest, p)| (rest, p.url, p.title));
+        let is = |rest: &str, url: &str, title: &str| Some((rest.to_string(), url.to_string(), title.to_string()));
+        // The favorites that Aphelion begins with, from the first minute on.
+        assert_eq!(of("you"), is("tube.com", "https://www.youtube.com/", "YouTube"));
+        for t in ["www.you", "https://you", "https://www.you", "YOU"] { assert_eq!(of(t), of("you"), "{t}") }
+        assert_eq!(of("youtube.com"), is("", "https://www.youtube.com/", "YouTube"));
+        // Once isn't enough, twice is. It leads to the front door, not to the page you were on.
+        s.visit("https://news.example/today?id=4", "Today").unwrap();
+        assert_eq!(of("new"), None);
+        s.visit("https://news.example/today?id=5", "Today").unwrap();
+        assert_eq!(of("new"), is("s.example", "https://news.example/", "News"));
+        s.visit("https://news.example/", "The News").unwrap();
+        assert_eq!(of("new"), is("s.example", "https://news.example/", "The News"));
+        // The one you use more, and the shorter one when that is the same.
+        for _ in 0..3 { s.visit("https://newer.example/", "Newer").unwrap(); s.visit("https://newer.example/a", "Newer").unwrap(); }
+        assert_eq!(of("new").unwrap().1, "https://newer.example/");
+        // A bookmark counts without a visit. A site without encryption keeps its address.
+        s.db.execute("INSERT INTO bookmarks VALUES('http://old.example/list','List',0)", []).unwrap();
+        assert_eq!(of("old"), is(".example", "http://old.example/", "OLD"));
+        // Nothing for what can't be the start of an address.
+        for t in ["", "www.", "https://", "you tube", "youtube.com/", "%", "_ou", ".com", "-", "zzz"] { assert_eq!(of(t), None, "{t}") }
+    }
+    #[test]
     fn suggestions_prefer_site_start() {
         let s = mem();
         for _ in 0..5 { s.visit("https://example.com/youtube", "about youtube").unwrap(); }
         s.visit("https://www.youtube.com/", "YouTube").unwrap();
         assert_eq!(s.suggest("you", 5).unwrap()[0].url, "https://www.youtube.com/");
         assert!(s.suggest("100%", 5).unwrap().is_empty());
+        // Every word counts, in any order, and what you kept is found before you ever went there.
+        s.visit("https://en.wikipedia.org/wiki/Silence", "Silence - Wikipedia").unwrap();
+        s.db.execute("INSERT INTO bookmarks VALUES('https://recipes.example/pasta','Easy pasta',0)", []).unwrap();
+        for (q, url) in [("wiki silence", "https://en.wikipedia.org/wiki/Silence"), ("silence wikipedia", "https://en.wikipedia.org/wiki/Silence"), ("pasta", "https://recipes.example/pasta"), ("spotify", "https://open.spotify.com/")] { assert_eq!(s.suggest(q, 5).unwrap().first().map(|p| p.url.as_str()), Some(url), "{q}") }
         assert_eq!(s.top_sites(1).unwrap()[0].title, "Example");
     }
     #[test]

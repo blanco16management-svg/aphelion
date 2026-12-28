@@ -44,7 +44,7 @@ pub struct Shell {
     pub hwnd: HWND,
     pub bar: HWND,
     pub stage: HWND,
-    edit: HWND,
+    pub edit: HWND,
     /// Only holds the text box. The panel around it is a picture, and those can't have anything inside.
     find: HWND,
     find_edit: HWND,
@@ -472,6 +472,23 @@ impl Shell {
     fn write(&self, e: HWND, t: &str) {
         self.quiet.set(true);
         unsafe { let _ = SetWindowTextW(e, &hstr(t)); }
+        self.quiet.set(false);
+    }
+    /// The cursor stands behind the last letter.
+    pub fn at_end(&self) -> bool {
+        let (mut a, mut b) = (0u32, 0u32);
+        unsafe { SendMessageW(self.edit, EM_GETSEL, Some(WPARAM(&mut a as *mut _ as usize)), Some(LPARAM(&mut b as *mut _ as isize))); }
+        a == b && b as i32 == unsafe { GetWindowTextLengthW(self.edit) }
+    }
+    /// Adds this behind what you typed, selected.
+    pub fn add(&self, rest: &str) {
+        let (at, text) = (unsafe { GetWindowTextLengthW(self.edit) } as usize, hstr(rest));
+        self.quiet.set(true);
+        unsafe {
+            SendMessageW(self.edit, EM_REPLACESEL, Some(WPARAM(1)), Some(LPARAM(text.as_ptr() as isize)));
+            // From its end to its beginning, so the field doesn't scroll away from what you typed.
+            SendMessageW(self.edit, EM_SETSEL, Some(WPARAM(at + rest.encode_utf16().count())), Some(LPARAM(at as isize)));
+        }
         self.quiet.set(false);
     }
     #[cfg(feature = "drive")]

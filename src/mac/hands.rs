@@ -16,6 +16,17 @@ pub fn id(w: &Win) -> String { format!("{} key {}", w.shell.window.windowNumber(
 pub fn size(w: &Win, x: f64, y: f64) { w.shell.window.setContentSize(NSSize::new(x, y)) }
 pub fn write_find(w: &Win, t: &str) { w.shell.find.setStringValue(&NSString::from_str(t)) }
 pub fn write(w: &Win, t: &str) { w.shell.address.setStringValue(&NSString::from_str(t)); w.typed() }
+/// One letter after the other, as the keyboard does it. "<" takes one away.
+pub fn letters(w: &Win, t: &str) {
+    let Some(e) = w.shell.address.currentEditor().and_then(|e| e.downcast::<NSTextView>().ok()) else { return println!("WRONG: not in the address") };
+    for c in t.chars() { if c == '<' { unsafe { e.deleteBackward(None) } } else { unsafe { e.insertText_replacementRange(&NSString::from_str(&c.to_string()), NSRange::new(objc2_foundation::NSNotFound as usize, 0)) } } }
+}
+/// What the address says, with what is selected in brackets.
+pub fn field(w: &Win) -> String {
+    let (t, at) = (w.shell.address().encode_utf16().collect::<Vec<_>>(), w.shell.address.currentEditor().map(|e| e.selectedRange()).unwrap_or_default());
+    let of = |a: usize, b: usize| String::from_utf16_lossy(&t[a.min(t.len())..b.min(t.len())]);
+    format!("{}[{}]{}", of(0, at.location), of(at.location, at.location + at.length), of(at.location + at.length, t.len()))
+}
 pub fn hardened() -> String { let p = unsafe { objc2_web_kit::WKPreferences::new(MainThreadMarker::new().unwrap()) }; super::tor::harden(&p).to_string() }
 pub fn rules() -> usize { crate::app::with(|a| a.plat.rules.borrow().len()) }
 /// "ctrl+o" is ⌘O here. Only the keys that a test needs so far.
