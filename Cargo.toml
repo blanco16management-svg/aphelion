@@ -1,6 +1,6 @@
 [package]
 name = "aphelion"
-version = "2.3.1"
+version = "2.3.2"
 description = "A fast, quiet browser."
 license = "GPL-3.0-only"
 edition = "2024"

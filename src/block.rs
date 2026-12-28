@@ -343,6 +343,16 @@ mod tests {
         assert_eq!(check(&own, "https://t.net/ok.js", "https://b.com/", "script", false), Does::Load);
         assert_eq!(check(&own, "https://fine.net/a.js", "https://a.com/", "script", false), Does::Load);
     }
+    /// The 20 companies in the ad blocker test on the website. None of their files may ever arrive: each one is stopped, or answered by Aphelion itself with an empty one.
+    #[test]
+    fn the_test_on_the_website_lets_nobody_through() {
+        let e = engine(&all());
+        for u in ["https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js", "https://securepubads.g.doubleclick.net/tag/js/gpt.js", "https://c.amazon-adsystem.com/aax2/apstag.js", "https://static.criteo.net/js/ld/publishertag.js", "https://cdn.taboola.com/libtrc/loader.js", "https://widgets.outbrain.com/outbrain.js", "https://s.adroll.com/j/roundtrip.js", "https://acdn.adnxs.com/ast/ast.js", "https://contextual.media.net/dmedianet.js", "https://www.google-analytics.com/analytics.js", "https://www.googletagmanager.com/gtag/js?id=G-TEST", "https://connect.facebook.net/en_US/fbevents.js", "https://analytics.tiktok.com/i18n/pixel/events.js", "https://static.ads-twitter.com/uwt.js", "https://snap.licdn.com/li.lms-analytics/insight.min.js", "https://sc-static.net/scevent.min.js", "https://s.pinimg.com/ct/core.js", "https://bat.bing.com/bat.js", "https://static.hotjar.com/c/hotjar-1.js", "https://sb.scorecardresearch.com/beacon.js", "https://c.amazon-adsystem.com/bao-csm/aps-comm/aps_csm.js"] {
+            let d = check(&e, &format!("{u}{}t=1", if u.contains('?') { '&' } else { '?' }), "https://aphelionbrowser.com/ad-blocker-test", "script", false);
+            println!("{} {u}", match d { Does::Load => "arrives", Does::Stop => "stopped", Does::Swap(..) => "answered by Aphelion" });
+            assert_ne!(d, Does::Load, "{u}");
+        }
+    }
     #[test]
     fn every_stand_in_is_there() {
         let mut missing: HashMap<String, usize> = HashMap::new();
