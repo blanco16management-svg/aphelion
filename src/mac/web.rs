@@ -629,6 +629,8 @@ pub(super) fn value(o: Option<&AnyObject>) -> Value {
 thread_local!(static SWIPED: Cell<bool> = const { Cell::new(false) });
 /// So far a page has to be pulled to go when you let go of it: a quarter of its width. The Mac decides that, for every app.
 const GOES: f64 = 0.25;
+/// WebKit's own number for an address with a port that browsers never open, such as the one for mail.
+const SHUT_PORT: isize = 103;
 /// Where that is you feel in the trackpad. `far`: it was past it the last time.
 fn swipe(v: Retained<WKWebView>, far: bool) {
     if !SWIPED.get() { return }
@@ -799,6 +801,8 @@ define_class!(
         unsafe fn failed(&self, v: &WKWebView, _n: Option<&WKNavigation>, e: &NSError) {
             // -999: cancelled. 102 and 204: became a download or a media plug-in took over.
             if matches!(e.code(), -999 | 102 | 204) { return; }
+            #[cfg(feature = "drive")]
+            println!("failed {} {}", e.code(), e.domain());
             let bad = e.userInfo().objectForKey(ns_string!("NSErrorFailingURLKey")).and_then(|o| o.downcast::<NSURL>().ok()).and_then(|u| u.absoluteString()).map(|s| s.to_string());
             let Some(url) = bad.or_else(|| self.win().and_then(|w| w.tab_of(&self.view(v))).map(|t| t.url.borrow().clone())) else { return };
             let why = match e.code() {
@@ -808,11 +812,12 @@ define_class!(
                 -1004 => "The site isn’t answering.",
                 -1005 => "The connection was cut.",
                 -1206..=-1200 | -1022 => "The connection to this site isn’t secure, so Aphelion didn’t open it.",
+                SHUT_PORT => "Browsers keep addresses like this one closed, to protect you.",
                 _ => "The page couldn’t be loaded.",
             };
             let me = self.view(v);
             let host = crate::store::host_of(&url);
-            let ends = matches!(e.code(), -1009 | -1003 | -1006 | 104);
+            let ends = matches!(e.code(), -1009 | -1003 | -1006 | 104 | SHUT_PORT);
             if !ends && !me.info.private && me.info.plain.borrow().is_some() { return me.go_plain() }
             if let Some(url) = me.info.plain.take().filter(|_| !ends) {
                 if let Some(t) = self.win().and_then(|w| w.tab_of(&me)) { t.failed.set(true); *t.plain.borrow_mut() = host }
@@ -833,7 +838,9 @@ define_class!(
             if crate::meter::cut_off(&me, &url, me.info.private, me.info.route == Route::Normal) { return }
             let look = me.info.route == Route::Normal && matches!(e.code(), -1009 | -1006..=-1003 | -1001 | -1200) && crate::meter::helps(&url);
             let html = pages::error(&url, &why, look);
-            unsafe { v.loadHTMLString_baseURL(&s(&html), NSURL::URLWithString(&s(&url)).as_deref()); }
+            // Older WebKit refuses such an address for Aphelion's own page as well, and then nothing shows at all.
+            let at = if e.code() == SHUT_PORT { url::Url::parse(&url).ok().and_then(|mut u| u.set_port(None).ok().map(|_| u.to_string())).unwrap_or_default() } else { url.clone() };
+            unsafe { v.loadHTMLString_baseURL(&s(&html), NSURL::URLWithString(&s(&at)).as_deref()); }
             if look { crate::meter::explain(&me, &url, matches!(e.code(), -1003 | -1006), me.info.private) }
         }
         /// A site wants a name and a password before it shows anything, as routers and company pages do. Or its certificate is looked at.

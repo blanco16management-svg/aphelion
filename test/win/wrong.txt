@@ -1,0 +1,16 @@
+size 1280 800
+wait 4
+new http://nowhere.invalid/
+wait 5
+js 'no name: '+document.querySelector('.hero')?.innerText.replace(/\s+/g,' ')
+go http://127.0.0.1:8999/
+wait 5
+js 'nobody: '+document.querySelector('.hero')?.innerText.replace(/\s+/g,' ')
+go http://127.0.0.1:1/
+wait 5
+js 'closed: '+document.querySelector('.hero')?.innerText.replace(/\s+/g,' ')
+shot wrong-closed.png
+go http://127.0.0.1:8931/white
+wait 3
+js 'and on: '+document.title
+quit
