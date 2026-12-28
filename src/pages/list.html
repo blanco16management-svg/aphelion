@@ -1,11 +1,11 @@
 <style>
-.page>.head{gap:12px;padding:48px 0 18px;z-index:3}.where{flex:1;display:flex;align-items:baseline;gap:20px}
-.where h1{flex:none}.where h1,.where button{font-size:28px;font-weight:590;letter-spacing:-.024em;line-height:35px}.where button{height:auto;padding:0;background:none;border-radius:4px;color:#686d75;--give:.98;transition:color .16s,scale .42s var(--spring)}.where button:hover{color:var(--mid)}
-.head label{position:relative;display:flex;align-items:center;color:var(--dim)}.head label svg{position:absolute;left:10px;pointer-events:none}.head input{width:230px;height:32px;padding-left:33px;border-radius:16px}
+.page>.head{gap:12px;padding:48px 0 18px;z-index:3}.where{flex:1 0 auto;display:flex;align-items:baseline;gap:18px}
+.where h1{flex:none}.where h1,.where button{font-size:24px;font-weight:590;letter-spacing:-.022em;line-height:32px}.where button{height:auto;padding:0;background:none;border-radius:4px;color:#686d75;--give:.98;transition:color .16s,scale .42s var(--spring)}.where button:hover{color:var(--mid)}
+.head #c{flex:none;margin-right:-12px}.head label{flex:0 1 230px;min-width:0;position:relative;display:flex;align-items:center;color:var(--dim)}.head label svg{position:absolute;left:10px;pointer-events:none}.head input{width:100%;height:32px;padding-left:33px;border-radius:16px}
 .part{padding-top:26px}.part>div:first-child{position:sticky;top:101px;z-index:2;background:var(--bg);padding:8px 0}.part h3{font-size:13px;font-weight:510;color:var(--dim);letter-spacing:0}
 .row{height:44px;gap:14px;--at:0ms}.row i{width:18px;height:18px}.row b{flex:0 1 auto;font-size:14px}.row span{flex:1 1 80px;max-width:none;min-width:60px;transition:none}.row time{width:auto}.row .do{position:absolute;right:10px;display:flex;gap:4px;padding-left:24px;background:linear-gradient(90deg,transparent,var(--card) 24px);opacity:0}.row .do button{position:static;opacity:1}
 .row:hover .do,.row:focus-within .do{opacity:1}.row:hover span,.row:has(button:focus-visible) span{opacity:1}.row:hover time,.row:focus-within time{opacity:0}.row:focus-visible{outline:none;background:var(--card)}.row:active{background:none}
-.row.gone b,.row.gone i{color:var(--dim)}.row i svg{color:var(--dim)}
+.row.gone b,.row.gone i{color:var(--dim)}.row i svg{color:var(--dim)}.row .brand svg{width:18px;height:18px;fill:var(--own)}
 /* While you search, the words you typed stand out. */
 .finding .row b{color:var(--dim)}.row em{font-style:normal;color:var(--text)}
 /* Rows come in one after the other, and only when the page opens. */
@@ -14,6 +14,7 @@
 .none{padding-top:20vh}@media(max-width:720px){.page{padding:0 22px 96px}.head{flex-wrap:wrap}.where{flex-basis:100%}.head label{flex:1}.head input{width:100%}.part>div:first-child{position:static}.row span{display:none}.row b{flex:1}}
 </style>
 <div class=page><div class=head><div class=where id=w></div><label>{{icon:search 14}}<input id=q aria-label=Search autocomplete=off spellcheck=false></label><button id=c class=quiet hidden></button></div><div id=l></div></div><div id=undo role=status><span id=u></span><button id=b>Undo</button></div>
+<script>/*BRANDS*/</script>
 <script>
 const $=i=>document.getElementById(i),K=D.kind,el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 // What each list is called, what it says with nothing in it, and what happens to a row you remove and to all of them.
@@ -34,7 +35,7 @@ const FULL=K==='history'&&D.rows.length>=D.most;let room=250,far=null,asked=0;
 window.found=(q,rows,icons)=>{if(q!==find())return;Object.assign(D.icons,icons);far=[q,rows];show()};
 const find=()=>$('q').value.trim().toLowerCase();
 function line(r,f){const file=K==='downloads',gone=file&&r.size==null,h=host(r.url),d=new Date(r.last*1000),a=el(file&&gone?'div':'a','row'+(gone?' gone':'')),i=el('i'),b=el('b'),act=el('div','do');
-if(file)i.innerHTML=ICONS[kind(r.name)];else if(D.icons[h]){const m=el('img');plate(m,i);m.src=D.icons[h];m.alt='';i.append(m)}else i.textContent=(h[0]||'·').toUpperCase();
+if(file)i.innerHTML=ICONS[kind(r.name)];else if(D.icons[h]){const m=el('img');plate(m,i);m.src=D.icons[h];m.alt='';i.append(m)}else if(siteBrand(r.url))i.append(brand(siteBrand(r.url),18));else i.textContent=(h[0]||'·').toUpperCase();
 words(b,(file?r.name:r.title)||r.url,f);
 if(file){if(gone){if(/^https?:/.test(r.url))act.append(btn('Download again',()=>send('redownload',r.path)))}else{a.href='#';a.onclick=e=>{e.preventDefault();send('openfile',r.path)};act.append(btn('Show in folder',()=>send('reveal',r.path)))}if(gone)a.tabIndex=0}else a.href=r.url;
 act.append(btn('Remove',()=>remove(r,a),file?'Remove from this list. The file is kept.':''));
