@@ -1,4 +1,4 @@
-Name =
-Publisher =
-Publisher display name =
+Name = AphelionBrowser.AphelionWebBrowser
+Publisher = CN=1C3A25C4-EB9B-42B5-A1FE-F1A5861FEF79
+Publisher display name = Aphelion Browser
 Product name = Aphelion Web Browser
