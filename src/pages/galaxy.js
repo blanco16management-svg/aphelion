@@ -15,9 +15,9 @@
 //   G.size(w,h,scale), G.energy, G.light, G.spin, G.wake(), G.stop(), G.still
 const SEAT={x:0,y:0,z:0,around:0,above:.127,far:173,roll:0,zoom:2.4,sx:0,sy:0,gas:.9,stars:1,sky:1,color:1,wx:0,wy:0,ww:1,wh:1,calm:0,blur:0},SEATS=Object.keys(SEAT);
 /// The places it is seen from, for a page of this size. y is where its middle lies, and words is the quiet place below, from and to.
-function seats(w,h){const u=Math.min(w*.62,h*.72),s=(o,y,a,b)=>({...SEAT,sx:w/2,sy:h*y,wx:w/2,wy:h*(a+b)/2,ww:Math.min(w,900),wh:h*(b-a),...o}),S={
+function seats(w,h){const low=h<=640,u=Math.min(w*.62,h*.72),s=(o,y,a,b)=>({...SEAT,sx:w/2,sy:h*y,wx:w/2,wy:h*(a+b)/2,ww:Math.min(w,900),wh:h*(b-a),...o}),S={
 home:s({above:.52,around:.5,roll:-.16,far:170,zoom:u*.0061,calm:.8},.30,.55,.92),
-hello:s({above:.60,around:.5,roll:-.16,far:170,zoom:u*.0062,calm:.8},.31,.58,.94),
+hello:s({above:.60,around:.5,roll:-.16,far:170,zoom:u*.0062,calm:low?.9:.8},low?.25:.31,low?.46:.58,.94),
 engine:s({above:.30,around:1.35,roll:.10,far:74,zoom:u*.0100,calm:.9},.18,.34,1),
 favorites:s({above:.74,around:2.5,roll:-.10,far:150,zoom:u*.0058,calm:.9},.20,.40,1),
 import:s({above:.42,around:3.3,roll:.12,far:120,zoom:u*.0068,calm:.9},.20,.38,1),

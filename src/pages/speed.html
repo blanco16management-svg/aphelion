@@ -1,14 +1,14 @@
 <style>
 #g{position:fixed;inset:0;width:100%;height:100%;opacity:0;transition:opacity .8s ease-out}#g.on{opacity:1}
-main{position:relative;height:100vh;min-height:600px;overflow:hidden;text-align:center;font-variant-numeric:tabular-nums;--y:.40}main.long{--y:.315}@media(max-height:690px){.long.done .good{display:none!important}}
+main{position:relative;height:100vh;min-height:var(--least);--least:440px;overflow:hidden;text-align:center;font-variant-numeric:tabular-nums;--y:.40}main.long{--y:.315;--least:600px}@media(max-height:690px){.long.done .good{display:none!important}}
 main>div{position:absolute;left:0;right:0;display:flex;flex-direction:column;align-items:center;padding:0 24px;transition:opacity .45s ease,top .9s var(--calm),transform .9s var(--calm)}
 .off{opacity:0!important;pointer-events:none;visibility:hidden;transition:opacity .3s ease,transform .9s var(--calm),visibility 0s .3s!important}
-#intro{top:55vh}#intro h1{font-size:clamp(28px,3.4vw,40px);font-weight:590;letter-spacing:-.024em;line-height:1.16}#intro p{font-size:15px;color:var(--dim);max-width:440px;margin-top:12px;text-wrap:balance}#intro p+p{color:var(--mid)}#intro.off{transform:translateY(10px)}
-#big{top:0;height:0;overflow:visible;transform:translateY(calc(max(100vh,600px)*var(--y)))}.run #big{transform:translateY(calc(max(100vh,600px)*.375))}
+#intro{top:55vh}#intro h1{font-size:clamp(28px,3.4vw,40px);font-weight:590;letter-spacing:-.024em;line-height:1.16}#intro p{font-size:15px;color:var(--dim);max-width:440px;margin-top:12px;text-wrap:balance}#intro p+p{color:var(--mid)}#intro.off{transform:translateY(10px)}@media(max-height:560px){#intro{top:46vh}}
+#big{top:0;height:0;overflow:visible;transform:translateY(calc(max(100vh,var(--least))*var(--y)))}.run #big{transform:translateY(calc(max(100vh,var(--least))*.375))}
 #n,#unit{flex:none}#n{font-size:clamp(72px,12vh,124px);font-weight:590;letter-spacing:0;line-height:1;transform-origin:50% 0;transition:transform .9s var(--calm),opacity .5s}main:not(.run) #n{transform:scale(.78)}.tune #n{opacity:.34}
 #unit{font-size:15px;color:var(--mid);margin-top:8px;height:22px;transition:transform .9s var(--calm)}main:not(.run) #unit{transform:translateY(-1.9vh)}#unit span{display:inline-block;animation:come .5s var(--calm)}@keyframes come{from{opacity:0;transform:translateY(7px)}}
-#row{top:calc(max(100vh,600px)*var(--y) + clamp(72px,12vh,124px)*.86 + 58px);flex-direction:row!important;justify-content:center;gap:36px;font-size:15px;color:var(--dim)}.run #row{transform:translateY(5vh);color:var(--mid)}#row>div{display:flex;align-items:center;gap:8px;transition:opacity .5s .1s,transform .7s var(--calm) .1s}#row>div+div{transition-delay:.22s}#row>div.off{transform:translateY(9px);position:absolute}#row strong{display:inline-flex;align-items:center;gap:4px;font-weight:560;color:var(--text)}
-#after{top:calc(max(100vh,600px)*var(--y) + clamp(72px,12vh,124px)*.86 + 104px)}#words{font-size:15px;color:var(--mid)}#was{font-size:13px;color:var(--dim);margin-top:4px;min-height:0}
+#row{top:calc(max(100vh,var(--least))*var(--y) + clamp(72px,12vh,124px)*.86 + 58px);flex-direction:row!important;justify-content:center;gap:36px;font-size:15px;color:var(--dim)}.run #row{transform:translateY(5vh);color:var(--mid)}#row>div{display:flex;align-items:center;gap:8px;transition:opacity .5s .1s,transform .7s var(--calm) .1s}#row>div+div{transition-delay:.22s}#row>div.off{transform:translateY(9px);position:absolute}#row strong{display:inline-flex;align-items:center;gap:4px;font-weight:560;color:var(--text)}
+#after{top:calc(max(100vh,var(--least))*var(--y) + clamp(72px,12vh,124px)*.86 + 104px)}#words{font-size:15px;color:var(--mid)}#was{font-size:13px;color:var(--dim);margin-top:4px;min-height:0}
 #tune{margin-top:18px;display:flex;flex-direction:column;align-items:center;gap:7px}#tune>p{display:flex;align-items:center;gap:8px;min-height:22px;color:var(--mid);animation:come .6s var(--calm)}#tune>p.busy{color:var(--dim)}#tune>p.good{color:var(--dim)}#tune>p.note{color:var(--text)}#tune button{height:22px;padding:0 9px;border-radius:11px;font-size:12px}
 #tune svg{width:12px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}#tune .busy svg{animation:turn .9s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}#tune .done svg path{stroke-dasharray:14;animation:drawn .4s ease-out}@keyframes drawn{from{stroke-dashoffset:14}}
 #foot{bottom:28px;gap:8px}#foot>div{display:flex;gap:10px;min-height:36px}#foot>div button{height:36px;border-radius:18px;padding:0 22px;font-size:14px}
@@ -32,12 +32,12 @@ const N=dial($('n')),U=dial($('up').querySelector('span')),W=dial($('dl').queryS
 document.fonts?.ready.then(()=>{for(const d of[N,U,W,M]){d.fit();dials.add(d)}roll()});
 // ── the galaxy: you fly into it while it measures, and it turns as fast as the connection is ──
 const G=galaxy($('g'),{ready:()=>$('g').classList.add('on')});let goal=0,hurry=0,easing=0,phase='';
-function view(){const w=innerWidth,h=Math.max(innerHeight,600),S=seats(w,h),u=Math.min(w*.62,h*.72),z=h*.44;
+function view(){const w=innerWidth,h=Math.max(innerHeight,$('m').classList.contains('long')?600:440),S=seats(w,h),u=Math.min(w*.62,h*.72),z=h*.44;
 if(phase==='down'||phase==='delay')return{...S.home,above:.36,around:1.25,roll:-.10,far:78,zoom:u*.0128,sy:h*.43,wx:w/2,wy:z,ww:u*.86,wh:h*.24,calm:.94,gas:.8};
 if(phase==='up')return{...S.home,above:.46,around:2.5,roll:.12,far:86,zoom:u*.0122,sy:h*.43,wx:w/2,wy:z,ww:u*.86,wh:h*.24,calm:.94,gas:.8};
 if(phase==='tune')return{...S.home,above:.24,around:3.3,far:130,zoom:u*.0066,sy:h*.17,wy:h*.62,wh:h*.6,calm:.9};
 if(phase==='done')return{...S.home,above:.50,around:3.9,roll:-.14,far:190,zoom:u*.0056,sy:h*($('m').classList.contains('long')?.17:.225),wy:h*.62,wh:h*.56,calm:.9};
-return S.home}
+const low=h<=560;return{...S.home,sy:h*(low?.23:.30),wx:w/2,wy:h*(low?.62:.66),ww:Math.min(w,620),wh:h*(low?.30:.24),calm:.88}}
 // In flight it fills the window, so a large one is drawn a little softer: every picture has to be there in time.
 function place(glide){if(!G)return;if(!glide){G.size(innerWidth,innerHeight,Math.max(1,Math.min(devicePixelRatio||1,2,Math.sqrt(2.9e6/(innerWidth*innerHeight)))));G.sit(view())}else G.go(view(),phase==='done'?1.7:2)}
 addEventListener('resize',()=>{place();for(const d of[N,U,W,M]){d.fit();dials.add(d)}roll()});
