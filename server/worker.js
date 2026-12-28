@@ -23,7 +23,7 @@ const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')
 const hash = async (what, s) => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`aphelion ${what} ${s}`)));
 /// The computer's own hash goes through a secret only the server has, so the list says nothing to anyone else.
 const mark = async (env, s) => hex(await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', new TextEncoder().encode(env.PEPPER), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), new TextEncoder().encode(s)));
-const SECRET = /^[0-9a-f]{64}$/, CODE = /^[0-9A-HJKMNP-TV-Z]{20}$/, RARE = /^[0-9A-HJKMNP-TV-Z]{16}$/, month = () => new Date().toISOString().slice(0, 7);
+const SECRET = /^[0-9a-f]{64}$/, CODE = /^[0-9A-HJKMNP-TV-Z]{20}$/, RARE = /^[0-9A-Z]{6,20}$/, month = () => new Date().toISOString().slice(0, 7);
 /// 0, O and 1, I, L are the same when you type a code by hand.
 export const typed = c => String(c ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
 const tell = p => ({ no: p.no, name: p.name, invited: p.invited, joined: p.joined, ...p.rare ? { rare: true } : {}, ...p.boss ? { boss: true } : {}, ...p.face ? { face: p.face } : {}, ...p.badges ? { badges: p.badges.split(',') } : {}, ...p.type ? { type: p.type } : {} });
@@ -32,6 +32,10 @@ const TYPES = new Set(['Night owl', 'Early bird', 'Music lover', 'Explorer', 'Re
 const LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ', newCode = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => LETTERS[b & 31]).join('');
 /// A rare code that nobody has used. Nothing for one that was used, and nothing for one that never was.
 const rare = async (env, c) => RARE.test(c) ? env.DB.prepare('SELECT * FROM codes WHERE code = ?').bind(await hash('rare', c)).first() : null;
+/// The owner can choose a code. It says exactly what they typed, in capitals with - in between. Nothing for something that can't be one.
+const chosen = s => { const c = s.trim().toUpperCase().replace(/[\s_-]+/g, '-'); return /^[0-9A-Z]+(-[0-9A-Z]+)*$/.test(c) && c.length <= 24 && RARE.test(typed(c)) ? c : null };
+/// Nobody's name is a code. People type names in the same field, and would get what was meant for someone else.
+const called = (env, c) => [...TAKEN].some(n => typed(n) === c) || env.DB.prepare("SELECT 1 FROM people WHERE replace(replace(replace(replace(upper(name), '_', ''), 'O', '0'), 'I', '1'), 'L', '1') = ?").bind(c).first();
 const unique = e => /UNIQUE/i.test(String(e?.message));
 
 async function me(req, env) {
@@ -50,7 +54,7 @@ const API = {
   },
   /// One field for both: the name of a friend, or a rare code. This says which it is.
   async 'POST enter'(req, env) {
-    const b = await req.json().catch(() => ({})), word = String(b.word ?? '').trim(), c = await rare(env, typed(word)), name = word.toLowerCase().replace(/^@/, '');
+    const b = await req.json().catch(() => ({})), word = String(b.word ?? '').trim(), c = word[0] === '@' ? null : await rare(env, typed(word)), name = word.toLowerCase().replace(/^@/, '');
     if (c) return c.used == null ? json(c.boss ? { rare: true, name: OWNER } : { rare: true }) : no('used', 409);
     if (good(name) && await env.DB.prepare('SELECT 1 FROM people WHERE name = ?').bind(name).first()) return json({ friend: name });
     return no(/-/.test(word) ? 'rare' : 'by', 404);
@@ -115,16 +119,23 @@ const API = {
     await env.DB.prepare('UPDATE people SET rare = 1 WHERE no = ?').bind(p.no).run();
     return json(tell({ ...p, rare: 1 }));
   },
-  /// Only for the owner: a new rare code, and which ones were used. Anyone else hears that there is nothing here.
+  /// Only for the owner: a new rare code, made here or chosen by the owner, and which ones were used. Anyone else hears that there is nothing here.
   async 'POST me/codes'(req, env) {
     if (!(await me(req, env))?.boss) return no('nothing here', 404);
-    const c = newCode();
-    await env.DB.prepare('INSERT INTO codes (code, start, made) VALUES (?, ?, ?)').bind(await hash('rare', c), c.slice(0, 4), Math.floor(Date.now() / 1000)).run();
-    return json({ code: c.match(/.{4}/g).join('-') });
+    const b = await req.json().catch(() => ({}));
+    // Takes back a code that nobody has used.
+    if (b.gone) return (await env.DB.prepare('DELETE FROM codes WHERE code = ? AND boss = 0 AND used IS NULL').bind(String(b.gone)).run()).meta.changes ? json({ gone: true }) : no('used', 409);
+    const own = String(b.code ?? '').trim(), c = own ? chosen(own) : newCode().match(/.{4}/g).join('-');
+    if (!c) return no('own');
+    if (own && await called(env, typed(c))) return no('person', 409);
+    const id = await hash('rare', typed(c));
+    // The beginning tells them apart in the list. One that the owner chose ends in dots.
+    try { await env.DB.prepare('INSERT INTO codes (code, start, made) VALUES (?, ?, ?)').bind(id, c.slice(0, 4) + (own ? '…' : ''), Math.floor(Date.now() / 1000)).run() } catch (e) { if (unique(e)) return no('made', 409); throw e }
+    return json({ code: c, id });
   },
   async 'GET me/codes'(req, env) {
     if (!(await me(req, env))?.boss) return no('nothing here', 404);
-    return json({ codes: (await env.DB.prepare('SELECT c.start, c.made, c.used, p.name FROM codes c LEFT JOIN people p ON p.no = c.used WHERE c.boss = 0 ORDER BY c.made DESC, c.rowid DESC LIMIT 200').all()).results });
+    return json({ codes: (await env.DB.prepare('SELECT c.code AS id, c.start, c.made, c.used, p.name FROM codes c LEFT JOIN people p ON p.no = c.used WHERE c.boss = 0 ORDER BY c.made DESC, c.rowid DESC LIMIT 200').all()).results });
   },
   /// The recovery code brings your name to this computer. The others keep it too.
   async 'POST me/recover'(req, env) {

@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS computers (id TEXT PRIMARY KEY);
 -- Rare codes. Each works once. The code itself was only shown when it was made, and this is a hash of it.
 CREATE TABLE IF NOT EXISTS codes (
   code TEXT PRIMARY KEY,
-  start TEXT NOT NULL,                  -- its first four characters, to tell them apart
+  start TEXT NOT NULL,                  -- its first four characters, to tell them apart. With … behind them the owner chose it
   made INTEGER NOT NULL,
   boss INTEGER NOT NULL DEFAULT 0,      -- the one code that is for the owner
   used INTEGER                          -- the member number of the one who used it, or 0 when they have deleted their name

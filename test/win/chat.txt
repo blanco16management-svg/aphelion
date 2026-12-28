@@ -30,7 +30,8 @@ chat off
 wait 1
 shot chat-5-away.png
 chat
-wait 2
+shot chat-5-back.png
+wait 6
 talkjs window.B=t=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t||b.getAttribute('aria-label')===t);'still there '+[...document.querySelectorAll('.bub')].length
 talkjs document.querySelector('#menu').click();0
 wait .5

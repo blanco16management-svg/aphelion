@@ -610,6 +610,8 @@ impl View {
         })
     }
     pub fn same(&self, o: &View) -> bool { Rc::ptr_eq(&self.0, &o.0) }
+    /// Aphelion's own pages are dark here from their first moment. See where a page begins.
+    pub fn dark(&self) {}
     pub fn load(&self, url: &str) {
         let (v, url) = (self.clone(), url.to_string());
         *self.0.asked.borrow_mut() = url.clone();

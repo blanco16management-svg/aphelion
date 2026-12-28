@@ -1105,6 +1105,7 @@ impl Win {
             if !crate::chat::offered() { drop(app::normal().new_tab("https://aphelionbrowser.com/support", true)); return }
             if let Some(v) = open { v.focus(); return v.run(&format!("globalThis.begin?.({})", Value::from(about)), false) }
             let v = self.shell.view(false, &profile::Profile::everyday());
+            v.dark();
             *self.chat.borrow_mut() = Some(v.clone());
             v.load(&format!("aphelion://chat#{about}"));
             self.coming.set(true);

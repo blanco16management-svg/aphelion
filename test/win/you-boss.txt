@@ -1,0 +1,39 @@
+size 1280 1000
+wait 3
+go aphelion://handle
+wait 4
+js window.I=document.querySelector('#hs input');window.T=t=>{I.value=t;I.setSelectionRange(99,99);I.oninput()};T('0000-0000-0000-0000');I.onkeydown({key:'Enter',preventDefault(){}});0
+wait 12
+js 'the owner is offered '+I.value
+js document.querySelector('.tick').click();0
+wait .5
+js I.onkeydown({key:'Enter',preventDefault(){}});0
+wait 9
+go aphelion://profile
+wait 4
+js window.O=document.querySelector('.own');window.W=t=>{O.value=t;O.oninput();O.form.requestSubmit()};window.R=()=>[...document.querySelectorAll('.codes .set')].map(r=>r.innerText.trim().replace(/\n+/g,' | ')).join(' // ');window.S=()=>O.closest('.set').querySelector('span').textContent;O.scrollIntoView({block:'center'});'asks '+S()
+shot you-boss-1.png
+js W('abc');0
+wait 1.5
+js 'too short '+S()+' '+O.value
+js W('aphelion');0
+wait 1.5
+js 'a word of ours '+S()
+js W('gold 2027');0
+wait 1.5
+js 'made '+R()+' # '+S()+' # left in the field: '+O.value
+shot you-boss-2.png
+js W('Gold-2o27');0
+wait 1.5
+js 'twice '+S()
+js W('');0
+wait 1.5
+js 'by itself '+/^([0-9A-Z]{4}-){3}[0-9A-Z]{4}$/.test(document.querySelector('.fresh b').textContent)+', before it '+R().split(' // ').slice(1).join()
+shot you-boss-3.png
+js const b=document.querySelector('.codes .set:not(.fresh) button');b.click();b.click();0
+wait 2
+js 'taken back '+R().split(' // ').length+' '+S()
+js W('for a friend');0
+wait 1.5
+js 'spaces '+document.querySelector('.fresh b').textContent
+quit

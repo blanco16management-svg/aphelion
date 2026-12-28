@@ -98,11 +98,12 @@ pub fn act(v: &str) {
             let key = match key() { Ok(k) => k, Err(e) => return failed("rare", e) };
             ask("POST", "me/rare", Some(&key), Some(json!({"rare": word(1)})), |r| match r { Ok(v) => { set(&v); now_is("rare", json!({})) } Err(e) => failed("rare", &e) });
         }
-        // Only the owner gets an answer to these two.
-        "codes" | "newcode" => {
-            let key = match key() { Ok(k) => k, Err(e) => return failed(&word(0), e) };
-            let (how, what) = if word(0) == "codes" { ("GET", "codes") } else { ("POST", "newcode") };
-            ask(how, "me/codes", Some(&key), (how == "POST").then(|| json!({})), move |r| match r { Ok(v) => now_is(what, v), Err(e) => failed(what, &e) });
+        // Only the owner gets an answer to these three.
+        what @ ("codes" | "newcode" | "dropcode") => {
+            let key = match key() { Ok(k) => k, Err(e) => return failed(what, e) };
+            // Without a word the server makes one that nobody can guess.
+            let (what, body) = match what { "codes" => ("codes", None), "newcode" => ("newcode", Some(json!({"code": word(1)}))), _ => ("dropcode", Some(json!({"gone": word(1)}))) };
+            ask(if body.is_some() { "POST" } else { "GET" }, "me/codes", Some(&key), body, move |r| match r { Ok(v) => now_is(what, v), Err(e) => failed(what, &e) });
         }
         "name" => {
             let key = match key() { Ok(k) => k, Err(e) => return failed("name", e) };

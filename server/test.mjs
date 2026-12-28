@@ -113,6 +113,19 @@ else if (process.argv[2] === 'serve') {
     const c = (await call(e, 'POST', 'me/codes', {}, id(2)))[1].code; assert.match(c, /^([0-9A-HJKMNP-TV-Z]{4}-){3}[0-9A-HJKMNP-TV-Z]{4}$/);
     assert.equal((await join(e, 'q', 4, { rare: c }))[1].rare, true);
     const l = (await call(e, 'GET', 'me/codes', null, id(2)))[1].codes; assert.equal(l.length, 1); assert.deepEqual([l[0].start, l[0].name], [c.slice(0, 4), 'q']);
+    // A code the owner chose. It is typed like the others, and works once.
+    const own = (code, k = id(2)) => call(e, 'POST', 'me/codes', { code }, k), first = await own(' wajahat  2027 '); assert.equal(first[1].code, 'WAJAHAT-2027'); assert.match(first[1].id, /^[0-9a-f]{64}$/);
+    assert.deepEqual(await own('Wajahat2o27'), [409, { error: 'made' }]); assert.equal((await own('hello2', id(3)))[0], 404);
+    for (const bad of ['short', '-----', 'a b c d e', 'wåjahat2027', '<b>hello</b>', 'x'.repeat(21), 'a-b-c-d-e-f-g-h-i-j-k-l-m-n', '😀😀😀😀😀😀']) assert.deepEqual(await own(bad), [400, { error: 'own' }], bad);
+    // What is somebody's name, or Aphelion's own, stays a name.
+    await join(e, 'mr_olli', 7); for (const n of ['MrOlli', 'mr-0111', 'aphelion', 'Support']) assert.deepEqual(await own(n), [409, { error: 'person' }], n);
+    assert.deepEqual((await call(e, 'POST', 'enter', { word: '@wajahat2027' }))[1], { error: 'by' }); assert.deepEqual((await call(e, 'POST', 'enter', { word: 'wajahat-2027' }))[1], { rare: true });
+    assert.equal((await call(e, 'POST', 'me/rare', { rare: 'wajahat2027' }, id(3)))[1].rare, true); assert.equal((await call(e, 'POST', 'me/name', { name: 'w' }, id(3)))[1].name, 'w');
+    assert.equal((await call(e, 'POST', 'me/rare', { rare: 'WAJAHAT-2027' }, id(7)))[1].error, 'used'); assert.deepEqual(await own('WAJAHAT-2027'), [409, { error: 'made' }]);
+    // One that nobody has used can be taken back. The owner's own code can't.
+    const list = async () => (await call(e, 'GET', 'me/codes', null, id(2)))[1].codes, gone = (i, k = id(2)) => call(e, 'POST', 'me/codes', { gone: i }, k), two = (await own('second-one'))[1];
+    assert.deepEqual([(await list())[0].start, (await list())[0].id], ['SECO…', two.id]); assert.equal((await gone(two.id, id(3)))[0], 404); assert.equal((await gone(first[1].id))[1].error, 'used'); assert.deepEqual(await gone(two.id), [200, { gone: true }]);
+    assert.deepEqual((await call(e, 'POST', 'enter', { word: 'second-one' }))[1], { error: 'rare' }); assert.equal((await list()).length, 2); assert.equal((await gone(e.DB.raw.prepare('SELECT code FROM codes WHERE boss = 1').get().code))[1].error, 'used');
     // The owner can leave the name and come back to it. Nobody else gets it meanwhile.
     await call(e, 'POST', 'me/name', { name: 'boss1' }, id(2)); assert.equal((await call(e, 'POST', 'me/name', { name: 'bro' }, id(4)))[1].error, 'taken');
     assert.equal((await call(e, 'POST', 'me/name', { name: 'bro' }, id(2)))[1].name, 'bro');

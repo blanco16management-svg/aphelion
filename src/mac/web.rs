@@ -311,6 +311,8 @@ impl View {
         let (web, Some(u)) = (self.web.clone(), NSURL::URLWithString(&s(url))) else { return };
         self.calm(url, move || unsafe { web.loadRequest(&NSURLRequest::requestWithURL(&u)); });
     }
+    /// Until the page has painted itself, the window's own dark shows and not WebKit's white. Only for a page that has a color of its own.
+    pub fn dark(&self) { if self.web.respondsToSelector(sel!(_setDrawsBackground:)) { let _: () = unsafe { msg_send![&self.web, _setDrawsBackground: false] }; } }
     /// The page fills the screen, the way a video does. Only while someone can see it.
     pub fn fill(&self) {
         let seen = self.web.window().is_some_and(|w| w.isVisible() && w.occlusionState().contains(NSWindowOcclusionState::Visible));
