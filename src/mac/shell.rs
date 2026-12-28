@@ -395,7 +395,7 @@ impl Shell {
         p.setCanChooseFiles(true);
         p.setCanChooseDirectories(false);
         #[allow(deprecated)]
-        p.setAllowedFileTypes(Some(&objc2_foundation::NSArray::from_retained_slice(&[s(kind), s("htm")])));
+        p.setAllowedFileTypes(Some(&objc2_foundation::NSArray::from_retained_slice(&[s(kind), s("htm"), s("zip")])));
         (p.runModal() == NSModalResponseOK).then(|| p.URLs().firstObject().and_then(|u| u.path()).map(|p| p.to_string())).flatten()
     }
     pub fn pick_folder(&self) -> Option<String> {
