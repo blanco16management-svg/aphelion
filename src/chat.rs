@@ -593,7 +593,7 @@ fn follow() {
             let Some(w) = app::windows().into_iter().find(|w| is == "shown" && !w.private && !w.locked.get()) else { return };
             put("thanks", "2");
             desk(|d| d.thanks = json!({"is": is, "nick": v["nick"]}));
-            w.ask(Ask { bar: None, title: "You’re on the Thanks page".into(), sub: "Your loading star can be gold now, in Settings.".into(), acts: vec![("See it", Box::new(|w| thanks_page(w))), ("Good", Box::new(|_| {}))], tab: None, skip: None });
+            w.ask(Ask { bar: None, title: "You’re on the Thanks page".into(), sub: "Your loading light can be gold now, in Settings.".into(), acts: vec![("See it", Box::new(|w| thanks_page(w))), ("Good", Box::new(|_| {}))], tab: None, skip: None });
         });
     }
     let all = follows();

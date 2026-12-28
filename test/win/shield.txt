@@ -12,6 +12,10 @@ fix
 shield
 wait 1
 dump
+reading
+wait .5
+js location.pathname
+wait .3
 say still here
 new http://127.0.0.1:8931/white
 wait 2
