@@ -15,4 +15,5 @@ own document.querySelector('.tb2 > i').textContent=W;for(let i=0;i<3000;i++){con
 wait 1.5
 say after three thousand at once
 own see('b3','b4','a1')+', b2 '+(getComputedStyle(document.querySelector('.tb2 > i')).display==='none'?'hidden':'shown')
+wait 1.5
 quit

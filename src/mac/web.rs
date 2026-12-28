@@ -629,8 +629,6 @@ pub(super) fn value(o: Option<&AnyObject>) -> Value {
 thread_local!(static SWIPED: Cell<bool> = const { Cell::new(false) });
 /// So far a page has to be pulled to go when you let go of it: a quarter of its width. The Mac decides that, for every app.
 const GOES: f64 = 0.25;
-/// WebKit's own number for an address with a port that browsers never open, such as the one for mail.
-const SHUT_PORT: isize = 103;
 /// Where that is you feel in the trackpad. `far`: it was past it the last time.
 fn swipe(v: Retained<WKWebView>, far: bool) {
     if !SWIPED.get() { return }
@@ -812,12 +810,11 @@ define_class!(
                 -1004 => "The site isn’t answering.",
                 -1005 => "The connection was cut.",
                 -1206..=-1200 | -1022 => "The connection to this site isn’t secure, so Aphelion didn’t open it.",
-                SHUT_PORT => "Browsers keep addresses like this one closed, to protect you.",
                 _ => "The page couldn’t be loaded.",
             };
             let me = self.view(v);
             let host = crate::store::host_of(&url);
-            let ends = matches!(e.code(), -1009 | -1003 | -1006 | 104 | SHUT_PORT);
+            let ends = matches!(e.code(), -1009 | -1003 | -1006 | 104);
             if !ends && !me.info.private && me.info.plain.borrow().is_some() { return me.go_plain() }
             if let Some(url) = me.info.plain.take().filter(|_| !ends) {
                 if let Some(t) = self.win().and_then(|w| w.tab_of(&me)) { t.failed.set(true); *t.plain.borrow_mut() = host }
@@ -838,9 +835,7 @@ define_class!(
             if crate::meter::cut_off(&me, &url, me.info.private, me.info.route == Route::Normal) { return }
             let look = me.info.route == Route::Normal && matches!(e.code(), -1009 | -1006..=-1003 | -1001 | -1200) && crate::meter::helps(&url);
             let html = pages::error(&url, &why, look);
-            // Older WebKit refuses such an address for Aphelion's own page as well, and then nothing shows at all.
-            let at = if e.code() == SHUT_PORT { url::Url::parse(&url).ok().and_then(|mut u| u.set_port(None).ok().map(|_| u.to_string())).unwrap_or_default() } else { url.clone() };
-            unsafe { v.loadHTMLString_baseURL(&s(&html), NSURL::URLWithString(&s(&at)).as_deref()); }
+            unsafe { v.loadHTMLString_baseURL(&s(&html), NSURL::URLWithString(&s(&url)).as_deref()); }
             if look { crate::meter::explain(&me, &url, matches!(e.code(), -1003 | -1006), me.info.private) }
         }
         /// A site wants a name and a password before it shows anything, as routers and company pages do. Or its certificate is looked at.
@@ -1232,6 +1227,12 @@ impl Delegate {
                 if a.respondsToSelector(sel!(_isRedirect)) && unsafe { msg_send![a, _isRedirect] } && self.view(v).tor() && net::is_local(&url::Url::parse(&text).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default()) {
                     let me = self.view(v);
                     if main { super::later(0.0, move || me.load(&text)) }
+                    return P::Cancel;
+                }
+                // An address no browser opens. Older WebKit shows only white then and doesn’t report anything, so Aphelion says it. The page stands at the address without the port, which is an open one.
+                if let Some(at) = net::shut_port(&text).filter(|_| main) {
+                    let me = self.view(v);
+                    super::later(0.0, move || me.stand_in(&at, &pages::error(&text, "Browsers keep addresses like this one closed, to protect you.", false)));
                     return P::Cancel;
                 }
                 // Focus keeps this site closed. Its own page has the same address, so that one may pass, once.

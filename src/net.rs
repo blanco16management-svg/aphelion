@@ -109,6 +109,16 @@ pub fn is_private(ip: IpAddr) -> bool {
 }
 /// A name that only means something on the network you are on.
 pub fn is_own_name(host: &str) -> bool { !host.contains('.') && !host.contains(':') || ["localhost", "local", "lan", "home", "internal", "home.arpa"].iter().any(|e| host.strip_suffix(e).is_some_and(|h| h.ends_with('.'))) }
+/// Ports that belong to mail, printers and the like. No browser opens them, because a site could use you to talk to those. The list is the one in the Fetch standard.
+const SHUT_PORTS: [u16; 83] = [0, 1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080];
+/// The same address without its port, if that port is one of them. On Windows the engine says so by itself.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn shut_port(url: &str) -> Option<String> {
+    let mut u = url::Url::parse(url).ok()?;
+    u.port().filter(|p| SHUT_PORTS.contains(p))?;
+    u.set_port(None).ok()?;
+    Some(u.into())
+}
 /// `host` as it is in an address, so with brackets around the long kind of number.
 pub fn is_local(host: &str) -> bool { host.trim_matches(['[', ']']).parse::<IpAddr>().map_or_else(|_| is_own_name(host), is_private) }
 /// One of Tor's own sites. Nothing but Tor can find them, and asking anyone else would only tell where you wanted to go.
@@ -234,6 +244,13 @@ pub mod vpn {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn closed_ports_are_known() {
+        assert_eq!(shut_port("http://127.0.0.1:1/").as_deref(), Some("http://127.0.0.1/"));
+        assert_eq!(shut_port("https://mail.example.com:993/a?b=1#c").as_deref(), Some("https://mail.example.com/a?b=1#c"));
+        for open in ["http://127.0.0.1:8931/article", "https://example.com/", "http://example.com:80/", "http://192.168.1.1:8080/", "http://localhost:3000/", "aphelion://newtab", "not an address"] { assert_eq!(shut_port(open), None, "{open}"); }
+        assert!(SHUT_PORTS.is_sorted());
+    }
     #[test]
     fn report_leaves_out_the_site_itself() {
         let mut r = Report::default();
