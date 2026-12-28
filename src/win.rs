@@ -964,7 +964,7 @@ impl Win {
         let chat = self.chat.borrow().clone();
         let alone = self.shell.bare() || active.as_ref().is_some_and(|t| [JOURNEY, WRAPPED, WELCOME].contains(&&**t.url.borrow()));
         let talk = chat.as_ref().filter(|_| !alone).map(|_| {
-            let n = app::pref("chat_width").parse::<f64>().unwrap_or(384.0).clamp(CHAT.0, CHAT.1.min((area.w * 0.62).round()).max(CHAT.0)).round();
+            let n = app::pref("chat_width").parse::<f64>().unwrap_or(384.0).clamp(CHAT.0, CHAT.1.min((area.w * 0.56).round()).max(CHAT.0)).round();
             area.w -= n + GAP;
             r(area.x + area.w + GAP, 0.0, n, area.h)
         });

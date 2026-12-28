@@ -315,7 +315,7 @@ mod tests {
         assert!(!p.contains("{{") && !["GALAXY", "FILM", "FILMCSS", "NAMES", "WORDS"].iter().any(|n| p.contains(&format!("/*{n}*/"))));
         assert!(p.contains(&crate::update::words(super::VERSION)));
         // Every step it names is there.
-        for id in ["hello", "out", "card", "edges", "again", "channel", "done"] { assert_eq!(p.matches(&format!("<section id={id}")).count(), 1, "{id}") }
+        for id in ["hello", "talk", "out", "card", "edges", "again", "channel", "done"] { assert_eq!(p.matches(&format!("<section id={id}")).count(), 1, "{id}") }
         if let Ok(to) = std::env::var("TOUR_FILE") { std::fs::write(to, p).unwrap() }
         assert!(super::render("tour", &store, true, false, 0, serde_json::Value::Null).is_none());
     }

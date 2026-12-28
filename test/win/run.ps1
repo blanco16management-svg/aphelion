@@ -19,6 +19,11 @@ Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] publi
 Start-Process python -ArgumentList "`"$here\..\server.py`"" -WindowStyle Hidden
 # Aphelion's own server, with a database in memory and pretend weather.
 if ($Names -match 'you|place') { Start-Process node -ArgumentList "`"$here\..\..\server\test.mjs`" serve 8933" -WindowStyle Hidden; $env:APHELION_SERVER = 'http://127.0.0.1:8933' }
+# The other side of the chat: a server and an owner who answers. It says the key that chats are locked for.
+if ($Names -match 'chat') {
+  Start-Process node -ArgumentList "`"$here\..\chat.mjs`" 8934" -WindowStyle Hidden -RedirectStandardOutput "$out\owner.txt"
+  $env:APHELION_CHAT = 'http://127.0.0.1:8934'; for ($i = 0; $i -lt 40 -and -not $env:APHELION_OWNER; $i++) { Start-Sleep -Milliseconds 250; $env:APHELION_OWNER = Get-Content "$out\owner.txt" -TotalCount 1 -ErrorAction SilentlyContinue }
+}
 (New-Object -ComObject Shell.Application).MinimizeAll()
 Start-Sleep 2
 $bad = 0
@@ -71,7 +76,7 @@ foreach ($n in $Names -split ' ') {
     foreach ($w in Get-Content "$here\$n.want") { while ($at -lt $log.Count -and -not $log[$at].Contains($w)) { $at++ }; if ($at -ge $log.Count) { "WRONG, missing: $w" | Add-Content "$out\$n.log"; $bad++; break }; $at++ }
   }
   # What a page of these says is wrong counts as well, not only a crash.
-  if (($drawn -or $n -in 'crowd', 'place', 'you', 'two') -and (Select-String -Quiet -Pattern 'WRONG|js error' "$out\$n.log")) { $bad++ }
+  if (($drawn -or $n -in 'crowd', 'place', 'you', 'two', 'chat') -and (Select-String -Quiet -Pattern 'WRONG|js error' "$out\$n.log")) { $bad++ }
   # One of Aphelion's own pages that stops halfway is always wrong.
   if (Select-String -Quiet -Pattern 'js error by itself' "$out\$n.log") { $bad++ }
   "=== $n"; Get-Content "$out\$n.log"; Get-Content "$out\$n.err"

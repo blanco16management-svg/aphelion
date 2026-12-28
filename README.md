@@ -38,6 +38,12 @@ Choose a name, a picture and your badges, without an email or a password.<br>You
 
 <br><br>
 
+### Talk to the person who makes it
+
+Something is broken, or you miss something? Write right beside your tabs, without an account or a mail address.<br>It is end-to-end encrypted, and closing the chat deletes everything on both sides.
+
+<br><br>
+
 ### Ads and trackers are blocked
 
 From the first page you open. The shield shows which companies a page talks to and what was stopped.<br>When a site doesn't work, one click on <b>Fix this page</b> makes Aphelion step back there.
@@ -139,7 +145,8 @@ Elements, console, network, sources, storage and a page report, made for Aphelio
 What you do in Aphelion is not collected. There is no account and there are no statistics. A small server knows your @handle and what you show on its page, but only if you choose one. These are the only things Aphelion fetches by itself:
 
 - new block lists, once a day, from the people who make them
-- a new version of Aphelion, every six hours, from GitHub. It is checked before it goes in, and you can turn it off
+- a new version of Aphelion, every six hours, from aphelionbrowser.com. It is checked before it goes in, and you can turn it off
+- the chat with the person who makes it, only when you open it, and while you have one
 - how many friends have used your invite, at most once a day, if you have an @handle
 - the weather, if you add it and type a city
 - icons and covers for sites you visit or save as favorites

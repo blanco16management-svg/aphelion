@@ -559,8 +559,9 @@ pub fn act(w: &Rc<Win>, v: &str) {
             });
         }
         "source" => drop(w.new_tab(pages::SOURCE, true)),
-        "thankspage" => drop(w.new_tab("https://aphelionbrowser.com/thanks", true)),
-        "policy" => drop(w.new_tab("https://aphelionbrowser.com/privacy", true)),
+        // Your nickname stands after the #, which stays in the browser: the page brings you to it.
+        "thankspage" => { let nick: String = desk(|d| d.thanks["nick"].as_str().map(|n| url::form_urlencoded::byte_serialize(n.as_bytes()).collect::<String>().replace('+', "%20"))).unwrap_or_default(); w.new_tab(&format!("https://aphelionbrowser.com/thanks{}{nick}", if nick.is_empty() { "" } else { "#" }), true); }
+        "policy" => drop(w.new_tab("https://aphelionbrowser.com/privacy#chat", true)),
         "unthank" => if let Some(key) = vault::get("thanks").filter(|_| way == Way::Mine) {
             ask(way, "unthank", json!({"key": key}), move |is, _| { if is == "gone" { vault::drop("thanks"); put("thanks", ""); desk(|d| d.thanks = Value::Null) } tell(way) });
         },
