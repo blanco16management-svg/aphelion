@@ -136,7 +136,7 @@ const steady=music.bpm>0&&hears;if(!titled&&view!=='whole'&&since>9&&(steady?mus
 G.light=mix(G.light,on?.62+.48*S.e+.5*S.flash:.42,ease(on?titled&&since<3?1.1:5:1.4));G.place(film(dt))}
 // ── the page ──
 function size(){W=innerWidth;H=innerHeight;if(!G)return;G.size(W,H,Math.min(devicePixelRatio||1,2,Math.sqrt(3.6e6/(W*H))));if(SERENE||G.gl==null)G.sit({...seats(W,H).home,calm:.86,wy:H*.77,sy:H*.36})}
-const say=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`,swap=on=>document.querySelectorAll('[data-m=toggle] svg').forEach((v,i)=>v.toggleAttribute('hidden',!!i!==!!on));
+const say=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`,swap=on=>document.querySelectorAll('[data-m=toggle] svg').forEach((v,i)=>v.toggleAttribute('hidden',!!i!==!!on));swap(false);
 function tell(){const L=lasts(),t=where();$('line').classList.toggle('empty',!L);if(L){$('at').textContent=say(t);$('long').textContent=say(L);document.querySelector('.come').style.setProperty('--at',t/L*100+'%')}}setInterval(tell,500);
 let asks=D.beat==='',still_=0;
 function playing(p){const old=song;song=p;began=performance.now();clearTimeout(still_);if(p){swap(p.playing);document.querySelector('[data-m=next]').hidden=!p.next;document.querySelector('[data-m=prev]').hidden=!p.prev;if((p.art||'')!==art0){art0=p.art||'';music.cover(p.art)}}

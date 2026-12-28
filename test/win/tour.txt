@@ -1,7 +1,7 @@
 size 1280 800
 wait 15
 pref version 2.2.2
-pref note 2.3.2
+pref note 2.5.0
 go aphelion://newtab
 wait 3
 js 'the note '+(document.getElementById('note').hidden?'WRONG: hidden':document.getElementById('note').textContent.trim())
@@ -13,6 +13,14 @@ shot tour-1-hello.png
 js window.title=()=>{const s=document.querySelector('section.on'),h=s.querySelector('h1'),w=h.querySelector('.word'),d=document.getElementById('dust'),plain=getComputedStyle(h).opacity!=='0',stars=!!d&&!d.hidden&&!h.classList.contains('solid');return 'title '+(getComputedStyle(w).animationName==='none'||!document.body.classList.contains('starry')?'still':'WRONG: moves')+', '+(plain&&stars?'WRONG: there twice':'there once')};title()
 js window.late=0;let a=performance.now();(function f(){const n=performance.now();if(n-a>50)window.late++;a=n;requestAnimationFrame(f)})();0
 js window.go=id=>{document.querySelector('section.on .primary').click();return 0};window.step=()=>document.querySelector('section.on')?.id;go()
+wait 3.6
+js 'step '+step()+', '+document.querySelector('#addr span').textContent+', '+(document.querySelector('#addr mark')?.textContent||document.querySelector('#tabs .on').textContent)
+shot tour-1-finish.png
+js go()
+wait 4
+js 'step '+step()+', '+document.querySelectorAll('#page .ad.off').length+' ads gone'
+shot tour-1-ads.png
+js go()
 wait 8
 js 'step '+step()+', '+[...document.querySelectorAll('#say p')].map(p=>p.textContent).join(' | ')+', '+(document.getElementById('win').className||'WRONG: no chat')
 shot tour-1-talk.png
