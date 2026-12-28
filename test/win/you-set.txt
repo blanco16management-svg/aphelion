@@ -39,6 +39,6 @@ wait 4
 js 'called '+D.you.me.name+' '+document.querySelector('#s-you h1').textContent+' '+D.you.me.face
 go aphelion://newtab
 wait 2
-js 'at home '+document.getElementById('me').innerText.replace(/\s+/g,' ')
+js 'at home '+document.getElementById('me').innerText.replace(/\s+/g,' ').trim()
 wait 1
 quit
