@@ -1,3 +1,4 @@
 Name =
 Publisher =
 Publisher display name =
+Product name =

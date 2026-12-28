@@ -7,6 +7,7 @@ $here = $PSScriptRoot; $root = Resolve-Path "$here\..\.."
 $saved = @{}; Get-Content "$here\identity.txt" | ForEach-Object { $k, $v = $_ -split '=', 2; if ($v) { $saved[$k.Trim()] = $v.Trim() } }
 function Word($form, $key) { if ("$form".Trim()) { "$form".Trim() } else { $saved[$key] } }
 $name = Word $env:STORE_NAME 'Name'; $publisher = Word $env:STORE_PUBLISHER 'Publisher'; $shown = Word $env:STORE_PUBLISHER_NAME 'Publisher display name'
+$app = Word $env:STORE_APP_NAME 'Product name'; if (-not $app) { $app = 'Aphelion' }
 $real = [bool]($name -and $publisher -and $shown)
 if (-not $real) {
   if ($name -or $publisher -or $shown) { throw 'Fill in all three: Name, Publisher and Publisher display name.' }
@@ -22,7 +23,7 @@ $tools = $tools.DirectoryName
 $box = Join-Path ([IO.Path]::GetTempPath()) "aphelion-package-$PID"; New-Item -ItemType Directory $box | Out-Null
 Copy-Item $Exe "$box\Aphelion.exe"; Copy-Item "$root\LICENSE" $box; Copy-Item "$here\logos" $box -Recurse
 $text = Get-Content "$here\AppxManifest.xml" -Raw
-foreach ($p in @(@('@NAME@', $name), @('@PUBLISHER@', $publisher), @('@PUBLISHERNAME@', $shown), @('@VERSION@', $version))) { $text = $text.Replace($p[0], [Security.SecurityElement]::Escape($p[1])) }
+foreach ($p in @(@('@NAME@', $name), @('@PUBLISHER@', $publisher), @('@PUBLISHERNAME@', $shown), @('@VERSION@', $version), @('@APPNAME@', $app))) { $text = $text.Replace($p[0], [Security.SecurityElement]::Escape($p[1])) }
 [IO.File]::WriteAllText("$box\AppxManifest.xml", $text)
 # The list that tells Windows which logo is for which size.
 $list = "$box.xml"

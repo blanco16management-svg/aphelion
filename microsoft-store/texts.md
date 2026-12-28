@@ -7,10 +7,10 @@ The number after each heading is Microsoft's limit. After a change here, run `no
 Aphelion
 
 ## Short description (270)
-A fast, calm browser that blocks ads and trackers from the first page. Profiles with their own logins, private windows with Tor, and a galaxy on your home screen. Free, no account, open source.
+A fast, calm browser that blocks ads and trackers from the first page. Private windows with Tor, profiles with their own logins, Chrome extensions, and a galaxy on your home screen. Free, no account needed.
 
 ## Description (10000)
-Aphelion is a browser that blocks ads and trackers from the first page you open. It is free, it is open source, and it knows nothing about you. It shows web pages with Microsoft Edge WebView2, which is part of Windows 11 and of most computers with Windows 10.
+Aphelion is a browser that blocks ads and trackers from the first page you open. It is free, you need no account, and what you do in it is not collected. It shows web pages with Microsoft Edge WebView2, which is part of Windows 11 and of most computers with Windows 10.
 
 BLOCKS ADS AND TRACKERS
 Well-known block lists are built in and turned on from the start. The shield in the address bar shows which companies a page talks to and how many requests were stopped.
@@ -22,13 +22,16 @@ PROFILES IN ONE WINDOW
 Keep your bank or your work apart from everything else, with logins of its own. Tell Aphelion which sites belong there, and they open there by themselves.
 
 PRIVATE WINDOWS, WITH TOR IF YOU WANT
-History and logins are not saved, and everything is deleted when you close the window. Turn on Tor to hide your location from the sites you visit. If Tor can't connect, pages wait. They never use your own connection instead.
+History and logins are not saved, and everything is deleted when you close the window. Turn on Tor to hide your location from the sites you visit. If Tor can't connect, pages wait. They never use your own connection instead. Private windows are hidden in screenshots, and lock when you are away.
 
 A HOME SCREEN WITH NOTHING TO SELL
-No news, no ads, no suggestions from sponsors. Only the time, your favorites, a search field, and a galaxy you can turn with the mouse. It moves with your music.
+No news, no ads, no suggestions from sponsors. Only the time, your favorites, a search field, and a galaxy. Add widgets like the weather, and choose the background, the colors and where everything stands.
 
 TABS THAT TIDY THEMSELVES
-Tabs from the same site are grouped. Put two pages next to each other, or list all your tabs and search in them.
+Tabs that belong together are grouped, with a name and a color you can change. Drag a tab out to give it its own window, or put two pages next to each other. Rest the mouse on a tab to see how much memory it uses.
+
+EXTENSIONS
+Add extensions from the Chrome Web Store. You see first what each one may do. Some are built in: dark pages, video speed, a calmer YouTube, read aloud, and focus.
 
 READ WITHOUT THE CLUTTER
 Reader shows only the article, in your size, on white, sepia or black. Videos can pop out into a small window that stays on top.
@@ -39,8 +42,14 @@ Aphelion saves them in Windows' Credential Manager, not in a file and not on a s
 MADE FOR DEVELOPERS TOO
 Elements, console, network, sources, storage and a page report, in tools made for Aphelion.
 
-NOTHING IS COLLECTED
-There is no account, no statistics and no server. History and tabs stay on your computer. Anyone can read the code and check what it does.
+A NAME OF YOUR OWN, IF YOU WANT ONE
+Choose an @handle, like @nova. It takes no email and no password, and you get a page you can share. You never have to.
+
+HELP FROM THE PERSON WHO MAKES IT
+Write in the chat beside your tabs. It is end-to-end encrypted, and closing it deletes every message on both sides.
+
+WHAT IS KEPT ABOUT YOU
+Your history, tabs and bookmarks stay on your computer, and there are no statistics about what you do. A small server is used only for things you choose: an @handle, the weather, the chat, and a report after a crash. The privacy policy says exactly what it keeps.
 
 ## Product features (200 each)
 Blocks ads and trackers from the first page
@@ -58,9 +67,10 @@ Reader for articles, with your text size
 Videos in a small window that stays on top
 Logins saved in Windows' Credential Manager
 Imports bookmarks and history from the browser you used before
+Extensions from the Chrome Web Store
+Tab groups with names and colors, and tabs you can drag into a window of their own
 Developer tools for elements, console, network and storage
-Choose between six search engines
-No account, no statistics, no server
+No account needed, and no statistics about what you do
 
 ## Search terms (7)
 browser
@@ -72,12 +82,12 @@ privacy
 internet
 
 ## Captions (200 each)
-Home. The time, your favorites and a galaxy you can turn.
-Pages open without ads, and tabs from one site are kept together.
+Home. The time, your favorites and your own galaxy.
+Tabs that belong together are kept together.
 The shield shows who a page talks to, and what was stopped.
 Profiles keep your bank and your work apart, each with its own logins.
 A private window that uses Tor. Everything is deleted when you close it.
-Setting up takes a minute. Your galaxy grows with every step.
+Two pages next to each other.
 
 ## Copyright and trademark info (200)
 Aphelion is open source. Its license is in the source code.
@@ -98,10 +108,13 @@ Aphelion is a desktop web browser written with the classic Windows programming i
 Aphelion is a web browser. No account and no sign-in are needed to test it.
 
 - It shows web pages with Microsoft Edge WebView2 (Chromium), as policy 10.2.1 asks. No other engine is used.
-- The first start shows a short introduction. "Not now" or "Continue" goes to the next step.
+- The first start shows a short introduction. "Not now" or "Continue" goes to the next step. Choosing an @handle there is optional.
 - Type an address or a search in the field at the top.
 - Private window: Ctrl+Shift+N. The switch "Use Tor" sends only that window through the Tor network. Tor is built in, and nothing is downloaded for it as a program.
 - Profiles: Settings, Profiles, New profile.
 - It becomes the default browser only when the user chooses it in Windows Settings.
-- Block lists are text files that are fetched once a day. No program code is downloaded. New versions come only through the Microsoft Store.
-- Removing the app removes everything it saved, except downloaded files and saved logins, which stay in Windows' Credential Manager.
+- Block lists are text files that are fetched once a day. New versions of Aphelion come only through the Microsoft Store.
+- Extensions: the user can add extensions from the Chrome Web Store, one at a time, after seeing what each one may do. Nothing is added by itself.
+- @handles: a user can choose a public name. There is no contact between users, and nobody can upload text or pictures. The rules are at https://aphelionbrowser.com/terms and every name's page has a link to report it.
+- The chat in Settings, under About, goes only to the developer. It is for support.
+- Removing the app removes everything it saved, except downloaded files, and what is in Windows' Credential Manager: saved logins and the key to an @handle.
