@@ -13,10 +13,12 @@ main .part{padding-top:60px}.codes b{font-weight:510;color:var(--dim)}.codes .ra
 /* No @handle yet. */
 .blank{padding-top:43vh;display:flex;flex-direction:column;align-items:center;text-align:center}.blank h1{opacity:1;font-size:clamp(28px,3.6vw,40px);letter-spacing:-.026em;line-height:1.16;margin:0}.blank>p{font-size:15px;line-height:1.6;color:var(--dim);max-width:420px;margin:12px 0 26px;text-wrap:balance}.blank .quiet{margin-top:10px}.blank form{display:flex;gap:8px;margin-top:18px}.blank input{width:270px;height:36px;border-radius:18px;padding:0 16px}.blank .bad{margin:12px 0 0;min-height:24px;color:var(--mid)}
 @media(max-width:600px){.badges{grid-template-columns:repeat(2,1fr);grid-auto-flow:row;gap:28px 0}}
+.cards{margin-top:64px;text-align:center}.cards .shelf{justify-content:center}.cards .note{margin-top:18px}
 /*PICKSCSS*/
+/*CARDSCSS*/
 </style>
 <canvas id=g aria-hidden=true></canvas><div id=veil></div><div id=deep></div><main id=m></main>
-<script>/*GALAXY*/</script><script>/*FILM*/</script><script>/*DIAL*/</script><script>/*NAMES*/</script><script>/*WORDS*/</script><script>/*ROWS*/</script><script>/*FACES*/</script><script>/*PICKS*/</script>
+<script>/*GALAXY*/</script><script>/*FILM*/</script><script>/*DIAL*/</script><script>/*NAMES*/</script><script>/*WORDS*/</script><script>/*ROWS*/</script><script>/*FACES*/</script><script>/*PICKS*/</script><script>/*CARDS*/</script>
 <script>
 const ask=(...a)=>send('me',JSON.stringify(a)),field=(hint,label)=>{const i=el('input');i.placeholder=hint;i.setAttribute('aria-label',label);i.autocomplete='off';i.autocapitalize='off';i.spellcheck=false;return i},month=m=>new Date(m+'-15T12:00:00').toLocaleDateString('en',{month:'long',year:'numeric'}),count=n=>n.toLocaleString('en');
 // The galaxy lies calm and dim behind the picture.
@@ -55,7 +57,7 @@ said=(what,r)=>{if(what==='recover'){get.disabled=false;if(again)again.querySele
 const back=field('Recovery code','Recovery code'),get=el('button','primary','Get it back'),bf=el('form','two');bf.append(back,get);get.disabled=true;back.oninput=()=>get.disabled=!back.value.trim();const again=lost&&row('Get your key back',why(lost,'')+(lost==='lost'?' With your recovery code it works here again.':''),bf);bf.onsubmit=e=>{e.preventDefault();get.disabled=true;ask('recover',back.value)};
 return[part('Your @handle','',...again?[again]:[],f,...m.rare?[]:[rr],code,del),...m.boss?[rares()]:[]]}
 // ── the page ──
-let title=null;function rest(note){const box=el('div');box.id='rest';const n=el('p','note','What you switch on is on your page, where anyone can see it.');n.id='note';box.append(badges(),n,friends(),...yours(note));return box}
+let title=null;function rest(note){const box=el('div');box.id='rest';const n=el('p','note','What you switch on is on your page, where anyone can see it.');n.id='note';const cards=el('div','cards');if(D.cards.length)cards.append(shelf(D.cards,{open:c=>location.href='aphelion://cards#'+encodeURIComponent(c.id)}),el('p','note','Your cards from Wrapped. Only you can see them.'));box.append(badges(),n,...D.cards.length?[cards]:[],friends(),...yours(note));return box}
 function swap(make){const old=$('rest')||$('pick');for(const d of lit.keys())Dust?.drop(d);lit=new Map;const to=make();old?.replaceWith(to);if(to.id==='rest'){shine();wheel()}scrollTo({top:0,behavior:SERENE?'auto':'smooth'})}
 function choose(on){open=on;$('pic').setAttribute('aria-expanded',on);swap(on?()=>chooser(D.you.me,{changed(){worn($('pic'),D.you.me,true);wear()},done:()=>choose(false)}):rest)}
 addEventListener('keydown',e=>{if(e.key==='Escape'&&open)choose(false)});

@@ -752,7 +752,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         "do" => if let Some(n) = v.parse().ok().filter(|n| crate::does::known(*n)) { let w = w.clone(); plat::later(0.0, move || command(n, Some(w))) },
         "totab" => if let Some(t) = v.parse().ok().and_then(|id| w.tab(id)) { w.select(t.id) },
         "nums" => view.run(&format!("nums({})", with(|a| pages::nums(&a.store.borrow()))), false),
-        "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads" | "welcome" | "speed" | "new" | "tour" | "profile" | "handle" | "wrapped") => w.page(v),
+        "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads" | "welcome" | "speed" | "new" | "tour" | "profile" | "handle" | "wrapped" | "cards") => w.page(v),
         // The wheels of your @handle, each of which clicks into place.
         "click" => sound::hit(v.parse().unwrap_or(1.0)),
         // Another one of several is chosen: nothing to hear, but on a Mac's trackpad you feel it.
@@ -985,6 +985,8 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
         62 => w.page("settings#profiles"),
         63 => w.page("settings#about"),
         66 => w.page("settings#updates"),
+        68 => w.page("settings#you"),
+        69 => w.page("cards"),
         64 => w.page("settings#keys"),
         65 => w.show_chat(true, ""),
         67 => drop(normal().new_tab("https://aphelionbrowser.com/support", true)),

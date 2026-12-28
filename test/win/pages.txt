@@ -29,6 +29,9 @@ wait 1.6
 go aphelion://wrapped
 wait 1.6
 shot pg-wrapped.png
+go aphelion://cards
+wait 1.6
+shot pg-cards.png
 go aphelion://journey
 wait 1.6
 shot pg-journey.png

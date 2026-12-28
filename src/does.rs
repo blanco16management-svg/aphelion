@@ -39,6 +39,8 @@ const ALL: &[Do] = &[
     any(60, "Settings", "preferences options", "gear"),
     any(64, "Keyboard shortcuts", "keys hotkeys", "keyboard"),
     any(62, "Profiles", "accounts", "people"),
+    any(68, "Your profile", "handle username account picture badges invite", "person"),
+    any(69, "Your cards", "wrapped card collection album year rare", "starred"),
     any(66, "Updates", "version new beta stable channel", "download"),
     any(63, "About Aphelion", "version", "info"),
     page(70, "Developer tools", "devtools inspect elements source", "code"),

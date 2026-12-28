@@ -101,7 +101,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
             let size = std::fs::metadata(&d.title).ok().map(|m| m.len());
             json!({"path": d.title, "name": name, "url": d.url, "last": d.last, "size": size.map(|s| ui::bytes(s as f64))})
         }).collect::<Vec<_>>()})),
-        "settings" => ("Settings", include_str!("pages/settings.html"), json!({ "thanked": store.get("thanks").is_some_and(|t| t == "2"), "you": crate::me::look(store), "year": store.year_button(), "counted": store.year_any(), "picture": picture_at().exists(), "more": plat::PROFILES, "except": crate::kit::excepted(), "exts": crate::ext::json(), "extable": if plat::ext::works() { "" } else { plat::ext::NEEDS }, "extprivate": plat::ext::PRIVATE, "agents": plat::agents(),
+        "settings" => ("Settings", include_str!("pages/settings.html"), json!({ "thanked": store.get("thanks").is_some_and(|t| t == "2"), "you": crate::me::look(store), "year": store.year_button(), "counted": store.year_any(), "cards": store.cards(), "type": store.year_type(), "picture": picture_at().exists(), "more": plat::PROFILES, "except": crate::kit::excepted(), "exts": crate::ext::json(), "extable": if plat::ext::works() { "" } else { plat::ext::NEEDS }, "extprivate": plat::ext::PRIVATE, "agents": plat::agents(),
             "prefs": PREFS.iter().map(|p| (p.0.to_string(), Value::from(store.pref(p.0)))).collect::<serde_json::Map<_, _>>(),
             "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "accents": ui::ACCENTS.iter().map(|a| json!([a.0, hex(a.1)])).collect::<Vec<_>>(),
             "profiles": store.profiles().iter().map(|p| profile_json(store, p)).collect::<Vec<_>>(), "fixes": store.fixes().ok()?,
@@ -126,7 +126,9 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
         }),
         "handle" => ("Your @handle", include_str!("pages/handle.html"), json!({"you": crate::me::look(store)})),
         // `type`: what Aphelion Wrapped says about you, for its badge.
-        "profile" => ("Profile", include_str!("pages/profile.html"), json!({"you": crate::me::look(store), "type": store.year()["type"][0]})),
+        "profile" => ("Profile", include_str!("pages/profile.html"), json!({"you": crate::me::look(store), "type": store.year_type(), "cards": store.cards()})),
+        // Every card that came out of a pack at the end of Wrapped. `soon`: there is one to open.
+        "cards" => ("Your cards", include_str!("pages/cards.html"), json!({"cards": store.cards(), "soon": store.year_button()})),
         "dev" => ("Developer Tools", include_str!("pages/dev.html"), json!({"right": app::is_right(store), "mac": cfg!(target_os = "macos")})),
         _ => return None,
     };
@@ -148,7 +150,7 @@ pub fn hex(c: ui::Rgb) -> String {
 pub const SUPPORT: &str = "aphelion-support";
 /// Data is JSON in a non-script element with `<` escaped, so a page title can't become code here.
 fn shell(title: &str, body: &str, data: &Value, accent: &str) -> String {
-    let body = crate::icons::fill_in(&body.replace("{{mark}}", include_str!("../design/mark.svg").trim()).replace("/*PICKSCSS*/", include_str!("pages/picks.css")).replace("/*BUBBLESCSS*/", include_str!("pages/bubbles.css")).replace("/*BUBBLES*/", include_str!("pages/bubbles.js")).replace("/*CHAT*/", include_str!("pages/chat.js")).replace("/*SCENES*/", include_str!("pages/scenes.js")).replace("/*SHOT*/", include_str!("pages/shot.js")).replace("/*MUSIC*/", include_str!("pages/music.js")).replace("/*DIAL*/", include_str!("pages/dial.js")).replace("/*WIDGETS*/", include_str!("pages/widgets.js")).replace("/*CLOCK*/", include_str!("pages/clock.js")).replace("/*NAMES*/", include_str!("pages/names.js")).replace("/*HANDLE*/", include_str!("pages/handle.js")).replace("/*HANDLECSS*/", include_str!("pages/handle.css")).replace("/*FACES*/", include_str!("pages/faces.js")).replace("/*FACECSS*/", include_str!("pages/faces.css")).replace("/*ROWS*/", include_str!("pages/rows.js")).replace("/*HOLE*/", include_str!("pages/hole.js")).replace("/*PICKS*/", include_str!("pages/picks.js")).replace("/*WORDS*/", include_str!("pages/words.js")).replace("/*FILM*/", include_str!("pages/film.js")).replace("/*FILMCSS*/", include_str!("pages/film.css")).replace("/*GALAXY*/", &galaxy()));
+    let body = crate::icons::fill_in(&body.replace("{{mark}}", include_str!("../design/mark.svg").trim()).replace("/*PICKSCSS*/", include_str!("pages/picks.css")).replace("/*CARDSCSS*/", include_str!("pages/cards.css")).replace("/*CARDS*/", include_str!("pages/cards.js")).replace("/*BUBBLESCSS*/", include_str!("pages/bubbles.css")).replace("/*BUBBLES*/", include_str!("pages/bubbles.js")).replace("/*CHAT*/", include_str!("pages/chat.js")).replace("/*SCENES*/", include_str!("pages/scenes.js")).replace("/*SHOT*/", include_str!("pages/shot.js")).replace("/*MUSIC*/", include_str!("pages/music.js")).replace("/*DIAL*/", include_str!("pages/dial.js")).replace("/*WIDGETS*/", include_str!("pages/widgets.js")).replace("/*CLOCK*/", include_str!("pages/clock.js")).replace("/*NAMES*/", include_str!("pages/names.js")).replace("/*HANDLE*/", include_str!("pages/handle.js")).replace("/*HANDLECSS*/", include_str!("pages/handle.css")).replace("/*FACES*/", include_str!("pages/faces.js")).replace("/*FACECSS*/", include_str!("pages/faces.css")).replace("/*ROWS*/", include_str!("pages/rows.js")).replace("/*HOLE*/", include_str!("pages/hole.js")).replace("/*SHOWLIBS*/", include_str!("pages/libs/show.js")).replace("/*CINEMA*/", include_str!("pages/cinema.js")).replace("{{little}}", &data_url(include_bytes!("pages/little.webp"))).replace("/*ALBUM*/", include_str!("pages/album.js")).replace("/*PACK*/", include_str!("pages/pack.js")).replace("{{foil}}", &data_url(include_bytes!("pages/foil.webp"))).replace("{{sealed}}", &data_url(include_bytes!("pages/sealed.webp"))).replace("/*PRINT*/", include_str!("pages/print.js")).replace("/*NUMBERS*/", include_str!("pages/numbers.js")).replace("/*PICKS*/", include_str!("pages/picks.js")).replace("/*WORDS*/", include_str!("pages/words.js")).replace("/*FILM*/", include_str!("pages/film.js")).replace("/*FILMCSS*/", include_str!("pages/film.css")).replace("/*GALAXY*/", &galaxy()));
     // A test may take a computer for one with less motion.
     #[cfg(feature = "drive")]
     let body = if std::env::var("APHELION_CALM").is_ok() { body.replace("matchMedia('(prefers-reduced-motion:reduce)').matches", "true") } else { body };
@@ -331,12 +333,24 @@ mod tests {
             assert!(super::render(name, &store, true, false, 0, serde_json::Value::Null).is_none(), "{name}");
         }
     }
+    /// Wrapped, the album and the profile share their parts. Each has all of them, and private windows have none of these pages.
+    #[test]
+    fn wrapped_and_its_cards_are_whole() {
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        for (name, has) in [("wrapped", &["const TIERS=", "const PACK=", "const NUMBERS=", "const CINEMA=", "function printer("][..]), ("cards", &["const TIERS=", "const PACK=", "const CINEMA=", "const ALBUM=", "function printer("]), ("profile", &["const TIERS=", "function shelf("])] {
+            let p = super::render(name, &store, false, false, 0, serde_json::Value::Null).unwrap();
+            assert!(!p.contains("{{"), "{name}");
+            for tag in ["GALAXY", "HOLE", "FILM", "NAMES", "WORDS", "HANDLE", "FACES", "PICKS", "PICKSCSS", "CARDS", "CARDSCSS", "SHOWLIBS", "CINEMA", "NUMBERS", "PRINT", "PACK", "ALBUM"] { assert!(!p.contains(&format!("/*{tag}*/")), "{name} {tag}") }
+            for h in has { assert_eq!(p.matches(h).count(), 1, "{name} {h}") }
+            assert!(super::render(name, &store, true, false, 0, serde_json::Value::Null).is_none(), "{name}");
+        }
+    }
     /// Settings with made-up values: what the app knows needs the app.
     #[test]
     fn the_settings_are_whole() {
         let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
         let prefs: serde_json::Map<_, _> = super::PREFS.iter().map(|p| (p.0.to_string(), store.pref(p.0).into())).collect();
-        let d = serde_json::json!({"you": {"me": null}, "year": null, "counted": false, "picture": false, "more": true, "except": [[], []], "exts": [], "extable": null, "extprivate": false, "prefs": prefs, "engines": super::ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(),
+        let d = serde_json::json!({"you": {"me": null}, "year": null, "counted": false, "cards": [], "type": null, "picture": false, "more": true, "except": [[], []], "exts": [], "extable": null, "extprivate": false, "prefs": prefs, "engines": super::ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(),
             "accents": crate::ui::ACCENTS.iter().map(|a| serde_json::json!([a.0, super::hex(a.1)])).collect::<Vec<_>>(), "profiles": store.profiles().iter().map(|p| super::profile_json(&store, p)).collect::<Vec<_>>(), "fixes": [], "logins": [], "allowed": [["example.org", "camera", true]], "open": [],
             "menus": crate::app::MENUS, "browsers": [], "version": super::VERSION, "home": "", "mac": false, "locks": true, "vault": "the vault", "passkeys": null, "default": false, "update": {"is": "fresh", "at": 0, "beta": false}, "agents": "aphelion"});
         let p = super::shell("Settings", include_str!("pages/settings.html"), &d, "#0a84ff");

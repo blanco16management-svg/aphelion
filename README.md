@@ -24,11 +24,11 @@ No news and no ads. Only a clock of stardust, your favorites, a search field,<br
 
 ### Aphelion Wrapped
 
-From December to February, look back on your year. Scroll, fall into a black hole,<br>and a galaxy made from your numbers comes out. Everything is counted on your computer.
+From December to February, look back on your year. Scroll, fall into a black hole<br>and cut open a pack with your own card in it, from Common to Legendary. Everything is counted on your computer.
 
 <br>
 
-<img src=".github/media/wrapped.webp" width="100%" alt="Aphelion Wrapped: a purple galaxy with six arms, made from a year of browsing">
+<img src=".github/media/wrapped.webp" width="100%" alt="Aphelion Wrapped: a gold Legendary card with a galaxy on it, made from your own numbers">
 
 <br><br>
 
@@ -206,4 +206,4 @@ There is no framework and no second browser inside.
 
 ## License
 
-[GPL-3.0](LICENSE). The block lists belong to [their makers](lists/README.md). The font is [Inter](https://rsms.me/inter/), under the [SIL Open Font License](fonts/OFL.txt). The sounds are [real recordings](sounds/README.md) in the public domain. Aphelion also stands on [Arti](https://gitlab.torproject.org/tpo/core/arti), [adblock-rust](https://github.com/brave/adblock-rust) and [SQLite](https://sqlite.org).
+[GPL-3.0](LICENSE). The block lists belong to [their makers](lists/README.md). The font is [Inter](https://rsms.me/inter/), under the [SIL Open Font License](fonts/OFL.txt). The sounds are [real recordings](sounds/README.md) in the public domain. Aphelion Wrapped is drawn with [three.js](https://threejs.org), [anime.js](https://animejs.com) and [NumberFlow](https://number-flow.barvian.me), under the [MIT license](src/pages/libs/LICENSES.txt). The foil of its rare cards follows [pokemon-cards-css](https://github.com/simeydotme/pokemon-cards-css) by Simon Goellner (GPL-3.0), and the wrinkles of its packs are a photo of real foil from [ambientCG](https://ambientcg.com), in the public domain. Aphelion also stands on [Arti](https://gitlab.torproject.org/tpo/core/arti), [adblock-rust](https://github.com/brave/adblock-rust) and [SQLite](https://sqlite.org).

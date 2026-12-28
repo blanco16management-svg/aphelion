@@ -1,0 +1,44 @@
+size 1280 1000
+wait 3
+go aphelion://profile
+wait 3
+js send('me',JSON.stringify(['recover','00000000000000000900']));0
+wait 5
+js 'back '+D.you.me?.name
+go aphelion://settings#you
+wait 3
+js window.Q=n=>[...document.querySelectorAll('#s-you [role=switch]')].find(b=>b.getAttribute('aria-label').startsWith(n));window.B=n=>Q(n).getAttribute('aria-checked')+' '+([...D.you.me.badges].sort().join('+')||'none');window.pick_=n=>[...document.querySelectorAll('#pick button')].find(b=>b.getAttribute('aria-label')===n).click();[...document.querySelectorAll('#s-you [role=switch]')].map(b=>b.getAttribute('aria-label')).join(' / ')
+js Q('Early').click();0
+wait 2.5
+js 'one '+B('Early')
+js Q('Early').click();0
+wait 2.5
+js 'another after its answer '+B('Early')
+js Q('Early').focus();for(let i=0;i<5;i++)Q('Early').click();0
+wait 3
+js 'five quick ones '+B('Early')+' '+(document.activeElement===Q('Early')?'still there':'WRONG: the focus is gone')
+js document.getElementById('pic').click();0
+wait .6
+js pick_('Cat');0
+wait 2.5
+js send('me','["look"]');0
+wait 1
+js pick_('Moon');0
+wait 2.5
+js pick_('Cat');pick_('Moon');pick_('Satellite');0
+wait 2.5
+js document.querySelector('#pick .end button').click();0
+wait .5
+shot you-set.png
+js 'pictures '+D.you.me.face+' '+(document.querySelector('#s-you .bad').textContent||'nothing wrong')
+js location.reload();0
+wait 4
+js 'opened again '+D.you.me.face+' '+([...D.you.me.badges].sort().join('+')||'none')
+js send('me',JSON.stringify(['name','nova_2']));0
+wait 4
+js 'called '+D.you.me.name+' '+document.querySelector('#s-you h1').textContent+' '+D.you.me.face
+go aphelion://newtab
+wait 2
+js 'at home '+document.getElementById('me').innerText.replace(/\s+/g,' ')
+wait 1
+quit

@@ -42,9 +42,9 @@ wait 1.5
 js I.onkeydown({key:'Enter',preventDefault(){}});0
 wait 6
 js document.querySelector('.says').innerText
-go aphelion://settings
+go aphelion://settings#you
 wait 2
-js document.body.innerText.includes('@lowe_2')?'on top of Settings':'WRONG: no @handle in Settings'
+js document.body.innerText.includes('@lowe_2')?'in Settings':'WRONG: no @handle in Settings'
 go aphelion://profile
 wait 4
 js document.getElementById('m').innerText.replace(/\n+/g,' | ').slice(0,900)
