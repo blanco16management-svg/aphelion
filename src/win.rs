@@ -2568,7 +2568,9 @@ impl Win {
         self.show_site(false);
         app::set_fix(self.private, &t.host(), level);
         let v = t.view.borrow().clone();
-        if let Some(v) = v { v.load(&t.url.borrow().clone()) }
+        // The engine may say the new address before `load` is back, and then nobody may be reading the old one.
+        let url = t.url.borrow().clone();
+        if let Some(v) = v { v.load(&url) }
         self.shell.redraw();
     }
     fn ask_fixed(&self, id: u32) {

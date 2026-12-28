@@ -280,7 +280,9 @@ pub fn toggle_shield(w: &Win) {
     w.motion.pop(&crate::ui::Hit::Shield);
     sound::play(if open { Sound::Tick } else { Sound::Tock });
     scripts_changed();
-    if let Some(v) = w.web() { v.load(&t.url.borrow().clone()) }
+    // The engine may say the new address before `load` is back, and then nobody may be reading the old one.
+    let url = t.url.borrow().clone();
+    if let Some(v) = w.web() { v.load(&url) }
     w.shell.redraw();
 }
 /// Aphelion leaves this site's pages exactly as they are: you asked for it, or it is where you sign in.
