@@ -46,6 +46,12 @@ struct Info {
     agent: Cell<bool>,
     /// Asked for your own network since the page was opened.
     asked: Cell<bool>,
+    /// The block lists don't count for the page that is open. When newer ones come, it keeps the ones it knows, which are in here, until it goes
+    /// somewhere else: a page leaves a list alone by its name, and the new ones have other names.
+    pub off: Cell<bool>,
+    kept: std::cell::RefCell<Vec<objc2::rc::Retained<WKContentRuleList>>>,
+    /// How often each list has stopped an address on this page. Two lists often know the same one, and that is still one request.
+    told: std::cell::RefCell<std::collections::HashMap<u64, Vec<(String, u32)>>>,
     /// The website it was last on its way to, also when that one only sends it on.
     heading: std::cell::RefCell<String>,
     /// The page that says Focus keeps this site closed is on its way.
@@ -212,6 +218,27 @@ fn pool(tor: bool, mtm: MainThreadMarker) -> Retained<WKProcessPool> {
     thread_local!(static POOLS: [std::cell::OnceCell<Retained<WKProcessPool>>; 2] = const { [const { std::cell::OnceCell::new() }; 2] });
     POOLS.with(|p| p[tor as usize].get_or_init(|| unsafe { WKProcessPool::new(mtm) }).clone())
 }
+impl Info {
+    /// False when another list has said the same about this request already.
+    fn first_to_tell(&self, list: &str, url: &str) -> bool {
+        use std::hash::{BuildHasher, Hasher};
+        let mut told = self.told.borrow_mut();
+        // A page that asks for something new all day long.
+        if told.len() > 20_000 { told.clear() }
+        let key = { let mut h = std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default().build_hasher(); h.write(url.as_bytes()); h.finish() };
+        let l = told.entry(key).or_default();
+        let most = l.iter().map(|x| x.1).max().unwrap_or(0);
+        let n = match l.iter_mut().find(|x| x.0 == list) { Some(x) => { x.1 += 1; x.1 } None => { l.push((list.into(), 1)); 1 } };
+        n > most
+    }
+}
+#[test]
+fn one_request_counts_once() {
+    let i = Info::default();
+    let l: Vec<bool> = [("a", "x"), ("b", "x"), ("a", "x"), ("b", "x"), ("b", "y"), ("b", "y"), ("a", "y")].iter().map(|(l, u)| i.first_to_tell(l, u)).collect();
+    assert_eq!(l, [true, false, true, false, true, true, false]);
+}
+
 impl View {
     /// There is no secure connection, so without one after all. Only in normal windows: private ones ask first.
     fn go_plain(&self) { if let Some(url) = self.info.plain.take() { app::let_plain(&url, false); self.load(&url) } }
@@ -308,6 +335,22 @@ impl View {
     pub fn tor(&self) -> bool { self.info.route == Route::Tor }
     /// Whether a block list that is only ready now belongs in this page.
     pub fn wants(&self, list: &str) -> bool { list != super::GUARD || self.tor() }
+    /// A newer list in the place of `before`. Not while the page that is open has blocking turned off.
+    pub fn swap_rules(&self, name: &str, before: Option<&objc2::rc::Retained<WKContentRuleList>>, new: &WKContentRuleList) {
+        if let Some(b) = before.filter(|_| self.info.off.get() && super::BLOCK.contains(&name)) { return self.info.kept.borrow_mut().push(b.clone()) }
+        let c = unsafe { self.web.configuration().userContentController() };
+        unsafe { if let Some(b) = before { c.removeContentRuleList(b) } c.addContentRuleList(new) }
+    }
+    /// It goes somewhere else, so now it gets the ones of today.
+    fn todays_rules(&self) {
+        if self.info.kept.take().is_empty() { return }
+        let c = unsafe { self.web.configuration().userContentController() };
+        unsafe { c.removeAllContentRuleLists() }
+        app::with(|a| {
+            for (_, r) in a.plat.rules.borrow().iter() { unsafe { c.addContentRuleList(r) } }
+            if let Some(g) = a.plat.guard.borrow().as_ref().filter(|_| self.tor()) { unsafe { c.addContentRuleList(g) } }
+        });
+    }
     pub fn same(&self, o: &View) -> bool { std::ptr::eq(&*self.web, &*o.web) }
     pub fn load(&self, url: &str) {
         let (web, Some(u)) = (self.web.clone(), NSURL::URLWithString(&s(url))) else { return };
@@ -1137,7 +1180,10 @@ impl Delegate {
             LOCAL => !local,
             _ => open || fix > 1,
         };
-        let rules: Vec<_> = app::with(|a| a.plat.rules.borrow().iter().map(|(n, r)| (*n, unsafe { r.identifier() })).collect());
+        if main { me.info.told.borrow_mut().clear(); me.todays_rules(); me.info.off.set(open || fix > 1) }
+        let mut rules: Vec<_> = app::with(|a| a.plat.rules.borrow().iter().map(|(n, r)| (*n, unsafe { r.identifier() })).collect());
+        // A frame in a page that still has older ones.
+        rules.extend(me.info.kept.borrow().iter().map(|r| (BLOCK[0], unsafe { r.identifier() })));
         unsafe {
             if p.respondsToSelector(sel!(_setContentRuleListsEnabled:exceptions:)) {
                 let none = NSSet::from_retained_slice(&rules.iter().filter(|r| off(r.0)).map(|r| r.1.clone()).collect::<Vec<_>>());
@@ -1175,7 +1221,8 @@ impl Delegate {
         let stopped: bool = unsafe { msg_send![a, blockedLoad] };
         let swapped: bool = BLOCK.iter().any(|b| list.starts_with(b)) && unsafe { msg_send![a, redirected] };
         if !stopped && !swapped { return }
-        super::saw(v, url.absoluteString().map(|u| u.to_string()).unwrap_or_default());
+        let text = url.absoluteString().map(|u| u.to_string()).unwrap_or_default();
+        if self.view(v).info.first_to_tell(list, &text) { super::saw(v, text) }
         if list.starts_with(LOCAL) { let host = unsafe { v.URL() }.and_then(|u| u.host()).map(|h| h.to_string()).unwrap_or_default(); self.ask_local(v, host.trim_start_matches("www.")) }
     }
 

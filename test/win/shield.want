@@ -4,3 +4,11 @@ page fixed
 reading http://127.0.0.1:8931/white
 js "/white"
 still here
+blocking is on
+report Some((1, 
+blocking is off
+report Some((0, 
+new lists came while it was open
+report Some((0, 
+blocking is on again
+report Some((1, 

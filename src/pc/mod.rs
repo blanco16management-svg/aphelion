@@ -651,6 +651,18 @@ pub fn lists_changed() {
         on_main(move || { with(|a| *a.plat.engine.borrow_mut() = Some(e)); app::got_fixes(js); mark("new lists") });
     });
 }
+/// The languages this computer is set to, with the country: "sv-SE". Where you are has a setting of its own.
+pub fn tongues() -> Vec<String> {
+    use windows::Win32::Globalization::{GetUserDefaultLocaleName, GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
+    let (mut n, mut size, mut place) = (0, 0, [0u16; 85]);
+    unsafe {
+        let _ = GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut n, None, &mut size);
+        let mut all = vec![0u16; size as usize];
+        let _ = GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut n, Some(windows::core::PWSTR(all.as_mut_ptr())), &mut size);
+        let long = GetUserDefaultLocaleName(&mut place).max(1) as usize - 1;
+        String::from_utf16_lossy(&all).split('\0').filter(|l| !l.is_empty()).map(String::from).chain([String::from_utf16_lossy(&place[..long])]).collect()
+    }
+}
 /// Standard or Strict: asked for every request, so there is nothing to load again.
 pub fn blocking_changed() {}
 

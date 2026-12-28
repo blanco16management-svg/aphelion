@@ -68,7 +68,7 @@ dialog{margin:auto;width:min(380px,92vw);padding:24px;border:0;border-radius:10p
 <canvas id=w aria-hidden=true></canvas><div id=p aria-hidden=true></div>
 <div id=line></div><div id=time role=timer></div>
 <div id=under>
-<form id=f role=search><input id=q autocomplete=off spellcheck=false autocapitalize=off role=combobox aria-expanded=false aria-controls=tips aria-autocomplete=list><div id=tips role=listbox aria-label=Suggestions hidden></div></form>
+<form id=f role=search><input id=q autocomplete=off spellcheck=false autocapitalize=off role=combobox aria-expanded=false aria-controls=tips aria-autocomplete=both><div id=tips role=listbox aria-label=Suggestions hidden></div></form>
 <div id=favs></div>
 <div id=wid hidden></div>
 <div id=now hidden><div id=art></div><div id=say role=button tabindex=0><b></b><span></span></div>
@@ -125,15 +125,18 @@ if(far()&&!document.querySelector('.g.on')&&++n<30)return setTimeout(wait,120);s
 setInterval(()=>{if(!document.hidden&&!off&&!still()&&chip_!==false&&!document.body.classList.contains('ask'))glint()},9000)}
 function engine(n){$('q').placeholder=`Search ${n} or type a site`}engine(D.engine);
 // What it finds stands under the field, and everything else steps back until the field is empty again.
-let tips=[],chose=-1;const SIGN={search:`{{icon:search 18}}`,clock:`{{icon:clock 18}}`,aphelion:`{{icon:tabs 18}}`};
+// `current`: the list is about what the field says now. `rest`: the end of the address that Aphelion wrote behind your own letters.
+let tips=[],chose=-1,current=false,asked='',rest=null,joins=false,spot='';const SIGN={search:`{{icon:search 18}}`,clock:`{{icon:clock 18}}`,aphelion:`{{icon:tabs 18}}`};
 const take=p=>{if(p.tab){$('q').value='';typed();return send('totab',p.tab)}if(p.do){$('q').value='';typed();return send('do',p.do)}if(G)G.go(seat().leaving,4.5);send('go',p.url)};
 const beam=lamp($('tips'));function mark(i){chose=i;const l=$('tips').querySelectorAll('button');l.forEach((b,k)=>b.setAttribute('aria-selected',k===i));beam(l[i]||null);$('q').setAttribute('aria-activedescendant',i<0?'':'tip'+i)}
-function found(){const L=$('tips'),fits=Math.max(0,Math.min(6,Math.floor((innerHeight-L.getBoundingClientRect().top-12)/40)));L.hidden=!tips.length;$('q').setAttribute('aria-expanded',!!tips.length);L.replaceChildren(...tips.map((p,i)=>{const b=el('button'),n=el('i'),t=el('b'),s=el('span');b.type='button';b.id='tip'+i;b.tabIndex=-1;b.setAttribute('role','option');if(p.icon){const m=new Image();plate(m,n);m.src=p.icon;m.alt='';n.append(m)}else n.innerHTML=p.svg||SIGN[p.sign]||SIGN.clock;t.textContent=p.title;s.textContent=p.side;b.append(n,t,s);b.onpointermove=()=>chose!==i&&mark(i);b.onpointerdown=e=>e.preventDefault();b.onclick=()=>take(p);return b}));mark(-1)}
-window.guessed=(q,l)=>{if(q!==$('q').value||!typing)return;tips=l;found()};
-function typed(){const v=$('q').value,on=!!v;if(on!==typing){typing=on;document.body.classList.toggle('ask',on);W?.close();if(isOpen())choose(false);
-const y=parseFloat($('under').style.top)||0;document.body.style.setProperty('--up',on?-Math.max(0,Math.min(y-innerHeight*.2,y+52+240+24-innerHeight))+'px':'0px');grain?.dim(on?.1:1);if(G)G.go(seat()[on?'typing':'home'],on?6:3.6)}if(v.trim().length>1)send('guess',v);else{tips=[];found()}}
-$('q').addEventListener('input',typed);$('q').addEventListener('keydown',e=>{const d=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0,n=tips.length;if(d&&n){e.preventDefault();mark((chose+1+d+n+1)%(n+1)-1)}else if(e.key==='Escape'&&$('q').value){e.preventDefault();e.stopPropagation();$('q').value='';typed()}});
-$('f').onsubmit=e=>{e.preventDefault();if(tips[chose])return take(tips[chose]);if(!$('q').value.trim())return;if(G)G.go(seat().leaving,4.5);send('go',$('q').value)};
+function found(){const L=$('tips');L.hidden=!tips.length;$('q').setAttribute('aria-expanded',!!tips.length);L.replaceChildren(...tips.map((p,i)=>{const b=el('button'),n=el('i'),t=el('b'),s=el('span');b.type='button';b.id='tip'+i;b.tabIndex=-1;b.setAttribute('role','option');if(p.icon){const m=new Image();plate(m,n);m.src=p.icon;m.alt='';n.append(m)}else n.innerHTML=p.svg||SIGN[p.sign]||SIGN.clock;t.textContent=p.title;s.textContent=p.side;b.append(n,t,s);b.onpointermove=e=>{const at=e.screenX+' '+e.screenY,moved=spot&&at!==spot;spot=at;if(moved&&chose!==i)mark(i)};b.onpointerdown=e=>e.preventDefault();b.onclick=()=>take(p);return b}));mark(tips[0]?.first?0:-1)}
+window.guessed=(q,l)=>{const f=$('q');if(q!==f.value||!typing)return;tips=l;asked=q;current=true;rest=null;const more=l[0]?.rest;
+if(typeof more==='string'&&!joins&&f.selectionStart===q.length&&f.selectionEnd===q.length){rest=more;if(more){f.setRangeText(more,q.length,q.length,'end');f.setSelectionRange(q.length,q.length+more.length)}}found()};
+function typed(e){const v=$('q').value,on=!!v;current=false;rest=null;if(on!==typing){typing=on;document.body.classList.toggle('ask',on);W?.close();if(isOpen())choose(false);
+const y=parseFloat($('under').style.top)||0;document.body.style.setProperty('--up',on?-Math.max(0,Math.min(y-innerHeight*.2,y+52+240+24-innerHeight))+'px':'0px');grain?.dim(on?.1:1);if(G)G.go(seat()[on?'typing':'home'],on?6:3.6)}if(v.trim()){const f=$('q'),one=e?.inputType==='insertText'&&!e.isComposing&&!joins&&[...e.data||''].length===1&&f.selectionStart===v.length&&f.selectionEnd===v.length;send(one?'complete':'guess',v)}else{tips=[];found()}}
+$('q').addEventListener('input',typed);$('q').addEventListener('compositionstart',()=>joins=true);$('q').addEventListener('compositionend',()=>joins=false);$('q').addEventListener('keydown',e=>{const d=e.key==='ArrowDown'?1:e.key==='ArrowUp'?-1:0,n=tips.length;if(e.isComposing)return;if(d&&n){e.preventDefault();mark(tips[0].first?(chose+d+n)%n:(chose+1+d+n+1)%(n+1)-1)}else if(e.key==='Escape'&&$('q').value){e.preventDefault();e.stopPropagation();$('q').value='';typed()}});
+// Only a list about what the field says now decides where Return goes. Its first row is what Return does anyway, so there it is your own words that count, unless their end was written for you.
+$('f').onsubmit=e=>{e.preventDefault();const p=current&&tips[chose];if(p&&!(p.first&&chose===0))return take(p);if(p&&rest!==null&&$('q').value===asked+rest)return take({url:p.url});if(!$('q').value.trim())return;if(G)G.go(seat().leaving,4.5);send('go',$('q').value)};
 // ── clock ──
 // With every new minute a wave of light runs out through the galaxy, and a stronger one with every hour.
 let shown='',S,Y;const two=x=>String(x).padStart(2,'0');

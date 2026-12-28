@@ -324,7 +324,9 @@ mod tests {
     }
     #[test]
     fn real_lists_fit() {
-        let texts: Vec<String> = block::LISTS.iter().map(|l| l.1.to_string()).collect();
+        let mut texts: Vec<String> = block::LISTS.iter().map(|l| l.1.to_string()).collect();
+        // More of them, to see how much room there is: APHELION_MORE=one.txt,two.txt
+        for f in std::env::var("APHELION_MORE").iter().flat_map(|m| m.split(',')) { texts.push(std::fs::read_to_string(f).unwrap()) }
         for strict in [false, true] {
             for (i, j) in lists(&texts, strict, block::stand_in).iter().enumerate() {
                 let n = serde_json::from_str::<Vec<Value>>(j).unwrap();
