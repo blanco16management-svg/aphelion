@@ -1,5 +1,6 @@
 // node server/test.mjs share   Takes the pictures and badges over from the app, after they changed there.
 // node --test server/test.mjs   The server against a database in memory. `node server/test.mjs serve 8933` runs it for the app's tests.
+// `serve 8933 rough`   The same on a bad line: whatever is asked, the first answer never comes. The app must not notice. Only the note that a rare code was made before is missing then, on purpose: it could be Aphelion that asked twice.
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -25,11 +26,15 @@ const APP = new URL('../src/pages/faces.js', import.meta.url), OURS = new URL('.
 
 if (process.argv[2] === 'share') writeFileSync(OURS, shared());
 else if (process.argv[2] === 'serve') {
-  const env = make(); await put(env, RARE); await put(env, RARE2); await put(env, OWN, 1); await join(env, 'nova', 900); env.API_HOST = '127.0.0.1'; const now = Math.floor(Date.now() / 3600e3) * 3600;
+  const env = make(); await put(env, RARE); await put(env, RARE2); await put(env, OWN, 1); await join(env, 'nova', 900); env.API_HOST = '127.0.0.1'; const now = Math.floor(Date.now() / 3600e3) * 3600, rough = process.argv[4] === 'rough', heard = new Map(); let lost = 0;
   createServer(async (q, a) => {
     let b = ''; for await (const c of q) b += c;
     if (q.url.startsWith('/weather/')) return a.setHeader('content-type', 'application/json').end(JSON.stringify({ hours: Array.from({ length: 60 }, (_, i) => [now + i * 3600, i % 9, ['partlycloudy_day', 'rain', 'lightsnow'][i % 3]]) }));
+    // Every other time it had done it already.
+    const what = [q.method, q.url, b, q.headers.authorization].join(' '), first = rough && !heard.get(what), early = first && ++lost % 2; heard.set(what, first);
+    if (early) { console.log('lost', q.method, q.url); return q.socket.destroy() }
     const r = await worker.fetch(new Request('http://127.0.0.1' + q.url, { method: q.method, headers: q.headers.authorization ? { authorization: q.headers.authorization } : {}, body: ['GET', 'HEAD'].includes(q.method) ? undefined : b }), env, ctx);
+    if (first) { console.log('lost after', q.method, q.url, r.status); return q.socket.destroy() }
     console.log(q.method, q.url, r.status); a.writeHead(r.status, { 'content-type': 'application/json' }).end(await r.text());
   }).listen(+process.argv[3], '127.0.0.1');
 } else {

@@ -35,11 +35,23 @@ fn place() -> String {
     if let Ok(c) = std::env::var("APHELION_COMPUTER") { return format!("{} {c}", PLACE.1) }
     PLACE.1.into()
 }
+/// A test can have a file instead of the vault, so that it leaves nothing in the real one.
+#[cfg(feature = "drive")]
+fn pretend() -> Option<std::path::PathBuf> { std::env::var_os("APHELION_VAULT").map(Into::into) }
+fn secret() -> Option<String> {
+    #[cfg(feature = "drive")]
+    if let Some(p) = pretend() { return std::fs::read_to_string(p).ok() }
+    plat::secret(PLACE.0, &place())
+}
 /// The key and the code, if this computer has them.
-fn kept() -> Option<(String, String)> { plat::secret(PLACE.0, &place())?.split_once(' ').map(|(k, c)| (k.into(), c.into())) }
+fn kept() -> Option<(String, String)> { secret()?.split_once(' ').map(|(k, c)| (k.into(), c.into())) }
 /// The same, or what is wrong with it.
 fn key() -> Result<String, &'static str> { kept().map(|k| k.0).ok_or_else(|| if plat::refused(PLACE.0, &place()) { "refused" } else { "lost" }) }
-fn keep(key: &str, code: &str) -> bool { plat::set_secret(PLACE.0, &place(), &format!("{key} {code}")).is_ok() }
+fn keep(key: &str, code: &str) -> bool {
+    #[cfg(feature = "drive")]
+    if let Some(p) = pretend() { return std::fs::write(p, format!("{key} {code}")).is_ok() }
+    plat::set_secret(PLACE.0, &place(), &format!("{key} {code}")).is_ok()
+}
 /// One computer counts as one friend. The server gets this hash, and keeps another one made from it.
 fn computer() -> String {
     #[cfg(feature = "drive")]
@@ -54,10 +66,26 @@ fn computer() -> String {
 /// The answer, or why not: one of the server's words, or "away" when it didn't answer.
 type Said = Result<Value, String>;
 fn ask(method: &'static str, path: &str, key: Option<&str>, body: Option<Value>, done: impl FnOnce(Said) + 'static) {
-    plat::ask(method, &crate::cloud::at(path), key, body.map(|b| b.to_string()), move |r| {
-        let Some((status, data)) = r else { return done(Err("away".into())) };
-        let v = serde_json::from_slice::<Value>(&data).unwrap_or(Value::Null);
-        done(if status == 200 && v.is_object() { Ok(v) } else { Err(v["error"].as_str().unwrap_or("away").into()) })
+    asking(method, crate::cloud::at(path), key.map(String::from), body.map(|b| b.to_string()), true, Box::new(done));
+}
+/// A connection breaks now and then, mostly for a moment. So everything is asked a second time before anyone hears about it. The
+/// server gives the same answer to the same question twice, also when it had done it already and only the answer got lost.
+/// When it took long until nothing came, once is enough.
+fn asking(method: &'static str, url: String, key: Option<String>, body: Option<String>, again: bool, done: Box<dyn FnOnce(Said)>) {
+    let began = std::time::Instant::now();
+    let (u, k, b) = (url.clone(), key.clone(), body.clone());
+    plat::ask(method, &u, k.as_deref(), b, move |r| {
+        let said = match r {
+            None => Err("away".to_string()),
+            Some((status, data)) => {
+                let v = serde_json::from_slice::<Value>(&data).unwrap_or(Value::Null);
+                if status == 200 && v.is_object() { Ok(v) } else { Err(v["error"].as_str().unwrap_or("away").into()) }
+            }
+        };
+        if again && said.as_ref().is_err_and(|e| unheard(e)) && began.elapsed().as_secs() < 8 {
+            return plat::later(0.9, move || asking(method, url, key, body, false, done));
+        }
+        done(said)
     });
 }
 /// Aphelion's own pages that are open. Checked again inside the page, which may be another one by now.
@@ -96,8 +124,8 @@ fn wear(body: Value, turn: String) {
 fn send_wear(body: Value) {
     let key = match key() { Ok(k) => k, Err(e) => return worn(Err(e.into())) };
     ask("POST", "me/look", Some(&key), Some(body), |r| {
-        // The name can be deleted while this was on its way.
-        if let Ok(v) = &r && has() { set(v) }
+        // The name can be deleted while this was on its way, or be another one by now.
+        if let Ok(v) = &r && has() { take(v, &["face", "badges", "type"]) }
         match WEAR.with_borrow_mut(|w| w.next.take()) { Some(next) => send_wear(next), None => worn(r) }
     });
 }
@@ -110,17 +138,27 @@ fn unheard(e: &str) -> bool { matches!(e, "away" | "server") }
 /// Makes a rare code. Asking twice for the same one makes one, so a lost answer is simply asked for again.
 fn rare_code(key: String, body: Value, again: bool) {
     let sent = body.clone();
-    ask("POST", "me/codes", Some(&key.clone()), Some(body), move |r| match r {
+    // Only here it matters whether it was asked before, so this counts for itself.
+    asking("POST", crate::cloud::at("me/codes"), Some(key.clone()), Some(body.to_string()), false, Box::new(move |r| match r {
         // Whoever asks twice here is Aphelion, so the page doesn't say that you made it before.
         Ok(mut v) => { if !again || sent["random"] == true { v["again"] = false.into() } now_is("newcode", v) }
-        Err(e) if again && unheard(&e) => rare_code(key, sent, false),
+        Err(e) if again && unheard(&e) => plat::later(0.9, move || rare_code(key, sent, false)),
         Err(e) => {
             if unheard(&e) && sent["random"] == true { UNHEARD.set(sent["code"].as_str().map(String::from)) }
             failed("newcode", &e);
         }
-    });
+    }));
 }
 fn failed(what: &str, why: &str) { now_is(what, json!({"error": why})) }
+/// Only this much of an answer. What else it says was asked for before something else changed, and may be old.
+fn take(v: &Value, what: &[&str]) {
+    let mut me = app::with(|a| look(&a.store.borrow())["me"].take());
+    if !me.is_object() { return }
+    for k in what { me[*k] = v[*k].clone() }
+    let at = app::with(|a| a.store.borrow().get("me_at").unwrap_or_default());
+    set(&me);
+    app::with(|a| { a.store.borrow().set("me_at", &at).ok(); });
+}
 fn set(v: &Value) {
     changed();
     let me = json!({"no": v["no"], "name": v["name"], "invited": v["invited"], "joined": v["joined"], "rare": v["rare"] == true, "boss": v["boss"] == true,
@@ -130,6 +168,8 @@ fn set(v: &Value) {
 fn forget() {
     changed();
     app::with(|a| { let s = a.store.borrow(); s.set("me", "").ok(); s.set("me_by", "").ok(); });
+    #[cfg(feature = "drive")]
+    if let Some(p) = pretend() { std::fs::remove_file(p).ok(); return }
     plat::drop_secret(PLACE.0, &place());
 }
 
@@ -148,7 +188,7 @@ pub fn act(v: &str) {
         "make" => make(tidy(&word(1)), tidy(&word(2)), word(3)),
         "rare" => {
             let key = match key() { Ok(k) => k, Err(e) => return failed("rare", e) };
-            ask("POST", "me/rare", Some(&key), Some(json!({"rare": word(1)})), |r| match r { Ok(v) => { set(&v); now_is("rare", json!({})) } Err(e) => failed("rare", &e) });
+            ask("POST", "me/rare", Some(&key), Some(json!({"rare": word(1)})), |r| match r { Ok(v) => { take(&v, &["rare"]); now_is("rare", json!({})) } Err(e) => failed("rare", &e) });
         }
         // Only the owner gets an answer to these three.
         "codes" => {
@@ -168,7 +208,16 @@ pub fn act(v: &str) {
         }
         "name" => {
             let key = match key() { Ok(k) => k, Err(e) => return failed("name", e) };
-            ask("POST", "me/name", Some(&key), Some(json!({"name": tidy(&word(1))})), |r| match r { Ok(v) => { set(&v); now_is("name", json!({})) } Err(e) => failed("name", &e) });
+            let name = tidy(&word(1));
+            ask("POST", "me/name", Some(&key.clone()), Some(json!({"name": name})), move |r| match r {
+                Ok(v) => { take(&v, &["name"]); now_is("name", json!({})) }
+                // The server may have done it. Without this, your own new name would be taken, by you.
+                Err(e) if unheard(&e) => ask("GET", "me", Some(&key), None, move |r| match r {
+                    Ok(v) if v["name"] == name.as_str() => { set(&v); now_is("name", json!({})) }
+                    _ => failed("name", &e),
+                }),
+                Err(e) => failed("name", &e),
+            });
         }
         // The picture, and which badges are on your page. What Aphelion Wrapped says only goes along when you show it.
         "wear" => {
@@ -189,9 +238,10 @@ pub fn act(v: &str) {
             let Some((key, _)) = kept() else { forget(); return now_is("delete", json!({})) };
             ask("DELETE", "me", Some(&key), None, |r| match r { Ok(_) => { forget(); now_is("delete", json!({})) } Err(e) if e == "key" => { forget(); now_is("delete", json!({})) } Err(e) => failed("delete", &e) });
         }
-        // The page with your name is open, so its numbers should be right.
+        // The page with your name is open, so its numbers should be right. What is known goes there at once: something may have
+        // changed between making the page and showing it.
         "look" => {
-            match key() { Err(e) if has() => failed("look", e), _ => refresh(20) }
+            match key() { Err(e) if has() => failed("look", e), _ => { now_is("look", json!({})); refresh(20) } }
         }
         "home" => refresh(DAY),
         _ => {}
@@ -221,7 +271,8 @@ fn refresh(after: i64) {
     thread_local!(static ASKED: Cell<i64> = const { Cell::new(0) });
     let at = app::with(|a| { let s = a.store.borrow(); look(&s)["me"].is_object().then(|| s.get("me_at").and_then(|t| t.parse().ok()).unwrap_or(0)) });
     let Some(at) = at else { return };
-    if now() - at < after || now() - ASKED.get() < 20 { return }
+    // What you just chose is on its way. Its own answer says how it is.
+    if now() - at < after || now() - ASKED.get() < 20 || WEAR.with_borrow(|w| w.busy) { return }
     let Some((key, _)) = kept() else { return };
     ASKED.set(now());
     let then = CHANGES.get();

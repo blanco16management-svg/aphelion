@@ -75,8 +75,11 @@ function type(v,quiet){i.value=v;if(!quiet)i.setSelectionRange(v.length,v.length
 function typed(){if(busy)return;const v=clean(i.value),from=i.value.length-(i.selectionEnd??i.value.length);if(v!==i.value){i.value=v;const c=Math.max(0,v.length-from);i.setSelectionRange(c,c)}W.set(v);W.caret(i.selectionStart??v.length);box.classList.toggle('typing',!!v);W.sign(!(phase==='code'&&isCode(v)));clearTimeout(t);ok=false;hold.disabled=true;ideas.replaceChildren();
 if(phase==='code'){go.disabled=!v;say('');W.tint(WHITE,.0);return}
 W.tint(GREY,0);if(!v)return say('');if(!nameOk(v))return say(/^_|_$|__/.test(v)?'_ goes between letters, one at a time.':'');const need=v.length<4&&!rare&&!gold;if(need&&(NEED[v.length]||0)>invited){say('');t=setTimeout(()=>say(why('short',v)),650);return}
-t=setTimeout(()=>{asked=v;send('me',JSON.stringify(['check',v]));t=setTimeout(()=>{if(asked===v&&!ok&&i.value===v)say('Checking…')},700)},150)}
-function named(n,r){if(phase!=='name'||busy||n!==i.value)return;clearTimeout(t);asked='';if(r.error)return say(why(r.error,n),'bad');if(n===had){W.tint(plain());return say('@'+n+' is already yours.')}
+t=setTimeout(()=>check(v),150)}
+function check(v){asked=v;send('me',JSON.stringify(['check',v]));t=setTimeout(()=>{if(asked===v&&!ok&&i.value===v&&!says.querySelector('span:not(.gone)'))say('Checking…')},700)}
+function named(n,r){if(phase!=='name'||busy||n!==i.value)return;clearTimeout(t);asked='';if(r.error){say(why(r.error,n),'bad');
+// It asks again by itself, for as long as the name stands there.
+if(['away','server','slow'].includes(r.error))t=setTimeout(()=>{if(phase==='name'&&!busy&&i.value===n)check(n)},r.error==='slow'?15000:3000);return}if(n===had){W.tint(plain());return say('@'+n+' is already yours.')}
 if(!r.free&&n!==mine_){W.tint(RED,.012);W.bump();say('@'+n+' is taken.','bad');ideas.replaceChildren(...(r.ideas||[]).map((x,k)=>{const b=el('button','','@'+x);b.type='button';b.style.setProperty('--n',k);b.onclick=()=>{type(x);i.focus()};return b}));return}
 ok=true;hold.disabled=false;W.tint(plain());G?.ring(.9);say(isFree(),gold?'gold':'')}
 const isFree=()=>'@'+i.value+' is free.';
@@ -104,9 +107,9 @@ hold.onpointerdown=e=>{if(e.button)return;e.preventDefault();try{hold.setPointer
 // A screen reader can't hold. Its click comes without a pointer.
 hold.onclick=e=>{if(!e.detail&&!down&&ok&&!busy)agreed()?claim():press()};
 i.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(e.repeat)return;phase==='code'?enter():press()}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();later()}};i.onkeyup=e=>{if(e.key==='Enter')let_()};i.onblur=()=>let_();addEventListener('blur',let_);
-function claim(){busy=true;down=0;part=1;const v=i.value;hold.classList.remove('down');box.classList.remove('pressed');act.classList.add('away');box.classList.add('held');W.shake(0);W.tint(plain(),0);W.spin();G?.ring(1.1);spin(2.6);say('');want=performance.now();send('me',JSON.stringify(had?['name',v]:['make',v,friend,ticket]))}
-async function back(why_,bump=true){await nap(Math.max(0,.45-(performance.now()-want)/1000));await W.lock(i.value,.03);busy=false;ok=false;part=0;hold.style.setProperty('--p',0);hold.disabled=true;act.classList.remove('away');box.classList.remove('held');spin(.016);fly();W.tint(bump?RED:plain(),.012);if(bump)W.bump();say(why_,'bad');i.focus()}
-async function mine(d,r){const m=d.me;await nap(Math.max(0,.7-(performance.now()-want)/1000));i.disabled=true;box.classList.add('mine');W.tint(gold?GOLD:WHITE,.0);await W.lock(m.name,.115);await nap(.06);G?.ring(1.8);click(1.4);spin(.5);if(G?.build)G.build.all=1;setTimeout(()=>spin(.05),900);setTimeout(()=>spin(.016),1900);
+function claim(){busy=true;down=0;part=1;const v=i.value;hold.classList.remove('down');box.classList.remove('pressed');act.classList.add('away');box.classList.add('held');W.shake(0);W.tint(plain(),0);W.spin();G?.ring(1.1);spin(2.6);say('');want=performance.now();send('me',JSON.stringify(had?['name',v]:['make',v,friend,ticket]));clearTimeout(t);t=setTimeout(()=>{if(busy&&!i.disabled)say('Aphelion’s server takes a while.')},5000)}
+async function back(why_,bump=true){clearTimeout(t);await nap(Math.max(0,.45-(performance.now()-want)/1000));await W.lock(i.value,.03);busy=false;ok=false;part=0;hold.style.setProperty('--p',0);hold.disabled=true;act.classList.remove('away');box.classList.remove('held');spin(.016);fly();W.tint(bump?RED:plain(),.012);if(bump)W.bump();say(why_,'bad');i.focus()}
+async function mine(d,r){clearTimeout(t);const m=d.me;await nap(Math.max(0,.7-(performance.now()-want)/1000));i.disabled=true;box.classList.add('mine');W.tint(gold?GOLD:WHITE,.0);await W.lock(m.name,.115);await nap(.06);G?.ring(1.8);click(1.4);spin(.5);if(G?.build)G.build.all=1;setTimeout(()=>spin(.05),900);setTimeout(()=>spin(.016),1900);
 if(had){say('@'+m.name+' is yours.',gold?'gold':'');finish('Done');return}
 await nap(.55);const small=m.name.length<4?.72:.6;W.rise(small,-innerHeight*.19);say('');if(m.rare)setTimeout(()=>stardust('@'+m.name),620);
 N=dial(dig,true);N.fit();N.jump(0);nr.classList.add('on');await nap(.12);N.set(m.no,4.4);let last_=0;const ticks=setInterval(()=>{const v=Math.floor(N.x);if(v!==last_){last_=v;click(.55)}if(N.x===N.goal)clearInterval(ticks)},34);setTimeout(()=>clearInterval(ticks),2600);
