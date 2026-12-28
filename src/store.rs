@@ -118,6 +118,9 @@ const OTHERS: &[(&str, &str, &str, &str)] = &[
     ("chrome", "Chrome", "Google/Chrome", "Google/Chrome/User Data"),
     ("edge", "Edge", "Microsoft Edge", "Microsoft/Edge/User Data"),
     ("brave", "Brave", "BraveSoftware/Brave-Browser", "BraveSoftware/Brave-Browser/User Data"),
+    ("arc", "Arc", "Arc/User Data", "Packages/TheBrowserCompany.Arc/LocalCache/Local/Arc/User Data"),
+    ("vivaldi", "Vivaldi", "Vivaldi", "Vivaldi/User Data"),
+    ("opera", "Opera", "com.operasoftware.Opera", "../Roaming/Opera Software/Opera Stable"),
 ];
 pub struct Other { pub key: &'static str, pub name: &'static str, pub dir: PathBuf }
 /// The ones with something to copy, the one used last first.
@@ -156,7 +159,8 @@ fn last_used(dir: &Path) -> Option<PathBuf> {
         let name = v["profile"]["last_used"].as_str()?;
         (!name.contains(['/', '\\', '.'])).then(|| dir.join(name))
     };
-    named().filter(full).or_else(|| Some(dir.join("Default")).filter(full))
+    // Older versions of Opera have a single profile, right in the folder.
+    named().filter(full).or_else(|| Some(dir.join("Default")).filter(full)).or_else(|| Some(dir.to_path_buf()).filter(full))
 }
 
 /// Every setting and what it is until you change it.
@@ -684,9 +688,20 @@ impl Store {
     /// The file that every browser can save its bookmarks to: Safari, Firefox and all the others.
     pub fn import_file(&mut self, file: &Path) -> Result<usize, String> {
         if file.metadata().map_err(|e| e.to_string())?.len() > 50_000_000 { return Err("That file is too large.".into()) }
-        let marks = marks_in(&String::from_utf8_lossy(&std::fs::read(file).map_err(|e| e.to_string())?));
+        let mut data = std::fs::read(file).map_err(|e| e.to_string())?;
+        // Safari packs everything it saves into one file. Only the bookmarks are read: there can be passwords next to them.
+        if data.starts_with(b"PK") {
+            let is = |p: &Path| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("html")) && !p.components().any(|c| c.as_os_str() == "__MACOSX");
+            data = crate::ext::unzip(&data).and_then(|l| l.into_iter().find(|f| is(&f.0))).ok_or("There are no bookmarks in that file.")?.1;
+        }
+        let marks = marks_in(&String::from_utf8_lossy(&data));
         if marks.is_empty() { return Err("There are no bookmarks in that file.".into()) }
         self.take_in(marks, vec![]).map(|n| n.0)
+    }
+    /// How many bookmarks and visited pages there are. Two browsers often have the same ones, so what was copied doesn't add up to it.
+    pub fn amounts(&self) -> (i64, i64) {
+        let n = |t: &str| self.db.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0)).unwrap_or(0);
+        (n("bookmarks"), n("visits"))
     }
     /// Every address once, in all of it or in nothing.
     fn take_in(&mut self, mut marks: Vec<(String, String)>, visits: Vec<Visit>) -> Result<(usize, usize), String> {
@@ -1170,7 +1185,21 @@ mod tests {
         assert_eq!(s.bookmarks().unwrap().len(), 4);
         std::fs::write(&f, "a text with & and < in it").unwrap();
         assert!(s.import_file(&f).is_err());
-        std::fs::remove_file(&f).unwrap();
+        // The way Safari saves it: packed, with other things beside it.
+        let pack = |l: &[(&str, &str)]| {
+            let (mut z, mut list) = (vec![], vec![]);
+            for (n, b) in l {
+                let (at, size, name) = ((z.len() as u32).to_le_bytes(), (b.len() as u32).to_le_bytes(), (n.len() as u16).to_le_bytes());
+                z.extend([b"PK\x03\x04".as_slice(), &[0; 14], &size, &size, &name, &[0; 2], n.as_bytes(), b.as_bytes()].concat());
+                list.extend([b"PK\x01\x02".as_slice(), &[0; 16], &size, &size, &name, &[0; 12], &at, n.as_bytes()].concat());
+            }
+            let (at, n) = ((z.len() as u32).to_le_bytes(), (l.len() as u16).to_le_bytes());
+            [z, list.clone(), b"PK\x05\x06\0\0\0\0".to_vec(), n.to_vec(), n.to_vec(), (list.len() as u32).to_le_bytes().to_vec(), at.to_vec(), vec![0; 2]].concat()
+        };
+        let marks = r#"<DT><H3>Favourites</H3><DL><p><DT><A HREF="https://packed.se/">Packed</A></DL>"#;
+        std::fs::write(&f, pack(&[("Passwords.csv", "a,b"), ("__MACOSX/Bookmarks.html", "x"), ("Safari Export/Bookmarks.html", marks)])).unwrap();
+        assert_eq!(s.import_file(&f).unwrap(), 1);
+        std::fs::write(&f, pack(&[("Passwords.csv", "a,b")])).unwrap();
         assert!(s.import_file(&f).is_err());
     }
     /// Chrome keeps the bookmarks of whoever is signed in to it in a second file.
