@@ -12,7 +12,7 @@ screen signin-l-4.png
 small js document.title+'|'+!!opener
 wait 0.5
 small js setTimeout(done,50);1
-wait 1.5
+wait 4
 small
 js document.title
 js document.title='x';1

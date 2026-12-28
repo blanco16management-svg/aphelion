@@ -25,6 +25,9 @@ if ($Names -match 'chat') {
   $env:APHELION_CHAT = 'http://127.0.0.1:8936'; for ($i = 0; $i -lt 40 -and -not $env:APHELION_OWNER; $i++) { Start-Sleep -Milliseconds 250; $env:APHELION_OWNER = Get-Content "$out\owner.txt" -TotalCount 1 -ErrorAction SilentlyContinue }
 }
 (New-Object -ComObject Shell.Application).MinimizeAll()
+# It makes itself a certificate first, and that takes a slow computer a while.
+for ($i = 0; $i -lt 80; $i++) { try { Invoke-WebRequest http://127.0.0.1:8931/white -UseBasicParsing -TimeoutSec 3 | Out-Null; break } catch { Start-Sleep -Milliseconds 500 } }
+"=== the test server answers after $([int]($i / 2)) s"
 Start-Sleep 2
 $bad = 0
 foreach ($n in $Names -split ' ') {
