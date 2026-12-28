@@ -4,7 +4,7 @@ Everything to paste into Partner Center. Easier: open `page.html`, where each te
 The number after each heading is Microsoft's limit. After a change here, run `node microsoft-store/pictures/make.mjs page`.
 
 ## Product name (256)
-Aphelion
+Aphelion Web Browser
 
 ## Short description (270)
 A fast, calm browser that blocks ads and trackers from the first page. Private windows with Tor, profiles with their own logins, Chrome extensions, and a galaxy on your home screen. Free, no account needed.

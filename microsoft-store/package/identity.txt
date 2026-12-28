@@ -1,4 +1,4 @@
 Name =
 Publisher =
 Publisher display name =
-Product name =
+Product name = Aphelion Web Browser

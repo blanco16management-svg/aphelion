@@ -1,13 +1,11 @@
 size 1440 810
-wait 4
-go https://en.wikipedia.org/wiki/Saturn
-wait 9
-js document.querySelector('#skin-client-pref-skin-theme-value-night')?.click();1
-wait 2
-bg https://en.wikipedia.org/wiki/Voyager_1
-wait 8
+wait 6
+go https://science.nasa.gov/saturn/
+wait 12
+bg https://science.nasa.gov/jupiter/
+wait 12
 cmd 17
-wait 3
+wait 8
 hover 1100 22
 wait 2
 shot 6-split.png

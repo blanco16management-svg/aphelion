@@ -19,9 +19,9 @@ You need about an hour, a phone with a camera and your passport or ID card. It c
 ## 2. Reserve the name
 
 1. **Apps & games** → **New product** → **MSIX or PWA app**.
-2. Type `Aphelion` → **Check availability** → **Reserve product name**.
+2. Type `Aphelion Web Browser` → **Check availability** → **Reserve product name**. Done on 28 December 2026.
 
-> Is it taken? Use `Aphelion Browser`, and type that name in step 4 as well. The two have to be the same.
+> The package has to carry the same name. It is written in [`package/identity.txt`](package/identity.txt).
 > You then have 3 months to send the app in.
 
 ## 3. Copy three values
@@ -39,7 +39,7 @@ In your new product: **Product management** → **View app identity details**. K
 GitHub does this for you, on a Windows computer.
 
 1. Open Aphelion on GitHub → **Actions** → **Microsoft Store package** → **Run workflow**.
-2. Paste the three values, exactly as they are. Did you reserve another name than Aphelion? Type it in the last field. Press the green **Run workflow**.
+2. Paste the three values, exactly as they are. The last field can stay empty. Press the green **Run workflow**.
 3. Wait until it has a green check mark. That can take a while.
 4. Click the run. At the bottom, download **microsoft-store-package** and unzip it.
 5. The file you need ends with **`-for-the-Store.msix`**.
