@@ -33,10 +33,15 @@ if [[ -n ${SOURCE:-} ]]; then
 else git archive --format=zip --prefix=Aphelion-$v/ -o dist/Aphelion-Source.zip $at; fi
 # What Aphelion asks aphelionbrowser.com for: the newest number, its two files and their checksums.
 rm -f dist/newest.json dist/beta.json
-python3 - $v > dist/$list <<'E'
-import hashlib, json, sys
-v = sys.argv[1]
-print(json.dumps({"tag_name": "v" + v, "assets": [{"name": f, "browser_download_url": f"https://aphelionbrowser.com/update/v{v}/{f}", "digest": "sha256:" + hashlib.sha256(open("dist/" + f, "rb").read()).hexdigest()} for f in ["Aphelion.dmg", "Aphelion-Setup.exe"]]}, indent=1))
+# Each is signed with the key in this Mac's keychain, and looked at the way the app will: without a good signature nobody gets the version.
+signs=(); for f in Aphelion.dmg Aphelion-Setup.exe; do
+  sum=$(shasum -a 256 dist/$f | cut -d' ' -f1); sign=$(node sign.mjs sign $v $f $sum) || stop "The update key is missing or locked, see sign.mjs."
+  node sign.mjs check $v $f $sum $sign || stop "The app wouldn't take the signature on $f."; signs+=($f $sum $sign)
+done
+python3 - $v $signs > dist/$list <<'E'
+import json, sys
+v, *a = sys.argv[1:]
+print(json.dumps({"tag_name": "v" + v, "assets": [{"name": f, "browser_download_url": f"https://aphelionbrowser.com/update/v{v}/{f}", "digest": "sha256:" + sha, "signature": sign} for f, sha, sign in zip(a[::3], a[1::3], a[2::3])]}, indent=1))
 E
 files=(dist/Aphelion.dmg dist/Aphelion-Setup.exe dist/Aphelion-Windows.zip dist/Aphelion-Source.zip dist/$list)
 for f in $files; do [[ -s $f ]] || stop "$f is missing."; done
