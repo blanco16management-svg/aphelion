@@ -239,6 +239,9 @@ pub struct Win {
     pub stopped: Cell<u32>,
     pub picks: RefCell<Vec<Pick>>,
     pub picked: Cell<Option<usize>>,
+    /// What you typed yourself, all that the field says since then, and the site that Aphelion completed it to.
+    wrote: RefCell<(String, String, Option<String>)>,
+    adding: Cell<bool>,
     /// The address field is searching open tabs. `first` is how far that list is scrolled.
     listing: Cell<bool>,
     first: Cell<f64>,
@@ -320,7 +323,7 @@ impl Win {
     pub fn new(shell: Shell, private: bool) -> Rc<Win> {
         Rc::new_cyclic(|me| Win {
             me: me.clone(), shell, private, tor: Cell::new(false), tabs: RefCell::default(), small: RefCell::default(), active: Cell::new(0), split: Cell::new(None), side: Cell::new(0.0), came: Cell::new((0, 0)), right: Cell::new(false), ratio: Cell::new(0.5), notch: Cell::new(0), travel: Default::default(),
-            sorted: Cell::new(0), dotted: RefCell::default(), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), heard: RefCell::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
+            sorted: Cell::new(0), dotted: RefCell::default(), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), wrote: RefCell::default(), adding: Cell::new(false), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), heard: RefCell::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
             touch: Default::default(), tall: Default::default(), card: Default::default(), chat: RefCell::default(), talks: Cell::new(0.0), coming: Cell::new(false), glowing: Cell::new(false), held: Cell::new(None), asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), fold: RefCell::default(), fields: RefCell::default(), telling: Cell::new(false), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
         })
     }
@@ -1621,16 +1624,43 @@ impl Win {
     pub fn focus_address(&self) {
         let url = self.current().map(|t| t.url.borrow().clone()).unwrap_or_default();
         self.listing.set(false);
-        self.shell.focus_address(if url == HOME { "" } else { &url }, TYPE);
+        let url = if url == HOME { "" } else { &url };
+        *self.wrote.borrow_mut() = (url.into(), url.into(), None);
+        self.shell.focus_address(url, TYPE);
     }
 
     pub fn typed(&self) {
+        if self.adding.get() { return }
         let t = self.shell.address();
         self.picked.set(None);
         self.first.set(0.0);
-        let picks = if self.listing.get() { self.tab_picks(&t) } else { self.guesses(&t) };
+        let site = self.complete(&t);
+        let picks = if self.listing.get() { self.tab_picks(&t) } else { self.guesses(&t, site.as_ref()) };
         *self.picks.borrow_mut() = picks;
         self.show(Float::Drop);
+    }
+    /// Adds the rest of a site's address while you type it, selected, so that the next letter takes its place. Not when you take
+    /// something away, paste, or write in the middle. Private windows don't show where you were.
+    fn complete(&self, t: &str) -> Option<crate::store::Page> {
+        let (typed, full, _) = self.wrote.replace((t.into(), t.into(), None));
+        let n = t.chars().count();
+        let one = t.starts_with(&typed) && n == typed.chars().count() + 1 || n == 1 && !full.starts_with(t);
+        if !one || self.listing.get() || self.private || !self.shell.at_end() { return None }
+        let (rest, site) = app::with(|a| a.store.borrow().completes(t))?;
+        if !rest.is_empty() {
+            self.adding.set(true);
+            self.shell.add(&rest);
+            self.adding.set(false);
+        }
+        *self.wrote.borrow_mut() = (t.into(), format!("{t}{rest}"), Some(site.url.clone()));
+        Some(site)
+    }
+    /// The row that Return is for, as long as you haven't chosen another one.
+    fn lead(&self) -> Option<usize> {
+        let picks = self.picks.borrow();
+        if picks.is_empty() { return None }
+        // In the list of all tabs it is the one you are on, until you look for another.
+        Some(if self.listing.get() && self.shell.address().is_empty() { picks.iter().position(|p| p.row.here).unwrap_or(0) } else { 0 })
     }
     /// All your tabs in a list, with the address field as its search.
     pub fn list_tabs(&self, find: &str) {
@@ -1664,13 +1694,24 @@ impl Win {
         if self.private { return None }
         self.faces.borrow_mut().entry(host.into()).or_insert_with(|| app::with(|a| a.store.borrow().icon(host)).and_then(|d| plat::Icon::new(&d))).clone()
     }
-    fn guesses(&self, t: &str) -> Vec<Pick> {
+    /// `site`: what it was completed to.
+    fn guesses(&self, t: &str, site: Option<&crate::store::Page>) -> Vec<Pick> {
         let mut picks = vec![];
-        if t.trim().len() < 2 { return picks }
-        // Open tabs first, so you jump back to one instead of opening it twice.
+        if t.trim().is_empty() { return picks }
+        // What Return does comes first: the site, the address, or a search for anything that isn't one, whatever the engine.
+        let to = resolve(t, &self.engine());
+        picks.push(if let Some(s) = site {
+            let host = host_of(&s.url);
+            Pick { to: To::Url(s.url.clone()), row: ui::Row { title: s.title.clone(), icon: self.face(&host), side: host, sign: "go", ..Default::default() } }
+        } else if resolve(t, "Google") != resolve(t, "Bing") {
+            Pick { to: To::Url(to), row: ui::Row { title: format!("Search {} for “{}”", self.engine(), t.trim()), sign: "search", ..Default::default() } }
+        } else { Pick { to: To::Url(to), row: ui::Row { title: format!("Go to {}", t.trim()), sign: "go", ..Default::default() } } });
+        // One letter fits nearly everything.
+        if t.trim().chars().count() < 2 { return picks }
+        // Then open tabs, so you jump back to one instead of opening it twice.
         let low = t.to_lowercase();
         picks.extend(self.tabs.borrow().iter().filter(|x| x.id != self.active.get() && x.web() && (x.name().to_lowercase().contains(&low) || x.host().starts_with(&low))).take(2).map(|x| Pick { to: To::Tab(x.id), row: self.tab_row(x) }));
-        // What you can do with it. Return still searches: only choosing one of these does anything.
+        // What you can do with it. Only choosing one of these does anything.
         let site = self.current().filter(|t| t.web());
         let (sure, maybe): (Vec<_>, Vec<_>) = crate::does::find(t, site.is_some(), self.private).into_iter().partition(|d| d.0);
         let does = |l: Vec<(bool, &'static crate::does::Do)>| l.into_iter().map(|(_, d)| {
@@ -1688,28 +1729,27 @@ impl Win {
         let room = 6_usize.saturating_sub(sure.len() + maybe.len());
         picks.extend(does(sure));
         if !self.private {
-            // Not the ones listed as open tabs already.
-            let open: Vec<String> = picks.iter().filter_map(|p| match p.to { To::Tab(id) => self.tab(id).map(|t| t.url.borrow().clone()), _ => None }).collect();
+            // Not what is in the list already.
+            let open: Vec<String> = picks.iter().filter_map(|p| match &p.to { To::Tab(id) => self.tab(*id).map(|t| t.url.borrow().clone()), To::Url(u) => Some(u.clone()), _ => None }).collect();
             picks.extend(app::with(|a| a.store.borrow().suggest(t.trim(), room)).unwrap_or_default().into_iter().filter(|p| !open.contains(&p.url)).map(|p| {
                 let side = host_of(&p.url);
-                Pick { row: ui::Row { title: if p.title.is_empty() { p.url.clone() } else { p.title }, icon: self.face(&side), side, sign: "clock", ..Default::default() }, to: To::Url(p.url) }
+                let kept = p.last == 0 || app::with(|a| a.store.borrow().is_bookmarked(&p.url));
+                Pick { row: ui::Row { title: if p.title.is_empty() { p.url.clone() } else { p.title }, icon: self.face(&side), side, sign: if kept { "starred" } else { "clock" }, ..Default::default() }, to: To::Url(p.url) }
             }));
         }
         picks.extend(does(maybe));
-        // Anything that isn't an address becomes a search, whatever the engine.
-        if resolve(t, "Google") != resolve(t, "Bing") {
-            picks.push(Pick { to: To::Url(resolve(t, &self.engine())), row: ui::Row { title: format!("Search {} for “{}”", self.engine(), t.trim()), sign: "search", ..Default::default() } });
-        }
         picks
     }
-    /// The same for the field on the home screen.
-    pub fn page_guesses(&self, t: &str) -> Value {
+    /// The same for the field on the home screen. `add`: a letter was added at its end, so a site may be completed. The first row is what
+    /// Return does, and `rest` what is missing of its address.
+    pub fn page_guesses(&self, t: &str, add: bool) -> Value {
+        let site = if add && !self.private { app::with(|a| a.store.borrow().completes(t)) } else { None };
         let icon = |host: &str| if self.private { None } else { app::with(|a| a.store.borrow().icon(host)).map(|d| pages::data_url(&d)) };
-        self.guesses(t).into_iter().map(|p| match p.to {
+        self.guesses(t, site.as_ref().map(|s| &s.1)).into_iter().enumerate().map(|(i, p)| { let mut row = match p.to {
             To::Tab(id) => json!({"tab": id, "title": p.row.title, "side": p.row.side, "sign": p.row.sign, "icon": self.tab(id).and_then(|t| icon(&t.host()))}),
             To::Do(n) => json!({"do": n, "title": p.row.title, "side": p.row.side, "svg": crate::icons::svg(p.row.sign, 18)}),
-            To::Url(u) => json!({"title": p.row.title, "side": p.row.side, "sign": p.row.sign, "icon": (p.row.sign == "clock").then(|| icon(&host_of(&u))).flatten(), "url": u}),
-        }).collect::<Vec<_>>().into()
+            To::Url(u) => json!({"title": p.row.title, "side": p.row.side, "sign": p.row.sign, "icon": (!p.row.side.is_empty()).then(|| icon(&host_of(&u))).flatten(), "url": u}),
+        }; if i == 0 { row["first"] = true.into(); row["rest"] = site.as_ref().map(|s| s.0.clone()).into() } row }).collect::<Vec<_>>().into()
     }
     /// This tab's pages come through Tor, so nothing about it may be fetched any other way.
     pub fn via_tor(&self, t: &Tab) -> bool { self.tor.get() || (t.profile.get() != 0 || !self.private) && profile::get(t.profile.get()).route == Route::Tor }
@@ -1729,7 +1769,7 @@ impl Win {
     pub fn pick_step(&self, by: isize) {
         let n = self.picks.borrow().len() as isize;
         if n > 0 {
-            let i = self.picked.get().map_or(if by > 0 { 0 } else { n - 1 }, |i| (i as isize + by).rem_euclid(n)) as usize;
+            let i = self.picked.get().or(self.lead()).map_or(0, |i| (i as isize + by).rem_euclid(n)) as usize;
             self.picked.set(Some(i));
             let on = self.shown();
             if i < on.start { self.first.set(i as f64) } else if i >= on.end { self.first.set((i + 1 - on.len()) as f64) }
@@ -1743,14 +1783,15 @@ impl Win {
         self.show(Float::Drop);
     }
     pub fn submit(&self) {
-        let i = self.picked.get().or(self.listing.get().then_some(0));
+        let i = self.picked.get().or(self.lead().filter(|_| self.listing.get()));
         let target = match i.and_then(|i| self.picks.borrow().get(i).cloned()) {
             Some(p) => p.to,
             None => {
                 let t = self.shell.address();
                 if t.trim().is_empty() || self.listing.get() { return }
+                let site = self.wrote.borrow().2.clone().filter(|_| self.wrote.borrow().1 == t);
                 self.end_typing();
-                return self.go_typed(&t);
+                return if let Some(u) = site { self.go(&u) } else { self.go_typed(&t) };
             }
         };
         self.end_typing();
@@ -1926,7 +1967,7 @@ impl Win {
                 let (on, picks) = (self.shown(), self.picks.borrow());
                 let rows: Vec<ui::Row> = picks[on.clone()].iter().map(|p| p.row.clone()).collect();
                 let head = self.listing.get().then(|| match self.tabs.borrow().len() { 1 => "1 tab".into(), n if picks.len() < n => format!("{} of {n} tabs", picks.len()), n => format!("{n} tabs") });
-                ui::drop(p, &rows, self.picked.get().and_then(|i| i.checked_sub(on.start)), w, over, head.as_deref(), (on.start > 0, on.end < picks.len()))
+                ui::drop(p, &rows, self.picked.get().or(self.lead()).and_then(|i| i.checked_sub(on.start)), w, over, head.as_deref(), (on.start > 0, on.end < picks.len()))
             }
             Float::Find => ui::finder(p, self.found.get(), over),
             Float::Shelf => ui::shelf(p, &app::shelf(self.private).iter().map(|d| d.look()).collect::<Vec<_>>(), app::accent(), over),

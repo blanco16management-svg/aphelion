@@ -581,8 +581,9 @@ fn light(p: &dyn Paint, b: &R, part: f64, lit: f64, flash: f64, run: f64, gold: 
 impl BarLook {
     fn group(&self, key: &str) -> GroupLook { self.groups.iter().find(|g| g.key == key).cloned().unwrap_or_else(|| GroupLook { key: key.into(), name: key.into(), color: group_color(key), open: false }) }
 }
-/// From this width on a tab shows its name and how to close it.
-const NAMED: f64 = 80.0;
+/// From this width on a tab shows its name, and from this one on how to close it too.
+const NAMED: f64 = 54.0;
+const CLOSED: f64 = 80.0;
 /// A title without the name of its site at the end, for when there is no room for both. The picture says that already.
 fn brief(name: &str) -> Option<&str> {
     let at = [" | ", " - ", " – ", " — ", " · ", " • "].iter().filter_map(|s| name.rfind(s)).max()?;
@@ -800,7 +801,9 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         // Without room for its name the picture stands in the middle, so all of them are equally far apart.
         let mid = (at.w - size) / 2.0;
         let said = seen.borrow().get(&Slot::Tab(t.id)).map_or(1.0, |c| c.name);
-        let pad = mid + (12.0_f64.min(mid) - mid) * soft(said * 1.4);
+        // A narrow one keeps less air at its sides, so more of its name can be read.
+        let edge = |w: f64| 8.0 + 4.0 * ((w - NAMED) / 34.0).clamp(0.0, 1.0);
+        let pad = mid + (edge(at.w).min(mid) - mid) * soft(said * 1.4);
         let pic = if t.pinned { at.mid(17.0, 17.0) } else { r(at.x + pad, at.y + (H - size) / 2.0, size, size) };
         let tight = at.w < 34.0;
         if tight { p.clip(at) }
@@ -835,20 +838,32 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
                 hits.push((there(2.0), Hit::Sound(t.id)));
             }
             // Too narrow for a button of its own: closing it takes a click in the middle, or being the active one.
-            let close = if to.w >= NAMED { front.max(hover) } else { 0.0 };
+            let close = if to.w >= CLOSED { front.max(hover) } else { 0.0 };
             // In a wide tab the title keeps clear of the buttons all the time, so nothing in it moves when they show.
             let clear = close.max(((at.w - 92.0) / 40.0).clamp(0.0, 1.0));
             let quiet = if t.asleep { tone((GREY.0, GREY.1, GREY.2), 0.7) } else { GREY };
             // While it moves, the words keep their length and only show as far as there is room.
-            let words = |w: f64| w - 35.0 - 9.0 - 21.0 * clear - if loud && w >= 92.0 { 26.0 } else { 0.0 };
+            let words = |w: f64| w - edge(w) - 23.0 - (edge(w) * 1.75 - 12.0) - 21.0 * clear - if loud && w >= 92.0 { 26.0 } else { 0.0 };
             let (now, most) = (words(at.w), words(at.w.max(to.w)));
             // A title of two letters says nothing.
             if said > 0.0 && now > 4.0 {
                 p.dim(life * (said * 1.6 - 0.6).clamp(0.0, 1.0));
+                let x = at.x + edge(at.w) + 23.0;
                 let cut = most - now > 0.5;
-                if cut { p.clip(r(at.x + 35.0, at.y, now, H)) }
+                if cut { p.clip(r(x, at.y, now, H)) }
                 let name = brief(&t.name).filter(|_| p.width(&t.name, 12.5, Medium) > most).unwrap_or(&t.name);
-                p.text(name, r(at.x + 35.0, at.y, most, H), 12.5, Medium, blend(blend(quiet, SOFT, hover), INK, front), Left);
+                let c = blend(blend(quiet, SOFT, hover), INK, front);
+                let full = p.width(name, 12.5, Medium);
+                if full <= most || most > 64.0 { p.text(name, r(x, at.y, most, H), 12.5, Medium, c, Left) } else {
+                    // Three dots would take the place of two letters here, so the name fades out instead.
+                    let ends = [0.0, most - 12.0, most - 8.0, most - 4.0, most].map(|k: f64| ((x + k.max(0.0)) * 2.0).round() / 2.0);
+                    for (i, k) in [1.0, 0.72, 0.44, 0.18].iter().enumerate() {
+                        if ends[i + 1] <= ends[i] { continue }
+                        p.clip(r(ends[i], at.y, ends[i + 1] - ends[i], H));
+                        p.text(name, r(x, at.y, full + 2.0, H), 12.5, Medium, (c.0, c.1, c.2, c.3 * k), Left);
+                        p.unclip();
+                    }
+                }
                 if cut { p.unclip() }
                 p.dim(life);
             }
