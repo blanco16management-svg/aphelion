@@ -183,6 +183,8 @@ pub fn onion(url: &str) -> String { said("This site needs Tor", url, "It can onl
 pub fn shut(url: &str, left: i64) -> String { said("Closed for now", url, &format!("Focus is on for {} more.", crate::kit::minutes(left)), "Try again", "btn", "") }
 /// A page that stopped several times in a row.
 pub fn stopped(url: &str) -> String { said("This page keeps stopping", url, "It stopped several times in a row. It may need more memory than this computer has free.", "Try again", "btn primary", HELP) }
+/// An address of Aphelion's own that leads nowhere. Never for a picture that isn't there.
+pub fn nowhere(name: &str) -> Option<String> { (name != "picture" && name != "font").then(|| said("There is no page here", &format!("aphelion://{name}"), "Aphelion has no page at this address.", "Try again", "btn", "")) }
 /// `look`: Aphelion is finding out where the problem is, and says so here in a moment.
 pub fn error(url: &str, reason: &str, look: bool) -> String { said("Can’t open this page", url, reason, "Try again", "btn primary", &format!("{HELP}{}", if look { "<p id=aphelion-why role=status>Finding out where the problem is…</p>" } else { "" })) }
 /// There is no internet: the page says so, opens by itself once it is back, and has a game to pass the time. `name`: what Aphelion asks it for the best score by.

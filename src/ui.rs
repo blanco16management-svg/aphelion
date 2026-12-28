@@ -1600,7 +1600,7 @@ pub fn site(p: &dyn Paint, s: &Site, accent: Rgb, over: At) -> Vec<Spot> {
     let mut hits = vec![];
     p.text(s.host, r(X, 14.0, wide, 22.0), 13.5, Medium, INK, Left);
     p.text(s.line, r(X, 36.0, wide, 20.0), 13.0, Regular, GREY, Left);
-    p.text(&match s.stopped { 0 => "Nothing stopped".into(), 1 => "1 request stopped".into(), n => format!("{n} requests stopped") }, r(X, 70.0, wide, 22.0), 13.0, Medium, INK, Left);
+    p.text(&match s.stopped { 0 => "No ads or trackers stopped".into(), 1 => "1 request stopped".into(), n => format!("{n} requests stopped") }, r(X, 70.0, wide, 22.0), 13.0, Medium, INK, Left);
     let mut y = 94.0;
     if s.parties.is_empty() { p.text("No other companies on this page", r(X, y, wide, PARTY), 13.0, Regular, GREY, Left); y += PARTY }
     for q in s.parties {
@@ -1731,7 +1731,7 @@ pub fn kit(p: &dyn Paint, k: &Kit, accent: Rgb, over: At) -> Vec<Spot> {
     name("Video speed", y, ink);
     if k.page { stepper(&mut hits, k.speed, right + 6.0, y, "slower", "faster") }
     y += LINE;
-    name("Louder", y, if k.deaf { GREY } else { ink });
+    name("Volume", y, if k.deaf { GREY } else { ink });
     if k.page { if k.deaf { side("Not possible on this site", y) } else { stepper(&mut hits, k.loud, right + 6.0, y, "quieter", "louder") } }
     y += LINE;
     name("Read aloud", y, ink);
@@ -1847,7 +1847,7 @@ pub enum State { Running, Done, Stopped, Failed, Gone }
 pub struct File { pub name: String, pub line: String, pub part: f64, pub state: State }
 pub const SHELF: f64 = 384.0;
 const FILE: f64 = 52.0;
-pub fn shelf_height(n: usize) -> f64 { if n == 0 { 112.0 } else { 50.0 + n as f64 * FILE + 46.0 } }
+pub fn shelf_height(n: usize) -> f64 { if n == 0 { 74.0 } else { 50.0 + n as f64 * FILE + 46.0 } }
 pub fn shelf(p: &dyn Paint, files: &[File], accent: Rgb, over: At) -> Vec<Spot> {
     let (w, h) = (SHELF, shelf_height(files.len()));
     sheet(p, r(0.0, 0.0, w, h));
@@ -1885,6 +1885,7 @@ pub fn shelf(p: &dyn Paint, files: &[File], accent: Rgb, over: At) -> Vec<Spot> 
             p.fill(r(b.x, b.y, (b.w * f.part.clamp(0.0, 1.0)).max(2.0), b.h), 1.0, tone(accent, 1.0));
         }
     }
+    if files.is_empty() { return hits }
     let all = r(8.0, h - 42.0, w - 16.0, 34.0);
     p.text("Show all downloads", r(18.0, all.y, all.w, all.h), 13.0, Regular, blend(GREY, INK, glow(over, &all)), Left);
     hits.push((all, 0, "all"));

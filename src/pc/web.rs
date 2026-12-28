@@ -1336,7 +1336,7 @@ impl View {
                     return a.SetResponse(&r);
                 }
                 let html = app::with(|x| pages::render(&name, &x.store.borrow(), private, w.tor.get(), w.stopped.get(), playing));
-                let (code, body) = html.map_or((404, String::new()), |h| (200, h));
+                let (code, body) = html.map_or_else(|| (404, pages::nowhere(&name).unwrap_or_default()), |h| (200, h));
                 let Some(l) = self.env() else { return Ok(()) };
                 let r = l.CreateWebResourceResponse(SHCreateMemStream(Some(body.as_bytes())).as_ref(), code, if code == 200 { w!("OK") } else { w!("Not Found") }, w!("Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store"))?;
                 return a.SetResponse(&r);
