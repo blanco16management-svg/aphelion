@@ -1,5 +1,6 @@
 // What is left of ads on a page: empty boxes, and boxes full of someone else's things. Aphelion says which ones the lists mean.
-// Standard leaves a box alone when it holds something of the site itself. Strict hides all of them. Part of own.js.
+// Standard leaves a box alone when it holds something of the site itself, unless the rule was written for this very site. Strict hides all of
+// them. Part of own.js.
 if(/^https?:$/.test(location.protocol)&&!document.contentType.startsWith('image/')){
 const ask=(k,v)=>post(k,JSON.stringify(v)),here=location.href.split('#')[0],all=new Map(),acts=[];let sheet=null,strict=true,site='',more=false,on=false,timer=0,wait=60,names=[[],[]],extra='';
 const known=new Set(),see=e=>{if(known.size>8000)return;if(e.id&&typeof e.id==='string'&&!known.has('#'+e.id)){known.add('#'+e.id);names[1].push(e.id)}for(const c of e.classList||[])if(!known.has('.'+c)){known.add('.'+c);names[0].push(c)}};
@@ -30,7 +31,7 @@ const css=(l,a,p)=>{const i=a.indexOf(':'),k=a.slice(0,i).trim(),t=like(a.slice(
 const STEP={'css-selector':(l,a)=>{if(!l)return[...document.querySelectorAll(a)];const c=a.trimStart()[0];if('+~'.includes(c)){const s=a.trimStart().slice(1).trim();return l.flatMap(e=>{const o=[];for(let x=e.nextElementSibling;x;x=x.nextElementSibling){if(x.matches(s))o.push(x);if(c==='+')break}return o})}if(/^\s|^>/.test(a))return l.flatMap(e=>[...e.querySelectorAll(':scope '+a)]);return l.filter(e=>e.matches(a))},
 'has-text':(l,a)=>{const t=like(a);return l.filter(e=>t(e.textContent))},'min-text-length':(l,a)=>l.filter(e=>e.textContent.length>=+a),
 'matches-attr':(l,a)=>{const m=/^("[^"]*"|'[^']*'|[^=]+)(?:=(.*))?$/s.exec(a);if(!m)return[];const k=like(bare(m[1])),x=bare(m[1])[0]==='/',v=m[2]===undefined?()=>true:like(bare(m[2]));return l.filter(e=>[...e.attributes].some(q=>(x?k(q.name):q.name===bare(m[1]))&&v(q.value)))},
-'matches-css':(l,a)=>css(l,a),'matches-css-before':(l,a)=>css(l,a,'::before'),'matches-css-after':(l,a)=>css(l,a,'::after'),
+'matches-css':(l,a)=>{const m=/^(before|after)\s*,\s*(.*)$/s.exec(a);return m?css(l,m[2],'::'+m[1]):css(l,a)},'matches-css-before':(l,a)=>css(l,a,'::before'),'matches-css-after':(l,a)=>css(l,a,'::after'),
 'matches-path':(l,a)=>like(a)(location.pathname+location.search)?l||[document.documentElement]:[],
 upward:(l,a)=>l.map(e=>{if(/^\d+$/.test(a)){for(let i=+a;e&&i>0;i--)e=e.parentElement;return e}return e.parentElement&&e.parentElement.closest(a)}).filter(Boolean),
 xpath:(l,a)=>(l||[document]).flatMap(e=>{const r=document.evaluate(a,e,null,7,null),o=[];for(let i=0;i<r.snapshotLength;i++)if(r.snapshotItem(i).nodeType===1)o.push(r.snapshotItem(i));return o})};
@@ -44,5 +45,6 @@ document.addEventListener('DOMContentLoaded',pass,{once:true});addEventListener(
 // On Windows the answer comes as a message.
 globalThis.chrome?.webview?.addEventListener('message',e=>{const a=e.data?.[%HIDE%];if(a)globalThis[%HIDE%](a)});
 globalThis[%HIDE%]=a=>{if(a.site){strict=a.strict;site=a.site;more=a.more;for(const x of a.acts||[]){const s=x.selector;if(s.length===1&&s[0].type==='css-selector'&&x.action?.type==='style'){try{test.querySelector(s[0].arg);extra+=s[0].arg+'{'+x.action.arg.replace(/[{}]/g,'')+'}\n'}catch{}}else acts.push(x)}}
+for(const s of a.sure||[])try{test.querySelector(s);extra+=s+'{display:none!important}\n'}catch{}
 const n=add(a.css||[]);if(!strict&&n&&document.body)judge();if(n||extra&&!sheet)paint();if(!on&&a.site&&(more||acts.length||all.size||sheet))watch()};
 ask('look',here)}

@@ -16,4 +16,8 @@ wait 1.5
 say after three thousand at once
 own see('b3','b4','a1')+', b2 '+(getComputedStyle(document.querySelector('.tb2 > i')).display==='none'?'hidden':'shown')
 wait 1.5
+say rules for this very site
+own put('c1',`<div class=tc1>${W}</div>`);put('c2',`<div class=tc2>${W}</div>`);put('c3',`<div class=tc3><p>${W}</p></div>`);document.head.insertAdjacentHTML('beforeend','<style>.tc3 p:before{content:"ANNONS"}</style>');__aphelionlook({site:'127.0.0.1',strict:false,more:true,css:['.tc2'],sure:['.tc1','.tc2 > :bad('],acts:[{selector:[{type:'css-selector',arg:'.tc3 p'},{type:'matches-css',arg:'before, content: "ANNONS"'},{type:'upward',arg:'1'}]}]});1
+wait 1.5
+own see('c1','c2','c3','a2')
 quit

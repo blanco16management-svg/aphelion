@@ -23,6 +23,61 @@ pub const LISTS: &[(&str, &str, &str)] = &[
     ("unbreak-too", include_str!("../lists/brave-unbreak.txt"), "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt"),
 ];
 
+/// Ads that only one country sees, which the lists above leave to these: languages, name, where it is. None is built in. A computer gets the
+/// ones for its own languages, two at most, because every list takes room in what WebKit can hold.
+const LOCAL: &[(&str, &str, &str)] = &[
+    ("ar", "arabic", "https://easylist-downloads.adblockplus.org/Liste_AR.txt"), ("bg", "bulgarian", "https://stanev.org/abp/adblock_bg.txt"),
+    ("cs sk", "czech", "https://raw.githubusercontent.com/tomasko126/easylistczechandslovak/master/filters.txt"), ("de", "german", "https://easylist.to/easylistgermany/easylistgermany.txt"),
+    ("nb nn no da is", "norwegian", "https://raw.githubusercontent.com/DandelionSprout/adfilt/master/NorwegianList.txt"), ("el", "greek", "https://www.void.gr/kargig/void-gr-filters.txt"),
+    ("es", "spanish", "https://easylist-downloads.adblockplus.org/easylistspanish.txt"), ("pt", "portuguese", "https://filters.adtidy.org/extension/ublock/filters/9.txt"),
+    ("et", "estonian", "https://ubo-et.lepik.io/list.txt"), ("fi", "finnish", "https://raw.githubusercontent.com/finnish-easylist-addition/finnish-easylist-addition/gh-pages/Finland_adb.txt"),
+    ("fr", "french", "https://filters.adtidy.org/extension/ublock/filters/16.txt"), ("he", "hebrew", "https://raw.githubusercontent.com/easylist/EasyListHebrew/master/EasyListHebrew.txt"),
+    ("hi bn gu kn ml mr ne pa ta te", "indian", "https://easylist-downloads.adblockplus.org/indianlist.txt"), ("hr sr bs", "croatian", "https://raw.githubusercontent.com/DandelionSprout/adfilt/master/SerboCroatianList.txt"),
+    ("hu", "hungarian", "https://cdn.jsdelivr.net/gh/hufilter/hufilter@gh-pages/hufilter-ublock.txt"), ("id ms", "indonesian", "https://raw.githubusercontent.com/ABPindo/indonesianadblockrules/master/subscriptions/abpindo.txt"),
+    ("it", "italian", "https://easylist-downloads.adblockplus.org/easylistitaly.txt"), ("ja", "japanese", "https://filters.adtidy.org/extension/ublock/filters/7.txt"),
+    ("ko", "korean", "https://cdn.jsdelivr.net/npm/@filteringdev/filterslists-ko@latest/dist/filterslist-uBlockOrigin-classic.txt"), ("lt", "lithuanian", "https://raw.githubusercontent.com/EasyList-Lithuania/easylist_lithuania/master/easylistlithuania.txt"),
+    ("lv", "latvian", "https://raw.githubusercontent.com/Latvian-List/adblock-latvian/master/lists/latvian-list.txt"), ("nl", "dutch", "https://filters.adtidy.org/extension/ublock/filters/8.txt"),
+    ("pl", "polish", "https://raw.githubusercontent.com/MajkiIT/polish-ads-filter/master/polish-adblock-filters/adblock.txt"), ("ro", "romanian", "https://raw.githubusercontent.com/tcptomato/ROad-Block/master/road-block-filters-light.txt"),
+    ("ru be kk", "russian", "https://easylist-downloads.adblockplus.org/ruadlist.txt"), ("sl", "slovenian", "https://raw.githubusercontent.com/betterwebleon/slovenian-list/master/filters.txt"),
+    ("sv", "swedish", "https://raw.githubusercontent.com/lassekongo83/Frellwits-filter-lists/master/Frellwits-Swedish-Filter.txt"), ("th", "thai", "https://raw.githubusercontent.com/easylist-thailand/easylist-thailand/master/subscription/easylist-thailand.txt"),
+    ("tr", "turkish", "https://filters.adtidy.org/extension/ublock/filters/13.txt"), ("uk", "ukrainian", "https://filters.adtidy.org/extension/ublock/filters/23.txt"),
+    ("vi", "vietnamese", "https://raw.githubusercontent.com/abpvn/abpvn/master/filter/abpvn_ublock.txt"), ("zh", "chinese", "https://filters.adtidy.org/extension/ublock/filters/224.txt"),
+];
+/// Many use their computer in English and live somewhere else: "en-SE". Only countries where one language is nearly everybody's.
+const LANDS: &[(&str, &str)] = &[
+    ("SE", "sv"), ("DE", "de"), ("AT", "de"), ("FR", "fr"), ("NO", "nb"), ("DK", "da"), ("IS", "is"), ("FI", "fi"), ("NL", "nl"), ("PL", "pl"), ("IT", "it"), ("ES", "es"), ("MX", "es"), ("AR", "es"), ("CL", "es"), ("CO", "es"), ("BR", "pt"), ("PT", "pt"),
+    ("JP", "ja"), ("KR", "ko"), ("TR", "tr"), ("UA", "uk"), ("CZ", "cs"), ("SK", "sk"), ("HU", "hu"), ("RO", "ro"), ("GR", "el"), ("IL", "he"), ("VN", "vi"), ("TH", "th"), ("ID", "id"), ("CN", "zh"), ("TW", "zh"), ("RU", "ru"), ("BG", "bg"), ("HR", "hr"), ("SI", "sl"), ("EE", "et"), ("LV", "lv"), ("LT", "lt"),
+];
+/// From what the system says it speaks, like "sv-SE" or "zh-Hans-CN", the one you like best first.
+fn local(tongues: &[String]) -> Vec<(&'static str, &'static str)> {
+    let mut l: Vec<(&str, &str)> = vec![];
+    for t in tongues {
+        let mut parts = t.split(['-', '_']);
+        let own = parts.next().unwrap_or("").to_lowercase();
+        let land = parts.find(|p| p.len() == 2).and_then(|p| LANDS.iter().find(|l| l.0.eq_ignore_ascii_case(p))).map(|l| l.1);
+        for w in [Some(own.as_str()), land].into_iter().flatten() {
+            if let Some(f) = LOCAL.iter().find(|f| f.0.split(' ').any(|x| x == w)) && !l.contains(&(f.1, f.2)) { l.push((f.1, f.2)) }
+        }
+    }
+    l.truncate(2);
+    l
+}
+/// Everything that is used here, by name and address.
+pub fn sources() -> Vec<(&'static str, &'static str)> {
+    // A test says itself where it is, so that it goes the same way everywhere.
+    let tongues = if cfg!(feature = "drive") { std::env::var("APHELION_TONGUES").map(|t| t.split(',').map(String::from).collect()).unwrap_or_default() } else { crate::plat::tongues() };
+    LISTS.iter().map(|l| (l.0, l.2)).chain(local(&tongues)).collect()
+}
+/// What only uBlock Origin's own lists may do: put text of their choice into a page or its answers. From a list by others such lines are left out.
+fn modest(text: &str) -> String {
+    const STRONG: &[&str] = &["rpnt", "text-fetch", "text-xhr", "text-out", "argument", "set-any-local", "set-attr", "not-on", "suppress-native", "same-window"];
+    let strong = |l: &str| l.split_once("+js(").is_some_and(|(_, c)| {
+        let given = args(c.trim_end().trim_end_matches(')')).remove(0);
+        given.starts_with("trusted-") || fix(c.trim_end().trim_end_matches(')')).is_some_and(|f| STRONG.iter().any(|s| f.starts_with(&format!("[\"{s}\""))))
+    });
+    text.lines().filter(|l| !strong(l)).flat_map(|l| [l, "\n"]).collect()
+}
+
 fn file(name: &str) -> std::path::PathBuf {
     crate::store::data_dir().join("lists").join(format!("{name}.txt"))
 }
@@ -41,7 +96,8 @@ fn sane(new: &str, bundled: &str) -> bool {
 /// `texts` finds it from now on.
 pub fn keep(name: &str, data: &[u8]) -> bool {
     let bundled = LISTS.iter().find(|l| l.0 == name).map_or("", |l| l.1);
-    let Ok(new) = std::str::from_utf8(data) else { return false };
+    // Some begin with a sign that only says how they are written.
+    let Ok(new) = std::str::from_utf8(data).map(|t| t.trim_start_matches('\u{feff}')) else { return false };
     let path = file(name);
     let tmp = path.with_extension("new");
     sane(new, bundled) && std::fs::create_dir_all(path.parent().unwrap()).is_ok() && std::fs::write(&tmp, new).is_ok() && std::fs::rename(tmp, path).is_ok()
@@ -50,7 +106,7 @@ pub fn keep(name: &str, data: &[u8]) -> bool {
 /// Standard leaves what belongs to a site itself alone. Strict doesn't.
 pub fn strict() -> bool { crate::app::pref("blocking") == "strict" }
 /// Every list, without the parts that are meant for other browsers.
-pub fn texts() -> Vec<String> { LISTS.iter().map(|l| ours(&text(l.0))).collect() }
+pub fn texts() -> Vec<String> { sources().iter().map(|l| { let t = ours(&text(l.0)); if LISTS.iter().any(|m| m.0 == l.0) { t } else { modest(&t) } }).collect() }
 
 /// Lists have parts for one browser only: "!#if env_firefox" … "!#else" … "!#endif".
 fn ours(text: &str) -> String {
@@ -142,7 +198,10 @@ pub fn look(e: &Engine, url: &str, strict: bool) -> (Value, HashSet<String>) {
     let r = e.url_cosmetic_resources(url);
     let site = crate::net::site(&host);
     let acts: Vec<Value> = r.procedural_actions.iter().filter_map(|a| serde_json::from_str(a).ok()).collect();
-    (json!({"css": r.hide_selectors, "acts": acts, "more": !r.generichide, "strict": strict || ALWAYS.contains(&site), "site": site}), r.exceptions)
+    // A rule that names this very site was written while looking at it, and means exactly that box. The ones for every site are guesses.
+    let general: HashSet<String> = e.url_cosmetic_resources("https://nobody.invalid/").hide_selectors.into_iter().collect();
+    let (css, sure): (Vec<_>, Vec<_>) = r.hide_selectors.into_iter().partition(|s| general.contains(s));
+    (json!({"css": css, "sure": sure, "acts": acts, "more": !r.generichide, "strict": strict || ALWAYS.contains(&site), "site": site}), r.exceptions)
 }
 /// The page uses these names. Which of them belong to ads?
 pub fn more(e: &Engine, names: &str, not: &HashSet<String>) -> Option<Value> {
@@ -255,7 +314,7 @@ pub fn version(text: &str) -> String {
 /// Domains that are blocked outright, for counting. WebKit doesn't report what it blocked, so Aphelion
 /// counts failed loads from these domains: a real number, but on the low side.
 pub fn hosts() -> HashSet<String> {
-    let texts: Vec<_> = LISTS.iter().map(|l| text(l.0)).collect();
+    let texts: Vec<_> = sources().iter().map(|l| text(l.0)).collect();
     texts
         .iter()
         .flat_map(|t| t.lines())
@@ -297,6 +356,24 @@ mod tests {
         }
         assert!(!sane("<!doctype html><html>", "!"));
     }
+    #[test]
+    fn lists_for_where_you_are() {
+        let l = |t: &str| local(&t.split(',').map(String::from).collect::<Vec<_>>()).iter().map(|l| l.0).collect::<Vec<_>>();
+        assert_eq!(l("sv-SE,en-SE"), ["swedish"]);
+        assert_eq!(l("en-SE"), ["swedish"]);
+        assert_eq!(l("en-US,en-GB"), [""; 0]);
+        assert_eq!(l("zh-Hans-CN"), ["chinese"]);
+        assert_eq!(l("de-DE,fr-FR,it-IT"), ["german", "french"]);
+        assert_eq!(l("pt_BR,,x"), ["portuguese"]);
+        for (w, name, url) in LOCAL { assert!(url.starts_with("https://") && !w.is_empty() && !LISTS.iter().any(|l| l.0 == *name) && LOCAL.iter().filter(|o| o.1 == *name).count() == 1, "{name}") }
+        for (_, w) in LANDS { assert!(LOCAL.iter().any(|f| f.0.split(' ').any(|x| x == *w)), "{w}") }
+    }
+    /// A list by others can hide and stop things, but it can't write into a page.
+    #[test]
+    fn others_stay_modest() {
+        let t = "a.se##.ad\na.se##+js(set, x, true)\na.se##+js(rpnt, script, a, b)\na.se##+js(trusted-set-cookie, a, b)\na.se##+js('trusted-replace-argument', a)\na.se##+js(argument, a)\na.se##+js(set-attr, a, onclick, b)\na.se#@#+js()\n||ad.se^\n";
+        assert_eq!(modest(t), "a.se##.ad\na.se##+js(set, x, true)\na.se#@#+js()\n||ad.se^\n");
+    }
     /// Rules that look at the words in a box, or go up from it, only exist while the list reader checks selectors (`css-validation` in
     /// Cargo.toml). Without it they were taken for plain ones no engine can read, and nothing said so.
     #[test]
@@ -309,7 +386,7 @@ mod tests {
         for u in ["https://www.youtube.com/", "https://www.reddit.com/", "https://www.facebook.com/", "https://www.google.com/search?q=a", "https://www.linkedin.com/feed/"] {
             let (l, _) = look(&e, u, false);
             // Inside another one they stay unread, and the page leaves them out.
-            for s in l["css"].as_array().unwrap() { let s = s.as_str().unwrap().split(":has(").next().unwrap(); assert!(![":has-text(", ":upward(", ":matches-css", ":matches-path(", ":matches-attr(", ":xpath(", ":min-text-length("].iter().any(|k| s.contains(k)), "{u} {s}") }
+            for s in l["css"].as_array().unwrap().iter().chain(l["sure"].as_array().unwrap()) { let s = s.as_str().unwrap().split(":has(").next().unwrap(); assert!(![":has-text(", ":upward(", ":matches-css", ":matches-path(", ":matches-attr(", ":xpath(", ":min-text-length("].iter().any(|k| s.contains(k)), "{u} {s}") }
         }
     }
     #[test]
@@ -331,7 +408,7 @@ mod tests {
         for u in ["https://www.google.com/search?q=pizza", "https://www.google.se/search?q=pizza&udm=2", "https://www.google.co.uk/search?q=shoes&tbm=shop", "https://www.google.de/search?q=x"] {
             let (l, _) = look(&e, u, false);
             assert_eq!(l["more"], false, "{u}");
-            let css: Vec<_> = l["css"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
+            let css: Vec<_> = l["css"].as_array().unwrap().iter().chain(l["sure"].as_array().unwrap()).map(|c| c.as_str().unwrap()).collect();
             println!("{u}: {} boxes, {} steps", css.len(), l["acts"].as_array().unwrap().len());
             assert!(css.len() < 200, "{u}: {}", css.len());
             for s in ["#search", "#rso", "#center_col", ".g", "[data-hveid]"] { assert!(!css.contains(&s), "{u} {s}") }
@@ -346,7 +423,10 @@ mod tests {
         let ask = |u: &str| { let (l, not) = look(&e, u, true); let m = more(&e, r#"[["eyecatcher","ad-box"],[]]"#, &not); (l["css"].clone(), m) };
         assert_eq!(ask("https://other.org/"), (json!([]), Some(json!({"css": [".ad-box"]}))));
         assert_eq!(ask("https://shop.com/"), (json!([]), None));
-        assert_eq!(ask("https://www.news.com/a").0, json!([".promo"]));
+        // A rule for this very site counts whatever is in the box, so it goes separately.
+        assert_eq!(look(&e, "https://www.news.com/a", false).0["sure"], json!([".promo"]));
+        assert_eq!(ask("https://www.news.com/a").0, json!([]));
+        assert_eq!(look(&e, "https://other.org/", false).0["sure"], json!([]));
     }
     #[test]
     fn stops_swaps_and_leaves() {

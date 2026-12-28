@@ -214,24 +214,29 @@ fn lists_turn(wait: f64) { plat::later(wait, || { when_calm(update_lists); lists
 /// Once a day, straight from the lists' own sites. When none of them came, it tries again an hour later.
 pub fn update_lists() {
     let t = now();
-    if with(|a| a.store.borrow().get("lists_at")).and_then(|t| t.parse::<i64>().ok()).is_some_and(|o| (0..86400).contains(&(t - o))) { return }
-    let left = Rc::new(Cell::new((block::LISTS.len(), false)));
-    for (name, _, url) in block::LISTS {
-        let left = left.clone();
+    // Another language on this computer, or an older Aphelion: there is a list it hasn't fetched yet.
+    let all = block::sources();
+    let names = all.iter().map(|l| l.0).collect::<Vec<_>>().join(" ");
+    let same = with(|a| a.store.borrow().get("lists_for")).is_some_and(|n| n == names);
+    if same && with(|a| a.store.borrow().get("lists_at")).and_then(|t| t.parse::<i64>().ok()).is_some_and(|o| (0..86400).contains(&(t - o))) { return }
+    let left = Rc::new(Cell::new((all.len(), false)));
+    for (name, url) in all {
+        let (left, names) = (left.clone(), names.clone());
         plat::fetch(url, move |d| {
             plat::beside(move || d.is_some_and(|d| block::keep(name, &d)), move |kept| {
                 if !kept || cfg!(feature = "drive") { eprintln!("aphelion: list {name} updated: {kept}") }
                 let (n, any) = left.get();
                 left.set((n - 1, any || kept));
-                if n == 1 && (any || kept) { with(|a| a.store.borrow().set("lists_at", &t.to_string()).ok()); when_calm(plat::lists_changed) }
+                if n == 1 && (any || kept) { with(|a| a.store.borrow().set("lists_at", &t.to_string()).and_then(|_| a.store.borrow().set("lists_for", &names)).ok()); when_calm(plat::lists_changed) }
             });
         });
     }
 }
 /// The newest ones right now, because someone asked for them. True: they are in use.
 pub fn renew_lists(done: impl FnOnce(bool) + 'static) {
-    let (left, done) = (Rc::new(Cell::new((block::LISTS.len(), 0))), Rc::new(Cell::new(Some(done))));
-    for (name, _, url) in block::LISTS {
+    let all = block::sources();
+    let (left, done) = (Rc::new(Cell::new((all.len(), 0))), Rc::new(Cell::new(Some(done))));
+    for (name, url) in all {
         let (left, done) = (left.clone(), done.clone());
         plat::fetch(url, move |d| plat::beside(move || d.is_some_and(|d| block::keep(name, &d)), move |kept| {
             let (n, got) = left.get();
