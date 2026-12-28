@@ -61,7 +61,11 @@ pub struct State {
     pub rules: RefCell<Vec<(&'static str, Retained<WKContentRuleList>)>>,
     /// Extra rules for pages that go through Tor.
     pub guard: RefCell<Option<Retained<WKContentRuleList>>>,
-    left: Cell<usize>,
+    /// What pages still wait for after launch, by name: newer lists that come meanwhile don't count for the ones that aren't there yet.
+    left: RefCell<Vec<&'static str>>,
+    /// How often the big ones were asked for, and of which time each one in use is. An older one that takes longer never replaces a newer one.
+    turn: Cell<u32>,
+    came_of: RefCell<HashMap<&'static str, u32>>,
     /// Knows what to hide on a page.
     engine: RefCell<Option<adblock::Engine>>,
     ways: ways::Ways,
@@ -487,6 +491,8 @@ pub const GUARD: &str = "guard";
 pub const CLEAN: &str = "clean";
 pub const SIGNAL: &str = "signal";
 pub const LOCAL: &str = "local";
+/// What knows about single addresses, beside WebKit's own lists.
+const ENGINE: &str = "engine";
 /// What stops ads and trackers, in the parts WebKit prepares side by side.
 pub const BLOCK: [&str; webkit::PARTS] = ["block-0", "block-1"];
 fn local_rules() -> String { serde_json::Value::from(net::local_filters().into_iter().map(|f| serde_json::json!({"trigger": {"url-filter": f}, "action": {"type": "block"}})).collect::<Vec<_>>()).to_string() }
@@ -495,18 +501,19 @@ const SIGNAL_RULES: &str = r#"[{"trigger":{"url-filter":"^https?://"},"action":{
 fn load_rules() {
     let small: [(&'static str, String); 4] = [(GUARD, onion::GUARD_RULES.into()), (LOCAL, local_rules()), (CLEAN, net::clean_rules()), (SIGNAL, SIGNAL_RULES.into())];
     // And one for what a page is told to hide.
-    with(|a| a.plat.left.set(small.len() + BLOCK.len() + 1));
+    with(|a| a.plat.left.replace(small.iter().map(|x| x.0).chain(BLOCK).chain([ENGINE]).collect()));
     let mut current = vec![];
     for (name, text) in small {
         let id = format!("{name}-{}", block::version(&text));
         current.push(id.clone());
-        find_rules(name, id, move || text);
+        find_rules(name, 0, id, move || text);
     }
     load_blocker(current);
 }
 /// The big ones, in the way that is chosen in Settings. Also when that changes: pages keep the old ones until the new ones are there.
 fn load_blocker(mut current: Vec<String>) {
     let strict = block::strict();
+    let turn = with(|a| { a.plat.turn.set(a.plat.turn.get() + 1); a.plat.turn.get() });
     std::thread::spawn(move || {
         let texts = Arc::new(block::texts());
         let mark = format!("{}-{}-{}", block::version(&texts.concat()), webkit::VERSION, if strict { "strict" } else { "standard" });
@@ -517,15 +524,17 @@ fn load_blocker(mut current: Vec<String>) {
             for (i, name) in BLOCK.into_iter().enumerate() {
                 let (id, made, texts) = (format!("{name}-{mark}"), made.clone(), all.clone());
                 current.push(id.clone());
-                find_rules(name, id, move || made.get_or_init(|| webkit::lists(&texts, strict, block::stand_in))[i].clone());
+                find_rules(name, turn, id, move || made.get_or_init(|| webkit::lists(&texts, strict, block::stand_in))[i].clone());
             }
             if current.len() > BLOCK.len() { drop_rules(current) }
         });
         let (e, js) = (block::load(&texts, false), block::fixes_js(&texts));
         DispatchQueue::main().exec_async(move || {
-            with(|a| *a.plat.engine.borrow_mut() = Some(e));
-            app::got_fixes(js);
-            loaded();
+            if newest(ENGINE, turn) {
+                with(|a| *a.plat.engine.borrow_mut() = Some(e));
+                app::got_fixes(js);
+            }
+            loaded(ENGINE);
         });
     });
 }
@@ -535,7 +544,8 @@ struct Text(Retained<NSString>);
 // SAFETY: nobody changes it any more, and whoever made it has let go of it.
 unsafe impl Send for Text {}
 /// The compiled copy WebKit has kept, or a new one from what `text` gives.
-fn find_rules(name: &'static str, id: String, text: impl FnOnce() -> String + Send + 'static) { compiled(id, text, move |r| use_rules(name, r)) }
+fn find_rules(name: &'static str, turn: u32, id: String, text: impl FnOnce() -> String + Send + 'static) { compiled(id, text, move |r| use_rules(name, r.filter(|_| newest(name, turn)))) }
+fn newest(name: &'static str, turn: u32) -> bool { with(|a| { let mut l = a.plat.came_of.borrow_mut(); let at = l.entry(name).or_default(); let new = turn >= *at; if new { *at = turn } new }) }
 type Rules = Option<Retained<WKContentRuleList>>;
 fn compiled(id: String, text: impl FnOnce() -> String + Send + 'static, then: impl FnOnce(Rules) + 'static) {
     look_up(&id.clone(), move |r| {
@@ -624,14 +634,12 @@ fn use_rules(name: &'static str, r: Option<Retained<WKContentRuleList>>) {
         with(|a| if name == GUARD { *a.plat.guard.borrow_mut() = Some(r) } else { a.plat.rules.borrow_mut().push((name, r)) });
         if name == GUARD { ways::release() }
     }
-    loaded()
+    loaded(name)
 }
 /// Pages may open once the last one is in.
-fn loaded() {
-    let left = with(|a| a.plat.left.get());
-    if left == 0 { return }
-    with(|a| a.plat.left.set(left - 1));
-    if left == 1 { app::ready() }
+fn loaded(name: &str) {
+    let last = with(|a| { let mut l = a.plat.left.borrow_mut(); let some = !l.is_empty(); l.retain(|n| *n != name); some && l.is_empty() });
+    if last { app::ready() }
 }
 pub fn engine<T>(f: impl FnOnce(&adblock::Engine) -> T) -> Option<T> { with(|a| a.plat.engine.borrow().as_ref().map(f)) }
 
