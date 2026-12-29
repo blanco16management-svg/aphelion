@@ -11,7 +11,7 @@ use std::cell::{Cell, RefCell};
 pub const PAGE: &str = "aphelion://new";
 pub const TOUR: &str = "aphelion://tour";
 /// The version the walkthrough (pages/tour.html) is about. Smaller ones that only repair something don't open it.
-pub const NEWS: &str = "2.5.0";
+pub const NEWS: &str = "2.6.0";
 /// The page that shows what is new, if Aphelion was here before and that was an older one. Someone from before Two sees the large moment instead.
 pub fn news() -> Option<&'static str> {
     let was = app::with(|a| { let s = a.store.borrow(); let was = s.get("version"); s.set("version", pages::VERSION).ok(); was });
@@ -22,8 +22,8 @@ pub fn news() -> Option<&'static str> {
     if new { app::with(|a| { let s = a.store.borrow(); s.set("note", NEWS).ok(); s.set("before", &was).ok() }); }
     new.then(|| if newer("2.0.0", &was) { "new" } else { "tour" })
 }
-/// How many of the walkthroughs before this one were seen already, so only what came after them is new. 1: the one of 2.2.3. 2: the one of 2.3 as well. 3: the one of 2.3.2 too.
-pub fn seen(store: &crate::store::Store) -> u8 { store.get("before").map_or(0, |was| ["2.2.3", "2.3.0", "2.3.2"].iter().filter(|v| !newer(v, &was)).count() as u8) }
+/// How many of the walkthroughs before this one were seen already, so only what came after them is new. 1: the one of 2.2.3. 2: the one of 2.3 as well. 3: the one of 2.3.2 too. 4: and the one of 2.5.
+pub fn seen(store: &crate::store::Store) -> u8 { store.get("before").map_or(0, |was| ["2.2.3", "2.3.0", "2.3.2", "2.5.0"].iter().filter(|v| !newer(v, &was)).count() as u8) }
 use std::path::PathBuf;
 
 /// Written by publish.sh for every version: its number, its files and their checksums.
