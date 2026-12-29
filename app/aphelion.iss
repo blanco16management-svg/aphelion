@@ -7,7 +7,7 @@ AppName=Aphelion
 AppVersion={#Version}
 AppVerName=Aphelion
 AppPublisher=Aphelion
-AppPublisherURL=https://github.com/blanco16management-svg/aphelion
+AppPublisherURL=https://aphelionbrowser.com
 DefaultDirName={localappdata}\Programs\Aphelion
 ; Not in Hush's old folder.
 UsePreviousAppDir=no

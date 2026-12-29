@@ -1,0 +1,6 @@
+1 a page that asks
+sign in "127.0.0.1:8931" This connection
+] Router | http://127.0.0.1:8931/locked
+2 a page with its own Print button
+prints (true, true)
+exit 0

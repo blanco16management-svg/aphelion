@@ -1,0 +1,62 @@
+size 1000 700
+mute
+wait 5.5
+new http://127.0.0.1:8931/late
+wait 4.1
+js scrollTo(0,3000)
+new http://127.0.0.1:8931/pane
+wait 3.3
+js d.scrollTop=2000
+new http://127.0.0.1:8931/film
+wait 3.3
+js v.pause(),v.currentTime=12
+wait 1.7
+new http://127.0.0.1:8931/tabonly
+wait 2.5
+js sessionStorage.who='Zoë "Z" </script>\u2028',location.reload()
+wait 2.5
+js document.title.length
+hit #1
+wait 1.7
+sleep
+wait 2.5
+dump
+say 1 text that comes late
+hit #2
+wait 5.5
+js 'at '+Math.round(scrollY)
+say 2 a part that scrolls by itself
+hit #3
+wait 4.6
+js 'at '+Math.round(d.scrollTop)
+say 3 a video that was stopped
+hit #4
+wait 4.6
+js 'at '+Math.round(v.currentTime)+' stopped '+v.paused
+say 4 and it plays when you want it to
+wait 3.3
+js v.muted=true,v.play().then(()=>1)
+wait 4.6
+js 'on '+(v.currentTime>13)+' '+!v.paused
+say 5 signed in only in this tab
+hit #5
+wait 4.1
+js document.title
+js sessionStorage.who='Ada'
+js location.reload()
+wait 2.5
+js document.title
+new http://127.0.0.1:8931/tabonly
+wait 2.5
+js document.title
+say 6 not after you deleted what sites keep
+hit #1
+wait 1.7
+sleep
+wait 2.5
+wipe
+wait 1.7
+hit #5
+wait 4.1
+js document.title
+quit

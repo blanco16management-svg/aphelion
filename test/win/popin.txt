@@ -1,0 +1,47 @@
+size 1280 800
+wait 8
+say 1 settings
+new http://127.0.0.1:8931/popin
+wait 2.5
+click 160 122
+wait 3
+dump
+js location.href
+wait .5
+say 2 history
+new http://127.0.0.1:8931/popin
+wait 2.5
+click 160 192
+wait 3
+dump
+js location.href
+wait .5
+say 3 a file
+new http://127.0.0.1:8931/popin
+wait 2.5
+click 160 262
+wait 3
+dump
+js location.href
+wait .5
+say 4 somebody types an address there
+go http://127.0.0.1:8931/white
+wait 2
+js location.pathname
+wait .5
+new http://127.0.0.1:8931/popin
+wait 2.5
+click 160 122
+wait 3
+go aphelion://settings
+wait 2
+js document.title
+wait .5
+say 5 a page sends itself
+new http://127.0.0.1:8931/popin
+wait 2.5
+click 160 332
+wait 2
+js location.pathname
+wait 1
+quit

@@ -1,4 +1,5 @@
 // Draws the App Store pictures: one galaxy across all of them, and a phone with a real picture of the app in each.
+// STYLE=phones or STYLE=open chooses between a phone in the galaxy and the screen itself, without one.
 // store all <folder> <w> <h>  ·  store one <n> <out.png> <w> <h>  ·  store sky <out.png> <h>
 import AppKit
 import Metal
@@ -7,16 +8,16 @@ typealias F2 = SIMD2<Float>; typealias F3 = SIMD3<Float>; typealias F4 = SIMD4<F
 let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent(), app = here.deletingLastPathComponent().deletingLastPathComponent()
 
 // MARK: what the pictures say and how the phones stand
-struct Panel { let name: String, words: [String], screen: String, yaw: Double, pitch: Double, roll: Double, x: Double, y: Double, far: Double }
+let env = ProcessInfo.processInfo.environment, open = env["STYLE"] == "open"
+struct Panel { let name: String, words: [String], screen: String; var yaw = 0.0, pitch = 0.0, roll = 0.0, x = 0.0, y = -20.0, far = 432.0; /* open: which part of the screen you see, where it lies in the picture and how large */ var from = 0.0, to = 1.0, top = 0.5, size = 1.0 }
 let panels = [
-    Panel(name: "1-home", words: ["Blocks ads", "and trackers"], screen: "home", yaw: 29, pitch: 6, roll: 7, x: 1, y: -23, far: 432),
-    Panel(name: "2-blocked", words: ["See what", "was blocked"], screen: "blocked", yaw: -31, pitch: 5, roll: -5, x: -2, y: -23, far: 436),
-    Panel(name: "3-tabs", words: ["Put tabs", "in groups"], screen: "tabs", yaw: 12, pitch: -21, roll: -8, x: 1, y: -24, far: 426),
-    Panel(name: "4-private", words: ["Lock your", "private tabs"], screen: "private", yaw: -38, pitch: 5, roll: 5, x: 0, y: -23, far: 436),
-    Panel(name: "5-setup", words: ["Set up", "in a minute"], screen: "setup", yaw: 35, pitch: -4, roll: 9, x: 0, y: -23, far: 440),
-    Panel(name: "6-lock-screen", words: ["On your", "Lock Screen"], screen: "lock", yaw: -16, pitch: 15, roll: -9, x: 0, y: -23, far: 436),
+    Panel(name: "1-home", words: ["A calm", "browser"], screen: "home", from: 0.525, to: 0.985, top: 0.500),
+    Panel(name: "2-blocked", words: ["Blocks ads", "and trackers"], screen: "report", from: 0.190, to: 0.548, top: 0.440, size: 1.12),
+    Panel(name: "3-handle", words: ["A name of", "your own"], screen: "handle", from: 0.400, to: 0.615, top: 0.520, size: 1.04),
+    Panel(name: "4-private", words: ["Lock your", "private tabs"], screen: "private", from: 0.475, to: 0.622, top: 0.560, size: 1.04),
+    Panel(name: "5-tabs", words: ["Put tabs", "in groups"], screen: "tabs", from: 0.215, to: 0.548, top: 0.460),
+    Panel(name: "6-setup", words: ["Choose", "your galaxy"], screen: "setup", from: 0.613, to: 0.840, top: 0.520, size: 1.18),
 ]
-let env = ProcessInfo.processInfo.environment
 func set(_ k: String, _ d: [Double]) -> [Double] { env[k]?.split(separator: ",").compactMap { Double($0) } ?? d }
 /// Where the galaxy is seen from, what lies in the middle, how much it leans, how close, how far it has turned.
 let eyeAt = set("EYE", [12, 44, 112]), lookAt = set("LOOK", [36, -9, 0]), lean = set("LEAN", [-0.17])[0], lens = set("LENS", [0.50])[0], turned = set("TURN", [2.2])[0], power = set("POWER", [1.2, 1.1, 1])
@@ -92,18 +93,24 @@ func inter(_ size: Double, _ weight: Double) -> CTFont { // as the app sets it
     let tag = { (s: String) in s.utf8.reduce(0) { $0 << 8 | Int($1) } }, shapes = ["cv01", "ss03"].map { [kCTFontOpenTypeFeatureTag as String: $0, kCTFontOpenTypeFeatureValue as String: 1] as [String: Any] }
     return CTFontCreateWithFontDescriptor(CTFontDescriptorCreateWithAttributes([kCTFontNameAttribute as String: "InterVariable", kCTFontVariationAttribute as String: [tag("wght"): weight, tag("opsz"): 32], kCTFontFeatureSettingsAttribute as String: shapes] as CFDictionary), size, nil)
 }
-let kCopy = pipe("full_place", "copy_draw", .rgba32Float), kPhone = pipe("full_place", "phone_draw", .rgba32Float, over: true), kSeen = pipe("full_place", "seen_draw", .bgra8Unorm), kSum = pipe("full_place", "sum_draw", .rgba32Float, add: true)
+let kBare = pipe("full_place", "bare_draw", .rgba32Float), kCopy = pipe("full_place", "copy_draw", .rgba32Float), kPhone = pipe("full_place", "phone_draw", .rgba32Float, over: true), kSeen = pipe("full_place", "seen_draw", .bgra8Unorm), kSum = pipe("full_place", "sum_draw", .rgba32Float, add: true)
 func save(_ c: CGContext, _ to: String) { let d = CGImageDestinationCreateWithURL(URL(fileURLWithPath: to) as CFURL, "public.png" as CFString, 1, nil)!; CGImageDestinationAddImage(d, c.makeImage()!, nil); CGImageDestinationFinalize(d) }
 func read(_ t: MTLTexture, _ go: (CGContext) -> Void) {
     let w = t.width, h = t.height, end = texture(.bgra8Unorm, w, h), out = gpu.makeBuffer(length: w * h * 4, options: .storageModeShared)!
     run { b in pass(b, end, clear: MTLClearColor()) { e in e.setRenderPipelineState(kSeen); e.setFragmentTexture(t, index: 0); full(e) }; let l = b.makeBlitCommandEncoder()!; l.copy(from: end, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: w, height: h, depth: 1), to: out, destinationOffset: 0, destinationBytesPerRow: w * 4, destinationBytesPerImage: w * h * 4); l.endEncoding() }
     go(CGContext(data: out.contents(), width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)!)
 }
+/// The screen itself lies in the galaxy. Its black is the picture's black, and its edges are gone.
+func bare(_ n: Int, _ back: MTLTexture, _ screen: MTLTexture, _ to: MTLTexture) {
+    let p = panels[n]; var o = [F4(Float(n * to.width), Float(to.width), Float(to.height), Float(p.top)), F4(Float(p.from), Float(p.to), Float(Double(screen.height) / Double(screen.width)), Float(p.size))]
+    run { b in pass(b, to, clear: MTLClearColor()) { e in e.setRenderPipelineState(kBare); e.setFragmentBytes(&o, length: 32, index: 0); e.setFragmentTexture(back, index: 0); e.setFragmentTexture(screen, index: 1); full(e) } }
+}
 func draw(_ n: Int, _ back: MTLTexture, _ w: Int, _ h: Int, _ to: String) {
     let p = panels[n], one = texture(.rgba32Float, w, h), sum = texture(.rgba32Float, w, h), screen = picture(here.appending(path: "screens/\(p.screen).png")), rad = Double.pi / 180
     let turn = simd_quatd(angle: p.roll * rad, axis: [0, 0, 1]) * simd_quatd(angle: p.yaw * rad, axis: [0, 1, 0]) * simd_quatd(angle: p.pitch * rad, axis: [1, 0, 0]); func a(_ v: SIMD3<Double>) -> F4 { F4(F3(turn.act(v)), 0) }
     let wide = 69.0, edge = 1.75, tall = wide * Double(screen.height) / Double(screen.width); var o = Pose(); o.x = a([1, 0, 0]); o.y = a([0, 1, 0]); o.z = a([0, 0, 1]); o.at = F4(Float(p.x), Float(p.y), 0, Float(p.far)); o.half = F4(Float(wide / 2 + edge), Float(tall / 2 + edge), 4.3, 12.4); o.pic = F4(Float(n) / Float(panels.count), 1 / Float(panels.count), 47.5, 1)
-    let shots = 40
+    if open { bare(n, back, screen, sum) }
+    let shots = open ? 0 : 40
     for i in 0..<shots { run { b in // seen many times, each a part of a pixel aside, so every edge is smooth
         o.view = F4(Float(w), Float(h), Float(Double(h) / 2 / tan(14 * rad)), Float(i))
         pass(b, one, clear: MTLClearColor()) { e in var from = F4(Float(n * w), 0, 0, 0); e.setRenderPipelineState(kCopy); e.setFragmentTexture(back, index: 0); e.setFragmentBytes(&from, length: 16, index: 0); full(e); e.setRenderPipelineState(kPhone); e.setFragmentBytes(&o, length: MemoryLayout<Pose>.stride, index: 0); e.setFragmentTexture(screen, index: 0); e.setFragmentTexture(back, index: 1); full(e) }

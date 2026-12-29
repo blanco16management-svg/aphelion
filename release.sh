@@ -2,6 +2,7 @@
 # release.sh → dist/Aphelion.dmg: for both kinds of Mac, signed and, when the login for it is saved, notarized by Apple.
 #
 # Save that login once, in your own Terminal (it asks for an app-specific password from account.apple.com):
+# If yours has another name, say so once: git config aphelion.notary THE-NAME
 #   xcrun notarytool store-credentials aphelion-notary --apple-id YOU@EXAMPLE.COM --team-id TEAMID
 set -euo pipefail
 cd "${0:A:h}"
@@ -10,7 +11,7 @@ export RUSTFLAGS="--remap-path-prefix=$HOME=/build" CFLAGS="-ffile-prefix-map=$H
 for t in aarch64 x86_64; do cargo build --release --target $t-apple-darwin; done
 ./build.sh pack
 app=build/Aphelion.app; mkdir -p dist; work=$(mktemp -d)
-profile=""; for p in ${NOTARY_PROFILE:-} aphelion-notary hush-notary dropwave-notary; do if xcrun notarytool history --keychain-profile $p >/dev/null 2>&1; then profile=$p; break; fi; done
+profile=""; for p in ${NOTARY_PROFILE:-} $(git config aphelion.notary || true) aphelion-notary; do if xcrun notarytool history --keychain-profile $p >/dev/null 2>&1; then profile=$p; break; fi; done
 notarize() { [[ -n "$profile" ]] || return 0; xcrun notarytool submit "$1" --keychain-profile $profile --wait; xcrun stapler staple "$2"; }
 ditto -c -k --keepParent $app $work/app.zip; notarize $work/app.zip $app
 

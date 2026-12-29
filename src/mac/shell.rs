@@ -18,7 +18,11 @@ use std::rc::{Rc, Weak};
 fn s(v: &str) -> Retained<NSString> { NSString::from_str(v) }
 type Link = OnceCell<Weak<Win>>;
 
+/// The picture of a page that slides away, the shadow over the one below, and the page itself. `wide`: how far there is to go.
+struct Sheet { sheet: Retained<CALayer>, dark: Retained<CALayer>, page: Retained<CALayer>, wide: f64 }
+
 pub struct Shell {
+    trip: RefCell<Option<Sheet>>,
     pub window: Retained<NSWindow>,
     pub bar: Retained<Bar>,
     pub stage: Retained<Panel>,
@@ -31,7 +35,9 @@ pub struct Shell {
     pub private: bool,
     floats: [Floating; FLOATS.len()],
     cover: Retained<Panel>,
-    grips: [Retained<GripView>; 2],
+    /// Darkens the page while you look at another one over it.
+    shade: OnceCell<Retained<CALayer>>,
+    grips: [Retained<GripView>; 3],
     pub escapes: Cell<(u8, f64)>,
 }
 
@@ -82,8 +88,8 @@ impl Shell {
             find.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         }
         window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-        let grips = [GripView::new(mtm, Grip::Split), GripView::new(mtm, Grip::Dev)];
-        Shell { window, bar, stage, address, find, kept: RefCell::default(), delegate, data: RefCell::new(store_for(private, mtm)), private, floats, cover, grips, escapes: Cell::new((0, 0.0)) }
+        let grips = [GripView::new(mtm, Grip::Split), GripView::new(mtm, Grip::Dev), GripView::new(mtm, Grip::Chat)];
+        Shell { trip: RefCell::default(), window, bar, stage, address, find, kept: RefCell::default(), delegate, data: RefCell::new(store_for(private, mtm)), private, floats, cover, shade: OnceCell::new(), grips, escapes: Cell::new((0, 0.0)) }
     }
     pub fn bind(&self, w: &Rc<Win>) {
         let me = || Rc::downgrade(w);
@@ -97,10 +103,50 @@ impl Shell {
 
     // ── window ──
 
-    pub fn show(&self) { self.window.makeKeyAndOrderFront(None); }
+    /// It rises into its place, unless it is the first one: that one shouldn't keep you waiting. Its size stays the same, so nothing in it has work to do.
+    pub fn show(&self, first: bool) {
+        #[cfg(feature = "drive")]
+        if super::unseen() { return self.behind() }
+        if first || self.calm() { return self.window.makeKeyAndOrderFront(None) }
+        let to = self.window.frame();
+        self.window.setAlphaValue(0.0);
+        self.window.setFrameOrigin(NSPoint::new(to.origin.x, to.origin.y - 18.0));
+        self.window.makeKeyAndOrderFront(None);
+        glide(&self.window, 0.3, (0.2, 1.15, 0.35, 1.0), to, 1.0, || {});
+    }
     /// Leaves the window out of screenshots and shared screens.
     pub fn unseen(&self, on: bool) { self.window.setSharingType(if on { NSWindowSharingType::None } else { NSWindowSharingType::ReadOnly }) }
-    pub fn front(&self) { self.window.makeKeyAndOrderFront(None); }
+    pub fn front(&self) {
+        #[cfg(feature = "drive")]
+        if super::unseen() { return self.behind() }
+        self.window.makeKeyAndOrderFront(None);
+    }
+    /// Test builds, for measuring on a Mac that somebody works on: the window is there and draws, but nobody sees it and no click lands in it.
+    #[cfg(feature = "drive")]
+    fn behind(&self) {
+        // "far": beside every screen instead of see-through, for pictures of what would be seen.
+        let far = std::env::var("APHELION_UNSEEN").is_ok_and(|v| v == "far");
+        self.window.setAlphaValue(if far { 1.0 } else { 0.0 });
+        self.window.setIgnoresMouseEvents(true);
+        if far { self.window.setFrameOrigin(NSPoint::new(-9000.0, -9000.0)) }
+        self.window.orderBack(None);
+        if far { self.window.setFrameOrigin(NSPoint::new(-9000.0, -9000.0)) }
+    }
+    /// Where a point of this window is on the screen, both from the top left of the window.
+    fn on_screen(&self, x: f64, y: f64) -> NSPoint { let f = self.window.frame(); NSPoint::new(f.origin.x + x, f.origin.y + f.size.height - y) }
+    /// The same point, from the top left of another window.
+    pub fn point_in(&self, other: &Shell, x: f64, y: f64) -> (f64, f64) { let (p, o) = (self.on_screen(x, y), other.on_screen(0.0, 0.0)); (p.x - o.x, o.y - p.y) }
+    /// As large as `from`, with its own point `to` where `at` is in that window. All of it stays on the screen.
+    pub fn land_at(&self, from: &Shell, at: (f64, f64), to: (f64, f64)) {
+        let p = from.on_screen(at.0, at.1);
+        let screen = NSScreen::screens(self.mtm()).into_iter().find(|s| inside(s.frame(), p)).or_else(|| from.window.screen());
+        let room = screen.map_or(from.window.frame(), |s| s.visibleFrame());
+        let size = if from.frame().2 || from.window.isZoomed() { NSSize::new(1320.0, 860.0) } else { from.window.frame().size };
+        let (w, h) = (size.width.min(room.size.width), size.height.min(room.size.height));
+        let x = (p.x - to.0).min(room.origin.x + room.size.width - w).max(room.origin.x);
+        let y = (p.y + to.1 - h).min(room.origin.y + room.size.height - h).max(room.origin.y);
+        self.window.setFrame_display(rect(x, y, w, h), false);
+    }
     pub fn close(&self) { self.window.close(); }
     pub fn minimize(&self) { self.window.performMiniaturize(None); }
     pub fn zoom(&self) { self.window.performZoom(None); }
@@ -110,7 +156,7 @@ impl Shell {
     pub fn redraw_stage(&self) { self.stage.setNeedsDisplay(true); }
     pub fn redraw_stage_in(&self, at: R) { self.stage.setNeedsDisplayInRect(ns(at)); }
     /// You asked the system for less movement.
-    pub fn calm(&self) -> bool { NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() }
+    pub fn calm(&self) -> bool { calm() }
     /// Only the page is on screen, nothing around it. WebKit has a window of its own for that.
     pub fn bare(&self) -> bool { false }
     pub fn draw_now(&self) { self.bar.displayIfNeeded(); }
@@ -122,7 +168,8 @@ impl Shell {
         // Pictures for the Microsoft Store show the window as it is on Windows.
         #[cfg(feature = "drive")]
         if std::env::var_os("APHELION_FRAME").is_some() { return (12.0, true, false) }
-        (if self.window.styleMask().contains(NSWindowStyleMask::FullScreen) { 12.0 } else { 88.0 }, false, false)
+        let whole = self.window.styleMask().contains(NSWindowStyleMask::FullScreen);
+        (if whole { 12.0 } else { 88.0 }, false, whole)
     }
     pub fn stage(&self) -> (f64, f64) { let b = self.stage.bounds().size; (b.width, b.height) }
 
@@ -152,6 +199,8 @@ impl Shell {
 
     /// In the address or in the find field.
     pub fn writing(&self) -> bool { self.typing() || self.find.currentEditor().is_some() }
+    /// Only Windows needs this: here every key passes Aphelion first.
+    pub fn hold_return(&self, _on: bool) {}
     pub fn typing(&self) -> bool { self.address.currentEditor().is_some() }
     pub fn address(&self) -> String { self.address.stringValue().to_string() }
     pub fn set_address(&self, t: &str) {
@@ -167,6 +216,20 @@ impl Shell {
         unsafe { self.address.selectText(None) };
         self.place_address();
         self.redraw();
+    }
+    fn editor(&self) -> Option<Retained<NSTextView>> { self.address.currentEditor()?.downcast::<NSTextView>().ok() }
+    /// The cursor stands behind the last letter, and nothing is being put together, as in Japanese or for an accent.
+    pub fn at_end(&self) -> bool {
+        self.editor().is_some_and(|e| { let at = NSText::selectedRange(&e); !NSTextInputClient::hasMarkedText(&*e) && at.length == 0 && at.location == e.string().length() })
+    }
+    /// Adds this behind what you typed, selected. It can be undone like anything else.
+    pub fn add(&self, rest: &str) {
+        let (Some(e), rest) = (self.editor(), s(rest)) else { return };
+        let at = NSRange::new(e.string().length(), 0);
+        if !e.shouldChangeTextInRange_replacementString(at, Some(&rest)) { return }
+        e.replaceCharactersInRange_withString(at, &rest);
+        e.didChangeText();
+        e.setSelectedRange(NSRange::new(at.location, rest.length()));
     }
     pub fn stop_typing(&self) { if self.typing() { self.window.makeFirstResponder(None); } }
     pub fn focus_find(&self) { self.window.makeFirstResponder(Some(&self.find)); }
@@ -187,7 +250,7 @@ impl Shell {
     pub fn float(&self, f: Float, on: bool) {
         let v = self.at(f);
         let Some(w) = self.bar.win().filter(|_| on) else { return v.show(false) };
-        let a = w.float_at(f);
+        let a = w.float_now(f);
         let h = self.bar.frame().origin.y + self.bar.frame().size.height;
         v.place(rect(a.x, h - a.y - a.h, a.w, a.h));
         if !v.on() {
@@ -202,7 +265,8 @@ impl Shell {
         v.show(true);
         v.panel.setNeedsDisplay(true);
     }
-    pub fn refresh_player(&self) { let v = self.at(Float::Player); if v.on() { v.panel.setNeedsDisplay(true) } }
+    /// Draws a panel again where it is.
+    pub fn refresh(&self, f: Float) { let v = self.at(f); if v.on() { v.panel.setNeedsDisplay(true) } }
     /// Any part of the window can be seen.
     pub fn seen(&self) -> bool { self.window.occlusionState().contains(NSWindowOcclusionState::Visible) }
     /// What can be used on a panel right now.
@@ -213,7 +277,7 @@ impl Shell {
     /// The mouse is on it.
     pub fn over(&self, f: Float) -> bool { self.at(f).on() && self.at(f).panel.ivars().over.get().is_some() }
     pub fn tip(&self, t: Option<String>) { self.bar.setToolTip(t.map(|t| s(&t)).as_deref()); }
-    pub fn carrying(&self, on: bool) { if on { NSCursor::dragCopyCursor().set() } else { NSCursor::arrowCursor().set() } }
+    pub fn carrying(&self, on: bool) { if on { NSCursor::closedHandCursor().set() } else { NSCursor::arrowCursor().set() } }
     pub fn grip(&self, g: Grip, at: Option<R>) {
         let v = &self.grips[g as usize];
         match at {
@@ -224,6 +288,66 @@ impl Shell {
             }
             None => v.removeFromSuperview(),
         }
+    }
+    pub fn dim(&self, on: bool) {
+        self.stage.setWantsLayer(true);
+        let Some(under) = self.stage.layer() else { return };
+        // A layer and no view, so the mouse goes right through it. It lies over the pages, whichever comes later.
+        let l = self.shade.get_or_init(|| {
+            let l = CALayer::new();
+            l.setBackgroundColor(Some(&color((0.0, 0.0, 0.0, 1.0)).CGColor()));
+            l.setOpacity(0.0);
+            l.setZPosition(1000.0);
+            l.setAutoresizingMask(CAAutoresizingMask::LayerWidthSizable | CAAutoresizingMask::LayerHeightSizable);
+            under.addSublayer(&l);
+            l
+        });
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        l.setFrame(under.bounds());
+        CATransaction::commit();
+        CATransaction::begin();
+        CATransaction::setAnimationDuration(if self.calm() { 0.0 } else if on { 0.24 } else { 0.16 });
+        l.setOpacity(if on { 0.45 } else { 0.0 });
+        CATransaction::commit();
+    }
+    /// A page is about to leave: its picture `p` lies where it is, over the page or, on the way forward, under it.
+    pub fn sheet(&self, p: Retained<NSImage>, at: R, v: &View, back: bool) {
+        self.stage.setWantsLayer(true);
+        let (Some(under), Some(page)) = (self.stage.layer(), v.web.layer()) else { return };
+        let (sheet, dark) = (CALayer::new(), CALayer::new());
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        for l in [&sheet, &dark] { l.setFrame(page.frame()); l.setCornerRadius(ui::ROUND); l.setMasksToBounds(true); under.addSublayer(l) }
+        unsafe { sheet.setContents(Some(&p)) };
+        dark.setBackgroundColor(Some(&color((0.0, 0.0, 0.0, 1.0)).CGColor()));
+        dark.setOpacity(0.0);
+        // The pages themselves are at 0. Below that is what the stage draws, so on the way forward the page goes up instead.
+        (if back { [(&dark, 900.0), (&sheet, 901.0)] } else { [(&sheet, 898.0), (&dark, 899.0)] }).into_iter().for_each(|(l, z)| l.setZPosition(z));
+        if !back { page.setZPosition(900.0) }
+        *self.trip.borrow_mut() = Some(Sheet { sheet, dark, page, wide: at.x * 2.0 + at.w });
+        self.slide_sheet(0.0, back);
+        CATransaction::commit();
+    }
+    /// `x`: how far it is, from 0 to 1.
+    pub fn slide_sheet(&self, x: f64, back: bool) {
+        let q = self.trip.borrow();
+        let Some(q) = &*q else { return };
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        let to = |x: f64| CATransform3D::new_translation((x * q.wide).round(), 0.0, 0.0);
+        if back { q.sheet.setTransform(to(x)); q.dark.setOpacity(0.32 * (1.0 - x) as f32) } else { q.page.setTransform(to(1.0 - x)); q.dark.setOpacity(0.32 * x as f32) }
+        CATransaction::commit();
+    }
+    pub fn no_sheet(&self) {
+        let Some(q) = self.trip.take() else { return };
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        q.page.setTransform(CATransform3D::new_scale(1.0, 1.0, 1.0));
+        q.page.setZPosition(0.0);
+        q.sheet.removeFromSuperlayer();
+        q.dark.removeFromSuperlayer();
+        CATransaction::commit();
     }
     pub fn cover(&self, on: bool) {
         if on {
@@ -279,6 +403,15 @@ impl Shell {
         p.runModal() == NSAlertFirstButtonReturn
     }
     pub fn tell(&self, title: &str, text: &str) { alert(self.mtm(), title, text).runModal(); }
+    /// A file that ends in `kind`. None when nothing was chosen.
+    pub fn pick_file(&self, kinds: &[&str]) -> Option<String> {
+        let p = NSOpenPanel::openPanel(self.mtm());
+        p.setCanChooseFiles(true);
+        p.setCanChooseDirectories(false);
+        #[allow(deprecated)]
+        p.setAllowedFileTypes(Some(&objc2_foundation::NSArray::from_retained_slice(&kinds.iter().map(|k| s(k)).collect::<Vec<_>>())));
+        (p.runModal() == NSModalResponseOK).then(|| p.URLs().firstObject().and_then(|u| u.path()).map(|p| p.to_string())).flatten()
+    }
     pub fn pick_folder(&self) -> Option<String> {
         let p = NSOpenPanel::openPanel(self.mtm());
         p.setCanChooseDirectories(true);
@@ -299,6 +432,76 @@ impl Shell {
         if tor && !super::tor::route(&data) { return Err("Tor couldn’t start.".into()) }
         *self.data.borrow_mut() = data;
         Ok(())
+    }
+}
+
+/// A small window over the main one, with one page in it and the name of its site above that. It moves along with the main one.
+#[derive(Clone)]
+pub struct Small { window: Retained<NSWindow>, main: Retained<NSWindow> }
+impl Small {
+    pub fn new(shell: &Shell, v: &View, size: (f64, f64)) -> Small {
+        let (mtm, main) = (shell.mtm(), shell.window.clone());
+        let over = main.frame();
+        let room = main.screen().map_or(over, |s| s.visibleFrame());
+        let peek = shell.bar.win().and_then(|w| w.tab_of(v)).is_some_and(|t| t.peek.get());
+        let (wide, high) = if peek { (1500.0, 1400.0) } else { (900.0, 900.0) };
+        // A page may ask for anything. Smaller than this nobody can sign in, and larger it would pass for a whole window.
+        let (w, h) = (size.0.clamp(400.0, wide).min(room.size.width - 40.0), size.1.clamp(480.0, high).min(room.size.height - 60.0));
+        let style = NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Resizable;
+        let window = unsafe { NSWindow::initWithContentRect_styleMask_backing_defer(NSWindow::alloc(mtm), rect(0.0, 0.0, w, h), style, NSBackingStoreType::Buffered, false) };
+        unsafe { window.setReleasedWhenClosed(false) };
+        window.setAppearance(NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }).as_deref());
+        window.setTabbingMode(NSWindowTabbingMode::Disallowed);
+        window.setMinSize(NSSize::new(360.0, 400.0));
+        window.setRestorable(false);
+        let all = window.frame().size;
+        let mid = |from: f64, long: f64, own: f64, low: f64, most: f64| (from + (long - own) / 2.0).min(low + most - own).max(low);
+        window.setFrameOrigin(NSPoint::new(mid(over.origin.x, over.size.width, all.width, room.origin.x, room.size.width), mid(over.origin.y, over.size.height, all.height, room.origin.y, room.size.height)));
+        let root = window.contentView().unwrap();
+        // As a tab it had round corners.
+        if let Some(l) = v.web.layer() { l.setCornerRadius(0.0); l.setMasksToBounds(false) }
+        v.web.setFrame(root.bounds());
+        v.web.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+        root.addSubview(&v.web);
+        window.setInitialFirstResponder(Some(&v.web));
+        window.setDelegate(Some(ProtocolObject::from_ref(&*shell.delegate)));
+        let me = Small { window, main };
+        if !shell.calm() {
+            // It rises from just below, a little too far, and settles. Its size stays the same, so the page has nothing to do for it.
+            let to = me.window.frame();
+            me.window.setAlphaValue(0.0);
+            me.window.setFrameOrigin(NSPoint::new(to.origin.x, to.origin.y - 34.0));
+            me.hide(false);
+            glide(&me.window, 0.36, (0.2, 1.25, 0.35, 1.0), to, 1.0, || {});
+        } else { me.hide(false) }
+        me
+    }
+    /// It drops out of sight, and only then `done` closes it.
+    pub fn fall(&self, calm: bool, done: impl FnOnce() + 'static) {
+        if calm { return done() }
+        let mut to = self.window.frame();
+        to.origin.y -= 22.0;
+        // Nothing in it can be pressed any more.
+        self.window.setIgnoresMouseEvents(true);
+        let done = Cell::new(Some(done));
+        glide(&self.window, 0.17, (0.4, 0.0, 1.0, 1.0), to, 0.0, move || if let Some(f) = done.take() { f() });
+    }
+    pub fn name(&self, name: &str) { self.window.setTitle(&s(name)); }
+    pub fn window(&self) -> &NSWindow { &self.window }
+    #[cfg(feature = "drive")]
+    pub fn called(&self) -> String { self.window.title().to_string() }
+    #[cfg(feature = "drive")]
+    pub fn press_close(&self) { self.window.performClose(None) }
+    pub fn is_front(&self) -> bool { self.window.isKeyWindow() }
+    pub fn front(&self) { self.window.makeKeyAndOrderFront(None); }
+    pub fn unseen(&self, on: bool) { self.window.setSharingType(if on { NSWindowSharingType::None } else { NSWindowSharingType::ReadOnly }) }
+    pub fn hide(&self, on: bool) {
+        if on { self.main.removeChildWindow(&self.window); self.window.orderOut(None) } else { unsafe { self.main.addChildWindow_ordered(&self.window, NSWindowOrderingMode::Above) } }
+    }
+    pub fn close(&self) {
+        self.main.removeChildWindow(&self.window);
+        self.window.close();
+        self.window.setDelegate(None);
     }
 }
 
@@ -324,9 +527,9 @@ pub(super) fn build(items: &[Item], target: &Bar) -> Retained<NSMenu> {
             }
             Item::Act { title, cmd, on, check } => {
                 // The same shortcut the menu bar shows.
-                let key = cmd.strip_prefix("run:").and_then(|t| t.parse::<i32>().ok()).and_then(|t| app::MENUS.iter().flat_map(|m| m.1).find(|i| i.3 == t));
-                let i = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &s(title), Some(sel!(pick:)), &s(key.map_or("", |k| k.1))) };
-                if let Some(k) = key { i.setKeyEquivalentModifierMask(super::mods(k.2)) }
+                let key = cmd.strip_prefix("run:").and_then(|t| t.parse::<i32>().ok()).and_then(crate::keys::in_menu);
+                let i = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &s(title), Some(sel!(pick:)), ns_string!("")) };
+                super::put_keys(&i, key);
                 unsafe {
                     i.setTarget(Some(target));
                     i.setRepresentedObject(Some(&s(cmd)));
@@ -341,14 +544,57 @@ pub(super) fn build(items: &[Item], target: &Bar) -> Retained<NSMenu> {
     m
 }
 
-/// Panels are there at once: they stand still, and only fade for a blink. One that turns around halfway goes on from there.
-fn slide(v: &NSView, on: bool) -> f64 {
+/// The Macs that GitHub lends out have movement turned off, so a test can ask for it all the same.
+fn calm() -> bool { !(cfg!(feature = "drive") && std::env::var_os("APHELION_MOVES").is_some()) && NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() }
+fn glide(w: &Retained<NSWindow>, secs: f64, (a, b, c, d): (f32, f32, f32, f32), to: NSRect, alpha: f64, done: impl Fn() + 'static) {
+    let w = w.clone();
+    let go = RcBlock::new(move |x: std::ptr::NonNull<NSAnimationContext>| {
+        let x = unsafe { x.as_ref() };
+        x.setDuration(secs);
+        x.setTimingFunction(Some(&CAMediaTimingFunction::functionWithControlPoints(a, b, c, d)));
+        let w = w.animator();
+        w.setFrame_display(to, true);
+        w.setAlphaValue(alpha);
+    });
+    NSAnimationContext::runAnimationGroup_completionHandler(&go, Some(&RcBlock::new(done)));
+}
+/// Panels open out of their button and spring into place, and are gone in a blink. One that turns around halfway goes on from there.
+/// Where you press is where it ends up, so nothing has to be waited for. `side`: from its left end, 0, to its right end, 1.
+fn slide(v: &NSView, on: bool, side: f64) -> f64 {
     let Some(l) = v.layer() else { return 0.0 };
     let to = on as u8 as f64;
     let from = unsafe { l.animationForKey(&s("opacity")).and_then(|_| l.presentationLayer()) }.map_or(1.0 - to, |p| p.opacity() as f64);
     v.setAlphaValue(to);
-    if NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() { l.removeAllAnimations(); return 0.0 }
-    let takes = if on { 0.05 } else { 0.07 };
+    if calm() { l.removeAllAnimations(); return 0.0 }
+    let ((pull, held), small, near) = ui::UNFOLD;
+    let takes = if on { 0.08 } else { ui::FOLD.1 };
+    let (size, down) = (v.bounds().size, unsafe { v.superview() }.is_some_and(|s| s.isFlipped()));
+    // Smaller around the point its button is at, wherever the layer itself is held.
+    let away = |k: f64| {
+        let (at, less) = (l.anchorPoint(), (1.0 - small) * k);
+        let lift = near * k;
+        let mut m = CATransform3D::new_scale(1.0 - less, 1.0 - less, 1.0);
+        (m.m41, m.m42) = ((side - at.x) * size.width * less, (if down { 0.0 } else { 1.0 } - at.y) * size.height * less + if down { -lift } else { lift });
+        m
+    };
+    let now = unsafe { l.animationForKey(&s("unfold")).and_then(|_| l.presentationLayer()) }.map(|p| p.transform());
+    let start = now.unwrap_or(if on { away(1.0) } else { CATransform3D::new_scale(1.0, 1.0, 1.0) });
+    let value = |t: CATransform3D| unsafe { NSValue::valueWithCATransform3D(t) };
+    l.removeAnimationForKey(&s("unfold"));
+    if on {
+        let a = CASpringAnimation::animationWithKeyPath(Some(&s("transform")));
+        a.setStiffness(pull);
+        a.setDamping(2.0 * held * pull.sqrt());
+        a.setDuration(a.settlingDuration());
+        unsafe { a.setFromValue(Some(&value(start))) };
+        l.addAnimation_forKey(&a, Some(&s("unfold")));
+    } else {
+        let a = CABasicAnimation::animationWithKeyPath(Some(&s("transform")));
+        unsafe { a.setFromValue(Some(&value(start))); a.setToValue(Some(&value(away(ui::FOLD.0)))) };
+        a.setTimingFunction(Some(&CAMediaTimingFunction::functionWithControlPoints(0.5, 0.0, 0.9, 0.6)));
+        a.setDuration(takes);
+        l.addAnimation_forKey(&a, Some(&s("unfold")));
+    }
     let a = CABasicAnimation::animationWithKeyPath(Some(&s("opacity")));
     unsafe {
         a.setFromValue(Some(&NSNumber::new_f64(from)));
@@ -478,26 +724,26 @@ fn scrolled(e: &NSEvent) -> f64 {
 }
 
 define_class!(
-    /// What a panel lies in, and whether it is open. Clicks go through it once it is on its way out.
+    /// What a panel lies in, whether it is open, and whether clicks always go through it. They do for any once it is on its way out.
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
     #[name = "AphelionBase"]
-    #[ivars = Cell<bool>]
+    #[ivars = (Cell<bool>, bool)]
     struct Base;
 
     impl Base {
         #[unsafe(method_id(hitTest:))]
-        fn under(&self, p: NSPoint) -> Option<Retained<NSView>> { if self.ivars().get() { unsafe { msg_send![super(self), hitTest: p] } } else { None } }
+        fn under(&self, p: NSPoint) -> Option<Retained<NSView>> { if self.ivars().0.get() && !self.ivars().1 { unsafe { msg_send![super(self), hitTest: p] } } else { None } }
     }
 );
 impl Base {
-    fn new(mtm: MainThreadMarker) -> Retained<Self> { unsafe { msg_send![super(Self::alloc(mtm).set_ivars(Cell::new(false))), init] } }
+    fn new(mtm: MainThreadMarker, through: bool) -> Retained<Self> { unsafe { msg_send![super(Self::alloc(mtm).set_ivars((Cell::new(false), through))), init] } }
 }
 /// A panel over the page: a shadow, and what Aphelion draws on it.
 struct Floating { base: Retained<Base>, panel: Retained<Panel> }
 impl Floating {
     fn new(mtm: MainThreadMarker, f: Float) -> Floating {
-        let (base, panel) = (Base::new(mtm), Panel::new(mtm, Kind::Float(f)));
+        let (base, panel) = (Base::new(mtm, matches!(f, Float::Card | Float::Held)), Panel::new(mtm, Kind::Float(f)));
         base.setHidden(true);
         base.setWantsLayer(true);
         if let Some(l) = base.layer() {
@@ -510,16 +756,18 @@ impl Floating {
         base.addSubview(&panel);
         Floating { base, panel }
     }
-    fn on(&self) -> bool { self.base.ivars().get() }
+    fn on(&self) -> bool { self.base.ivars().0.get() }
     fn show(&self, on: bool) {
-        if self.base.ivars().replace(on) == on { return }
+        if self.base.ivars().0.replace(on) == on { return }
         if on { self.base.setHidden(false) }
         // On its way out it stays as it was drawn last, whatever happens to what it was about.
         self.panel.setLayerContentsRedrawPolicy(if on { NSViewLayerContentsRedrawPolicy::DuringViewResize } else { NSViewLayerContentsRedrawPolicy::Never });
-        let takes = slide(&self.base, on);
+        // The questions, the find field and the list under the address hang in the middle, the others from a button on the right.
+        let side = match self.panel.ivars().kind { Kind::Float(Float::Shelf | Float::Player | Float::Vpn | Float::Kit) => 0.92, _ => 0.5 };
+        let takes = slide(&self.base, on, side);
         if on { return }
         let base = self.base.clone();
-        super::later(takes, move || if !base.ivars().get() { base.setHidden(true) });
+        super::later(takes, move || if !base.ivars().0.get() { base.setHidden(true) });
     }
     fn place(&self, at: NSRect) {
         if self.base.frame() == at { return }
@@ -677,3 +925,10 @@ impl GripView {
 
 /// Runs a block for a completion handler Aphelion doesn't need.
 pub fn nothing() -> RcBlock<dyn Fn()> { RcBlock::new(|| {}) }
+
+#[cfg(test)]
+mod classes {
+    /// In a test, a class says when the system doesn't know one of the methods it claims to stand in for.
+    #[test]
+    fn the_system_knows_every_method() { <super::Bar as objc2::ClassType>::class(); <super::Base as objc2::ClassType>::class(); <super::Panel as objc2::ClassType>::class(); <super::GripView as objc2::ClassType>::class(); }
+}

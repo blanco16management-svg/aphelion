@@ -1,5 +1,4 @@
-#include <metal_stdlib>
-using namespace metal;
+#include "Light.h"
 // The galaxy from the launch video, light enough for a phone: a map of gas, old stars, birth clouds and dust that each line of sight walks through,
 // drawn small and soft, with sharp single stars on top. The film's own version is in tools/galaxy.
 
@@ -15,11 +14,10 @@ struct Sky {
     float4 drift;  // how the camera moved since a moment ago
     float4 logo;   // how long ago the logo began to open, or below zero; its size in the galaxy; how it was turned; whether only a part of the galaxy is lit
     float4 ring;   // where the hole in the logo lies, from its middle
+    float4 red, green, blue; // what the galaxy's own red, green and blue turn into
 };
-constant float REACH = 132; // the map covers this far from the middle, both ways
 
-static float2 turned(float2 p, float a) { float c = cos(a), s = sin(a); return float2(p.x * c - p.y * s, p.x * s + p.y * c); }
-static float dice(uint n) { n = (n << 13u) ^ n; n = n * (n * n * 15731u + 789221u) + 1376312589u; return float(n & 0x7fffffffu) / 2147483647.0; }
+static float3 toned(float3 c, constant Sky &u) { return max(u.red.rgb * c.r + u.green.rgb * c.g + u.blue.rgb * c.b, 0); }
 static float grain(int x, int y, uint k) { uint n = uint(x) * 374761393u + uint(y) * 668265263u + k * 2246822519u; n = (n ^ (n >> 13)) * 1274126177u; n ^= n >> 16; n *= 2654435769u; return float((n ^ (n >> 15)) & 0xffffff) / 16777215.0; }
 static float noise(float2 p, uint k, int per = 0) {
     int2 i = int2(floor(p)); float2 f = p - floor(p); f = f * f * f * (f * (f * 6 - 15) + 10); int a = i.y, b = i.y + 1; if (per > 0) { a = ((a % per) + per) % per; b = ((b % per) + per) % per; }
@@ -51,12 +49,10 @@ kernel void sky_lump(texture3d<float, access::write> to [[texture(0)]], uint3 g 
     to.write(float4(s / t), g);
 }
 
-constexpr sampler flatmap(filter::linear, mip_filter::linear, address::clamp_to_zero), wrapped(filter::linear, address::repeat), smooth_(filter::linear, address::clamp_to_edge);
 struct Full { float4 at [[position]]; float2 uv; };
 vertex Full sky_full(uint i [[vertex_id]]) { float2 k = float2((i << 1) & 2, i & 2); Full o; o.at = float4(k * 2 - 1, 0, 1); o.uv = float2(k.x, 1 - k.y); return o; }
 /// Where a place in space was before the galaxy turned and opened.
 static float2 before(float2 p, constant Sky &u) { float k = max(u.g.y, 0.02); return turned(p, -(u.g.x + u.g.z * (1 - k) * (1 - k))) / k; }
-static float2 place(float2 p) { return p / (REACH * 2) + 0.5; }
 static float quiet(float2 px, constant Sky &u) { float2 q = abs(px - u.zone.xy) / max(u.zone.zw, 1.0); return 1 - u.calm.x * (1 - smoothstep(0.25, 1.9, length(q * q))); }
 
 /// The soft part, drawn at a quarter of the size.
@@ -79,12 +75,7 @@ fragment half4 sky_gas(Full in [[stage_in]], constant Sky &u [[buffer(0)]], text
         float thick = m.a * exp(-y / 0.75) * rough * 1.7; T *= exp(-thick * dt * float3(0.60, 0.98, 1.50)); col += T * lit * dt;
         if (max(T.r, T.g) < 0.01) break;
     }
-    return half4(half3(min(col * u.light.x, 60.0)), 1);
-}
-/// From light to picture: strong light bends softly towards white and keeps its color.
-static float3 picture(float3 c, float color) {
-    float top = max(c.r, max(c.g, c.b)), was = top; if (top > 1e-6) { top = 1 - exp(-top); c *= top / was; c = mix(c, float3(top), 0.42 * smoothstep(0.62, 1.0, top)); }
-    float grey = dot(c, float3(0.25, 0.6, 0.15)); c = max(mix(float3(grey), c, 1.22 * color), 0); c = c * c / (c + 0.022); return pow(c, 1 / 2.2);
+    return half4(half3(min(toned(col, u) * u.light.x, 60.0)), 1);
 }
 fragment half4 sky_show(Full in [[stage_in]], constant Sky &u [[buffer(0)]], texture2d<float> gas [[texture(0)]]) {
     // A wide, round brush, so the small picture never shows its pixels.
@@ -95,11 +86,9 @@ fragment half4 sky_show(Full in [[stage_in]], constant Sky &u [[buffer(0)]], tex
     return half4(half3(max(c, 0)), 0);
 }
 
-struct Sun { packed_half3 at; half power; uchar4 color; };
 struct Lit { float4 at [[position]]; float size [[point_size]]; half3 color; half wide; };
 static float3 seen(float3 w, constant Sky &u) { w -= u.eye.xyz; return float3(dot(w, u.right.xyz), dot(w, u.up.xyz), dot(w, u.front.xyz)); }
 static Lit nothing() { Lit l; l.at = float4(9, 9, 0, 1); l.size = 0; l.color = 0; l.wide = 1; return l; }
-static float soft(float x) { x = saturate(x); return x * x * x * (x * (x * 6 - 15) + 10); }
 vertex Lit sky_suns(uint i [[vertex_id]], const device Sun *suns [[buffer(1)]], constant Sky &u [[buffer(0)]], constant float2 *logo [[buffer(2)]], texture2d<float> map [[texture(0)]], texture2d<float> glow [[texture(1)]]) {
     Sun s = suns[i]; float3 at = float3(s.at); float k = u.g.y, white = 0; float2 q = at.xz, xz = turned(q, u.g.x + u.g.z * (1 - k) * (1 - k)) * k; float high = at.y * k;
     if (u.logo.x >= 0) {
@@ -118,18 +107,26 @@ vertex Lit sky_suns(uint i [[vertex_id]], const device Sun *suns [[buffer(1)]], 
     float pt = u.view.w, near = 62 / (far + 14), size = u.at.z * pt * (0.95 + 1.25 * pow(power, 0.33)) * clamp(sqrt(near), 0.75, 1.9), coc = min(u.lens.x * u.view.z * abs(1 / p.z - 1 / u.lens.y), pt * 22), wide = size + coc;
     float glint = 1 + 0.35 * sin(u.at.w * (0.7 + 1.9 * dice(i * 3 + 1)) + 6.28 * dice(i * 3 + 2));
     float light = power * near * pow(size / wide, 2) * smoothstep(0.3, 3.0, p.z) * (1 + 1.8 * ring) * glint; if (white > 0) wide = mix(wide, 1.15 * pt, white); if (wide < 1.7) { light *= wide * wide / 2.89; wide = 1.7; }
-    float3 own = pow(float3(s.color.rgb) / 255, 2.2); if (u.logo.w > 0.5) { float g = glow.sample(smooth_, place(q), level(0)).r * 1.3333; own = mix(float3(dot(own, float3(0.3, 0.6, 0.1))) * 0.20, own, saturate(g)) * (1 + 1.2 * max(g - 1, 0.0)); }
+    float3 own = toned(pow(float3(s.color.rgb) / 255, 2.2), u); if (u.logo.w > 0.5) { float g = glow.sample(smooth_, place(q), level(0)).r * 1.3333; own = mix(float3(dot(own, float3(0.3, 0.6, 0.1))) * 0.20, own, saturate(g)) * (1 + 1.2 * max(g - 1, 0.0)); }
     float3 color = own * light * exp(-tau * float3(0.60, 0.98, 1.50)) * u.light.y * u.light.z * pow(quiet(c, u), 2);
     if (max(color.r, color.b) < 0.004 && white < 0.01) return nothing();
     Lit l; l.at = float4(c * 2 / u.view.xy, 0, 1); l.size = wide + 1; l.wide = l.size; l.color = half3(mix(picture(color, u.light.w), float3(0.97), white)); return l;
 }
 fragment half4 sky_sun(Lit in [[stage_in]], float2 c [[point_coord]]) { half r = half(length(c - 0.5)) * in.wide, a = saturate(in.wide * 0.5h - r); return half4(in.color * a, 0); }
 
-/// Far away stars that never come closer.
+/// Far away stars that never come closer. And the few that live high above and far below the arms: they pass in front of it and behind it when it turns.
 vertex Lit sky_far(uint i [[vertex_id]], constant Sky &u [[buffer(0)]]) {
+    if (i >= 3800) {
+        if (u.logo.w > 0.5) return nothing();
+        float a = dice(i * 5 + 11) * 6.2832, b = dice(i * 5 + 12) * 2 - 1, e = dice(i * 5 + 13), h = dice(i * 5 + 14), r = 16 + 134 * e * sqrt(e), s = sqrt(1 - b * b);
+        float2 q = turned(float2(cos(a), sin(a)) * s * r, u.g.x); float3 p = seen(float3(q.x, b * r * 0.72, q.y), u); if (p.z < 4) return nothing();
+        float2 c = p.xy / p.z * u.view.z + u.at.xy; if (abs(c.x) > u.view.x * 0.51 || abs(c.y) > u.view.y * 0.51) return nothing();
+        float near = clamp(120 / p.z, 0.45, 2.4), wide = (0.42 + 0.75 * h * h * h) * u.view.w * near, glint = 1 + 0.25 * sin(u.at.w * (0.5 + h) + 6.28 * e), light = (0.10 + 0.62 * h * h * h) * near * glint * u.light.y / 1.5 * u.light.z * quiet(c, u); if (wide < 1.6) { light *= wide * wide / 2.56; wide = 1.6; }
+        Lit l; l.at = float4(c * 2 / u.view.xy, 0, 1); l.size = wide + 1; l.wide = l.size; l.color = half3(mix(float3(1), h < 0.6 ? float3(1, 0.87, 0.72) : float3(0.80, 0.89, 1), u.light.w) * min(light, 0.9)); return l;
+    }
     float h1 = dice(i * 5 + 11), h2 = dice(i * 5 + 12), h3 = dice(i * 5 + 13), h4 = dice(i * 5 + 14), y = h1 * 2 - 1, r = sqrt(1 - y * y), q = h2 * 6.2832; float3 w = float3(r * cos(q), y, r * sin(q)), v = float3(dot(w, u.right.xyz), dot(w, u.up.xyz), dot(w, u.front.xyz));
     if (v.z < 0.05) return nothing(); float2 c = v.xy / v.z * u.view.z + u.at.xy; if (abs(c.x) > u.view.x * 0.51 || abs(c.y) > u.view.y * 0.51) return nothing();
-    float wide = max((0.55 + 1.1 * h3 * h3 * h3) * u.view.w, 1.6), glint = 1 + 0.4 * sin(u.at.w * (0.5 + 1.5 * h3) + 6.28 * h4), light = (0.06 + 0.42 * h4 * h4) * u.calm.w * glint * quiet(c, u);
+    float wide = max((0.55 + 1.1 * h3 * h3 * h3) * u.view.w, 1.6), glint = 1 + 0.4 * sin(u.at.w * (0.5 + 1.5 * h3) + 6.28 * h4), light = (i < 2600 ? 0.06 + 0.42 * h4 * h4 : 0.05 + 0.07 * h4) * u.calm.w * glint * quiet(c, u);
     Lit l; l.at = float4(c * 2 / u.view.xy, 0, 1); l.size = wide + 1; l.wide = l.size; l.color = half3(mix(float3(1), h3 < 0.4 ? float3(0.75, 0.86, 1) : float3(1, 0.93, 0.84), u.light.w) * light); return l;
 }
 /// Dust close to the camera. It turns into lines when the camera moves, so you can see how fast it goes.

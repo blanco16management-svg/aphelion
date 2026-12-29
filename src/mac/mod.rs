@@ -1,23 +1,26 @@
 //! The Mac version: the app itself, its menus, block rules, notifications, keychain and small helpers.
 pub mod agents;
-mod draw;
+pub mod draw;
 pub mod ext;
 #[cfg(feature = "drive")]
 pub mod hands;
 pub mod hear;
+pub mod passkeys;
 mod shell;
 mod tor;
 pub mod update;
 mod ways;
+pub mod voice;
 mod web;
 pub mod widgets;
 
 pub use draw::Icon;
-pub use shell::Shell;
+pub use shell::{Shell, Small};
 pub use ways::{changed as route_changed, drop_profile};
 pub use web::{Saved, View};
 
 use crate::app::{self, MENUS, with};
+use crate::keys::{self, Keys};
 use crate::win::{Key, Win};
 use crate::{block, net, tor as onion, webkit};
 use block2::{DynBlock, RcBlock};
@@ -27,6 +30,7 @@ use objc2::runtime::{Bool, ProtocolObject};
 use objc2::{MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::*;
 use objc2_foundation::*;
+use objc2_quartz_core::CADisplayLink;
 use objc2_local_authentication::{LAContext, LAPolicy};
 use objc2_user_notifications::*;
 use objc2_web_kit::*;
@@ -45,6 +49,8 @@ pub const VAULT: &str = "your Mac’s keychain";
 pub fn agents() -> Option<String> { std::env::current_exe().ok().map(|p| p.display().to_string()) }
 /// New lists count right away. Compiling them happens beside everything else.
 pub fn lists_changed() { load_blocker(vec![]) }
+/// The languages this Mac is set to, with the country: "sv-SE".
+pub fn tongues() -> Vec<String> { objc2_foundation::NSLocale::preferredLanguages().iter().map(|l| l.to_string()).collect() }
 pub const SHOW_FILE: &str = "Show in Finder";
 /// Windows doesn't have profiles and what belongs to them yet, so nothing about them shows there.
 #[allow(dead_code)]
@@ -56,7 +62,11 @@ pub struct State {
     pub rules: RefCell<Vec<(&'static str, Retained<WKContentRuleList>)>>,
     /// Extra rules for pages that go through Tor.
     pub guard: RefCell<Option<Retained<WKContentRuleList>>>,
-    left: Cell<usize>,
+    /// What pages still wait for after launch, by name: newer lists that come meanwhile don't count for the ones that aren't there yet.
+    left: RefCell<Vec<&'static str>>,
+    /// How often the big ones were asked for, and of which time each one in use is. An older one that takes longer never replaces a newer one.
+    turn: Cell<u32>,
+    came_of: RefCell<HashMap<&'static str, u32>>,
     /// Knows what to hide on a page.
     engine: RefCell<Option<adblock::Engine>>,
     ways: ways::Ways,
@@ -75,9 +85,57 @@ pub struct State {
 fn s(v: &str) -> Retained<NSString> { NSString::from_str(v) }
 fn mtm() -> MainThreadMarker { MainThreadMarker::new().expect("main thread") }
 
-/// The next step of something that moves. AppKit draws in time with the screen by itself.
-pub fn frame(secs: f64, f: impl FnOnce() + 'static) { later(secs, f) }
-pub fn cramped() -> bool { false }
+// The next picture of the screen, on whichever the window in front is: 60 a second, or 120 where the screen can.
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "AphelionBeat"]
+    struct Beat;
+    impl Beat {
+        #[unsafe(method(beat:))]
+        fn beat(&self, link: &CADisplayLink) {
+            step();
+            // While nobody asks, nothing runs.
+            if NEXT.with_borrow(|n| n.is_empty()) { link.setPaused(true) }
+        }
+    }
+);
+type Step = Box<dyn FnOnce()>;
+thread_local! {
+    static NEXT: RefCell<Vec<Step>> = RefCell::default();
+    static LINK: RefCell<Option<(Retained<NSScreen>, Retained<CADisplayLink>)>> = const { RefCell::new(None) };
+    static STEPS: Cell<u32> = const { Cell::new(0) };
+    static WATCHED: Cell<bool> = const { Cell::new(false) };
+}
+fn step() { STEPS.set(STEPS.get().wrapping_add(1)); for f in NEXT.take() { f() } }
+/// The next step of something that moves, in time with the screen. A timer runs beside it, and then some pictures show twice and others never.
+pub fn frame(secs: f64, f: impl FnOnce() + 'static) {
+    let first = NEXT.with_borrow_mut(|n| { n.push(Box::new(f)); n.len() == 1 });
+    if !first { return }
+    let Some(screen) = NSScreen::mainScreen(mtm()) else { return later(secs, step) };
+    LINK.with_borrow_mut(|l| {
+        if l.as_ref().is_some_and(|l| l.0 != screen) { if let Some((_, old)) = l.take() { old.invalidate() } }
+        let (_, link) = l.get_or_insert_with(|| {
+            let beat: Retained<Beat> = unsafe { msg_send![Beat::alloc(mtm()), init] };
+            // It holds on to `beat` until it is invalidated.
+            let link = unsafe { screen.displayLinkWithTarget_selector(&beat, sel!(beat:)) };
+            unsafe { link.addToRunLoop_forMode(&NSRunLoop::mainRunLoop(), NSRunLoopCommonModes) };
+            (screen.clone(), link)
+        });
+        link.setPaused(false);
+    });
+    // A screen that sleeps shows no pictures, and nothing may wait for one forever.
+    if WATCHED.replace(true) { return }
+    let was = STEPS.get();
+    later(0.25, move || { WATCHED.set(false); if STEPS.get() == was { step() } });
+}
+pub fn cramped() -> bool {
+    unsafe extern "C" { fn sysctlbyname(name: *const std::ffi::c_char, old: *mut std::ffi::c_void, len: *mut usize, new: *mut std::ffi::c_void, more: usize) -> i32; }
+    let (mut level, mut len) = (0i32, size_of::<i32>());
+    // 1: there is enough. 2 and 4: macOS asks everyone to use less, and begins to write memory to the disk.
+    let r = unsafe { sysctlbyname(c"kern.memorystatus_vm_pressure_level".as_ptr(), (&mut level as *mut i32).cast(), &mut len, std::ptr::null_mut(), 0) };
+    r == 0 && level > 1
+}
 
 /// The day a week begins with on this computer. 0 is Sunday.
 pub fn week_starts() -> u32 { objc2_foundation::NSCalendar::currentCalendar().firstWeekday() as u32 - 1 }
@@ -124,23 +182,28 @@ fn fetch_how(profile: u32, url: &str, seen: Option<Box<dyn Fn(f64)>>, done: impl
 }
 
 /// Asks Aphelion's own server, the way Everyday goes. The status and what it said, or None when nobody answered.
-pub fn ask(method: &str, url: &str, key: Option<&str>, body: Option<String>, done: impl FnOnce(Option<(u16, Vec<u8>)>) + 'static) {
+pub fn ask(method: &'static str, url: &str, key: Option<&str>, body: Option<String>, done: impl FnOnce(Option<(u16, Vec<u8>)>) + 'static) { send(method, url, key, "application/json", body.map(String::into_bytes), 100_000, done) }
+/// The same with anything in it. `most`: a longer answer than that is no answer.
+pub fn send(method: &'static str, url: &str, key: Option<&str>, kind: &str, body: Option<Vec<u8>>, most: u64, done: impl FnOnce(Option<(u16, Vec<u8>)>) + 'static) {
     type Asked = Box<dyn FnOnce(Option<(u16, Vec<u8>)>)>;
     thread_local!(static ASKED: RefCell<HashMap<u32, Asked>> = RefCell::default());
     let Some(u) = NSURL::URLWithString(&s(url)) else { return done(None) };
     let r = objc2_foundation::NSMutableURLRequest::requestWithURL(&u);
     r.setHTTPMethod(&s(method));
-    r.setTimeoutInterval(25.0);
+    r.setTimeoutInterval(if body.as_ref().is_some_and(|b| b.len() > 100_000) { 60.0 } else { 25.0 });
+    // Left to itself, macOS would also say which version it is and which languages you read.
+    r.setValue_forHTTPHeaderField(Some(ns_string!("Aphelion")), ns_string!("User-Agent"));
+    r.setValue_forHTTPHeaderField(Some(ns_string!("en")), ns_string!("Accept-Language"));
     if let Some(k) = key { r.setValue_forHTTPHeaderField(Some(&s(&format!("Bearer {k}"))), ns_string!("Authorization")) }
     if let Some(b) = body {
-        r.setValue_forHTTPHeaderField(Some(ns_string!("application/json")), ns_string!("Content-Type"));
-        r.setHTTPBody(Some(&NSData::with_bytes(b.as_bytes())));
+        r.setValue_forHTTPHeaderField(Some(&s(kind)), ns_string!("Content-Type"));
+        r.setHTTPBody(Some(&NSData::with_bytes(&b)));
     }
     let id = app::next_id();
     ASKED.with(|a| a.borrow_mut().insert(id, Box::new(done)));
     let got = RcBlock::new(move |d: *mut NSData, r: *mut NSURLResponse, _: *mut NSError| {
         let status = unsafe { r.as_ref() }.and_then(|r| r.downcast_ref::<NSHTTPURLResponse>()).map(|r| r.statusCode() as u16);
-        let said = status.zip(unsafe { d.as_ref() }.map(|d| d.to_vec()));
+        let said = status.zip(unsafe { d.as_ref() }.filter(|d| d.len() as u64 <= most).map(|d| d.to_vec()));
         DispatchQueue::main().exec_async(move || if let Some(f) = ASKED.with(|a| a.borrow_mut().remove(&id)) { f(said) });
     });
     let how = NSURLSessionConfiguration::ephemeralSessionConfiguration();
@@ -149,6 +212,8 @@ pub fn ask(method: &str, url: &str, key: Option<&str>, body: Option<String>, don
     unsafe { c.dataTaskWithRequest_completionHandler(&r, &got) }.resume();
     c.finishTasksAndInvalidate();
 }
+/// macOS 27.2: the version, as everyone with it has.
+pub fn system() -> String { let v = objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion(); format!("macOS {}.{}", v.majorVersion, v.minorVersion) }
 /// The number this Mac has.
 pub fn computer() -> Option<String> {
     unsafe extern "C" { fn gethostuuid(id: *mut u8, wait: *const [i64; 2]) -> i32; }
@@ -192,11 +257,19 @@ pub fn copy(t: &str) {
 }
 pub fn open_file(path: &str) { NSWorkspace::sharedWorkspace().openURL(&NSURL::fileURLWithPath(&s(path))); }
 pub fn reveal(path: &str) { NSWorkspace::sharedWorkspace().selectFile_inFileViewerRootedAtPath(Some(&s(path)), ns_string!("")); }
+/// The app that opens this kind of link, as Finder calls it. None when no app does, or only Aphelion itself.
+pub fn opener(url: &str) -> Option<String> {
+    let app = NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&*NSURL::URLWithString(&s(url))?)?.path()?;
+    if NSBundle::mainBundle().bundleURL().path().is_some_and(|me| me == app) { return None }
+    let name = NSFileManager::defaultManager().displayNameAtPath(&app).to_string();
+    Some(name.strip_suffix(".app").map_or(name.clone(), String::from))
+}
+pub fn open_app(url: &str) -> bool { NSURL::URLWithString(&s(url)).is_some_and(|u| NSWorkspace::sharedWorkspace().openURL(&u)) }
 /// Macs keep running without windows.
 pub fn no_windows() {}
 pub fn key_win() -> Option<Rc<Win>> {
     let wins = app::windows();
-    wins.iter().find(|w| w.shell.window.isKeyWindow()).or(wins.iter().find(|w| w.shell.window.isMainWindow())).or(wins.last()).cloned()
+    wins.iter().find(|w| w.shell.window.isKeyWindow() || w.small_front().is_some()).or(wins.iter().find(|w| w.shell.window.isMainWindow())).or(wins.last()).cloned()
 }
 pub fn is_default() -> bool {
     let Some(u) = NSURL::URLWithString(ns_string!("https://example.com")) else { return false };
@@ -209,7 +282,7 @@ pub fn make_default() {
     for k in ["http", "https"] { NSWorkspace::sharedWorkspace().setDefaultApplicationAtURL_toOpenURLsWithScheme_completionHandler(&app, &s(k), None) }
 }
 /// Cookies and everything else websites kept, in every profile.
-pub fn wipe(_w: &Rc<Win>) { ways::wipe() }
+pub fn wipe(_w: &Rc<Win>) { for w in app::windows() { w.forget_kept(None) } ways::wipe() }
 
 // ── passwords ──
 
@@ -258,6 +331,8 @@ fn board() -> Retained<NSPasteboard> { if cfg!(feature = "drive") { NSPasteboard
 #[cfg(feature = "drive")]
 pub fn clip_full() -> bool { board().types().is_some_and(|t| t.count() > 0) }
 /// Counts up whenever anyone copies something.
+/// Where downloads go when you haven't chosen a folder.
+pub fn downloads_dir() -> std::path::PathBuf { std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Downloads") }
 pub fn clip() -> i64 { board().changeCount() as i64 }
 pub fn empty_clip() { board().clearContents(); }
 
@@ -275,7 +350,7 @@ pub fn ask_unlock(w: &Rc<Win>) {
 fn saw(v: &WKWebView, url: String) {
     let first = with(|a| { let mut l = a.plat.seen.borrow_mut(); if l.len() < 2000 { l.push((v as *const _ as usize, url)) } l.len() == 1 });
     if first { later(0.3, || for (at, url) in with(|a| a.plat.seen.take()) {
-        let hit = app::windows().into_iter().find_map(|w| { let v = w.tabs.borrow().iter().filter_map(|t| t.view.borrow().clone()).find(|v| Retained::as_ptr(&v.web) as usize == at); v.map(|v| (w, v)) });
+        let hit = app::windows().into_iter().find_map(|w| { let v = w.views().into_iter().find(|v| Retained::as_ptr(&v.web) as usize == at); v.map(|v| (w, v)) });
         if let Some((w, v)) = hit { w.seen(&v, &url, true) }
     }) }
 }
@@ -417,6 +492,8 @@ pub const GUARD: &str = "guard";
 pub const CLEAN: &str = "clean";
 pub const SIGNAL: &str = "signal";
 pub const LOCAL: &str = "local";
+/// What knows about single addresses, beside WebKit's own lists.
+const ENGINE: &str = "engine";
 /// What stops ads and trackers, in the parts WebKit prepares side by side.
 pub const BLOCK: [&str; webkit::PARTS] = ["block-0", "block-1"];
 fn local_rules() -> String { serde_json::Value::from(net::local_filters().into_iter().map(|f| serde_json::json!({"trigger": {"url-filter": f}, "action": {"type": "block"}})).collect::<Vec<_>>()).to_string() }
@@ -425,18 +502,19 @@ const SIGNAL_RULES: &str = r#"[{"trigger":{"url-filter":"^https?://"},"action":{
 fn load_rules() {
     let small: [(&'static str, String); 4] = [(GUARD, onion::GUARD_RULES.into()), (LOCAL, local_rules()), (CLEAN, net::clean_rules()), (SIGNAL, SIGNAL_RULES.into())];
     // And one for what a page is told to hide.
-    with(|a| a.plat.left.set(small.len() + BLOCK.len() + 1));
+    with(|a| a.plat.left.replace(small.iter().map(|x| x.0).chain(BLOCK).chain([ENGINE]).collect()));
     let mut current = vec![];
     for (name, text) in small {
         let id = format!("{name}-{}", block::version(&text));
         current.push(id.clone());
-        find_rules(name, id, move || text);
+        find_rules(name, 0, id, move || text);
     }
     load_blocker(current);
 }
 /// The big ones, in the way that is chosen in Settings. Also when that changes: pages keep the old ones until the new ones are there.
 fn load_blocker(mut current: Vec<String>) {
     let strict = block::strict();
+    let turn = with(|a| { a.plat.turn.set(a.plat.turn.get() + 1); a.plat.turn.get() });
     std::thread::spawn(move || {
         let texts = Arc::new(block::texts());
         let mark = format!("{}-{}-{}", block::version(&texts.concat()), webkit::VERSION, if strict { "strict" } else { "standard" });
@@ -447,15 +525,17 @@ fn load_blocker(mut current: Vec<String>) {
             for (i, name) in BLOCK.into_iter().enumerate() {
                 let (id, made, texts) = (format!("{name}-{mark}"), made.clone(), all.clone());
                 current.push(id.clone());
-                find_rules(name, id, move || made.get_or_init(|| webkit::lists(&texts, strict, block::stand_in))[i].clone());
+                find_rules(name, turn, id, move || made.get_or_init(|| webkit::lists(&texts, strict, block::stand_in))[i].clone());
             }
             if current.len() > BLOCK.len() { drop_rules(current) }
         });
         let (e, js) = (block::load(&texts, false), block::fixes_js(&texts));
         DispatchQueue::main().exec_async(move || {
-            with(|a| *a.plat.engine.borrow_mut() = Some(e));
-            app::got_fixes(js);
-            loaded();
+            if newest(ENGINE, turn) {
+                with(|a| *a.plat.engine.borrow_mut() = Some(e));
+                app::got_fixes(js);
+            }
+            loaded(ENGINE);
         });
     });
 }
@@ -465,7 +545,8 @@ struct Text(Retained<NSString>);
 // SAFETY: nobody changes it any more, and whoever made it has let go of it.
 unsafe impl Send for Text {}
 /// The compiled copy WebKit has kept, or a new one from what `text` gives.
-fn find_rules(name: &'static str, id: String, text: impl FnOnce() -> String + Send + 'static) { compiled(id, text, move |r| use_rules(name, r)) }
+fn find_rules(name: &'static str, turn: u32, id: String, text: impl FnOnce() -> String + Send + 'static) { compiled(id, text, move |r| use_rules(name, r.filter(|_| newest(name, turn)))) }
+fn newest(name: &'static str, turn: u32) -> bool { with(|a| { let mut l = a.plat.came_of.borrow_mut(); let at = l.entry(name).or_default(); let new = turn >= *at; if new { *at = turn } new }) }
 type Rules = Option<Retained<WKContentRuleList>>;
 fn compiled(id: String, text: impl FnOnce() -> String + Send + 'static, then: impl FnOnce(Rules) + 'static) {
     look_up(&id.clone(), move |r| {
@@ -548,21 +629,18 @@ fn use_rules(name: &'static str, r: Option<Retained<WKContentRuleList>>) {
         let before = with(|a| { let mut l = a.plat.rules.borrow_mut(); l.iter().position(|x| x.0 == name).map(|i| l.remove(i).1) });
         for w in app::windows() {
             for v in w.tabs.borrow().iter().filter_map(|t| t.view.borrow().clone()).filter(|v| v.wants(name)) {
-                let c = unsafe { v.web.configuration().userContentController() };
-                unsafe { if let Some(b) = &before { c.removeContentRuleList(b) } c.addContentRuleList(&r) }
+                v.swap_rules(name, before.as_ref(), &r);
             }
         }
         with(|a| if name == GUARD { *a.plat.guard.borrow_mut() = Some(r) } else { a.plat.rules.borrow_mut().push((name, r)) });
         if name == GUARD { ways::release() }
     }
-    loaded()
+    loaded(name)
 }
 /// Pages may open once the last one is in.
-fn loaded() {
-    let left = with(|a| a.plat.left.get());
-    if left == 0 { return }
-    with(|a| a.plat.left.set(left - 1));
-    if left == 1 { app::ready() }
+fn loaded(name: &str) {
+    let last = with(|a| { let mut l = a.plat.left.borrow_mut(); let some = !l.is_empty(); l.retain(|n| *n != name); some && l.is_empty() });
+    if last { app::ready() }
 }
 pub fn engine<T>(f: impl FnOnce(&adblock::Engine) -> T) -> Option<T> { with(|a| a.plat.engine.borrow().as_ref().map(f)) }
 
@@ -652,13 +730,24 @@ fn clicked(name: &str) {
             w.select(tab);
             w.shell.front();
             NSApplication::sharedApplication(mtm()).activate();
-            if let Some(v) = t.view.borrow().clone() { v.run(&format!("__aphelion.click({})", serde_json::Value::from(id)), true) }
+            if let Some(v) = t.view.borrow().clone() { v.touch(&format!("__aphelion.click({})", serde_json::Value::from(id)), |_| {}) }
             return;
         }
     }
 }
 
+/// APHELION_UNSEEN: a test that shows no window and takes no keys from whoever is using this Mac.
+#[cfg(feature = "drive")]
+pub fn unseen() -> bool { std::env::var_os("APHELION_UNSEEN").is_some() }
 thread_local!(static HIDDEN: Cell<bool> = const { Cell::new(false) });
+#[cfg(feature = "drive")]
+thread_local!(pub static TAPS: Cell<u32> = const { Cell::new(0) });
+/// A tap in the trackpad. The system only gives it while a finger is on there, and not at all when you turned it off.
+pub fn tap() {
+    #[cfg(feature = "drive")]
+    TAPS.set(TAPS.get() + 1);
+    NSHapticFeedbackManager::defaultPerformer().performFeedbackPattern_performanceTime(NSHapticFeedbackPattern::Alignment, NSHapticFeedbackPerformanceTime::Now)
+}
 /// It was started for an AI agent, without a window. Now you want to use it yourself.
 fn wake() {
     if !HIDDEN.replace(false) { return }
@@ -668,7 +757,11 @@ fn wake() {
 fn start() {
     app::started();
     ways::finish_drops();
-    NSApplication::sharedApplication(mtm()).activate();
+    #[cfg(feature = "drive")]
+    let quiet = unseen();
+    #[cfg(not(feature = "drive"))]
+    let quiet = false;
+    if !quiet { NSApplication::sharedApplication(mtm()).activate() }
     // The screen sleeps, someone else signs in, or this Mac gets locked.
     let gone = RcBlock::new(|_: NonNull<NSNotification>| app::away());
     let (own, all) = (NSWorkspace::sharedWorkspace().notificationCenter(), NSDistributedNotificationCenter::defaultCenter());
@@ -679,8 +772,22 @@ fn start() {
     let keys = RcBlock::new(move |e: NonNull<NSEvent>| -> *mut NSEvent {
         let ev = unsafe { e.as_ref() };
         let flags = ev.modifierFlags();
+        // Settings waits for new keys. Esc is for the page: you would rather not.
+        if crate::keys::listening() && let Some(w) = find(ev) && ev.keyCode() != 53 && crate::keys::hear(&w, typed(ev), ev.isARepeat()) { return std::ptr::null_mut() }
         if ev.keyCode() == 48 && flags.contains(NSEventModifierFlags::Control) {
             app::command(if flags.contains(NSEventModifierFlags::Shift) { 41 } else { 40 }, find(ev));
+            return std::ptr::null_mut();
+        }
+        // A page you only look at.
+        if let Some(w) = app::windows().into_iter().find(|w| w.peeks()) {
+            let bare = !flags.intersects(NSEventModifierFlags::Command | NSEventModifierFlags::Option | NSEventModifierFlags::Control | NSEventModifierFlags::Shift);
+            let only = flags.contains(NSEventModifierFlags::Command) && !flags.intersects(NSEventModifierFlags::Option | NSEventModifierFlags::Control | NSEventModifierFlags::Shift);
+            if ev.keyCode() == 53 && bare { later(0.0, move || w.end_peek()); return std::ptr::null_mut() }
+            if only && ev.charactersIgnoringModifiers().is_some_and(|c| c.to_string() == "o") { later(0.0, move || w.keep_peek()); return std::ptr::null_mut() }
+        }
+        // The ones you chose go before everything else, also before the page. Holding them repeats zooming and stepping, never closing or opening.
+        if let Some(w) = find(ev) && let Some(tag) = typed(ev).and_then(|k| crate::keys::yours(&k)) {
+            if !ev.isARepeat() || matches!(tag, 12..=15 | 40 | 41) { later(0.0, move || app::command(tag, Some(w))) }
             return std::ptr::null_mut();
         }
         if ext::key(ev) { return std::ptr::null_mut() }
@@ -708,17 +815,57 @@ fn start() {
         if let Some(w) = find(ev).filter(|w| !w.locked.get() && !w.shell.covered(ev.locationInWindow())) {
             let p = w.shell.stage.convertPoint_fromView(ev.locationInWindow(), None);
             let hit = w.tabs.borrow().iter().filter_map(|t| t.view.borrow().clone()).find(|v| unsafe { v.web.superview() }.is_some() && shell::inside(v.web.frame(), p));
-            if let Some(v) = hit.filter(|_| shell::inside(w.shell.stage.bounds(), p)) { w.page_clicked(&v) }
+            if let Some(v) = hit.filter(|_| shell::inside(w.shell.stage.bounds(), p)) { w.page_clicked(&v); w.beside_peek(Some(&v)) }
         }
         e.as_ptr()
     });
     for (mask, b) in [(NSEventMask::KeyDown, &keys), (NSEventMask::LeftMouseDown, &clicks)] {
         if let Some(m) = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, b) } { std::mem::forget(m) }
     }
+    // Started by a script it isn't the front app, and then gets no keys and no first click.
     #[cfg(feature = "drive")]
-    crate::drive::start();
+    #[allow(deprecated)]
+    { if !quiet { NSApplication::sharedApplication(mtm()).activateIgnoringOtherApps(true) } crate::drive::start() }
 }
 
+/// The keys of an event, for keys.rs.
+fn typed(ev: &NSEvent) -> Option<Keys> {
+    let f = ev.modifierFlags();
+    let how = [(NSEventModifierFlags::Command, keys::MAIN), (NSEventModifierFlags::Shift, keys::SHIFT), (NSEventModifierFlags::Option, keys::ALT), (NSEventModifierFlags::Control, keys::CTRL)].iter().filter(|m| f.contains(m.0)).fold(0, |a, m| a | m.1);
+    Some(Keys::new(how, match ev.keyCode() {
+        48 => "tab", 51 => "back", 117 => "del", 123 => "left", 124 => "right", 125 => "down", 126 => "up", 115 => "home", 119 => "end", 116 => "pageup", 121 => "pagedown", 49 => "space", 36 | 76 => "enter", 53 => return None,
+        122 => "f1", 120 => "f2", 99 => "f3", 118 => "f4", 96 => "f5", 97 => "f6", 98 => "f7", 100 => "f8", 101 => "f9", 109 => "f10", 103 => "f11", 111 => "f12",
+        // Without Shift, so it is the same key on every keyboard. One that waits for the next letter, like ´, has none.
+        _ => return ev.charactersByApplyingModifiers(NSEventModifierFlags::empty()).map(|c| c.to_string().to_lowercase()).filter(|c| c.chars().count() == 1 && !c.chars().any(char::is_control)).map(|c| Keys::new(how, &c)),
+    }))
+}
+/// Shows a command's keys in a menu, and lets the menu listen for them.
+fn put_keys(i: &NSMenuItem, k: Option<Keys>) {
+    let Some(k) = k else { return i.setKeyEquivalent(ns_string!("")) };
+    let key: String = match k.key() {
+        "tab" => "\t".into(), "back" => "\u{8}".into(), "del" => "\u{f728}".into(), "space" => " ".into(), "enter" => "\r".into(), "up" => "\u{f700}".into(), "down" => "\u{f701}".into(), "left" => "\u{f702}".into(), "right" => "\u{f703}".into(),
+        "home" => "\u{f729}".into(), "end" => "\u{f72b}".into(), "pageup" => "\u{f72c}".into(), "pagedown" => "\u{f72d}".into(),
+        f if f.len() > 1 && f.starts_with('f') => char::from_u32(0xf703 + f[1..].parse::<u32>().unwrap_or(1)).unwrap_or(' ').to_string(),
+        c => c.into(),
+    };
+    i.setKeyEquivalent(&s(&key));
+    i.setKeyEquivalentModifierMask([(NSEventModifierFlags::Command, keys::MAIN), (NSEventModifierFlags::Shift, keys::SHIFT), (NSEventModifierFlags::Option, keys::ALT), (NSEventModifierFlags::Control, keys::CTRL)].iter().filter(|m| k.how() & m.1 != 0).fold(NSEventModifierFlags::empty(), |a, m| a | m.0));
+}
+/// Other keys were chosen: the menu bar shows them from now on. Menus in a window are made anew every time.
+pub fn keys_changed() {
+    let Some(bar) = NSApplication::sharedApplication(mtm()).mainMenu() else { return };
+    for m in bar.itemArray().iter().filter_map(|i| i.submenu()) {
+        for i in m.itemArray().iter().filter(|i| i.action() == Some(sel!(run:))) { put_keys(&i, keys::in_menu(i.tag() as i32)) }
+    }
+}
+/// Which keys this Mac uses here for the signs in shortcuts that would take three on some keyboards. Only the lines in the menu bar know: Back and
+/// Forward have those two, as long as you didn't give them others.
+pub fn signs_here() -> std::collections::HashMap<String, String> {
+    let Some(bar) = MainThreadMarker::new().and_then(|m| NSApplication::sharedApplication(m).mainMenu()) else { return Default::default() };
+    let line = |tag: isize| bar.itemArray().iter().filter_map(|i| i.submenu()).find_map(|m| m.itemArray().iter().find(|i| i.tag() == tag));
+    let got = |tag: isize| line(tag).filter(|_| !keys::changed(tag as i32)).map(|i| i.keyEquivalent().to_string().to_lowercase()).filter(|k| k.chars().count() == 1);
+    [("[", 20), ("]", 21)].into_iter().filter_map(|(sign, tag)| Some((sign.to_string(), got(tag)?))).collect()
+}
 fn mods(m: u8) -> NSEventModifierFlags {
     NSEventModifierFlags::Command | match m { 1 => NSEventModifierFlags::Shift, 2 => NSEventModifierFlags::Option, _ => NSEventModifierFlags::empty() }
 }
@@ -781,8 +928,10 @@ fn menus(target: &AppDelegate) {
     m.addItem(&item("Bring All to Front", Some(sel!(arrangeInFront:)), ""));
     app.setWindowsMenu(Some(&m));
     let m = add("Help");
+    m.addItem(&own("Aphelion Help", "", 67));
     m.addItem(&own("Keyboard Shortcuts", "", 64));
-    m.addItem(&own("Report a Problem", "", 65));
+    m.addItem(&NSMenuItem::separatorItem(mtm));
+    m.addItem(&own("Send Feedback…", "", 65));
     app.setHelpMenu(Some(&m));
     app.setMainMenu(Some(&bar));
 }
@@ -815,11 +964,22 @@ pub fn main() {
     HIDDEN.set(how == "--agents");
     let mtm = mtm();
     let a = NSApplication::sharedApplication(mtm);
-    a.setActivationPolicy(if HIDDEN.get() { NSApplicationActivationPolicy::Accessory } else { NSApplicationActivationPolicy::Regular });
+    #[cfg(feature = "drive")]
+    let quiet = HIDDEN.get() || unseen();
+    #[cfg(not(feature = "drive"))]
+    let quiet = HIDDEN.get();
+    a.setActivationPolicy(if quiet { NSApplicationActivationPolicy::Accessory } else { NSApplicationActivationPolicy::Regular });
     if !hush_quit() { return }
     app::begin();
     let d: Retained<AppDelegate> = unsafe { msg_send![AppDelegate::alloc(mtm), init] };
     a.setDelegate(Some(ProtocolObject::from_ref(&*d)));
     let _hold = d.retain();
     a.run();
+}
+
+#[cfg(test)]
+mod classes {
+    /// In a test, a class says when the system doesn't know one of the methods it claims to stand in for.
+    #[test]
+    fn the_system_knows_every_method() { <super::Beat as objc2::ClassType>::class(); <super::AppDelegate as objc2::ClassType>::class(); }
 }

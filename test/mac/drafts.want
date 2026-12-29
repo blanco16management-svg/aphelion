@@ -1,0 +1,21 @@
+1 what somebody wrote
+2 what is sent
+Draft react | http://127.0.0.1:8931/draft?react | awake
+Draft shadow | http://127.0.0.1:8931/draft?shadow | awake
+Draft closed | http://127.0.0.1:8931/draft?closed | awake
+Draft rich | http://127.0.0.1:8931/draft?rich | awake
+Draft frame says moon | http://127.0.0.1:8931/draft?frame | awake
+Draft inner | http://127.0.0.1:8931/draft?inner | awake
+Draft box | http://127.0.0.1:8931/draft?box | awake
+Draft file | http://127.0.0.1:8931/draft?file | awake
+Draft sent | http://127.0.0.1:8931/draft?sent | asleep
+Draft search | http://127.0.0.1:8931/draft?search&moon | asleep
+Draft none | http://127.0.0.1:8931/draft?none | asleep
+3 and it is still there
+js "moon"
+js "moon"
+js "moon"
+js true
+4 a frame that sent it
+http://127.0.0.1:8931/draft?frame&sent | asleep
+exit 0

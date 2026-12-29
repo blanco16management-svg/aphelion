@@ -1,18 +1,20 @@
 //! The Windows version: the app itself, its shortcuts, blocker, notifications, saved logins and small helpers.
 pub mod agents;
-mod draw;
+pub mod draw;
 pub mod ext;
 #[cfg(feature = "drive")]
 pub mod hands;
 pub mod hear;
+mod menu;
 mod shell;
 pub mod shop;
 pub mod update;
 mod ways;
-mod web;
+pub mod voice;
+pub mod web;
 
 pub use draw::Icon;
-pub use shell::Shell;
+pub use shell::{Shell, Small};
 pub use ways::{changed as route_changed, drop_profile, wipe};
 pub use web::{Saved, View};
 
@@ -21,6 +23,7 @@ pub use web::{Saved, View};
 pub const PROFILES: bool = true;
 
 use crate::app::{self, MENUS, with};
+use crate::keys::{self, Keys};
 use crate::win::{Key, Win};
 use crate::{block, pages};
 use adblock::Engine;
@@ -103,6 +106,25 @@ pub fn week_starts() -> u32 {
     char::from_u32(b[0] as u32).and_then(|c| c.to_digit(10)).map_or(1, |d| (d + 1) % 7)
 }
 /// Also runs while a menu is open or the window is being moved.
+/// Whether this computer has a touchpad that tells Windows about every finger. Test builds always have one.
+pub fn touchpad() -> bool {
+    use windows::Win32::UI::Input::*;
+    static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HAS.get_or_init(|| cfg!(feature = "drive") || unsafe {
+        let (mut n, one) = (0, size_of::<RAWINPUTDEVICELIST>() as u32);
+        GetRawInputDeviceList(None, &mut n, one);
+        let mut all = vec![RAWINPUTDEVICELIST::default(); n as usize];
+        let got = GetRawInputDeviceList(Some(all.as_mut_ptr()), &mut n, one);
+        all.truncate(if got == u32::MAX { 0 } else { got as usize });
+        all.iter().any(|d| {
+            let mut i = RID_DEVICE_INFO { cbSize: size_of::<RID_DEVICE_INFO>() as u32, ..Default::default() };
+            let mut len = i.cbSize;
+            let ok = GetRawInputDeviceInfoW(Some(d.hDevice), RIDI_DEVICEINFO, Some((&mut i as *mut RID_DEVICE_INFO).cast()), &mut len);
+            // Digitizer, touchpad.
+            ok != u32::MAX && i.dwType == RIM_TYPEHID && (i.Anonymous.hid.usUsagePage, i.Anonymous.hid.usUsage) == (0x0d, 0x05)
+        })
+    })
+}
 pub fn later(secs: f64, f: impl FnOnce() + 'static) {
     let id = app::next_id() as usize;
     JOBS.with(|j| j.borrow_mut().insert(id, Box::new(f)));
@@ -114,7 +136,10 @@ thread_local! {
     static NEXT: RefCell<Vec<Job>> = RefCell::default();
     static ASKED: Cell<bool> = const { Cell::new(false) };
 }
-/// Runs in time with the screen, about 60 times a second, also on faster screens. While nobody asks, nothing runs.
+/// How long one picture takes to make, in millionths of a second.
+static WORK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(3000);
+/// Runs in time with the screen: up to 165 times a second where the screen is that fast and this computer draws fast enough for it.
+/// Otherwise about 60 times. While nobody asks, nothing runs.
 pub fn frame(_secs: f64, f: impl FnOnce() + 'static) {
     NEXT.with(|n| n.borrow_mut().push(Box::new(f)));
     if !ASKED.replace(true) { clock().send(()).ok(); }
@@ -130,7 +155,7 @@ fn clock() -> &'static std::sync::mpsc::Sender<()> {
                     let at = std::time::Instant::now();
                     // Waits until the screen has shown the last picture. Without a screen, as over remote desktop, it returns at once.
                     let waited = unsafe { windows::Win32::Graphics::Dwm::DwmFlush() }.is_ok() && at.elapsed().as_micros() > 900;
-                    if last.elapsed().as_millis() >= 12 { break }
+                    if last.elapsed().as_micros() >= if WORK.load(Ordering::Relaxed) < 2600 { 5500 } else { 12_000 } { break }
                     if !waited { std::thread::sleep(std::time::Duration::from_millis(16).saturating_sub(last.elapsed())); break }
                 }
                 last = std::time::Instant::now();
@@ -154,7 +179,14 @@ unsafe extern "system" fn hub_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
     let run = |id: usize| if let Some(f) = JOBS.with(|j| j.borrow_mut().remove(&id)) { f() };
     match m {
         DO => run(wp.0),
-        FRAME => { ASKED.set(false); for f in NEXT.with(|n| n.take()) { f() } }
+        FRAME => {
+            ASKED.set(false);
+            let at = std::time::Instant::now();
+            for f in NEXT.with(|n| n.take()) { f() }
+            // One slow picture says nothing, and a few in a row do.
+            let (was, took) = (WORK.load(Ordering::Relaxed), at.elapsed().as_micros().min(50_000) as u32);
+            WORK.store((was * 7 + took) / 8, Ordering::Relaxed);
+        }
         WM_TIMER => { unsafe { let _ = KillTimer(Some(h), wp.0); } run(wp.0) }
         DO_FROM_THREAD => { let all = std::mem::take(&mut *FROM_THREADS.lock().unwrap()); for f in all { f() } }
         // Someone locked the computer.
@@ -262,19 +294,29 @@ fn fetch_how(profile: u32, url: &str, seen: Option<Box<dyn Fn(f64)>>, done: impl
     });
 }
 /// Asks Aphelion's own server, the way Everyday goes. The status and what it said, or None when nobody answered.
-pub fn ask(method: &'static str, url: &str, key: Option<&str>, body: Option<String>, done: impl FnOnce(Option<(u16, Vec<u8>)>) + 'static) {
+pub fn ask(method: &'static str, url: &str, key: Option<&str>, body: Option<String>, done: impl FnOnce(Option<(u16, Vec<u8>)>) + 'static) { send(method, url, key, "application/json", body.map(String::into_bytes), 100_000, done) }
+/// The same with anything in it. `most`: a longer answer than that is no answer.
+pub fn send(method: &'static str, url: &str, key: Option<&str>, kind: &str, body: Option<Vec<u8>>, most: u64, done: impl FnOnce(Option<(u16, Vec<u8>)>) + 'static) {
     let way = match ways::env(0).port() { None => None, Some(p) => match ureq::Proxy::new(&format!("socks5h://127.0.0.1:{p}")) { Ok(p) => Some(p), Err(_) => return done(None) } };
     let mut r = ureq::http::Request::builder().method(method).uri(url);
     if let Some(k) = key { r = r.header("authorization", format!("Bearer {k}")) }
-    if body.is_some() { r = r.header("content-type", "application/json") }
+    if body.is_some() { r = r.header("content-type", kind) }
+    let wait = if body.as_ref().is_some_and(|b| b.len() > 100_000) { 60 } else { 25 };
     let Ok(r) = r.body(body.unwrap_or_default()) else { return done(None) };
     beside(move || {
         let how = ureq::Agent::config_builder().http_status_as_error(false);
-        let a: ureq::Agent = if way.is_some() { how.proxy(way) } else { how }.timeout_global(Some(Duration::from_secs(25))).user_agent("Aphelion").build().into();
+        let a: ureq::Agent = if way.is_some() { how.proxy(way) } else { how }.timeout_global(Some(Duration::from_secs(wait))).user_agent("Aphelion").build().into();
         let r = a.run(r).ok()?;
         let status = r.status().as_u16();
-        Some((status, r.into_body().with_config().limit(100_000).read_to_vec().ok()?))
+        Some((status, r.into_body().with_config().limit(most).read_to_vec().ok()?))
     }, done)
+}
+/// Windows 11, as everyone with it has.
+pub fn system() -> String {
+    let (mut b, mut n) = ([0u16; 32], 64);
+    let read = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, w!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"), w!("CurrentBuildNumber"), RRF_RT_REG_SZ, None, Some(b.as_mut_ptr().cast()), Some(&mut n)) }.ok();
+    let build = read.ok().and_then(|()| String::from_utf16_lossy(&b[..(n as usize / 2).min(32)]).trim_end_matches('\0').parse::<u32>().ok());
+    match build { Some(b) if b >= 22000 => "Windows 11", Some(_) => "Windows 10", None => "Windows" }.into()
 }
 /// The number Windows gave this computer when it was installed.
 pub fn computer() -> Option<String> {
@@ -330,6 +372,17 @@ pub fn reveal(path: &str) {
 /// Files from the web carry Windows' own mark, so it still warns about programs.
 pub fn open_file(path: &str) { open_outside(path) }
 fn open_outside(url: &str) { unsafe { ShellExecuteW(None, w!("open"), &hstr(url), None, None, SW_SHOWNORMAL); } }
+
+/// The app that opens this kind of link, as Windows calls it. None when no app does, or only Aphelion itself.
+pub fn opener(url: &str) -> Option<String> {
+    let kind = hstr(url.split_once(':')?.0);
+    let ask = |what: ASSOCSTR| { let (mut b, mut n) = ([0u16; 520], 520); unsafe { AssocQueryStringW(ASSOCF_IS_PROTOCOL, what, &kind, None, Some(PWSTR(b.as_mut_ptr())), &mut n) }.is_ok().then(|| String::from_utf16_lossy(&b[..(n as usize).clamp(1, 520) - 1])).filter(|s| !s.is_empty()) };
+    let path = ask(ASSOCSTR_EXECUTABLE);
+    if let (Some(p), Ok(me)) = (&path, std::env::current_exe()) { if me.to_string_lossy().eq_ignore_ascii_case(p) { return None } }
+    let name = ask(ASSOCSTR_FRIENDLYAPPNAME).or_else(|| Path::new(path.as_ref()?).file_stem().map(|n| n.to_string_lossy().into_owned()))?;
+    Some(name.strip_suffix(".exe").map_or(name.clone(), String::from))
+}
+pub fn open_app(url: &str) -> bool { unsafe { ShellExecuteW(None, w!("open"), &hstr(&crate::net::for_command(url)), None, None, SW_SHOWNORMAL).0 as isize > 32 } }
 
 thread_local!(static LAST: Cell<isize> = const { Cell::new(0) });
 /// Remembers the window you used last.
@@ -443,6 +496,12 @@ pub fn idle() -> f64 {
 #[cfg(feature = "drive")]
 pub fn clip_full() -> bool { unsafe { CountClipboardFormats() > 0 } }
 /// Counts up whenever anyone copies something.
+/// Where downloads go when you haven't chosen a folder. Windows lets you move it, to another drive for example.
+pub fn downloads_dir() -> std::path::PathBuf {
+    // SAFETY: the text belongs to us once the call worked, and is given back.
+    let own = unsafe { SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok().and_then(|p| { let s = p.to_string().ok(); CoTaskMemFree(Some(p.0.cast())); s }) };
+    own.filter(|p| !p.is_empty()).map_or_else(|| std::path::PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join("Downloads"), std::path::PathBuf::from)
+}
 pub fn clip() -> i64 { unsafe { GetClipboardSequenceNumber() as i64 } }
 pub fn empty_clip() { unsafe { if OpenClipboard(Some(hub())).is_ok() { let _ = EmptyClipboard(); let _ = CloseClipboard(); } } }
 pub fn can_unlock() -> bool { HELLO.load(Ordering::Relaxed) }
@@ -450,7 +509,7 @@ pub fn can_unlock() -> bool { HELLO.load(Ordering::Relaxed) }
 pub fn locks() -> bool { can_unlock() }
 pub fn look_at_locks() {}
 fn look_for_hello() {
-    if let Ok(op) = UserConsentVerifier::CheckAvailabilityAsync() { let _ = op.when(|r| HELLO.store(r == Ok(UserConsentVerifierAvailability::Available), Ordering::Relaxed)); }
+    HELLO.store(UserConsentVerifier::CheckAvailabilityAsync().and_then(|op| op.join()) == Ok(UserConsentVerifierAvailability::Available), Ordering::Relaxed);
 }
 fn ask_unlock(w: &Rc<Win>) {
     let h = w.shell.hwnd.0 as isize;
@@ -555,7 +614,7 @@ fn clicked(name: &str) {
         if let Some(t) = w.tab(tab) {
             w.select(tab);
             w.shell.front();
-            if let Some(v) = t.view.borrow().clone() { v.run(&format!("__aphelion.click({})", serde_json::Value::from(id)), true) }
+            if let Some(v) = t.view.borrow().clone() { v.touch(&format!("__aphelion.click({})", serde_json::Value::from(id)), |_| {}) }
             return;
         }
     }
@@ -582,28 +641,60 @@ fn load_rules() {
         on_main(move || { with(|a| *a.plat.engine.borrow_mut() = Some(e)); app::got_fixes(js); app::ready(); mark("blocker") });
     });
 }
-/// New ones have come. They count at once, and what took the longest is ready when Aphelion starts the next time. Nobody waits
-/// for it, so everything else on the computer goes first.
+/// New ones have come. They count at once, and what took the longest is ready when Aphelion starts the next time.
+/// Nobody waits for it, so it takes turns with the pages instead of going before them, like the rest of Aphelion does. Never less than
+/// that: with the lowest turn of all it stood still halfway, holding what the window needed as well.
 pub fn lists_changed() {
     std::thread::spawn(|| {
-        unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN); }
+        unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST); }
         let texts = block::texts();
         let (e, js) = (block::load(&texts, true), block::fixes_js(&texts));
         on_main(move || { with(|a| *a.plat.engine.borrow_mut() = Some(e)); app::got_fixes(js); mark("new lists") });
     });
+}
+/// The languages this computer is set to, with the country: "sv-SE". Where you are has a setting of its own.
+pub fn tongues() -> Vec<String> {
+    use windows::Win32::Globalization::{GetUserDefaultLocaleName, GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
+    let (mut n, mut size, mut place) = (0, 0, [0u16; 85]);
+    unsafe {
+        let _ = GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut n, None, &mut size);
+        let mut all = vec![0u16; size as usize];
+        let _ = GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut n, Some(windows::core::PWSTR(all.as_mut_ptr())), &mut size);
+        let long = GetUserDefaultLocaleName(&mut place).max(1) as usize - 1;
+        String::from_utf16_lossy(&all).split('\0').filter(|l| !l.is_empty()).map(String::from).chain([String::from_utf16_lossy(&place[..long])]).collect()
+    }
 }
 /// Standard or Strict: asked for every request, so there is nothing to load again.
 pub fn blocking_changed() {}
 
 // ── shortcuts ──
 
-/// Ones that Windows people expect in another place than on a Mac.
-const OWN_KEYS: &[(i32, &str)] = &[(20, "Alt+Left"), (21, "Alt+Right"), (22, "Ctrl+H"), (24, "F9"), (40, "Ctrl+Tab"), (41, "Ctrl+Shift+Tab"), (60, "Ctrl+,"), (80, "Ctrl+Shift+Del")];
-fn shortcut_text(tag: i32) -> String {
-    if let Some(k) = OWN_KEYS.iter().find(|k| k.0 == tag) { return k.1.into() }
-    MENUS.iter().flat_map(|m| m.1).find(|i| i.3 == tag && !i.1.is_empty()).map(|i| format!("Ctrl+{}{}", if i.2 > 0 { "Shift+" } else { "" }, i.1.to_uppercase())).unwrap_or_default()
+/// Nothing here has to know: keys are looked up when they are pressed, and menus are made anew every time.
+pub fn keys_changed() {}
+/// Here a shortcut belongs to a key, not to a sign.
+pub fn signs_here() -> std::collections::HashMap<String, String> { Default::default() }
+fn shortcut_text(tag: i32) -> String { crate::does::keys(tag) }
+/// The keys that are down, for keys.rs.
+fn typed(k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt: bool) -> Option<Keys> {
+    let how = [(ctrl, keys::MAIN), (shift, keys::SHIFT), (alt, keys::ALT)].iter().filter(|m| m.0).fold(0, |a, m| a | m.1);
+    Some(Keys::new(how, match k {
+        VK_TAB => "tab", VK_BACK => "back", VK_DELETE => "del", VK_LEFT => "left", VK_RIGHT => "right", VK_UP => "up", VK_DOWN => "down", VK_HOME => "home", VK_END => "end", VK_PRIOR => "pageup", VK_NEXT => "pagedown", VK_SPACE => "space", VK_RETURN => "enter",
+        VK_ESCAPE | VK_SHIFT | VK_CONTROL | VK_MENU => return None,
+        // This key is + on every keyboard, with Shift on some.
+        VK_OEM_PLUS => "+",
+        k if (VK_F1.0..=VK_F12.0).contains(&k.0) => return Some(Keys::new(how, &format!("f{}", k.0 - VK_F1.0 + 1))),
+        // What it writes without Shift. The highest bit: it waits for the next letter, like ´.
+        k => { let c = unsafe { MapVirtualKeyW(k.0 as u32, MAPVK_VK_TO_CHAR) }; return char::from_u32(c).filter(|c| !c.is_control()).map(|c| Keys::new(how, &c.to_lowercase().to_string())) }
+    }))
 }
 fn command_for(w: Option<&Rc<Win>>, k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt: bool) -> Option<i32> {
+    let is = typed(k, ctrl, shift, alt);
+    // The ones you chose go first. A command with other keys doesn't answer to its usual ones any more.
+    if let Some(tag) = is.as_ref().and_then(keys::yours) { return Some(tag) }
+    first_for(w, k, ctrl, shift, alt).filter(|t| !(keys::changed(*t) && is == keys::usual(*t)))
+}
+/// What a key does as long as nobody changed anything. Several have a second one, like F5.
+fn first_for(w: Option<&Rc<Win>>, k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt: bool) -> Option<i32> {
     Some(match k {
         VK_F12 => 70,
         VK_F5 | VK_BROWSER_REFRESH => 10,
@@ -638,6 +729,9 @@ fn command_for(w: Option<&Rc<Win>>, k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt
 fn pressed(w: Option<Rc<Win>>, key: u32, again: bool) -> bool {
     let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
     let k = VIRTUAL_KEY(key as u16);
+    // Settings waits for new keys. Esc is for the page: you would rather not.
+    if keys::listening() && let Some(w) = &w && k != VK_ESCAPE && let Some(is) = typed(k, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU)) && keys::hear(w, Some(is), again) { return true }
+    if menu::is_open() && menu::key(k) { return true }
     // Esc three times within a second, in a private window only.
     if let Some(w) = w.as_ref().filter(|w| w.private) {
         if k == VK_ESCAPE {
@@ -647,6 +741,11 @@ fn pressed(w: Option<Rc<Win>>, key: u32, again: bool) -> bool {
             w.shell.escapes.set((n, Some(Instant::now())));
             if n >= 3 { later(0.0, app::erase_private); return true }
         } else { w.shell.escapes.set((0, None)) }
+    }
+    // A page you only look at.
+    if let Some(w) = w.clone().filter(|w| w.peeks()) {
+        if k == VK_ESCAPE { later(0.0, move || w.end_peek()); return true }
+        if k == VK_O && down(VK_CONTROL) && !down(VK_MENU) && !down(VK_SHIFT) { later(0.0, move || w.keep_peek()); return true }
     }
     // Tab, the arrows, Return, Space, Esc and F6 work in an open panel, unless you are typing in the bar.
     let key = match k { VK_TAB => Some(if down(VK_SHIFT) { Key::Back } else { Key::Next }), VK_DOWN => Some(Key::Down), VK_UP => Some(Key::Up), VK_RETURN | VK_SPACE => Some(Key::Go), VK_ESCAPE => Some(Key::Leave), VK_F6 => Some(Key::Into), _ => None };
@@ -663,6 +762,17 @@ fn pressed(w: Option<Rc<Win>>, key: u32, again: bool) -> bool {
 
 // ── start and end ──
 
+/// Aphelion itself goes before the pages in it. Otherwise one page that keeps every processor busy makes everything stand still: tabs, panels, typing.
+/// The whole program, as Windows draws the bar with threads of its own that the window waits for, and another one keeps the pace.
+/// What happens here is short, so no page gets to wait for it. The pages are programs of their own, and stay what they were.
+pub fn first(on: bool) {
+    unsafe {
+        let _ = SetPriorityClass(GetCurrentProcess(), if on { ABOVE_NORMAL_PRIORITY_CLASS } else { NORMAL_PRIORITY_CLASS });
+        let _ = SetThreadPriority(GetCurrentThread(), if on { THREAD_PRIORITY_ABOVE_NORMAL } else { THREAD_PRIORITY_NORMAL });
+    }
+}
+/// Only a Mac's trackpad can do that.
+pub fn tap() {}
 /// Menus follow Windows' light theme unless the program asks for dark ones. There is no official way yet.
 fn dark_menus() {
     unsafe {
@@ -701,6 +811,14 @@ fn hush_closed() -> bool {
 /// Test builds print how long starting takes.
 #[cfg(feature = "drive")]
 static BEGAN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+/// Something no window waits for, and in a test how long that would have been.
+fn aside(_what: &str, f: impl FnOnce()) {
+    #[cfg(feature = "drive")]
+    let at = Instant::now();
+    f();
+    #[cfg(feature = "drive")]
+    println!("aside: {_what} took {} ms", at.elapsed().as_millis());
+}
 fn mark(_what: &str) {
     #[cfg(feature = "drive")]
     if let Some(t) = BEGAN.get() { println!("{_what} after {} ms", t.elapsed().as_millis()) }
@@ -723,6 +841,7 @@ pub fn main() {
             std::mem::forget(one);
             if !hush_closed() { return }
         }
+        first(true);
         let _ = OleInitialize(None);
         dark_menus();
         let me: HINSTANCE = GetModuleHandleW(None).unwrap().into();
@@ -745,11 +864,13 @@ pub fn main() {
     ways::finish_drops();
     mark("window");
     if let Some(u) = url { open(Some(u)) }
-    later(1.0, || {
-        look_for_hello();
-        if std::env::var_os("APHELION_DATA").is_none() { let _ = taskbar_menu(); }
+    // Windows takes its time for these, up to a second on a computer that just started. No window waits for that.
+    later(1.0, || drop((std::thread::spawn(|| aside("Windows Hello", look_for_hello)), std::thread::spawn(|| {
+        unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
+        // In a test build it has a name of its own.
+        aside("taskbar menu", || if let Err(e) = taskbar_menu() { eprintln!("aphelion: taskbar menu: {e}") });
         if shop::here() { return }
-        std::thread::spawn(update::tidy);
+        update::tidy();
         // Tests leave the real registration alone.
         if std::env::var_os("APHELION_DATA").is_none() {
             take_over();
@@ -760,21 +881,27 @@ pub fn main() {
         let me = format!(r"Software\Classes\AppUserModelId\{APP_ID}");
         reg(&me, "DisplayName", if cfg!(feature = "drive") { "Aphelion Test" } else { "Aphelion" });
         if let Some(i) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("aphelion.png"))).filter(|i| i.exists()) { reg(&me, "IconUri", &i.display().to_string()) }
-    });
+    }))));
     #[cfg(feature = "drive")]
     crate::drive::start();
     let mut m = MSG::default();
     unsafe {
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             if matches!(m.message, WM_KEYDOWN | WM_SYSKEYDOWN) && let Some(w) = shell::win_of(shell::root(m.hwnd)) && pressed(Some(w), m.wParam.0 as u32, m.lParam.0 >> 30 & 1 == 1) { continue }
+            #[cfg(feature = "drive")]
+            let _slow = crate::drive::Slow::new(m.message);
+            took!("message");
             let _ = TranslateMessage(&m);
             DispatchMessageW(&m);
         }
     }
+    crate::crash::ended();
     save_count();
     drop_all_downloads();
     // Pages first, so the engine writes down its cookies and lets go of the private folders.
     for w in app::windows() { w.close_all() }
+    web::no_spare(None);
+    web::leave(None);
     unsafe { while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { DispatchMessageW(&m); } }
     ways::close();
     erase(&private, 12);

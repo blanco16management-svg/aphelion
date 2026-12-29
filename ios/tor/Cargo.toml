@@ -1,0 +1,30 @@
+[package]
+name = "aphelion-tor"
+version = "1.2.0"
+description = "Tor for Aphelion on iPhone."
+license = "GPL-3.0-only"
+edition = "2024"
+
+[lib]
+name = "apheliontor"
+crate-type = ["staticlib", "rlib"]
+
+# The same versions as Aphelion for Mac and Windows.
+[dependencies]
+arti-client = { version = "0.49.0", default-features = false, features = ["tokio", "rustls", "compression"] }
+tor-rtcompat = { version = "0.49.0", default-features = false, features = ["tokio", "rustls"] }
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "net", "io-util", "time", "macros", "sync"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+getrandom = "0.4.4"
+
+# The real one doesn't build for iPhone.
+[patch.crates-io]
+sysinfo = { path = "sysinfo" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "debuginfo"
+panic = "abort"
+
+[workspace]

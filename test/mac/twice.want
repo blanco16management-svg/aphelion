@@ -1,0 +1,18 @@
+1 it stays awake
+Order 1 | http://127.0.0.1:8931/order | awake
+2 reload asks first
+ask Some(("Send the form again?"
+js "Order 1"
+js "Order 1"
+3 and sends it
+js "Order 2"
+ask None
+4 its engine stops
+This page came after a form
+js "Nothing sent"
+5 closed and opened again
+js "Order 3"
+This page came after a form
+6 nothing was sent
+js "3 in all"
+exit 0

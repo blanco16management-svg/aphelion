@@ -275,7 +275,7 @@ fn find_out() -> Verdict {
 /// Only for sites out on the internet.
 pub fn helps(url: &str) -> bool {
     let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
-    host.contains('.') && !net::is_local(&host) && !host.ends_with(".onion") && host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_err()
+    host.contains('.') && !net::is_local(&host) && !net::is_onion(&host) && host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_err()
 }
 /// Finds out where the problem is, and says so on the error page that is open now. The site isn't asked, and nobody hears which one it was.
 pub fn explain(v: &View, url: &str, lost: bool, private: bool) {

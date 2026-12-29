@@ -6,8 +6,10 @@ on:
   workflow_dispatch:
     inputs:
       names: { description: 'Only these, like ["kit", "names frames"]', required: false, default: "" }
-concurrency: { group: "windows-${{ github.ref }}", cancel-in-progress: true }
-permissions: { contents: read }
+      show: { description: "Pictures to print in the log, like peek-l-1.png", required: false, default: "" }
+      against: { description: "The number of an older run, to race its build against this one", required: false, default: "" }
+concurrency: { group: "windows-${{ github.ref }}-${{ inputs.names }}-${{ inputs.against }}", cancel-in-progress: true }
+permissions: { contents: read, actions: read }
 jobs:
   build:
     runs-on: windows-latest
@@ -36,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        names: ${{ fromJSON(inputs.names || '["home again-home keys", "dev side", "music logins", "split news", "tor big", "speed more", "kit", "ext ext-more", "smooth", "offline journey", "panels", "calm", "names frames", "crowd", "place you", "two", "two-soft", "look load", "read scenes", "profiles", "routes", "beat menu", "alone leave", "update update-bad", "stress1 stress2", "stress3 stress4"]') }}
+        names: ${{ fromJSON(inputs.names || '["home again-home keys", "dev side", "music logins", "split news", "tor big", "speed more", "kit", "ext ext-more", "smooth", "offline journey", "panels", "calm wrong", "names frames", "crowd", "place you you-boss you-wear you-set", "two", "two-soft", "look load", "read scenes", "profiles", "routes", "beat menu", "alone leave", "update update-bad update-beta update-forged", "signin logins popin", "bring bring-fill", "shortcuts again-shortcuts", "fields steps", "onion", "peek peekform", "feel perf", "travel fingers still", "newtab pages", "typing quick", "hog", "does repair shield", "panic again-panic fault again-fault", "tour again-tour", "year", "chat", "stress1 stress2", "stress3 stress4", "menus card hide small", "tear glide"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -45,9 +47,24 @@ jobs:
         with: { name: aphelion-test, path: exe }
       - run: ./test/win/run.ps1 -Exe "$pwd\exe\aphelion.exe" -Names "${{ matrix.names }}"
         shell: pwsh
+        env: { SHOW: "${{ inputs.show }}" }
       - if: always()
         run: echo "NAME=$('${{ matrix.names }}'.Replace(' ', '-'))" >> $env:GITHUB_ENV
         shell: pwsh
       - if: always()
         uses: actions/upload-artifact@v5
         with: { name: "shots-${{ env.NAME }}", path: shots, retention-days: 3 }
+  duel:
+    if: inputs.against != ''
+    needs: build
+    runs-on: windows-latest
+    # Three computers, each with both builds on it: faster than one after the other, and one odd computer shows.
+    strategy: { fail-fast: false, matrix: { computer: [1, 2, 3] } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v6
+        with: { name: aphelion-test, path: exe }
+      - uses: actions/download-artifact@v6
+        with: { name: aphelion-test, path: old, run-id: "${{ inputs.against }}", github-token: "${{ github.token }}" }
+      - run: ./test/win/duel.ps1 -Old "$pwd\old\aphelion.exe" -New "$pwd\exe\aphelion.exe" -Rounds 1
+        shell: pwsh

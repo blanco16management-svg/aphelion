@@ -5,7 +5,7 @@ use objc2::runtime::AnyObject;
 use objc2::AllocAnyThread;
 use objc2_app_kit::*;
 use objc2_core_foundation::CFData;
-use objc2_core_graphics::CGContext;
+use objc2_core_graphics::*;
 use objc2_core_text::CTFontManagerCreateFontDescriptorFromData;
 use objc2_foundation::*;
 use std::cell::RefCell;
@@ -66,6 +66,8 @@ pub fn attrs(size: f64, w: Weight, c: C, a: Align) -> (Retained<NSFont>, Retaine
     (font, d)
 }
 
+/// How wide words are, also while nothing is being drawn.
+pub fn wide(s: &str, size: f64, w: Weight) -> f64 { Brush.width(s, size, w) }
 pub struct Brush;
 // Pictures don't follow the strength of the canvas, so they are told.
 thread_local!(static DIM: std::cell::Cell<f64> = const { std::cell::Cell::new(1.0) });

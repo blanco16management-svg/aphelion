@@ -2,28 +2,20 @@
 //! Manager); Aphelion's own file only knows which accounts exist.
 use crate::{app, plat};
 
-/// Tried in Aphelion's isolated world on the main frame. Reports a login when a form is sent.
-pub const CATCH_JS: &str = r#"(()=>{if(top!==window)return;const post=(a,v)=>(%POST%)('aphelionwatch',a,v);const vis=e=>e.getClientRects().length>0;let last='';
-const grab=()=>{const p=[...document.querySelectorAll('input[type=password]')].filter(e=>e.value&&vis(e));if(!p.length)return;const w=p[p.length-1],all=[...(w.form||document).querySelectorAll('input')];
-const before=all.slice(0,all.indexOf(w)).filter(e=>e.type==='text'||e.type==='email'||e.type==='tel').reverse();
-const u=(all.find(e=>/username/.test(e.autocomplete)&&e.value)||before.find(e=>e.value)||[...document.querySelectorAll('input[type=email]')].find(e=>e.value))?.value||'';
-const k=u+'\n'+w.value;if(k===last)return;last=k;post('login',JSON.stringify([u,w.value]))};
-addEventListener('submit',grab,true);addEventListener('keydown',e=>{if(e.isTrusted&&e.key==='Enter')grab()},true);addEventListener('click',e=>{if(e.isTrusted&&e.target.closest?.('button,input[type=submit],[role=button]'))grab()},true)})()"#;
+const BOXES: &str = include_str!("pages/boxes.js");
+fn boxes(js: &str) -> String { js.replace("/*BOXES*/", BOXES) }
 
-/// What in a page is a box for a password that doesn't exist yet: the page says so, there are two to fill in the same way, or the
-/// page is one for making an account. A box for the password you have now never is.
-macro_rules! fresh { () => { r#"const vis=e=>e.getClientRects().length>0&&!e.disabled&&!e.readOnly,fresh=e=>{const all=[...(e.form||document).querySelectorAll('input[type=password]')].filter(vis),i=all.indexOf(e),name=x=>x.name+' '+x.id+' '+x.autocomplete,now=x=>/current|old[-_ ]?pass|pass(word)?[-_ ]?old/i.test(name(x));
-if(/new-password/.test(e.autocomplete))return true;if(i<0||now(e)||all.length>3)return false;if(all.length===3)return i>0;if(all.length===2)return i===1||!now(all[0]);
-return/sign[-_ ]?up|regist|create[-_ ]?(an[-_ ]?)?account|new[-_ ]?account|join|skapa/i.test(location.pathname+' '+(e.form?(e.form.getAttribute('action')||'')+' '+e.form.id+' '+e.form.className:''))};"# } }
-/// Says once in a page that you are about to choose a password.
-pub const NEW_JS: &str = concat!("(()=>{if(top!==window)return;", fresh!(), r#"let said=false;addEventListener('focusin',e=>{const t=e.composedPath()[0];if(said||!(t instanceof HTMLInputElement)||t.type!=='password'||t.value||!vis(t)||!fresh(t))return;said=true;(%POST%)('aphelionwatch','newpass','')},true)})()"#);
+/// Runs in Aphelion's isolated world on the main frame. Reports a login when it is sent, where the field for one is that you are in,
+/// and once in a page that you are about to choose a password.
+pub fn page_js() -> String { format!("{}\n;{}", boxes(include_str!("pages/login.js")), boxes(NEW_JS)) }
+const NEW_JS: &str = "(()=>{if(top!==window)return;/*BOXES*/let said=false;addEventListener('focusin',e=>{const t=e.composedPath()[0];if(said||!(t instanceof HTMLInputElement)||t.type!=='password'||t.value||!writes(t)||!fresh(t))return;said=true;(%POST%)('aphelionwatch','newpass','')},true)})()";
 /// Fills it in wherever it belongs, and gives back the name it is for and which of the two it was. Some sites take only letters and digits.
 pub fn strong_js(origin: &str, pass: &[String; 2]) -> String {
-    format!("(()=>{{if(top!==window||location.origin!=={})return null;{}const all=[...document.querySelectorAll('input[type=password]')].filter(e=>vis(e)&&fresh(e));if(!all.length)return null;\
-        const set=(e,v)=>{{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v);for(const t of['input','change'])e.dispatchEvent(new Event(t,{{bubbles:true}}))}};let pass;\
-        for(pass of {}){{for(const e of all)set(e,e.maxLength>0?pass.slice(0,e.maxLength):pass);if(!all.some(e=>e.validity.patternMismatch))break}}\
-        const f=[...(all[0].form||document).querySelectorAll('input')],text=e=>['text','email','tel'].includes(e.type)&&e.value,u=f.find(e=>/username|email/.test(e.autocomplete)&&e.value)||f.slice(0,f.indexOf(all[0])).filter(text).pop();return[u?u.value:'',all[0].value]}})()",
-        serde_json::Value::from(origin), fresh!(), serde_json::json!(pass))
+    boxes("(()=>{if(top!==window||location.origin!==%ORIGIN%)return null;/*BOXES*/const l=inputs(),all=l.filter(e=>e.type==='password'&&writes(e)&&fresh(e));if(!all.length)return null;\
+        const set=(e,v)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v);for(const t of['input','change'])e.dispatchEvent(new Event(t,{bubbles:true,composed:true}))};let pass;\
+        for(pass of %PASS%){for(const e of all)set(e,e.maxLength>0?pass.slice(0,e.maxLength):pass);if(!all.some(e=>e.validity.patternMismatch))break}\
+        return[whose(l.filter(e=>e.value),all[0])?.value||'',all[0].value]})()")
+        .replace("%ORIGIN%", &quoted(origin)).replace("%PASS%", &serde_json::json!(pass).to_string())
 }
 /// Three times six letters and digits, without the ones that look alike, and the same kind without anything between them.
 pub fn strong() -> [String; 2] {
@@ -50,30 +42,52 @@ pub fn strong() -> [String; 2] {
     [parts.chunks(6).map(|c| c.iter().collect::<String>()).collect::<Vec<_>>().join("-"), one(16).into_iter().collect()]
 }
 
-/// Still showing a password box means the login probably failed.
-pub const STILL_JS: &str = "[...document.querySelectorAll('input[type=password]')].some(e=>e.getClientRects().length>0)";
+/// Still showing a password box means the login probably failed. One that was only made invisible is gone.
+pub fn still_js() -> String { boxes("(()=>{/*BOXES*/return inputs().some(e=>e.type==='password'&&seen(e)&&(!e.checkVisibility||e.checkVisibility({opacityProperty:true,visibilityProperty:true})))})()") }
 
-/// Checks the address again inside the page, in case it changed after the click.
+fn quoted(s: &str) -> String { serde_json::Value::from(s).to_string() }
+/// Says whether there was a field for the name, and one for the password.
 pub fn fill_js(origin: &str, user: &str, pass: &str) -> String {
-    let j = |s: &str| serde_json::Value::from(s).to_string();
-    format!(
-        r#"(()=>{{if(top!==window||location.origin!=={o})return;const vis=e=>e.getClientRects().length>0&&!e.disabled&&!e.readOnly,set=(e,v)=>{{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v);for(const t of['input','change'])e.dispatchEvent(new Event(t,{{bubbles:true}}))}};
-const w=[...document.querySelectorAll('input[type=password]')].find(vis),all=[...((w&&w.form)||document).querySelectorAll('input')].filter(vis),text=e=>['text','email','tel'].includes(e.type);
-const u=all.find(e=>/username/.test(e.autocomplete))||(w?all.slice(0,all.indexOf(w)).filter(text).pop():all.find(e=>e.type==='email'||(text(e)&&/user|mail|login|account/i.test(e.name+e.id))));
-if(u&&{u})set(u,{u});if(w)set(w,{p})}})()"#,
-        o = j(origin), u = j(user), p = j(pass)
-    )
+    // In one go, so that nothing in a name or a password can be taken for another place to fill in.
+    let (mut out, js) = (String::new(), boxes(include_str!("pages/fill.js")));
+    let mut parts = js.split('%');
+    out += parts.next().unwrap_or_default();
+    let mut open = false;
+    for p in parts {
+        let v = match p { "ORIGIN" => Some(origin), "USER" => Some(user), "PASS" => Some(pass), _ => None };
+        match v { Some(v) => { out += &quoted(v); open = true } None => { if !std::mem::take(&mut open) { out.push('%') } out += p } }
+    }
+    out
 }
 
-/// The part of an address a login belongs to. Only secure pages, or this Mac itself.
+/// The part of an address a login belongs to. Only secure pages, Tor's own sites, which Tor encrypts, or this computer itself.
 pub fn origin(url: &str) -> Option<String> {
     let u = url::Url::parse(url).ok()?;
-    let safe = u.scheme() == "https" || (u.scheme() == "http" && matches!(u.host_str(), Some("localhost" | "127.0.0.1")));
+    let safe = u.scheme() == "https" || (u.scheme() == "http" && u.host_str().is_some_and(|h| matches!(h, "localhost" | "127.0.0.1") || crate::net::is_onion(h)));
     safe.then(|| u.origin().ascii_serialization())
 }
 
+/// A saved login: where it was saved, and the name.
+pub type Saved = (String, String);
+/// What can be filled in on this page: first what was saved right here, then what was saved elsewhere on the same site. Many sites
+/// have you make your account at www and log in at accounts.
+pub fn offers(url: &str) -> Vec<Saved> {
+    let Some(here) = origin(url) else { return vec![] };
+    pick(&here, app::with(|a| a.store.borrow().site_accounts(&here)))
+}
+fn pick(here: &str, all: Vec<Saved>) -> Vec<Saved> {
+    let (mut own, other): (Vec<Saved>, Vec<Saved>) = all.into_iter().partition(|a| a.0 == here);
+    let more: Vec<Saved> = other.into_iter().filter(|a| same_site(&a.0, here) && !own.iter().any(|o| o.1 == a.1)).collect();
+    own.extend(more);
+    own
+}
 pub fn accounts(origin: &str) -> Vec<String> {
     app::with(|a| a.store.borrow().accounts(origin)).unwrap_or_default()
+}
+/// Only between secure pages, and never between two customers of the same host, like a.github.io and b.github.io.
+pub fn same_site(a: &str, b: &str) -> bool {
+    let site = |o: &str| url::Url::parse(o).ok().filter(|u| u.scheme() == "https" && u.port().is_none()).and_then(|u| u.host_str().filter(|h| h.contains('.') && !crate::net::is_onion(h)).map(|h| crate::net::site(h).to_string()));
+    a == b || site(a).is_some_and(|s| site(b) == Some(s))
 }
 pub fn save(origin: &str, user: &str, pass: &str) -> Result<(), String> {
     plat::set_secret(origin, user, pass)?;
@@ -95,6 +109,17 @@ mod tests {
         assert_eq!(origin("http://a.se/"), None);
         assert_eq!(origin("http://localhost:3000/").as_deref(), Some("http://localhost:3000"));
         assert_eq!(origin("data:text/html,x"), None);
+        assert_eq!(origin("http://abc.onion/login").as_deref(), Some("http://abc.onion"));
+    }
+    #[test]
+    fn logins_of_the_same_site_come_after_its_own() {
+        let l = |a: &[(&str, &str)]| a.iter().map(|q| (q.0.to_string(), q.1.to_string())).collect::<Vec<_>>();
+        let all = l(&[("https://shop.se", "ann"), ("https://shop.se", "bo"), ("https://login.shop.se", "ann"), ("https://notes.work.se", "ann"), ("http://localhost:3000", "dev"), ("https://shop.se:8443", "eve")]);
+        assert_eq!(pick("https://login.shop.se", all.clone()), l(&[("https://login.shop.se", "ann"), ("https://shop.se", "bo")]));
+        assert_eq!(pick("https://www.work.se", all.clone()), l(&[("https://notes.work.se", "ann")]));
+        assert_eq!(pick("http://localhost:3000", all.clone()), l(&[("http://localhost:3000", "dev")]));
+        assert_eq!(pick("https://shop.se:8443", all), l(&[("https://shop.se:8443", "eve")]));
+        assert!(pick("https://b.github.io", l(&[("https://a.github.io", "x")])).is_empty() && pick("https://b.co.uk", l(&[("https://a.co.uk", "x")])).is_empty());
     }
     #[test]
     fn strong_passwords_are_strong_and_never_the_same() {
@@ -110,5 +135,8 @@ mod tests {
     fn values_cannot_break_out_of_the_script() {
         let js = fill_js("https://a.se", "u\"</script>", "p\\\");alert(1)//");
         assert!(js.contains(r#""p\\\");alert(1)//""#));
+        // Nothing in them is a place to fill in, and nothing is lost.
+        let js = fill_js("https://a.se", "50%PASS%", "%USER%ORIGIN%");
+        assert!(js.contains(r#"set(u,"50%PASS%")"#) && js.contains(r#"set(w,"%USER%ORIGIN%")"#) && js.contains(r#"location.origin!=="https://a.se")"#), "{js}");
     }
 }

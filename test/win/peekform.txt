@@ -1,0 +1,12 @@
+size 1280 800
+wait 8
+new http://127.0.0.1:8931/links
+wait 2
+say 1 what a form sends comes along
+shiftclick 160 262
+wait 2.5
+small
+small js document.body.innerText
+wait .5
+dump
+quit

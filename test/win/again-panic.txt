@@ -1,0 +1,9 @@
+wait 5
+say it is back
+dump
+ask
+shot panic-ask.png
+answer 0
+wait 3
+say sent
+quit

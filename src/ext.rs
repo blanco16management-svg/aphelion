@@ -130,7 +130,7 @@ fn place(name: &str) -> Option<PathBuf> {
     let p = PathBuf::from(name);
     p.components().all(|c| matches!(c, Component::Normal(_))).then_some(p)
 }
-fn unzip(z: &[u8]) -> Option<Files> {
+pub fn unzip(z: &[u8]) -> Option<Files> {
     let two = |at: usize| Some(u16::from_le_bytes(z.get(at..at.checked_add(2)?)?.try_into().ok()?) as usize);
     let four = |at: usize| Some(u32::from_le_bytes(z.get(at..at.checked_add(4)?)?.try_into().ok()?) as usize);
     // The list of files is at the end, and what says where it begins comes after it.

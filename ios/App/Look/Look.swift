@@ -5,6 +5,8 @@ import CoreHaptics
 enum Look {
     static let bg = Color(hex: 0x08090A), card = Color(hex: 0x17181A), card2 = Color(hex: 0x1E1F22), raised = Color(hex: 0x2A2B2F)
     static let text = Color(hex: 0xF7F8F8), mid = Color(hex: 0xD0D6E0), dim = Color(hex: 0x8A8F98), faint = Color(hex: 0xA3A8B1)
+    /// The bar, which lies on top of the page.
+    static let plate = card.opacity(0.96)
     static let button = Color(hex: 0xE5E5E6), accent = Color(hex: 0x0A84FF), red = Color(hex: 0xF07070)
     /// No text or list gets wider than this, however wide the screen is.
     static let column: CGFloat = 560
@@ -30,6 +32,13 @@ extension Color {
 extension UIFont {
     /// Inter with any weight between 100 and 900, and the letter shapes Aphelion uses.
     static func inter(_ size: CGFloat, _ weight: CGFloat = 400) -> UIFont {
+        let k = SIMD2(Double(size), Double(weight)); if let f = made[k] { return f }
+        if made.count > 200 { made = [:] }
+        let f = cut(size, weight); made[k] = f; return f
+    }
+    /// Working out a font takes time, and every word on the screen asks for one again and again. So each is made once.
+    private static var made: [SIMD2<Double>: UIFont] = [:]
+    private static func cut(_ size: CGFloat, _ weight: CGFloat) -> UIFont {
         let tag = { (s: String) in s.utf8.reduce(0) { $0 << 8 | Int($1) } }
         let axes: [Int: CGFloat] = [tag("wght"): weight, tag("opsz"): min(32, max(14, size))]
         let shapes = ["cv01", "ss03"].map { [UIFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureTag as String): $0, UIFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureValue as String): 1] as [UIFontDescriptor.FeatureKey: Any] }
@@ -68,8 +77,11 @@ struct MainButton: ButtonStyle {
 
 /// Everything else you can press: it dims a little while your finger is on it.
 struct Quiet: ButtonStyle {
+    /// How high the part is that you can tap. For words alone, which are lower than a finger.
+    var high: CGFloat?
+    init(_ high: CGFloat? = nil) { self.high = high }
     func makeBody(configuration c: Configuration) -> some View {
-        c.label.contentShape(.rect).opacity(c.isPressed ? 0.5 : 1).animation(.easeOut(duration: c.isPressed ? 0.05 : 0.25), value: c.isPressed)
+        c.label.frame(minWidth: high == nil ? nil : 44, minHeight: high).contentShape(.rect).opacity(c.isPressed ? 0.5 : 1).animation(.easeOut(duration: c.isPressed ? 0.05 : 0.25), value: c.isPressed)
     }
 }
 
@@ -113,19 +125,31 @@ enum Feel {
     private static func hum(_ at: Double, _ length: Double, sharp: Double) -> Event { Event(eventType: .hapticContinuous, parameters: [.init(parameterID: .hapticIntensity, value: 1), .init(parameterID: .hapticSharpness, value: Float(sharp))], relativeTime: at, duration: length) }
     /// How strong a hum is over time.
     private static func curve(_ p: [(Double, Double)]) -> CHHapticParameterCurve { CHHapticParameterCurve(parameterID: .hapticIntensityControl, controlPoints: p.map { .init(relativeTime: $0.0, value: Float($0.1)) }, relativeTime: 0) }
+    private static var awake = false
+    private static func engine() -> CHHapticEngine? {
+        guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else { return nil }
+        if let motor { return motor }
+        guard let m = try? CHHapticEngine() else { return nil }
+        m.playsHapticsOnly = true; m.isAutoShutdownEnabled = true
+        // iOS calls these from its own thread, not the main one. Without @Sendable, Swift stops the app there.
+        m.resetHandler = { @Sendable in Task { @MainActor in motor = nil; gust = nil; awake = false } }
+        m.stoppedHandler = { @Sendable _ in Task { @MainActor in awake = false; gust = nil } }
+        motor = m; return m
+    }
+    /// Starting the motor takes a moment. So it starts beside everything else, and the screen never waits for it.
+    private static func start(_ then: (@MainActor @Sendable () -> Void)? = nil) {
+        guard let m = engine() else { return }
+        m.start { @Sendable e in Task { @MainActor in guard e == nil else { return }; awake = true; then?() } }
+    }
+    /// You will feel something soon.
+    static func ready() { firm.prepare(); soft.prepare(); if !awake { start() } }
     private static func play(_ events: [Event], _ curves: [CHHapticParameterCurve] = []) {
-        guard CHHapticEngine.capabilitiesForHardware().supportsHaptics else { return }
-        if motor == nil {
-            guard let m = try? CHHapticEngine() else { return }
-            m.playsHapticsOnly = true; m.isAutoShutdownEnabled = true
-            // iOS calls this from its own thread, not the main one. Without @Sendable, Swift stops the app there.
-            m.resetHandler = { @Sendable in Task { @MainActor in motor = nil; gust = nil } }
-            motor = m
-        }
+        guard let m = engine() else { return }
+        guard awake else { let asked = CACurrentMediaTime(); nonisolated(unsafe) let (e, c) = (events, curves); return start { if CACurrentMediaTime() - asked < 0.25 { play(e, c) } } }
         // A new one takes over from the one before, so fast fingers never get them on top of each other.
         try? playing?.stop(atTime: CHHapticTimeImmediate)
-        guard let m = motor, (try? m.start()) != nil, let p = try? CHHapticPattern(events: events, parameterCurves: curves), let x = try? m.makePlayer(with: p) else { return }
-        playing = x; try? x.start(atTime: CHHapticTimeImmediate)
+        guard let p = try? CHHapticPattern(events: events, parameterCurves: curves), let x = try? m.makePlayer(with: p) else { return }
+        playing = x; if (try? x.start(atTime: CHHapticTimeImmediate)) == nil { awake = false }
     }
     /// The logo spins up and pours out: ticks that come closer together, a swell, and a soft landing. Slow is for the first start.
     static func pour(slow: Bool = false) {
@@ -144,8 +168,8 @@ enum Feel {
         guard !Motion.calm, CHHapticEngine.capabilitiesForHardware().supportsHaptics else { return }
         if gust == nil {
             guard power > 0.05 else { return }
-            if motor == nil { play([tap(0, 0.05, 0.2)]) }
-            guard let m = motor, (try? m.start()) != nil, let p = try? CHHapticPattern(events: [hum(0, 20, sharp: 0.14)], parameters: [.init(parameterID: .hapticIntensityControl, value: 0, relativeTime: 0)]), let x = try? m.makeAdvancedPlayer(with: p) else { return }
+            guard awake, let m = motor else { return start() }
+            guard let p = try? CHHapticPattern(events: [hum(0, 20, sharp: 0.14)], parameters: [.init(parameterID: .hapticIntensityControl, value: 0, relativeTime: 0)]), let x = try? m.makeAdvancedPlayer(with: p) else { return }
             gust = x; try? x.start(atTime: CHHapticTimeImmediate)
         }
         try? gust?.sendParameters([.init(parameterID: .hapticIntensityControl, value: Float(min(1, power)), relativeTime: 0)], atTime: CHHapticTimeImmediate)
@@ -153,15 +177,22 @@ enum Feel {
     }
     /// The middle lights up.
     static func light() { play([tap(0, 0.8, 0.35), hum(0.02, 0.42, sharp: 0.10), tap(0.10, 0.35, 0.7)], [curve([(0, 0.6), (0.12, 0.35), (0.42, 0)])]) }
+    /// The wave runs out and takes the junk along: a push, and then crackling.
+    static func sweep(_ strict: Bool) {
+        let k = strict ? 1.0 : 0.75, crackle = (0..<(strict ? 12 : 8)).map { i in tap(0.16 + Double(i) * (strict ? 0.055 : 0.075), 0.34 * k * (1 - Double(i) / 14), 0.9) }
+        play([tap(0, k, 0.25), hum(0.02, 0.9, sharp: 0.2)] + crackle, [curve([(0, 0.6 * k), (0.25, 0.4 * k), (0.9, 0)])])
+    }
     /// The ring runs around and clicks shut.
     static func close() {
         play((0..<14).map { i in let p = Double(i) / 13; return tap(0.04 + 0.78 * p, 0.16 + 0.30 * p, 0.5 + 0.4 * p) } + [tap(0.87, 1, 0.55), tap(0.93, 0.6, 0.2), hum(0.88, 0.4, sharp: 0.1)], [curve([(0, 1), (0.88, 0.5), (1.28, 0)])])
     }
     /// A star lights up: a bright little double tap, brighter for every one you have.
     static func star(_ n: Int) { play([tap(0, 0.42, min(1, 0.45 + Double(n) * 0.05)), tap(0.07, 0.75, min(1, 0.6 + Double(n) * 0.05))]) }
-    /// A star reaches the island, and then all of them have.
-    static func gather(_ p: Double) { firm.impactOccurred(intensity: 0.16 + 0.30 * p) }
-    static func gathered() { play([tap(0, 0.95, 0.45), tap(0.06, 0.5, 0.75)]) }
+    /// The stars around the island: they gather in ticks that get stronger, click into a line, run off with it, and close it when the page is there.
+    static func gather(_ p: Double) { firm.impactOccurred(intensity: 0.10 + 0.32 * p) }
+    static func locked() { play([tap(0, 0.95, 0.70), tap(0.032, 0.40, 0.30)]) }
+    static func away() { play([tap(0, 0.55, 0.25), hum(0.01, 0.34, sharp: 0.12)], [curve([(0, 0.50), (0.12, 0.26), (0.34, 0)])]) }
+    static func closed() { play([tap(0, 0.42, 0.55), tap(0.075, 0.70, 0.30)]) }
     /// Home at last.
     static func arrive() {
         guard !Motion.calm else { return land() }

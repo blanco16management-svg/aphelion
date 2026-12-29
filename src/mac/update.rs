@@ -16,7 +16,7 @@ fn me() -> Option<PathBuf> { NSBundle::mainBundle().bundleURL().path().map(|p| P
 
 /// Can this copy replace itself?
 pub fn able() -> Result<(), String> {
-    let app = me().ok_or("Get it from GitHub.")?;
+    let app = me().ok_or("Get it from aphelionbrowser.com.")?;
     // macOS runs an app straight from Downloads out of a hidden, locked copy.
     let moved = app.components().any(|c| c.as_os_str() == "AppTranslocation") || app.starts_with("/Volumes");
     if moved { return Err("Move Aphelion to your Applications folder so it can update itself.".into()) }

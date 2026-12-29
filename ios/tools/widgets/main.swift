@@ -12,7 +12,7 @@ write("{ \(by) }\n", out.appending(path: "Contents.json"))
 // MARK: The galaxy
 
 let gpu = MTLCreateSystemDefaultDevice()!, queue = gpu.makeCommandQueue()!
-let lib = try! gpu.makeLibrary(source: String(contentsOf: app.appending(path: "Dots/Galaxy.metal"), encoding: .utf8), options: nil)
+let lib = try! gpu.makeLibrary(source: ["Dots/Light.h", "Dots/Galaxy.metal"].map { try! String(contentsOf: app.appending(path: $0), encoding: .utf8).replacing("#include \"Light.h\"", with: "").replacing("#pragma once", with: "") }.joined(separator: "\n"), options: nil)
 let kit = Galaxy.Kit(gpu, queue, lib, stars: try! Data(contentsOf: app.appending(path: "Resources/stars.bin")), fine: true, to: .bgra8Unorm)!
 /// Bare is for the Lock Screen: white light with nothing behind it, because iOS gives it its color there.
 func sky(_ name: String, _ w: Double, _ h: Double, bare: Bool = false, _ change: (inout Seat) -> Void) {
@@ -59,7 +59,7 @@ func words(_ p: CGPath, _ k: CGFloat, _ x: CGFloat, _ y: CGFloat) -> String {
         switch t.type { case .moveToPoint: s += "M\(n(q[0]))"; case .addLineToPoint: s += "L\(n(q[0]))"; case .addQuadCurveToPoint: s += "Q\(n(q[0])) \(n(q[1]))"; case .addCurveToPoint: s += "C\(n(q[0])) \(n(q[1])) \(n(q[2]))"; case .closeSubpath: s += "Z"; @unknown default: break } }
     return s
 }
-for (name, icon) in [("search", "search"), ("tab", "plus"), ("private", "lock")] {
+for (name, icon) in [("search", "search"), ("tab", "plus"), ("private", "lock"), ("speed", "speed")] {
     // Apple's own drawing sheet for symbols: capital letters are 70.459 high, and the icon is a bit taller than they are.
     let p = shape(icon), k = 96.0 / 20, x = 1390.0, y = 1090.77 - 48
     let line = { (id: String, x1: Double, y1: Double, x2: Double, y2: Double) in "<line id=\"\(id)\" style=\"fill:none;stroke:#27AAE1;opacity:1;stroke-width:0.5;\" x1=\"\(x1)\" x2=\"\(x2)\" y1=\"\(y1)\" y2=\"\(y2)\"/>" }

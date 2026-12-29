@@ -1,0 +1,40 @@
+size 1280 800
+wait 6
+say -- youtube
+new https://www.youtube.com/watch?v=aqz-KE-bpKQ
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-a-youtube.png
+say -- google
+new https://www.google.com/search?q=weather+stockholm
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-a-google.png
+say -- reddit
+new https://www.reddit.com/r/popular/
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-a-reddit.png
+say -- twitch
+new https://www.twitch.tv/directory
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-a-twitch.png
+say -- x
+new https://x.com/explore
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-a-x.png
+say -- github
+new https://github.com/rust-lang/rust
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-a-github.png
+say -- netflix
+new https://www.netflix.com/browse
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-a-netflix.png
+blocked
+dump
+quit

@@ -1,0 +1,58 @@
+size 1280 800
+wait 7
+new http://127.0.0.1:8931/white
+wait 1.5
+new http://127.0.0.1:8931/dark
+wait 1.5
+new http://127.0.0.1:8931/moon
+wait 2
+say 1 to the tab on the left
+film glide-a 16
+hit #3
+wait 1.5
+dump
+say glide 1
+hit #2
+wait 0.03
+shot glide-page-1.png
+wait 1
+say glide 2
+hit #4
+wait 0.06
+shot glide-page-2.png
+wait 1
+say glide 3
+hit #3
+wait 0.1
+shot glide-page-3.png
+wait 1
+say 2 quickly back and forth
+hit #4
+wait 0.15
+hit #3
+wait 0.15
+hit #2
+wait 0.15
+hit #3
+wait 0.15
+hit #4
+wait 0.15
+hit #2
+wait 1
+dump
+shot glide-still.png
+say 3 a new tab and a closed one
+film glide-b 24
+new http://127.0.0.1:8931/links
+wait 0.25
+cmd 5
+wait 1.5
+js 'front '+location.pathname
+dump
+say 4 how even it is
+pace
+hit #3
+wait 0.4
+hit #2
+wait 2
+quit

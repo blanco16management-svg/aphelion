@@ -26,11 +26,12 @@ struct Overview: View {
             }
             .scrollPosition($stage.position).scrollIndicators(.hidden).scrollClipDisabled().scrollDismissesKeyboard(.immediately)
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in stage.scroll = y }
+            .modifier(Nearer(aim: stage.aim, t: Motion.calm ? 1 : stage.t))
             .id(browser.isPrivate)
-            foot
+            Look.bg.opacity(0.86).mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)).frame(height: stage.safe.bottom + 66).allowsHitTesting(false).opacity(stage.t)
             head.frame(maxHeight: .infinity, alignment: .top)
         }
-        .opacity(stage.settled ? 1 : 0.999)
+        .opacity(stage.settled ? 1 : 0.999).onAppear { stage.built() }
         .onChange(of: stage.t) { if stage.t == 0 { typing = false } }
         .onChange(of: stage.carried) { typing = false }
         .alert(stage.naming?.group == nil ? "New group" : "Rename group", isPresented: Binding { stage.naming != nil } set: { if !$0 { stage.naming = nil } }, presenting: stage.naming) { n in
@@ -47,7 +48,7 @@ struct Overview: View {
             TextField("", text: $stage.search, prompt: Text(browser.isPrivate ? "Search private tabs" : "Search tabs").foregroundStyle(Look.dim))
                 .inter(17).tint(Look.accent).multilineTextAlignment(.center).submitLabel(.go).textInputAutocapitalization(.never).autocorrectionDisabled().focused($typing)
                 .onSubmit { if !stage.search.isEmpty, let t = stage.shown(browser).first { stage.close(browser, to: t) } }
-                .padding(.horizontal, 48).frame(height: Stage.field).background(Look.card2, in: .capsule).contentShape(.capsule).onTapGesture { typing = true }
+                .padding(.horizontal, 48).frame(height: Stage.field).plate().contentShape(.capsule).onTapGesture { typing = true }
                 .overlay(alignment: .trailing) { if !stage.search.isEmpty { Button { Feel.touch(0.3); stage.search = "" } label: { Icon("x", 17).foregroundStyle(Look.dim).frame(width: 48, height: Stage.field).contentShape(.rect) }.buttonStyle(Quiet()).accessibilityLabel("Clear") } }
             if stage.named { ViewThatFits(in: .horizontal) { names; ScrollView(.horizontal) { names }.scrollIndicators(.hidden).scrollClipDisabled() }.frame(height: Stage.names).opacity(stage.search.isEmpty ? 1 : 0.4).disabled(!stage.search.isEmpty).transition(.opacity) }
         }
@@ -84,39 +85,6 @@ struct Overview: View {
     private func save(_ n: Stage.Naming) {
         withAnimation(Motion.move) { if let g = n.group { browser.rename(g.id, name) } else { let g = browser.addGroup(name, with: n.tab); if n.tab == nil { browser.enter(g.id) } } }
     }
-
-    // MARK: Below
-
-    private var foot: some View {
-        HStack {
-            Button(browser.isPrivate ? "Tabs" : "Private") { swap() }.buttonStyle(Quiet()).inter(17, 400, Look.mid).frame(width: 96, height: 52, alignment: .leading)
-            Spacer()
-            Menu {
-                Button("New private tab") { add(true) }
-                if !browser.isPrivate { Button("New group") { stage.naming = .init() } }
-                if !browser.isPrivate, !browser.closed.isEmpty { Menu("Closed tabs") { ForEach(Array(browser.closed.enumerated()), id: \.offset) { i, x in Button(x.title) { browser.reopen(i); stage.close(browser) } } } }
-                if !browser.list.isEmpty { Button(browser.isPrivate || browser.group == nil ? "Close all tabs" : "Close all in this group", role: .destructive) { withAnimation(Motion.move) { browser.closeAll(private: browser.isPrivate) } } }
-            } label: { Icon("plus", 28).foregroundStyle(Look.bg).frame(width: 60, height: 60).background(Look.button, in: .circle).contentShape(.circle) } primaryAction: { add(browser.isPrivate) }
-                .accessibilityLabel("New tab")
-            Spacer()
-            Button("Done") { stage.close(browser) }.buttonStyle(Quiet()).inter(17, 510).frame(width: 96, height: 52, alignment: .trailing)
-        }
-        .padding(.horizontal, 28).frame(maxWidth: Look.column).padding(.bottom, max(12, stage.safe.bottom - 2)).padding(.top, 26)
-        .frame(maxWidth: .infinity)
-        .background { Look.bg.mask(LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .init(x: 0.5, y: 0.4))) }
-        .opacity(stage.t)
-    }
-
-    private func swap() {
-        Feel.touch(0.4); typing = false
-        withAnimation(Motion.quick) { stage.search = ""; browser.show(private: !browser.isPrivate) }
-        stage.scroll = 0; stage.position = ScrollPosition(y: 0)
-    }
-    private func add(_ p: Bool) {
-        typing = false; stage.search = ""
-        browser.newTab(private: p)
-        stage.close(browser)
-    }
 }
 
 struct Card: View {
@@ -124,12 +92,14 @@ struct Card: View {
     /// How much lighter a home screen is here, so it stands out from what is behind it.
     static let lift = 0.06
     @State private var x: CGFloat = 0
+    /// Thrown away it falls, and turns on its way down.
+    @State private var y: CGFloat = 0
     @State private var far = false
     var body: some View {
         let c = stage.cell, mine = tab === browser.current, k = c.width / max(1, stage.size.width)
         VStack(spacing: 0) {
-            Button { stage.close(browser, to: tab) } label: {
-                Picture(tab: tab, stage: stage).frame(width: stage.size.width, height: stage.size.height)
+            Button { if !stage.pulling { stage.close(browser, to: tab) } } label: {
+                Picture(tab: tab, stage: stage, shot: tab.card ?? tab.shot, room: c.height / k).frame(width: stage.size.width, height: stage.size.height)
                     .scaleEffect(k, anchor: .topLeading).frame(width: c.width, height: c.height, alignment: .topLeading)
                     .overlay { if tab.isPrivate, browser.sealed { Look.card } else if tab.atHome { Color.white.opacity(Self.lift) } }
                     .clipShape(.rect(cornerRadius: 22, style: .continuous)).contentShape(.rect(cornerRadius: 22))
@@ -146,13 +116,19 @@ struct Card: View {
             .padding(.leading, 6).frame(height: Stage.label).opacity(mine ? stage.t : 1)
         }
         .opacity(stage.carried == tab.id ? 0.35 : 1).animation(Motion.quick, value: stage.carried)
-        .offset(x: x).opacity(1 - min(1, abs(x) / (c.width * 1.3)))
-        .gesture(Sideways { d in x = d < 0 ? d : d / 5; if (d < -c.width * 0.42) != far { far.toggle(); Feel.step() } } done: { d, v in far = false; if d < -c.width * 0.42 || v < -700 { shut() } else { withAnimation(Motion.move) { x = 0 } } })
+        // They lean away at the edges of the screen. Not with a scroll transition: that kept the other tabs small and dark for good.
+        .visualEffect { [calm = Motion.calm] v, g in
+            let f = g.frame(in: .scrollView(axis: .vertical)), room = g.bounds(of: .scrollView(axis: .vertical))?.height ?? 0
+            let over = f.minY < 0 ? max(-1, f.minY / max(1, f.height)) : room > 0 && f.maxY > room ? min(1, (f.maxY - room) / max(1, f.height)) : 0, p = calm ? 0 : over
+            return v.rotation3DEffect(.degrees(p * -20), axis: (1, 0, 0), anchor: p < 0 ? .bottom : .top, perspective: 0.6).scaleEffect(1 - abs(p) * 0.05).opacity(1 - abs(over) * 0.35)
+        }
+        .rotationEffect(.degrees(Motion.calm ? 0 : Double(x / c.width) * 11), anchor: .init(x: 0.5, y: 1.25)).offset(x: x, y: y).opacity(1 - min(1, max(0, abs(x) / c.width - 0.55) * 1.1)).zIndex(x == 0 ? 0 : 1)
+        .gesture(Pan(.horizontal) { d in stage.pulls(true); x = d; if (abs(d) > c.width * 0.42) != far { far.toggle(); Feel.step() } } done: { d, v in stage.pulls(false); far = false; if abs(d) > c.width * 0.42 && d * v > -60 || abs(v) > 700 && d * v > 0 { shut(v) } else { withAnimation(.spring(duration: 0.42, bounce: 0.24)) { x = 0 } } })
     }
 
     /// Hold a tab to see this.
     @ViewBuilder private var more: some View {
-        if let u = tab.url, !tab.atHome { Button("Copy link") { UIPasteboard.general.url = u; browser.tell("Copied") } }
+        if let u = tab.url, !tab.atHome { Button("Copy link") { UIPasteboard.general.url = u; browser.tell("Copied", "check") } }
         if !tab.isPrivate {
             if browser.groups.isEmpty { Button("New group with this tab") { stage.naming = .init(tab: tab) } } else {
                 Menu("Move to group") {
@@ -173,14 +149,25 @@ struct Card: View {
         p.ended = { Task { @MainActor in if stage.carried == id { stage.carried = nil; stage.over = nil } } }
         return p
     }
-    private func shut() {
+    /// It keeps the speed you threw it with, and falls.
+    private func shut(_ v: CGFloat = -560) {
         Feel.touch(0.7)
-        let last = browser.list.count == 1
-        withAnimation(.smooth(duration: 0.2)) { x = -stage.cell.width * 1.3 } completion: {
+        let last = browser.list.count == 1, w = stage.cell.width, way: CGFloat = v == 0 ? (x < 0 ? -1 : 1) : v < 0 ? -1 : 1, time = max(0.20, min(0.32, Double(w / max(500, abs(v))) + 0.08))
+        if !Motion.calm { withAnimation(.easeIn(duration: time)) { y = 54 } }
+        withAnimation(.easeOut(duration: time)) { x = way * max(w * 1.5, abs(x) + abs(v) * 0.16) } completion: {
             withAnimation(Motion.move) { browser.close(tab) }
             if last { stage.close(browser) }
         }
     }
+}
+
+/// All tabs come up from the depth, around the place where the page is going. This moves the whole list and not each tab:
+/// a tab that the list builds in the middle of the movement would stay small and dark for good.
+private struct Nearer: ViewModifier, Animatable {
+    let aim: UnitPoint
+    var t: CGFloat
+    var animatableData: CGFloat { get { t } set { t = newValue } }
+    func body(content: Content) -> some View { content.scaleEffect(0.84 + 0.16 * t, anchor: aim).opacity(0.2 + 0.8 * Double(t)) }
 }
 
 // MARK: Moving tabs
@@ -216,17 +203,25 @@ private struct Into: DropDelegate {
     }
 }
 
-/// A sideways swipe that leaves scrolling up and down alone.
-struct Sideways: UIGestureRecognizerRepresentable {
-    let moved: (CGFloat) -> Void, done: (CGFloat, CGFloat) -> Void
-    init(moved: @escaping (CGFloat) -> Void, done: @escaping (CGFloat, CGFloat) -> Void) { self.moved = moved; self.done = done }
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Judge { Judge() }
-    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer { let g = UIPanGestureRecognizer(); g.delegate = context.coordinator; return g }
+/// A swipe along one line. It leaves the other direction alone, and what lies under the finger isn't pressed.
+struct Pan: UIGestureRecognizerRepresentable {
+    let axis: Axis, moved: (CGFloat) -> Void, done: (CGFloat, CGFloat) -> Void
+    /// Only fingers that land above this line of the screen count, and there it goes before scrolling.
+    var above: CGFloat?
+    init(_ axis: Axis, above: CGFloat? = nil, moved: @escaping (CGFloat) -> Void, done: @escaping (CGFloat, CGFloat) -> Void) { self.axis = axis; self.above = above; self.moved = moved; self.done = done }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Judge { Judge(axis) }
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer { let g = UIPanGestureRecognizer(); g.delegate = context.coordinator; g.maximumNumberOfTouches = 1; context.coordinator.above = above; return g }
+    func updateUIGestureRecognizer(_ g: UIPanGestureRecognizer, context: Context) { context.coordinator.above = above }
     func handleUIGestureRecognizerAction(_ g: UIPanGestureRecognizer, context: Context) {
-        let d = g.translation(in: g.view).x
-        switch g.state { case .changed: moved(d); case .ended, .cancelled, .failed: done(d, g.velocity(in: g.view).x); default: break }
+        let w = g.view?.window ?? g.view, d = g.translation(in: w), v = g.velocity(in: w), flat = axis == .horizontal
+        switch g.state { case .changed: moved(flat ? d.x : d.y); case .ended: done(flat ? d.x : d.y, flat ? v.x : v.y); case .cancelled, .failed: done(0, 0); default: break }
     }
     final class Judge: NSObject, UIGestureRecognizerDelegate {
-        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { guard let v = (g as? UIPanGestureRecognizer)?.velocity(in: g.view) else { return false }; return abs(v.x) > abs(v.y) * 1.3 }
+        let axis: Axis
+        var above: CGFloat?
+        init(_ a: Axis) { axis = a }
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool { above.map { touch.location(in: nil).y < $0 } ?? true }
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { above != nil && other is UIPanGestureRecognizer }
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { guard let v = (g as? UIPanGestureRecognizer)?.velocity(in: g.view) else { return false }; return axis == .horizontal ? abs(v.x) > abs(v.y) * 1.3 : abs(v.y) > abs(v.x) * 1.1 }
     }
 }

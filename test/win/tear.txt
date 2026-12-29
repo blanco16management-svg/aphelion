@@ -1,0 +1,41 @@
+size 1280 800
+wait 7
+new http://127.0.0.1:8931/moon
+wait 2.5
+new http://127.0.0.1:8931/pasta
+wait 2.5
+js window.mark=0;setInterval(()=>window.mark++,50);'counting'
+dump
+say 1 in your hand
+grip tab3 20 100 400
+shot tear-left.png
+grip tab3 20 1200 400
+grip tab3 20 640 400
+wait 0.4
+shot tear-own.png
+say 2 into a window of its own, and the page goes on
+let 640 400
+wait 1.5
+wins
+dump
+js 'counted '+(window.mark>10?'on':'WRONG: from '+window.mark)
+js document.title
+shot tear-new.png
+new http://127.0.0.1:8931/dark
+wait 2
+dump
+say 3 back into the first window
+there 300
+wait 1.5
+wins
+dump
+js 'here '+location.pathname
+shot tear-back.png
+say 4 beside the page
+grip tab2 20 1200 400
+let 1200 400
+wait 1.5
+shot tear-beside.png
+dump
+wait 0.4
+quit

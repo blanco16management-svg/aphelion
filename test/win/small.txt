@@ -1,0 +1,37 @@
+size 600 440
+wait 6
+new http://127.0.0.1:8931/white
+wait 2
+wait 1.2
+say 1 a long question is not cut
+stuck
+wait .5
+wait 1.2
+say 2 the end of a long name, and what happened to it
+new aphelion://downloads
+wait 2
+js (()=>{const a=line({name:'a very long file name that somebody at work thought was a good idea (final) (2).docx',url:'https://files.example.org/x',last:1,size:null},'');$('l').append(a);const b=a.querySelector('b');return b.lastChild.textContent+' '+(b.firstChild.scrollWidth>b.firstChild.clientWidth)+' '+(b.lastChild.scrollWidth<=b.lastChild.clientWidth)+' '+(document.documentElement.scrollWidth<=innerWidth)})()
+js line({name:'short.pdf',url:'https://files.example.org/x',last:1,size:null},'').querySelector('b').textContent
+size 1000 600
+wait 1
+js (s=>'whole '+(s.scrollWidth<=s.clientWidth)+' '+s.textContent)([...document.querySelectorAll('.row span')].at(-1))
+wait 1.2
+say 3 the names of the settings take no scrollbar
+size 600 440
+new aphelion://settings
+wait 2
+js (n=>'scrolls '+(n.scrollHeight>n.clientHeight)+' bar '+(n.offsetWidth-n.clientWidth))(document.querySelector('nav'))
+js document.querySelector('nav [data-id=sites]').click()
+wait .7
+js (r=>'in sight '+(r.top>=0&&r.bottom<=innerHeight-20))(document.querySelector('nav [data-id=sites]').getBoundingClientRect())
+js document.querySelector('nav [data-id=you]').click()
+wait .7
+js (r=>'in sight '+(r.top>=0&&r.bottom<=innerHeight-20))(document.querySelector('nav [data-id=you]').getBoundingClientRect())
+wait 1.2
+say 4 a list that gets shorter stays where it is
+size 1000 600
+new aphelion://bookmarks
+wait 2
+js (()=>{const x=()=>document.querySelector('.where').getBoundingClientRect().x,a=x();for(let i=0;i<60;i++)D.rows.push({url:'https://a'+i+'.example/',title:'Page '+i,last:1e9});show();const b=x(),l=document.documentElement.scrollHeight>innerHeight;$('q').value='nothing like it';$('q').oninput();return 'moves '+(b-a)+' '+(x()-b)+' long '+l})()
+wait 1
+quit

@@ -42,3 +42,12 @@ fragment float4 seen_draw(Skin in [[stage_in]], texture2d<float> pic [[texture(0
     uint2 q = uint2(in.at.xy); float3 c = saturate(pic.read(q).rgb); c = select(1.055 * pow(c, 1 / 2.4) - 0.055, c * 12.92, c < 0.0031308); float n = hash(q.x + q.y * 4099) + hash(q.x * 3 + q.y * 5003 + 7919) - 1; return float4(c + n / 255 * 0.6, 1);
 }
 fragment float4 sum_draw(Skin in [[stage_in]], texture2d<float> pic [[texture(0)]], constant float &share [[buffer(0)]]) { return pic.read(uint2(in.at.xy)) * share; }
+
+/// One part of the app's screen, without a phone and without its black. Behind it the galaxy holds back a little.
+fragment float4 bare_draw(Skin in [[stage_in]], constant float4 *o [[buffer(0)]], texture2d<float> sky [[texture(0)]], texture2d<float> screen [[texture(1)]]) {
+    constexpr sampler s(filter::linear, mip_filter::linear, address::clamp_to_edge); float2 at = in.at.xy; float3 far = pow(max(sky.read(uint2(at) + uint2(uint(o[0].x), 0)).rgb, 0), 2.2);
+    float w = o[0].y * o[1].w, h = w * o[1].z; float2 uv = float2((at.x - o[0].y / 2) / w + 0.5, o[1].x + (at.y - o[0].w * o[0].z) / h); float3 c = screen.sample(s, uv).rgb;
+    float in_ = step(o[1].x, uv.y) * step(uv.y, o[1].y) * step(0.0, uv.x) * step(uv.x, 1.0), l = max(c.r, max(c.g, c.b)), solid = smoothstep(0.014, 0.05, l) * in_;
+    float2 mid = float2(0.5, (o[1].x + o[1].y) / 2), half_ = float2(0.62, (o[1].y - o[1].x) * 0.85), q = (uv - mid) / half_; float words = exp(-pow((at.y / o[0].z - 0.12) / 0.11, 2.0));
+    float quiet = 1 - 0.80 * exp(-pow(dot(q, q), 1.3)) - 0.55 * words; return float4(mix(far * max(quiet, 0.12), c, solid), 1);
+}

@@ -1,0 +1,13 @@
+1 in your hand
+held Some(Left)
+held Some(Right)
+held Some(Own)
+windows [(false, 2), (false, 1)]
+counted on
+3 back into the first window
+held Some(Other)
+windows [(false, 3), (false, 1)]
+here /pasta
+4 beside
+held Some(Right)
+exit 0

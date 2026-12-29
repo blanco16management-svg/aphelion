@@ -1,0 +1,46 @@
+size 1280 800
+wait 8
+say 1 a favorite is completed letter by letter
+letters y
+letters o
+letters x
+letters <
+letters u
+say 2 return goes there
+wait .2
+shot complete-1.png
+submit
+wait .4
+dump
+say 3 a page that is no site, and a site you never went to
+letters 127.0.0.1:8931/white
+submit
+wait 1.5
+dump
+letters exa
+letters mple.com
+leave
+wait .4
+say 4 once isn't enough, twice is, and it opens the front door
+js location.href='http://localhost:8931/white?1'
+wait 1.5
+letters loc
+leave
+wait .4
+js location.href='http://localhost:8931/white?2'
+wait 1.5
+letters loc
+submit
+wait 1.5
+dump
+say 5 every word is looked for, and the list says what return does
+type white 127
+wait .3
+shot complete-2.png
+arrow down
+wait .2
+arrow up
+wait .2
+leave
+wait .4
+quit

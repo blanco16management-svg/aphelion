@@ -2,7 +2,7 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-@main struct Widgets: WidgetBundle { var body: some Widget { SearchWidget(); PrivateWidget(); GalaxyWidget(); SearchControl(); TabControl(); PrivateControl() } }
+@main struct Widgets: WidgetBundle { var body: some Widget { SearchWidget(); PrivateWidget(); SpeedWidget(); GalaxyWidget(); SearchControl(); TabControl(); PrivateControl(); SpeedControl() } }
 
 // MARK: Home Screen and Lock Screen
 
@@ -24,6 +24,12 @@ struct PrivateWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "se.aphelion.private", provider: Once()) { _ in Front(door: .hidden, title: "Private tab", icon: "lock", sky: "SkyPrivate") }
             .configurationDisplayName("Private tab").description("Opens a new private tab.").supportedFamilies([.systemSmall, .accessoryCircular, .accessoryInline]).contentMarginsDisabled()
+    }
+}
+struct SpeedWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "se.aphelion.speed", provider: Once()) { _ in Front(door: .speed, title: "Speed test", icon: "speed", sky: "SkySmall") }
+            .configurationDisplayName("Speed test").description("Tests how fast your internet is.").supportedFamilies([.systemSmall, .accessoryCircular, .accessoryInline]).contentMarginsDisabled()
     }
 }
 /// Only the galaxy, two tiles wide on the Lock Screen. It opens Aphelion.
@@ -74,4 +80,7 @@ struct TabControl: ControlWidget {
 }
 struct PrivateControl: ControlWidget {
     var body: some ControlWidgetConfiguration { StaticControlConfiguration(kind: "se.aphelion.control.private") { ControlWidgetButton(action: PrivateIntent()) { Label("Private tab", image: "aphelion.private") } }.displayName("New private tab").description("Opens a new private tab in Aphelion.") }
+}
+struct SpeedControl: ControlWidget {
+    var body: some ControlWidgetConfiguration { StaticControlConfiguration(kind: "se.aphelion.control.speed") { ControlWidgetButton(action: SpeedIntent()) { Label("Speed test", image: "aphelion.speed") } }.displayName("Speed test").description("Tests how fast your internet is.") }
 }

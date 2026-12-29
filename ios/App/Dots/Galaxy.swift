@@ -38,19 +38,40 @@ struct Seat: Equatable {
 final class Galaxy {
     private(set) var seat = Seat()
     /// Where it is going.
-    var goal = Seat() { didSet { if !begun { settle() } } }
+    var goal = Seat() { didSet { if !begun { settle() }; if goal != oldValue { stir?() } } }
     /// How quickly it gets there. Higher is quicker.
     var speed = 3.2
     /// It turns by itself, slowly.
     var spin = -0.012
+    /// How much faster than that, while something is measured. It speeds up and slows down softly.
+    var hurry = 0.0
+    private(set) var hurried = 0.0
+    /// From megabits per second: ten times the speed looks about three times as fast.
+    static func hurry(_ speed: Double) -> Double { min(3.2, 0.16 * pow(max(0, speed), 0.42)) }
     /// A way from place to place, and how far along it you are. While there is one, it decides where you are.
     var route: ((Double) -> Seat)?, along = 0.0
     /// Which parts of it are lit, while you build it in the first start. Nil when all of it is.
     var build: Build?
     /// How your hand holds the phone, and how far your finger has pulled.
     var lean = SIMD2<Double>.zero, pull = 0.0
+    /// The colors you chose, for every galaxy, or for this one alone. They flow into each other.
+    static var tone = Tone.blue
+    var tone: Tone?
+    private var tint = Galaxy.tone.matrix
     /// All of its light: 0 is dark.
     var light = 1.0
+    /// Fine dust close by. It shifts more than the galaxy when you tilt the phone, and that shows how deep it all is.
+    var motes = 0.24
+    /// Nobody has touched it for a while. It comes to a stop so softly that you don't see it, and starts again as softly.
+    var drowsy = false
+    /// Something lies over it, so it may stop sooner.
+    var covered = false
+    private var pep = 1.0
+    var asleep: Bool { drowsy && pep < 0.02 && resting && hurried < 0.02 && simd_almost_equal_elements(tint, (tone ?? Galaxy.tone).matrix, 0.004) }
+    /// Nothing but the slow turning goes on, and your hand holds the phone still.
+    var steady: Bool { resting && hurried < 0.05 && simd_length(lean - leaned) < 0.002 }
+    /// It is needed at full speed again, right now.
+    var stir: (() -> Void)?
     private var begun = false, turn = 0.4, time = 0.0
     private var first: [Double], firstWay: [Double], second: [Double], secondWay: [Double]
     private var wave = 99.0, wavePower = 0.0, shown = 0.0, leaned = SIMD2<Double>.zero
@@ -62,7 +83,7 @@ final class Galaxy {
     init() { first = Seat().list; second = first; firstWay = first.map { _ in 0 }; secondWay = firstWay }
 
     /// Straight there, without gliding.
-    func settle() { begun = true; first = goal.list; second = first; firstWay = first.map { _ in 0 }; secondWay = firstWay; seat = goal; was = nil; shown = 1 }
+    func settle() { begun = true; first = goal.list; second = first; firstWay = first.map { _ in 0 }; secondWay = firstWay; seat = goal; was = nil; shown = 1; tint = (tone ?? Galaxy.tone).matrix }
     /// A little lower and darker than where it was, so it rises again.
     func dip(_ y: Double, dark: Double) { for i in [0, 1] { var s = Seat(); s.list = i == 0 ? first : second; s.spot.y += y; s.above = max(0.02, s.above - y * 0.0012); s.gas *= 1 - dark; s.stars *= 1 - dark; if i == 0 { first = s.list } else { second = s.list } } }
     /// All of its stars lie in the logo, seen from straight above, so it looks flat. Then the ring tips over, spins, and pours out into the arms.
@@ -74,12 +95,14 @@ final class Galaxy {
     /// The lines that show speed are for flying, not for the opening.
     private var dusty = 1.0
     /// A ring of light that runs outwards from the middle.
-    func ring(_ power: Double = 1) { wave = 0; wavePower = power }
+    func ring(_ power: Double = 1) { wave = 0; wavePower = power; stir?() }
     /// Nothing but the slow turning is going on.
-    var resting: Bool { rush < 0.01 && wave > 2 && form < 0 && grip == nil && abs(flick) < 0.05 && build?.moving != true && zip(first, second).allSatisfy { abs($0 - $1) < 0.002 } && zip(first, goal.list).allSatisfy { abs($0 - $1) < 0.002 } }
+    private var coloring = false
+    var resting: Bool { !coloring && rush < 0.01 && abs(hurry - hurried) < 0.02 && wave > 2 && form < 0 && grip == nil && abs(flick) < 0.05 && build?.moving != true && zip(first, second).allSatisfy { abs($0 - $1) < 0.002 } && zip(first, goal.list).allSatisfy { abs($0 - $1) < 0.002 } }
 
     func step(_ dt: Double, calm: Bool) {
-        time += calm ? 0 : dt
+        pep += ((drowsy ? 0 : 1) - pep) * (1 - exp(-dt * (drowsy ? 0.45 : 2.5)))
+        time += calm ? 0 : dt * pep; let ink = (tone ?? Galaxy.tone).matrix; coloring = !simd_almost_equal_elements(tint, ink, 0.004); tint = calm || !coloring ? ink : tint + (1 - exp(-dt * 4.2)) * (ink - tint)
         if let route { goal = route(along) }
         build?.step(calm ? 9 : dt)
         if calm { first = goal.list; second = first; form = -1; wave = 99 } else {
@@ -93,7 +116,7 @@ final class Galaxy {
             var quick = 0.0
             if form >= 0 { let t = form; form += dt * formed; quick = -46 * max(0, t - 0.12) * exp(-3.4 * max(0, t - 0.12)) * formed; if form > 1.6 { form = -1 } }
             if form < 0 { dusty = min(1, dusty + dt * 0.8) }
-            wave += dt; if grip == nil { turn += (spin + quick + flick) * dt; flick *= exp(-dt * 1.3) }
+            wave += dt; hurried += (hurry - hurried) * (1 - exp(-dt * 1.8)); if grip == nil { turn += (spin * pep - hurried + quick + flick) * dt; flick *= exp(-dt * 1.3) }
         }
         shown = 1
         leaned += (lean - leaned) * (1 - exp(-dt * 5))
@@ -111,6 +134,7 @@ final class Galaxy {
     /// It lies under your finger like a record: it turns exactly as far as you turn it.
     func touch(_ p: CGPoint) {
         guard let q = under(p), !Motion.calm else { return }
+        stir?()
         let a = atan2(q.y, q.x), now = CACurrentMediaTime(); guard let g = grip else { grip = (a, now); flick = 0; felt = 0; Feel.touch(0.5); return }
         // Close to the middle the smallest move is a whole turn, so there it counts for less.
         var d = a - g.at; d -= (d / (2 * .pi)).rounded() * 2 * .pi; d *= min(1, simd_length(q) / 22); d = min(0.5, max(-0.5, d))
@@ -125,7 +149,7 @@ final class Galaxy {
 
     // MARK: Drawing
 
-    private struct Sky { var eye = F4(), right = F4(), up = F4(), front = F4(), view = F4(), at = F4(), g = F4(), light = F4(), zone = F4(), calm = F4(), lens = F4(), drift = F4(), logo = F4(), ring = F4() }
+    private struct Sky { var eye = F4(), right = F4(), up = F4(), front = F4(), view = F4(), at = F4(), g = F4(), light = F4(), zone = F4(), calm = F4(), lens = F4(), drift = F4(), logo = F4(), ring = F4(), red = F4(), green = F4(), blue = F4() }
     private typealias F4 = SIMD4<Float>
 
     /// What the graphics chip needs, made once and shared.
@@ -179,10 +203,10 @@ final class Galaxy {
         // From further away more of it lies behind each pixel, and it would get brighter. The lens takes that back.
         u.light = F4(Float(s.gas * 1.9), Float(s.stars * 1.5), Float(all), Float(s.color))
         u.zone = F4(Float(s.words.midX * scale - w / 2), Float(h / 2 - s.words.midY * scale), Float(s.words.width / 2 * scale), Float(s.words.height / 2 * scale))
-        u.calm = F4(Float(s.calm + (0.94 - s.calm) * min(1, rush * 1.6) * min(1, s.calm * 4)), Float(min(1, rush * 2.2) * light * dusty), Float(min(90, max(14, s.far * 0.55))), Float(s.sky * light * min(1, shown)))
+        u.calm = F4(Float(s.calm + (0.94 - s.calm) * min(1, rush * 1.6) * min(1, s.calm * 4)), Float(max(min(1, rush * 2.2), motes * min(1, s.stars) * (1 - s.blur)) * light * dusty * min(1, shown)), Float(min(90, max(14, s.far * 0.55))), Float(s.sky * light * min(1, shown)))
         u.lens = F4(Float(s.blur), Float(s.far), Float(wavePower * exp(-wave * 1.1)), 1)
         u.logo = F4(Float(form), Float(self.size), Float(held), lit ? 1 : 0); u.ring = F4(Mark.hole.x, Mark.hole.y, 0, 0) * Float(self.size)
-        u.drift = f(drift); return u
+        u.drift = f(drift); u.red = f(tint.columns.0); u.green = f(tint.columns.1); u.blue = f(tint.columns.2); return u
     }
     /// The soft part, into a small picture of its own. Call it before the pass that shows everything.
     func gas(_ k: Kit, _ cmd: MTLCommandBuffer, size: CGSize, scale: Double, part: Double = 4) {
@@ -201,8 +225,8 @@ final class Galaxy {
             if let small, seat.gas > 0.002 { e.setRenderPipelineState(k.show); e.setFragmentTexture(small, index: 0); e.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3) }
             e.setRenderPipelineState(k.suns); e.setVertexBuffer(k.stars, offset: 0, index: 1); e.setVertexTexture(k.map, index: 0); if glows.count == 3 { e.setVertexTexture(glows[glow], index: 1) }; e.setVertexBytes(Mark.ring, length: 8 * 256, index: 2); e.drawPrimitives(type: .point, vertexStart: 0, vertexCount: Int(Double(k.count) * part))
         }
-        if seat.sky > 0.002 { e.setRenderPipelineState(k.far); e.drawPrimitives(type: .point, vertexStart: 0, vertexCount: 2600) }
-        if rush > 0.01 { e.setRenderPipelineState(k.dust); e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: 1400) }
+        if seat.sky > 0.002 { e.setRenderPipelineState(k.far); e.drawPrimitives(type: .point, vertexStart: 0, vertexCount: 6200) }
+        if rush > 0.01 || motes > 0.01 { e.setRenderPipelineState(k.dust); e.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: 1400) }
     }
 }
 

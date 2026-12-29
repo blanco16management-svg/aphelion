@@ -1,0 +1,43 @@
+1 the list is there at once
+now ["Search Google for “tub”"]
+then ["Search Google for “tub”", "YouTube"]
+2 the rows of the letter before
+now ["Search Google for “tube”", "YouTube"]
+then ["Search Google for “tube”", "YouTube"]
+now ["Search Google for “tubex”", "YouTube"]
+then ["Search Google for “tubex”"]
+3 the first step
+now ["Search Google for “tub”"]
+arrow down Some("YouTube")
+then ["Search Google for “tub”", "YouTube"]
+4 on a very slow disk
+now ["Search Google for “tube”"]
+then ["Search Google for “tube”", "YouTube"]
+now ["Search Google for “tubex”", "YouTube"]
+then ["Search Google for “tubex”"]
+now ["Go to 127.0.0.1:8931/white"]
+White | http://127.0.0.1:8931/white |
+5 the field on the home screen
+js "now 1"
+js "later Search Google for “tub” | YouTube"
+6 what you erase
+now ["Search Google for “moo”"]
+then ["Search Google for “moo”", "Moon - Wikipedia"]
+now ["Search Google for “moon”"]
+then ["Search Google for “moon”"]
+now ["Search Google for “moon”"]
+then ["Search Google for “moon”"]
+7 nor a single page
+now ["Search Google for “moo”"]
+then ["Search Google for “moo”", "Moon - Wikipedia"]
+now ["Search Google for “moon”"]
+then ["Search Google for “moon”"]
+8 nor on the home screen
+js "found Search Google for “moo” | Moon - Wikipedia"
+js "erased Search Google for “moo”"
+js "at once Search Google for “moon”"
+js "later Search Google for “moon”"
+9 a private window
+now ["Search Google for “tub”"]
+then ["Search Google for “tub”"]
+exit 0

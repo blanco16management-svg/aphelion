@@ -1,0 +1,8 @@
+wait 6
+js 'after the update '+location.href
+js 'it says '+document.querySelector('section.on p')?.textContent
+js document.querySelector('[data-off]').click();0
+wait 4
+js 'and then '+location.href.slice(0,17)
+wait 1
+quit

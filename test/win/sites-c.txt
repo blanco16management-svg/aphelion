@@ -1,0 +1,40 @@
+size 1280 800
+wait 6
+say -- gmail
+new https://mail.google.com/
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-c-gmail.png
+say -- maps
+new https://www.google.com/maps/@59.33,18.06,12z
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-c-maps.png
+say -- figma
+new https://www.figma.com/community
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-c-figma.png
+say -- linear
+new https://linear.app/
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-c-linear.png
+say -- facebook
+new https://www.facebook.com/
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-c-facebook.png
+say -- office
+new https://www.office.com/
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-c-office.png
+say -- steam
+new https://store.steampowered.com/
+wait 7
+js document.title+' | '+document.readyState+' | words '+document.body.innerText.trim().split(/\s+/).length+' | pictures '+[...document.images].filter(i=>i.naturalWidth>1).length+' of '+document.images.length+' | '+location.host
+shot sites-c-steam.png
+blocked
+dump
+quit

@@ -12,7 +12,8 @@ use std::time::Instant;
 
 /// One row for each hour and thing. `at` counts hours in the time of the clock on the wall, so a day is 24 of them.
 /// page, search, blocked, file: how many. site: how many pages, under its name. song: how many seconds. tabs, score, speed: the most there was.
-pub const TABLE: &str = "CREATE TABLE IF NOT EXISTS year(at INTEGER NOT NULL, what TEXT NOT NULL, name TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(at,what,name)) WITHOUT ROWID;";
+pub const TABLE: &str = "CREATE TABLE IF NOT EXISTS year(at INTEGER NOT NULL, what TEXT NOT NULL, name TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(at,what,name)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS cards(id TEXT PRIMARY KEY, at INTEGER NOT NULL, tier INTEGER NOT NULL, data TEXT NOT NULL, picture BLOB NOT NULL);";
 /// Between who sings, what, and on which site.
 const GAP: char = '\u{1f}';
 /// So many days with pages, and so many pages, before there is anything to look back on.
@@ -194,17 +195,65 @@ impl Store {
         };
         let (busy, most) = days.iter().enumerate().max_by_key(|(i, n)| (**n, std::cmp::Reverse(*i))).map_or((0, 0), |(i, n)| (i as i64, *n));
         let (row, row_to) = longest(&days);
+        let blocked = self.sum("blocked", a, b);
+        let goals = goals(days.len() < 150, [f.pages, f.sites as i64, blocked, row, most, f.music / 3600, f.tabs, f.searches]);
         json!({
             "kind": match s.kind { Kind::Year => "year", Kind::First => "first", Kind::Since => "since" }, "title": title(&s), "year": s.year, "from": s.from, "to": s.to, "days": days, "active": active,
             // Said when a good part of January is missing, or more.
             "late": s.kind == Kind::Year && s.from > day_of(s.year, 1, 14),
-            "blocked": self.sum("blocked", a, b), "pages": f.pages, "sites": f.sites, "hours": clock, "busiest": [s.from + busy, most], "row": [row, s.from + row_to],
+            "blocked": blocked, "pages": f.pages, "sites": f.sites, "hours": clock, "busiest": [s.from + busy, most], "row": [row, s.from + row_to],
             "top": sites.iter().take(5).map(|(h, n)| json!({"host": h, "name": site_name(h), "n": n, "icon": self.site_icon(h).map(|d| crate::pages::data_url(&d))})).collect::<Vec<_>>(),
             "searches": f.searches, "files": self.sum("file", a, b), "tabs": f.tabs, "score": self.top("score", a, b), "speed": self.top("speed", a, b),
+            "goals": goals.iter().map(|g| json!([g.0, g.1, g.2])).collect::<Vec<_>>(), "tier": tier(&goals),
             "music": f.music, "artists": best(&songs, |s| s.split(GAP).next().map(|a| (a.to_string(), String::new()))), "songs": best(&songs, |s| { let mut p = s.split(GAP); Some((p.next()?.to_string(), p.next()?.to_string())) }),
             "type": f.kind(),
         })
     }
+}
+
+// ── the card, and how rare it is ──
+
+/// Eight things to reach, each with how far you came and what it takes. Whoever began a short while ago has smaller ones.
+fn goals(short: bool, n: [i64; 8]) -> Vec<(&'static str, i64, i64)> {
+    let names = ["Pages", "Different sites", "Ads and trackers stopped", "Days in a row", "Pages in one day", "Hours of music", "Tabs open at once", "Searches"];
+    let of = if short { [2_000, 100, 10_000, 10, 150, 10, 20, 200] } else { [10_000, 300, 100_000, 30, 300, 100, 40, 1_000] };
+    names.into_iter().zip(n).zip(of).map(|((name, n), of)| (name, n, of)).collect()
+}
+/// Common, uncommon, rare, epic, legendary. Nobody knows what others have, so only your own goals decide: every two make it one rarer, and it takes all eight for the last.
+fn tier(goals: &[(&str, i64, i64)]) -> i64 { goals.iter().filter(|g| g.1 >= g.2).count() as i64 / 2 }
+
+impl Store {
+    /// The pack was opened, so its card goes into the album. Only sums are kept with it, and never which sites or songs they came from.
+    /// `galaxy`: the one drawn from these numbers. One card for each Wrapped: a later one takes its place, unless it would be less rare.
+    fn keep_card(&self, galaxy: &str, picture: &[u8], now: i64) -> Option<()> {
+        let y = self.year_look(now);
+        let galaxy = serde_json::from_str::<Value>(galaxy).ok().filter(|g| g.is_object() && g.to_string().len() < 200)?;
+        if !picture.starts_with(&[0xff, 0xd8]) || picture.len() > 1_500_000 { return None }
+        let id = seen(&span_of(&y)?);
+        let me = crate::me::look(self)["me"].take();
+        let me = if me.is_object() { json!({"name": me["name"], "no": me["no"], "rare": me["rare"], "face": me["face"]}) } else { Value::Null };
+        let mut d = json!({"galaxy": galaxy, "me": me});
+        for k in ["kind", "title", "year", "from", "to", "active", "pages", "sites", "blocked", "music", "row", "type", "goals", "tier"] { d[k] = y[k].clone() }
+        self.db.execute("INSERT INTO cards VALUES(?1,?2,?3,?4,?5) ON CONFLICT DO UPDATE SET at=?2,tier=?3,data=?4,picture=?5 WHERE ?3>=tier", params![id, clock(), y["tier"].as_i64(), d.to_string(), picture]).ok().map(|_| ())
+    }
+    /// All your cards, the newest first.
+    pub fn cards(&self) -> Vec<Value> {
+        self.db.prepare("SELECT id,data,picture FROM cards ORDER BY at DESC").and_then(|mut q| q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Vec<u8>>(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()).unwrap_or_default()
+            .into_iter().filter_map(|(id, data, picture)| { let mut v: Value = serde_json::from_str(&data).ok()?; v["id"] = id.into(); v["picture"] = crate::pages::data_url(&picture).into(); Some(v) }).collect()
+    }
+    fn drop_card(&self, id: &str) { self.db.execute("DELETE FROM cards WHERE id=?1", [id]).ok(); }
+    /// What Wrapped says you are, for the badge: now, or when you last opened a pack.
+    pub fn year_type(&self) -> Value {
+        // Read, never taken out: there is no type outside of the season, and taking something out of nothing would stop Aphelion.
+        let now = self.year()["type"][0].clone();
+        if now.is_string() { return now }
+        self.db.query_row("SELECT data FROM cards ORDER BY at DESC LIMIT 1", [], |r| r.get::<_, String>(0)).ok().and_then(|d| serde_json::from_str::<Value>(&d).ok()).map_or(Value::Null, |d| d["type"][0].clone())
+    }
+}
+/// Which look back this is, from what the page gets.
+fn span_of(y: &Value) -> Option<Span> {
+    let kind = match y["kind"].as_str()? { "year" => Kind::Year, "first" => Kind::First, "since" => Kind::Since, _ => return None };
+    Some(Span { kind, year: y["year"].as_i64()?, from: y["from"].as_i64()?, to: y["to"].as_i64()? })
 }
 
 fn ready(hours: &[(i64, i64)]) -> bool {
@@ -340,6 +389,8 @@ pub fn act(w: &Win, view: &View, v: &str) {
         ["began"] => { with(|a| { let s = a.store.borrow(); if let Some(p) = s.counted().and_then(|(f, new)| span(f, new, s.hour(clock()))) { s.set("year_seen", &seen(&p)).ok(); } }); w.fill_screen(true) }
         ["left"] => w.fill_screen(false),
         ["leave", what, name] => { with(|a| a.store.borrow().leave_out(what, name).ok()); view.run(&format!("again({})", with(|a| a.store.borrow().year())), false) }
+        ["opened", galaxy, picture] => { use base64::Engine; if let Some(p) = picture.strip_prefix("data:image/jpeg;base64,").and_then(|p| base64::engine::general_purpose::STANDARD.decode(p).ok()) { with(|a| { let s = a.store.borrow(); s.keep_card(galaxy, &p, s.hour(clock())); }) } }
+        ["dropcard", id] => with(|a| a.store.borrow().drop_card(id)),
         ["on"] => { app::set_pref("wrapped", "1"); view.reload() }
         ["save", name, data] => { let p = save(name, data); view.run(&format!("saved({})", Value::from(p.is_some())), false); if let Some(p) = p { if cfg!(feature = "drive") { println!("saved {p}") } else { plat::reveal(&p) } } }
         _ => {}
@@ -453,6 +504,43 @@ mod tests {
         assert_eq!((v["top"][0]["host"].as_str(), v["top"][0]["n"].as_i64()), (Some("a.se"), Some(710)));
         assert_eq!(s.button_at(at(2028, 1, 15, 12)), json!({"title": "Your 2027", "seen": false}));
         assert_eq!((s.button_at(at(2027, 11, 30, 12)), s.year_look(at(2027, 11, 30, 12))), (Value::Null, json!({"kind": "closed"})));
+    }
+    #[test]
+    fn a_card_is_as_rare_as_your_goals() {
+        let of = |short, n: [i64; 8]| tier(&goals(short, n));
+        assert_eq!((of(true, [0; 8]), of(true, [2_000, 0, 0, 0, 0, 0, 0, 0])), (0, 0));
+        assert_eq!((of(true, [2_000, 100, 0, 0, 0, 0, 0, 0]), of(false, [2_000, 100, 0, 0, 0, 0, 0, 0])), (1, 0));
+        assert_eq!((of(true, [2_000, 100, 10_000, 10, 150, 10, 20, 199]), of(true, [2_000, 100, 10_000, 10, 150, 10, 20, 200])), (3, 4));
+    }
+    #[test]
+    fn opened_cards_stay() {
+        let s = mem();
+        let jpeg = [0xff, 0xd8, 1, 2, 3];
+        s.count_from(at(2026, 12, 24, 0), true).unwrap();
+        // Nothing to look back on yet, so there is no card either.
+        assert_eq!((s.keep_card("{}", &jpeg, at(2026, 12, 26, 1)), s.cards().len()), (None, 0));
+        browse(&s, day_of(2026, 12, 24)..day_of(2027, 1, 5), 12, 40);
+        let now_ = at(2027, 1, 5, 9);
+        assert!(s.keep_card("not json", &jpeg, now_).is_none() && s.keep_card("{}", b"GIF89a", now_).is_none());
+        s.keep_card(r#"{"arms":3}"#, &jpeg, now_).unwrap();
+        let c = s.cards();
+        // Twelve days in a row is one of the eight goals.
+        assert_eq!((c.len(), c[0]["id"].as_str(), c[0]["title"].as_str(), c[0]["pages"].as_i64(), c[0]["tier"].as_i64(), c[0]["galaxy"]["arms"].as_i64()), (1, Some("2026 First"), Some("Your first weeks"), Some(480), Some(0), Some(3)));
+        assert!(c[0]["picture"].as_str().unwrap().starts_with("data:image/jpeg;base64,"));
+        // No sites, no songs and no days: whoever deletes their history finds nothing of it here.
+        assert!(!s.db.query_row("SELECT data FROM cards", [], |r| r.get::<_, String>(0)).unwrap().contains("a.se"));
+        // Opened again a while later, it is the same card with more on it. A rarer one is never lost.
+        s.add(at(2027, 1, 4, 5), "page", "", 2_000).unwrap();
+        s.keep_card("{}", &jpeg, now_).unwrap();
+        assert_eq!((s.cards().len(), s.cards()[0]["tier"].as_i64(), s.cards()[0]["pages"].as_i64()), (1, Some(1), Some(2_480)));
+        s.db.execute("DELETE FROM year WHERE what='page' AND n>=2000", []).unwrap();
+        s.keep_card("{}", &jpeg, now_).unwrap();
+        assert_eq!(s.cards()[0]["pages"].as_i64(), Some(2_480));
+        s.clear_history().unwrap();
+        // The type for the badge is on the card, also when the year is gone.
+        assert_eq!((s.cards().len(), s.year_type()), (1, "Early bird".into()));
+        s.drop_card("2026 First");
+        assert!(s.cards().is_empty() && s.year_type().is_null());
     }
     #[test]
     fn too_little_is_not_shown() {

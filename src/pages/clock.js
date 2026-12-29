@@ -33,4 +33,4 @@ make=()=>{const s=document.createElement('span'),i=document.createElement('i'),v
 put=(w,c)=>{const dots=c===':',[wide,d]=dots?COLON:NUMBERS[+c],nib=dots?160:NIB,far=300-wide/2;w.c=c;w.s.style.width=(wide-14)/1000+'em';w.p.setAttribute('transform',`translate(${far} 944)`);w.p.setAttribute('stroke-width',nib);w.p.setAttribute('d',d);w.i.dataset.line=[nib,far,d].join('|')};
 return{say(text){if(text===shown)return;const all_=text.length!==shown.length;shown=text;if(all_){for(const w of all)D.drop(w.i);box.replaceChildren();all=[...text].map(c=>{const w=make();put(w,c);return w});for(const w of all)D.show(w.i,true,burst,mid,0,light,burst?0:innerHeight*.09);burst=null}
 else[...text].forEach((c,i)=>{if(all[i].c!==c){put(all[i],c);D.turn(all[i].i)}})},
-fit(){for(const w of all)D.forget(w.i);D.look()},dim(v){light=v;for(const w of all)D.dim(w.i,v)},end(){for(const w of all)D.drop(w.i);box.replaceChildren();all=[];shown=''}}}
+fit(){for(const w of all)D.forget(w.i);D.look()},flow(){for(const w of all)D.turn(w.i)},look(){D.look()},dim(v){light=v;for(const w of all)D.dim(w.i,v)},end(){for(const w of all)D.drop(w.i);box.replaceChildren();all=[];shown=''}}}

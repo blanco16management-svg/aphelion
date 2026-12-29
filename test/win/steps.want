@@ -1,0 +1,11 @@
+js "Welcome cy@a.se pass-3"
+ask Some(("Save password for 127.0.0.1?", "cy@a.se"
+offered ["cy@a.se at http://127.0.0.1:8931"]
+js "cy@a.se"
+offered ["cy@a.se at http://127.0.0.1:8931"]
+js "pass-3"
+js "text"
+js "di@a.se pass-4"
+ask Some(("Save password for 127.0.0.1?", "di@a.se"
+offered ["cy@a.se at http://127.0.0.1:8931", "di@a.se at http://127.0.0.1:8931"]
+js "di@a.se,pass-4"

@@ -295,3 +295,10 @@ fn number(load: &AnyObject) -> String { let n: u64 = unsafe { msg_send![load, re
 impl Reader {
     fn tab(&self) -> Option<Rc<Tab>> { self.ivars().get()?.upgrade() }
 }
+
+#[cfg(test)]
+mod classes {
+    /// In a test, a class says when the system doesn't know one of the methods it claims to stand in for.
+    #[test]
+    fn the_system_knows_every_method() { <super::Reader as objc2::ClassType>::class(); }
+}

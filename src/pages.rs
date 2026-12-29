@@ -7,15 +7,19 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const CSS: &str = include_str!("pages/style.css");
-pub const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: aphelion:; font-src aphelion: data:";
+/// Without a word about scripts, so none of them run.
+const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data: aphelion:; font-src aphelion: data:";
+/// Every time a page is made, its own scripts get a mark nobody can guess, and only what carries it runs. `body` has nothing in it yet that came from a website.
+fn marked(body: &str) -> (String, String, String) {
+    let mark = base64::engine::general_purpose::STANDARD.encode(crate::lock::random::<18>());
+    (body.replace("<script>", &format!("<script nonce=\"{mark}\">")), format!("{CSP}; script-src 'nonce-{mark}'"), mark)
+}
 /// Where Aphelion's own pages get their font. Websites can't load it, or they could tell who uses Aphelion.
 pub const FONT_AT: &str = "aphelion://font";
 /// Shown in Settings and on the release page.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-/// Where Aphelion lives on GitHub. The only place in the code that says so.
-macro_rules! repo { () => { "blanco16management-svg/aphelion" } }
-pub(crate) use repo;
-pub const HOMEPAGE: &str = concat!("https://github.com/", repo!());
+/// Where anyone can get the code this version is made from.
+pub const SOURCE: &str = "https://aphelionbrowser.com/get/source";
 
 pub fn today() -> i64 { crate::store::now() / 86400 }
 
@@ -61,6 +65,15 @@ pub fn keep_picture(v: &str) -> Option<Value> {
 
 /// Whether the home screen was shown since Aphelion started. The first time, the logo opens into the galaxy.
 static OPENED: AtomicBool = AtomicBool::new(false);
+/// As many pages of the history as its list has at once. A search goes through all of them.
+const MOST: usize = 1500;
+/// What a search in the whole history found, for the list: rows and icons.
+pub fn found(store: &Store, find: &str) -> Option<(Value, Value)> {
+    let rows = store.history(find, 2 * MOST).ok()?;
+    let mut icons = serde_json::Map::new();
+    for h in rows.iter().map(|r| crate::store::host_of(&r.url)) { if icons.len() < 80 && !icons.contains_key(&h) { if let Some(i) = store.icon(&h) { icons.insert(h, data_url(&i).into()); } } }
+    Some((json!(rows), icons.into()))
+}
 pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped: u32, playing: Value) -> Option<String> {
     let icon = |url: &str| store.icon(&crate::store::host_of(url)).map(|d| data_url(&d));
     let rows = |kind: &str, rows: Vec<crate::store::Page>| {
@@ -69,7 +82,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
             let h = crate::store::host_of(&r.url);
             if icons.len() < 150 && !icons.contains_key(&h) { if let Some(i) = store.icon(&h) { icons.insert(h, data_url(&i).into()); } }
         }
-        json!({"kind": kind, "rows": rows, "icons": icons})
+        json!({"kind": kind, "rows": rows, "icons": icons, "most": MOST})
     };
     let (title, body, data) = match name {
         "newtab" if private => ("New tab", include_str!("pages/private.html"), json!({"tor": with_tor, "always": !with_tor && crate::profile::get(0).route == crate::profile::Route::Tor, "state": tor::state(), "engine": if with_tor { "DuckDuckGo".into() } else { crate::store::engine(store, true) }, "stopped": stopped})),
@@ -83,21 +96,23 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
         })),
         // The window tells it about its own tabs.
         "groups" => ("Groups", include_str!("pages/groups.html"), json!({})),
+        // Only a frame: what is in it comes from chat.rs, which knows which window it stands in.
+        "chat" => ("Chat", include_str!("pages/chat.html"), json!({"mac": cfg!(target_os = "macos")})),
         // Private windows see none of what normal ones keep.
         _ if private => return None,
-        "history" => ("History", include_str!("pages/list.html"), rows("history", store.history("", 1500).ok()?)),
+        "history" => ("History", include_str!("pages/list.html"), rows("history", store.history("", MOST).ok()?)),
         "bookmarks" => ("Bookmarks", include_str!("pages/list.html"), rows("bookmarks", store.bookmarks().ok()?)),
-        "downloads" => ("Downloads", include_str!("pages/files.html"), json!({"rows": store.downloads().ok()?.into_iter().map(|d| {
+        "downloads" => ("Downloads", include_str!("pages/list.html"), json!({"kind": "downloads", "icons": {}, "most": MOST, "rows": store.downloads().ok()?.into_iter().map(|d| {
             let name = d.title.rsplit(['/', '\\']).next().unwrap_or("");
             let size = std::fs::metadata(&d.title).ok().map(|m| m.len());
             json!({"path": d.title, "name": name, "url": d.url, "last": d.last, "size": size.map(|s| ui::bytes(s as f64))})
         }).collect::<Vec<_>>()})),
-        "settings" => ("Settings", include_str!("pages/settings.html"), json!({ "you": crate::me::look(store), "year": store.year_button(), "counted": store.year_any(), "picture": picture_at().exists(), "more": plat::PROFILES, "except": crate::kit::excepted(), "exts": crate::ext::json(), "extable": if plat::ext::works() { "" } else { plat::ext::NEEDS }, "extprivate": plat::ext::PRIVATE, "agents": plat::agents(),
+        "settings" => ("Settings", include_str!("pages/settings.html"), json!({ "thanked": store.get("thanks").is_some_and(|t| t == "2"), "you": crate::me::look(store), "year": store.year_button(), "counted": store.year_any(), "cards": store.cards(), "type": store.year_type(), "picture": picture_at().exists(), "more": plat::PROFILES, "except": crate::kit::excepted(), "exts": crate::ext::json(), "extable": if plat::ext::works() { "" } else { plat::ext::NEEDS }, "extprivate": plat::ext::PRIVATE, "agents": plat::agents(),
             "prefs": PREFS.iter().map(|p| (p.0.to_string(), Value::from(store.pref(p.0)))).collect::<serde_json::Map<_, _>>(),
             "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "accents": ui::ACCENTS.iter().map(|a| json!([a.0, hex(a.1)])).collect::<Vec<_>>(),
             "profiles": store.profiles().iter().map(|p| profile_json(store, p)).collect::<Vec<_>>(), "fixes": store.fixes().ok()?,
-            "logins": store.all_accounts().ok()?, "allowed": store.all_allowed().ok()?, "open": store.open_sites().ok()?, "menus": app::MENUS,
-            "browsers": crate::store::browsers().iter().map(|o| json!([o.0, o.1])).collect::<Vec<_>>(), "version": VERSION, "home": HOMEPAGE, "mac": cfg!(target_os = "macos"), "locks": plat::locks(), "vault": plat::VAULT, "update": crate::update::look(), "default": plat::is_default(), "show": plat::SHOW_FILE,
+            "logins": store.all_accounts().ok()?, "allowed": store.all_allowed().ok()?, "open": store.open_sites().ok()?, "menus": app::MENUS, "keys": crate::keys::opening(),
+            "browsers": crate::store::browsers().iter().map(|o| json!([o.0, o.1])).collect::<Vec<_>>(), "version": crate::update::words(VERSION), "home": SOURCE, "mac": cfg!(target_os = "macos"), "locks": plat::locks(), "vault": plat::VAULT, "passkeys": passkeys(), "update": crate::update::look(), "default": plat::is_default(), "show": plat::SHOW_FILE,
         })),
         "wrapped" => ("Wrapped", include_str!("pages/wrapped.html"), json!({"year": store.year(), "you": crate::me::look(store), "galaxy": store.pref("home_galaxy"), "h24": store.pref("clock") != "12"})),
         "journey" => ("Journey", include_str!("pages/journey.html"), json!({"playing": playing, "was": store.pref("journey_was"), "beat": store.pref("home_beat"), "self": app::windows().iter().any(|w| w.on_journey() && w.alone.get())})),
@@ -105,15 +120,21 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
         // It opens the logo itself.
         "welcome" => ("Welcome", include_str!("pages/welcome.html"), json!({ "first": !OPENED.swap(true, Ordering::Relaxed),
             "browsers": crate::store::browsers().iter().map(|o| json!([o.0, o.1])).collect::<Vec<_>>(), "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "engine": store.pref("engine"), "favs": store.favorites(), "bank": !plat::PROFILES || store.profiles().iter().any(|p| p.name == "Bank"),
-            "default": plat::is_default(), "mac": cfg!(target_os = "macos"), "light": store.on("light"), "you": crate::me::look(store),
+            "default": plat::is_default(), "mac": cfg!(target_os = "macos"), "vault": plat::VAULT, "light": store.on("light"), "you": crate::me::look(store),
         })),
         "new" => ("What’s new", include_str!("pages/new.html"), {
             OPENED.store(true, Ordering::Relaxed);
             json!({"version": VERSION.strip_suffix(".0").unwrap_or(VERSION), "you": crate::me::look(store), "galaxy": store.pref("home_galaxy"), "h24": store.pref("clock") != "12", "favs": store.favorites().iter().map(|(u, t)| json!({"title": t, "icon": icon(u)})).collect::<Vec<_>>()})
         }),
+        "tour" => ("What’s new", include_str!("pages/tour.html"), {
+            OPENED.store(true, Ordering::Relaxed);
+            json!({"version": crate::update::words(VERSION), "galaxy": store.pref("home_galaxy"), "channel": store.pref("channel"), "store": plat::update::elsewhere(), "seen": crate::update::seen(store)})
+        }),
         "handle" => ("Your @handle", include_str!("pages/handle.html"), json!({"you": crate::me::look(store)})),
         // `type`: what Aphelion Wrapped says about you, for its badge.
-        "profile" => ("Profile", include_str!("pages/profile.html"), json!({"you": crate::me::look(store), "type": store.year()["type"][0]})),
+        "profile" => ("Profile", include_str!("pages/profile.html"), json!({"you": crate::me::look(store), "type": store.year_type(), "cards": store.cards()})),
+        // Every card that came out of a pack at the end of Wrapped. `soon`: there is one to open.
+        "cards" => ("Your cards", include_str!("pages/cards.html"), json!({"cards": store.cards(), "soon": store.year_button()})),
         "dev" => ("Developer Tools", include_str!("pages/dev.html"), json!({"right": app::is_right(store), "mac": cfg!(target_os = "macos")})),
         _ => return None,
     };
@@ -131,14 +152,21 @@ pub fn hex(c: ui::Rgb) -> String {
     format!("#{:02x}{:02x}{:02x}", b(c.0), b(c.1), b(c.2))
 }
 
+/// The button on a page that says why a site didn't open leads here: to the chat beside it. No app and no site has this address.
+pub const SUPPORT: &str = "aphelion-support";
 /// Data is JSON in a non-script element with `<` escaped, so a page title can't become code here.
 fn shell(title: &str, body: &str, data: &Value, accent: &str) -> String {
-    let body = crate::icons::fill_in(&body.replace("{{mark}}", include_str!("../design/mark.svg").trim()).replace("/*PICKSCSS*/", include_str!("pages/picks.css")).replace("/*SCENES*/", include_str!("pages/scenes.js")).replace("/*MUSIC*/", include_str!("pages/music.js")).replace("/*DIAL*/", include_str!("pages/dial.js")).replace("/*WIDGETS*/", include_str!("pages/widgets.js")).replace("/*CLOCK*/", include_str!("pages/clock.js")).replace("/*NAMES*/", include_str!("pages/names.js")).replace("/*HANDLE*/", include_str!("pages/handle.js")).replace("/*HANDLECSS*/", include_str!("pages/handle.css")).replace("/*FACES*/", include_str!("pages/faces.js")).replace("/*FACECSS*/", include_str!("pages/faces.css")).replace("/*ROWS*/", include_str!("pages/rows.js")).replace("/*HOLE*/", include_str!("pages/hole.js")).replace("/*PICKS*/", include_str!("pages/picks.js")).replace("/*WORDS*/", include_str!("pages/words.js")).replace("/*FILM*/", include_str!("pages/film.js")).replace("/*FILMCSS*/", include_str!("pages/film.css")).replace("/*GALAXY*/", &galaxy()));
+    let body = crate::icons::fill_in(&body.replace("{{mark}}", include_str!("../design/mark.svg").trim()).replace("/*PICKSCSS*/", include_str!("pages/picks.css")).replace("/*CARDSCSS*/", include_str!("pages/cards.css")).replace("/*CARDS*/", include_str!("pages/cards.js")).replace("/*BUBBLESCSS*/", include_str!("pages/bubbles.css")).replace("/*BUBBLES*/", include_str!("pages/bubbles.js")).replace("/*CHAT*/", include_str!("pages/chat.js")).replace("/*SCENES*/", include_str!("pages/scenes.js")).replace("/*BRING*/", include_str!("pages/bring.js")).replace("/*SHOT*/", include_str!("pages/shot.js")).replace("/*MUSIC*/", include_str!("pages/music.js")).replace("/*DIAL*/", include_str!("pages/dial.js")).replace("/*WIDGETS*/", include_str!("pages/widgets.js")).replace("/*CLOCK*/", include_str!("pages/clock.js")).replace("/*NAMES*/", include_str!("pages/names.js")).replace("/*HANDLE*/", include_str!("pages/handle.js")).replace("/*HANDLECSS*/", include_str!("pages/handle.css")).replace("/*FACES*/", include_str!("pages/faces.js")).replace("/*FACECSS*/", include_str!("pages/faces.css")).replace("/*ROWS*/", include_str!("pages/rows.js")).replace("/*HOLE*/", include_str!("pages/hole.js")).replace("/*SHOWLIBS*/", include_str!("pages/libs/show.js")).replace("/*CINEMA*/", include_str!("pages/cinema.js")).replace("{{little}}", &data_url(include_bytes!("pages/little.webp"))).replace("/*ALBUM*/", include_str!("pages/album.js")).replace("/*PACK*/", include_str!("pages/pack.js")).replace("{{foil}}", &data_url(include_bytes!("pages/foil.webp"))).replace("{{sealed}}", &data_url(include_bytes!("pages/sealed.webp"))).replace("/*PRINT*/", include_str!("pages/print.js")).replace("/*NUMBERS*/", include_str!("pages/numbers.js")).replace("/*PICKS*/", include_str!("pages/picks.js")).replace("/*BRANDS*/", include_str!("pages/brands.js")).replace("/*WORDS*/", include_str!("pages/words.js")).replace("/*FILM*/", include_str!("pages/film.js")).replace("/*FILMCSS*/", include_str!("pages/film.css")).replace("/*GALAXY*/", &galaxy()));
     // A test may take a computer for one with less motion.
     #[cfg(feature = "drive")]
     let body = if std::env::var("APHELION_CALM").is_ok() { body.replace("matchMedia('(prefers-reduced-motion:reduce)').matches", "true") } else { body };
     let data = data.to_string().replace('<', "\\u003c");
-    format!("<!doctype html><html lang=en><meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"{CSP}\"><title>{title}</title><style>@font-face{{font-family:Aphelion;src:url({FONT_AT});font-weight:100 900;font-display:block}}{CSS}:root{{--ac:{accent}}}</style><script type=application/json id=data>{data}</script><script>const D=JSON.parse(document.getElementById('data').textContent),send=(a,v='')=>({})('aphelion',a,String(v)),plate=(m,box)=>{{m.addEventListener('load',()=>{{const c=document.createElement('canvas');c.width=c.height=12;const x=c.getContext('2d');x.drawImage(m,0,0,12,12);const d=x.getImageData(0,0,12,12).data;let s=0,l=0;for(let i=0;i<d.length;i+=4){{const a=d[i+3]/255;s+=a;l+=a*(.3*d[i]+.59*d[i+1]+.11*d[i+2])/255}}if(s&&s<130&&l/s<.27)box.style.background='#e8ecf2'}})}},leave=(r,then)=>{{const key=r.contains(document.activeElement)&&document.activeElement.matches(':focus-visible'),near=r.nextElementSibling||r.previousElementSibling,end=()=>{{r.remove();if(key)near?.querySelector('button,select')?.focus();then?.()}};if(matchMedia('(prefers-reduced-motion:reduce)').matches)return end();r.style.overflow='hidden';r.style.pointerEvents='none';r.style.minHeight=0;r.animate([{{height:r.offsetHeight+'px',opacity:1}},{{height:0,paddingTop:0,paddingBottom:0,marginTop:0,opacity:0}}],{{duration:170,easing:'cubic-bezier(.3,.7,.2,1)'}}).onfinish=end}};</script>{body}</html>", plat::POST_JS)
+    // The home screen shows a picture it has drawn itself (shot.js). Only the page that made one can use a blob: address.
+    let (body, mut csp, mark) = marked(&body);
+    if body.contains("function shot(") { csp = csp.replace("img-src", "img-src blob:") }
+    // A script that stops halfway leaves a page empty without a word. A test hears about it.
+    let oops = if cfg!(feature = "drive") { format!("<script nonce=\"{mark}\">{{const f=m=>/^ResizeObserver/.test(m)||({})('aphelion','oops',String(m));addEventListener('error',e=>{{if(/^aphelion/.test(e.filename))f(e.message)}})}}</script>", plat::POST_JS) } else { String::new() };
+    format!("<!doctype html><html lang=en><meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"{csp}\">{oops}<title>{title}</title><style>@font-face{{font-family:Aphelion;src:url({FONT_AT});font-weight:100 900;font-display:block}}{CSS}:root{{--ac:{accent}}}</style><script type=application/json id=data>{data}</script><script nonce=\"{mark}\">const D=JSON.parse(document.getElementById('data').textContent),send=(a,v='')=>({})('aphelion',a,String(v)),[SWING,GLIDE]=['--spring','--calm'].map(n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim()),plate=(m,box)=>{{m.addEventListener('load',()=>{{const c=document.createElement('canvas');c.width=c.height=12;const x=c.getContext('2d');x.drawImage(m,0,0,12,12);const d=x.getImageData(0,0,12,12).data;let s=0,l=0;for(let i=0;i<d.length;i+=4){{const a=d[i+3]/255;s+=a;l+=a*(.3*d[i]+.59*d[i+1]+.11*d[i+2])/255}}if(s&&s<130&&l/s<.27)box.style.background='#e8ecf2'}})}},lamp=(box,rows)=>{{const l=document.createElement('div');l.className='lamp';let on=null,was=0,out=0;box.classList.add('lit');const to=r=>{{if(r===on&&(!r||l.isConnected))return;on=r;if(!r){{l.style.opacity=0;out=performance.now();return}}const b=box.getBoundingClientRect(),q=r.getBoundingClientRect(),y=q.top-b.top,put=()=>{{l.style.top=y+'px';l.style.bottom=b.bottom-q.bottom+'px'}};if(!l.isConnected||l.style.opacity==='0'&&performance.now()-out>110){{box.prepend(l);l.style.transition='none';l.style.opacity=0;put();l.offsetTop}}const down=y>was;was=y;l.style.transition=`top ${{down?.42:.22}}s var(--calm),bottom ${{down?.22:.42}}s var(--calm),opacity .12s ease-out`;put();l.style.opacity=1}};if(rows){{box.addEventListener('pointerover',e=>to(e.target.closest(rows)));box.addEventListener('pointerleave',()=>to(null))}}return to}},leave=(r,then)=>{{const key=r.contains(document.activeElement)&&document.activeElement.matches(':focus-visible'),near=r.nextElementSibling||r.previousElementSibling,end=()=>{{r.remove();if(key)near?.querySelector('button,select')?.focus();then?.()}};if(matchMedia('(prefers-reduced-motion:reduce)').matches)return end();r.style.overflow='hidden';r.style.pointerEvents='none';r.style.minHeight=0;r.animate([{{height:r.offsetHeight+'px',opacity:1}},{{height:0,paddingTop:0,paddingBottom:0,marginTop:0,opacity:0}}],{{duration:340,easing:GLIDE}}).onfinish=end}};</script>{body}</html>", plat::POST_JS)
 }
 
 /// An error page has the website's address, so the font comes along inside it.
@@ -147,19 +175,38 @@ fn own_font() -> String { format!("@font-face{{font-family:Aphelion;src:url(data
 pub fn plain(url: &str) -> String {
     said("This site isn’t secure", url, "It has no encrypted connection. Others on the network can see what you do there, and change it.", "Open anyway", "btn", "")
 }
+/// A device on your own network that vouches for itself. The button is a link to the same address, as above.
+pub fn own_device(url: &str) -> String { said("Is this your device?", url, "It vouches for itself, as most routers and home servers do, so nobody else can confirm that it is the right one. Open it if it is yours.", "Open anyway", "btn", "") }
+/// One of Tor's own sites, in a tab without Tor. The button is a link to the same address, and the tab knows what it means.
+pub fn onion(url: &str) -> String { said("This site needs Tor", url, "It can only be reached through Tor. It opens in a private window.", "Open with Tor", "btn primary", "") }
 /// A site that Focus keeps closed.
 pub fn shut(url: &str, left: i64) -> String { said("Closed for now", url, &format!("Focus is on for {} more.", crate::kit::minutes(left)), "Try again", "btn", "") }
+/// A page that stopped several times in a row.
+pub fn stopped(url: &str) -> String { said("This page keeps stopping", url, "It stopped several times in a row. It may need more memory than this computer has free.", "Try again", "btn primary", HELP) }
+/// The page here was the answer to a form, and is gone. The button is a link to the same address, which sends nothing.
+#[cfg(target_os = "macos")]
+pub fn sent(url: &str) -> String { said("This page came after a form", url, "Aphelion doesn’t send the form again by itself, because you could order something twice.", "Open without sending", "btn", "") }
+/// An address of Aphelion's own that leads nowhere. Never for a picture that isn't there.
+pub fn nowhere(name: &str) -> Option<String> { (name != "picture" && name != "font").then(|| said("There is no page here", &format!("aphelion://{name}"), "Aphelion has no page at this address.", "Try again", "btn", "")) }
 /// `look`: Aphelion is finding out where the problem is, and says so here in a moment.
-pub fn error(url: &str, reason: &str, look: bool) -> String { said("Can’t open this page", url, reason, "Try again", "btn primary", if look { "<p id=aphelion-why role=status>Finding out where the problem is…</p>" } else { "" }) }
+pub fn error(url: &str, reason: &str, look: bool) -> String { said("Can’t open this page", url, reason, "Try again", "btn primary", &format!("{HELP}{}", if look { "<p id=aphelion-why role=status>Finding out where the problem is…</p>" } else { "" })) }
 /// There is no internet: the page says so, opens by itself once it is back, and has a game to pass the time. `name`: what Aphelion asks it for the best score by.
 pub fn offline(url: &str, why: &str, best: u32, name: &str) -> String { without_net(url, why, best, name, &hex(app::accent())) }
 fn without_net(url: &str, why: &str, best: u32, name: &str, accent: &str) -> String {
-    include_str!("pages/offline.html").replace("/*GALAXY*/", galaxy()).replace("/*DIAL*/", include_str!("pages/dial.js")).replace("%CSP%", CSP).replace("%FONT%", &own_font()).replace("%CSS%", CSS)
+    let (page, csp, _) = marked(&include_str!("pages/offline.html").replace("/*GALAXY*/", galaxy()).replace("/*DIAL*/", include_str!("pages/dial.js")));
+    page.replace("%CSP%", &csp).replace("%FONT%", &own_font()).replace("%CSS%", CSS)
         .replace("%ACCENT%", accent).replace("%BEST%", &best.to_string()).replace("%NAME%", name).replace("%WHY%", &esc(why)).replace("%HOST%", &esc(&crate::store::host_of(url))).replace("%URL%", &esc(url))
 }
 fn esc(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;") }
+/// Where something is broken, the page also has a way to say so.
+const HELP: &str = "<!--help-->";
 fn said(title: &str, url: &str, reason: &str, act: &str, look: &str, more: &str) -> String {
-    format!(include_str!("pages/error.html"), CSP = CSP, CSS = CSS, accent = hex(app::accent()), font = own_font(), host = esc(&crate::store::host_of(url)), reason = esc(reason), url = esc(url), title = title, act = act, look = look, more = more)
+    // A .onion name is a row of 56 letters nobody reads.
+    let help = if more.starts_with(HELP) && crate::chat::offered() { format!("<a class=\"btn quiet\" href=\"{SUPPORT}:\">Support</a>") } else { String::new() };
+    let more = more.trim_start_matches(HELP);
+    let host = crate::store::host_of(url);
+    let host = if crate::net::is_onion(&host) && host.is_ascii() && host.len() > 34 { format!("{}…{}", &host[..12], &host[host.len() - 14..]) } else { host };
+    format!(include_str!("pages/error.html"), CSP = CSP, CSS = CSS, accent = hex(app::accent()), font = own_font(), host = esc(&host), reason = esc(reason), url = esc(url), title = title, act = act, look = look, more = more, help = help)
 }
 
 // ── scripts for websites ──
@@ -177,14 +224,15 @@ pub fn sites(l: &[String]) -> String {
     format!("({{__proto__:null{}}})", l.iter().map(|s| format!(",{}:1", Value::from(s.as_str()))).collect::<String>()).replace('<', "\\u003c")
 }
 /// Offers to save a password you type. Part of own_js, and all there is on a page where you sign in.
-pub fn login_js(private: bool) -> String { if private { String::new() } else { fill_in(&format!("{}\n;{}", crate::vault::CATCH_JS, crate::vault::NEW_JS)) } }
+pub fn login_js(private: bool) -> String { if private { String::new() } else { fill_in(&crate::vault::page_js()) } }
+const LEFT_JS: &str = if cfg!(target_os = "macos") { concat!(include_str!("pages/hide.js"), "\n;{", include_str!("pages/left.js"), "\n;if(TOP){", include_str!("pages/place.js"), "}}") } else { include_str!("pages/hide.js") };
 /// Runs in Aphelion's own isolated world where the system has one: websites can't see it.
 pub fn own_js(private: bool) -> String {
     let perms: serde_json::Map<String, Value> = if private || !app::pref_on("notify") { Default::default() } else {
         app::with(|a| a.store.borrow().all_allowed()).unwrap_or_default().into_iter().filter(|p| p.1 == "notifications").map(|p| (p.0, p.2.into())).collect()
     };
     let login = login_js(private);
-    fill_in(&format!("(()=>{{'use strict';%MEET%{}\n{}\n;{login}\n;{}\n;{}\n}})()", include_str!("pages/own.js"), include_str!("pages/hide.js"), crate::kit::start(private), include_str!("pages/store.js"))).replace("%HIDE%", "'__aphelionlook'").replace("%PERMS%", &Value::from(perms).to_string().replace('<', "\\u003c")).replace("%WATCH%", if private { "false" } else { "true" })
+    fill_in(&format!("(()=>{{'use strict';%MEET%{}\n{}\n;{login}\n;{}\n;{}\n}})()", include_str!("pages/own.js"), LEFT_JS, crate::kit::start(private), include_str!("pages/store.js"))).replace("%HIDE%", "'__aphelionlook'").replace("%PERMS%", &Value::from(perms).to_string().replace('<', "\\u003c")).replace("%WATCH%", if private { "false" } else { "true" })
 }
 /// Aphelion says hello to its own website, and to no other. Never in a private window or through Tor.
 fn hello_js(tor: bool, private: bool) -> String {
@@ -196,7 +244,7 @@ fn hello_js(tor: bool, private: bool) -> String {
 pub fn page_js(tor: bool, private: bool) -> String { format!("{}\n;{}", scripts_js(tor, private), hello_js(tor, private)) }
 fn scripts_js(tor: bool, private: bool) -> String {
     // copy.js before page.js: the other half stops listening when it has met page.js.
-    format!("{}\n;if(!{}){{{}\n{}\n{}\n;{}\n}}", if tor { tor::GUARD_JS } else { "" }, crate::net::door_js(), app::fixes_js(), include_str!("pages/youtube.js"), crate::kit::copy(private).unwrap_or_default(), fill_in(include_str!("pages/page.js")).replace("%NOTIFY%", if plat::NOTIFY_SHIM { "true" } else { "false" }))
+    format!("{}\n;if(!{}){{{}\n{}\n;{}\n}}", if tor { tor::GUARD_JS } else { "" }, crate::net::door_js(), app::fixes_js(), crate::kit::copy(private).unwrap_or_default(), fill_in(include_str!("pages/page.js")).replace("%NOTIFY%", if plat::NOTIFY_SHIM { "true" } else { "false" }))
 }
 /// Makes this computer harder to recognize, where the engine doesn't do that itself.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -209,6 +257,13 @@ pub fn agent_js() -> String { fill_in(include_str!("pages/agent.js")) }
 // The extensions. What they do is decided in kit.rs.
 /// `light`, `not`: sites where it is off. Part of own_js.
 pub fn kit_js(look: &Value, light: &[String]) -> String { include_str!("pages/kit.js").replace("%KIT%", &look.to_string().replace('<', "\\u003c")).replace("%LIGHT%", &sites(light)) }
+/// How it is going with passkeys, where Aphelion has a say in it. Windows takes care of them itself.
+fn passkeys() -> Option<&'static str> {
+    #[cfg(target_os = "macos")]
+    return Some(plat::passkeys::state());
+    #[cfg(not(target_os = "macos"))]
+    None
+}
 pub fn copy_js(not: &[String]) -> String { fill_in(include_str!("pages/copy.js")).replace("%NOT%", &sites(not)) }
 pub fn read_js() -> String { fill_in(include_str!("pages/read.js")).replace("%ARTICLE%", include_str!("pages/article.js")).replace("%VOLUME%", if crate::silent() { "0" } else { "1" }) }
 /// `token`: only the panel itself knows it, so no page can have keys pressed.
@@ -217,8 +272,20 @@ pub fn write_js(token: &str) -> String { fill_in(include_str!("pages/write.js"))
 /// Safe to put a tab to sleep: nothing playing, nothing typed.
 /// Asks the page what it would say if you left now. True: you typed something there that it hasn't saved.
 pub const LEAVE_JS: &str = "(()=>{try{if(navigator.userActivation&&!navigator.userActivation.hasBeenActive)return false;const e=document.createEvent('BeforeUnloadEvent');e.initEvent('beforeunload',false,true);dispatchEvent(e);return e.defaultPrevented||(typeof e.returnValue=='string'&&e.returnValue!='')}catch(_){return false}})()";
-pub const ABOUT_JS: &str = "(()=>{const m=(...n)=>{for(const k of n){const c=document.querySelector(`meta[name=\"${k}\"],meta[property=\"${k}\"]`)?.content;if(c)return c}return''};return[[...document.querySelectorAll('h1')].slice(0,2).map(e=>e.innerText).join(' '),m('description','og:description'),m('keywords')].join(' ').replace(/\\s+/g,' ').slice(0,600)})()";
-pub const IDLE_JS: &str = "(()=>{if([...document.querySelectorAll('video,audio')].some(m=>!m.paused&&!m.ended))return false;if([...document.querySelectorAll('input,textarea')].some(i=>!['hidden','checkbox','radio','submit','button'].includes(i.type)&&i.value!==i.defaultValue))return false;return ![...document.querySelectorAll('[contenteditable=true],[contenteditable=\"\"]')].some(e=>e.innerText.trim())})()";
+pub const ABOUT_JS: &str = r#"(()=>{const one=t=>t.replace(/\s+/g,' ').trim(),m=(...n)=>{for(const k of n){const c=document.querySelector(`meta[name="${k}"],meta[property="${k}"]`)?.content;if(c)return c}return''};
+const head=one([...document.querySelectorAll('h1')].slice(0,2).map(e=>e.innerText).join(' ')).slice(0,160);let say=m('description','og:description');
+if(say.length<60){for(const p of[...document.querySelectorAll('article p,main p,#content p')].slice(0,12)){const t=one(p.textContent);if(t.length>80){say+=' '+t.slice(0,400);break}}}
+return head+'\n'+one([m('article:section'),say,m('keywords')].join(' ')).slice(0,640)})()"#;
+/// Whether nothing would be lost if this page went to sleep. True, or where you are on it: place.js. left.js knows more, where pages really go: on Windows they rest in place.
+pub const IDLE_JS: &str = "(()=>{if(typeof __left==='function'&&__left())return false;if([...document.querySelectorAll('video,audio')].some(m=>!m.paused&&!m.ended))return false;if(typeof __left==='function')return __place();if([...document.querySelectorAll('input,textarea')].some(i=>!['hidden','checkbox','radio','submit','button'].includes(i.type)&&i.value!==i.defaultValue))return false;return ![...document.querySelectorAll('[contenteditable=true],[contenteditable=\"\"]')].some(e=>e.innerText.trim())})()";
+/// Puts back what a site kept in a tab that slept, before its own code looks for it. `kept`: its origin, and every name with what it says.
+#[cfg(target_os = "macos")]
+pub fn kept_js(kept: &Value) -> String { format!("(([o,l])=>{{try{{if(location.origin===o&&!sessionStorage.length)for(const[k,v]of l)sessionStorage.setItem(k,v)}}catch{{}}}})({kept})") }
+/// Find marks every match alike, so the one you are at gets a line under it: it is the text that is selected. The marks themselves lie over any
+/// background a page could give it.
+#[cfg(target_os = "macos")]
+pub fn now_js(on: bool) -> String { format!("(on=>{{const d=document;globalThis.__now?.();if(!on||!globalThis.Highlight)return;const s=getSelection();if(!s.rangeCount||s.isCollapsed)return;const c=new CSSStyleSheet();c.replaceSync('::highlight(aphelion-now){{color:#000;text-decoration:underline max(3px,.2em) #f2660a;text-decoration-skip-ink:none}}');\
+globalThis.__now=()=>{{globalThis.__now=null;CSS.highlights.delete('aphelion-now');d.adoptedStyleSheets=[...d.adoptedStyleSheets].filter(q=>q!==c)}};d.adoptedStyleSheets=[...d.adoptedStyleSheets,c];CSS.highlights.set('aphelion-now',new Highlight(s.getRangeAt(0).cloneRange()))}})({on})") }
 pub const ICON_JS: &str = "(()=>{const l=[...document.querySelectorAll('link[rel~=icon],link[rel=apple-touch-icon]')].filter(l=>!/svg/.test(l.type+l.href));const s=l=>parseInt(l.sizes?.value)||16;l.sort((a,b)=>Math.abs(s(a)-64)-Math.abs(s(b)-64));return l[0]?.href||location.origin+'/favicon.ico'})()";
 
 /// What a search page found, for an AI agent.
@@ -265,6 +332,69 @@ mod tests {
         for left in ["%CSP%", "%FONT%", "%CSS%", "%ACCENT%", "%BEST%", "%NAME%", "%WHY%", "%HOST%", "%URL%", "/*GALAXY*/", "/*DIAL*/"] { assert!(!p.contains(left), "{left}") }
         assert!(p.contains("let best=12") && p.contains("window['abc']") && p.contains("<b>a.com</b>") && p.contains("No &lt;b>internet"));
         assert!(!p.contains("<script>x()") && !p.contains("\"><script>"));
+    }
+    /// Every script of a page carries its mark, and the mark is another one every time. An error page has no scripts at all.
+    #[test]
+    fn only_our_own_scripts_run() {
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        store.pretend();
+        let made = |name: &str| if name == "offline" { super::without_net("https://a.com/", "why", 1, "abc", "#5e6ad2") } else { super::render(name, &store, false, false, 0, serde_json::Value::Null).unwrap() };
+        let mark = |p: &str| p.split_once("script-src 'nonce-").unwrap().1.split_once('\'').unwrap().0.to_string();
+        for name in ["history", "bookmarks", "downloads", "tour", "wrapped", "cards", "profile", "handle", "dev", "offline"] {
+            let (p, again) = (made(name), made(name)); let m = mark(&p);
+            assert!(m.len() == 24 && m != mark(&again), "{name}");
+            let json = p.matches("<script type=application/json").count();
+            assert_eq!(p.matches("<script").count(), p.matches(&format!("<script nonce=\"{m}\">")).count() + json, "{name}");
+            assert!(p.matches("<script nonce").count() > 0 && !p.contains("script-src 'unsafe-inline'"), "{name}");
+        }
+        assert!(!super::CSP.contains("script-src") && super::CSP.starts_with("default-src 'none'") && !include_str!("pages/error.html").contains("<script"));
+    }
+    #[test]
+    fn the_walkthrough_is_whole() {
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let p = super::render("tour", &store, false, false, 0, serde_json::Value::Null).unwrap();
+        assert!(!p.contains("{{") && !["GALAXY", "FILM", "FILMCSS", "NAMES", "WORDS"].iter().any(|n| p.contains(&format!("/*{n}*/"))));
+        assert!(p.contains(&crate::update::words(super::VERSION)));
+        // Every step it names is there.
+        for id in ["hello", "talk", "out", "card", "edges", "again", "channel", "done"] { assert_eq!(p.matches(&format!("<section id={id}")).count(), 1, "{id}") }
+        if let Ok(to) = std::env::var("TOUR_FILE") { std::fs::write(to, p).unwrap() }
+        assert!(super::render("tour", &store, true, false, 0, serde_json::Value::Null).is_none());
+    }
+    /// Every page that shows what you did, with something on it. PAGES_DIR: written there, to look at.
+    #[test]
+    fn the_lists_are_whole() {
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        store.pretend();
+        for name in ["history", "bookmarks", "downloads"] {
+            let p = super::render(name, &store, false, false, 0, serde_json::Value::Null).unwrap();
+            assert!(!p.contains("{{") && !p.contains("/*ROWS*/"), "{name}");
+            if let Ok(to) = std::env::var("PAGES_DIR") { std::fs::write(format!("{to}/{name}.html"), p).unwrap() }
+            assert!(super::render(name, &store, true, false, 0, serde_json::Value::Null).is_none(), "{name}");
+        }
+    }
+    /// Wrapped, the album and the profile share their parts. Each has all of them, and private windows have none of these pages.
+    #[test]
+    fn wrapped_and_its_cards_are_whole() {
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        for (name, has) in [("wrapped", &["const TIERS=", "const PACK=", "const NUMBERS=", "const CINEMA=", "function printer("][..]), ("cards", &["const TIERS=", "const PACK=", "const CINEMA=", "const ALBUM=", "function printer("]), ("profile", &["const TIERS=", "function shelf("])] {
+            let p = super::render(name, &store, false, false, 0, serde_json::Value::Null).unwrap();
+            assert!(!p.contains("{{"), "{name}");
+            for tag in ["GALAXY", "HOLE", "FILM", "NAMES", "WORDS", "HANDLE", "FACES", "PICKS", "PICKSCSS", "CARDS", "CARDSCSS", "SHOWLIBS", "CINEMA", "NUMBERS", "PRINT", "PACK", "ALBUM"] { assert!(!p.contains(&format!("/*{tag}*/")), "{name} {tag}") }
+            for h in has { assert_eq!(p.matches(h).count(), 1, "{name} {h}") }
+            assert!(super::render(name, &store, true, false, 0, serde_json::Value::Null).is_none(), "{name}");
+        }
+    }
+    /// Settings with made-up values: what the app knows needs the app.
+    #[test]
+    fn the_settings_are_whole() {
+        let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let prefs: serde_json::Map<_, _> = super::PREFS.iter().map(|p| (p.0.to_string(), store.pref(p.0).into())).collect();
+        let d = serde_json::json!({"you": {"me": null}, "year": null, "counted": false, "cards": [], "type": null, "picture": false, "more": true, "except": [[], []], "exts": [], "extable": null, "extprivate": false, "prefs": prefs, "engines": super::ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(),
+            "accents": crate::ui::ACCENTS.iter().map(|a| serde_json::json!([a.0, super::hex(a.1)])).collect::<Vec<_>>(), "profiles": store.profiles().iter().map(|p| super::profile_json(&store, p)).collect::<Vec<_>>(), "fixes": [], "logins": [], "allowed": [["example.org", "camera", true]], "open": [],
+            "menus": crate::app::MENUS, "keys": crate::keys::json(), "browsers": [], "version": super::VERSION, "home": "", "mac": false, "locks": true, "vault": "the vault", "passkeys": null, "default": false, "update": {"is": "fresh", "at": 0, "beta": false}, "agents": "aphelion"});
+        let p = super::shell("Settings", include_str!("pages/settings.html"), &d, "#0a84ff");
+        assert!(!p.contains("{{") && !p.contains("/*ROWS*/"));
+        if let Ok(to) = std::env::var("PAGES_DIR") { std::fs::write(format!("{to}/settings.html"), p).unwrap() }
     }
     #[test]
     fn says_hello_to_its_own_website_only() {

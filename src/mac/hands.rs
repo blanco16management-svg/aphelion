@@ -16,9 +16,33 @@ pub fn id(w: &Win) -> String { format!("{} key {}", w.shell.window.windowNumber(
 pub fn size(w: &Win, x: f64, y: f64) { w.shell.window.setContentSize(NSSize::new(x, y)) }
 pub fn write_find(w: &Win, t: &str) { w.shell.find.setStringValue(&NSString::from_str(t)) }
 pub fn write(w: &Win, t: &str) { w.shell.address.setStringValue(&NSString::from_str(t)); w.typed() }
+/// One letter after the other, as the keyboard does it. "<" takes one away.
+pub fn letters(w: &Win, t: &str) {
+    let Some(e) = w.shell.address.currentEditor().and_then(|e| e.downcast::<NSTextView>().ok()) else { return println!("WRONG: not in the address") };
+    for c in t.chars() { if c == '<' { unsafe { e.deleteBackward(None) } } else { unsafe { e.insertText_replacementRange(&NSString::from_str(&c.to_string()), NSRange::new(objc2_foundation::NSNotFound as usize, 0)) } } }
+}
+/// What the address says, with what is selected in brackets.
+pub fn field(w: &Win) -> String {
+    let (t, at) = (w.shell.address().encode_utf16().collect::<Vec<_>>(), w.shell.address.currentEditor().map(|e| e.selectedRange()).unwrap_or_default());
+    let of = |a: usize, b: usize| String::from_utf16_lossy(&t[a.min(t.len())..b.min(t.len())]);
+    format!("{}[{}]{}", of(0, at.location), of(at.location, at.location + at.length), of(at.location + at.length, t.len()))
+}
 pub fn hardened() -> String { let p = unsafe { objc2_web_kit::WKPreferences::new(MainThreadMarker::new().unwrap()) }; super::tor::harden(&p).to_string() }
 pub fn rules() -> usize { crate::app::with(|a| a.plat.rules.borrow().len()) }
-pub fn press(_keys: &str) { println!("press: only on Windows") }
+/// "ctrl+o" is ⌘O here. Only the keys that a test needs so far.
+pub fn press(keys: &str) {
+    let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
+    let (mut flags, mut key, mut again) = (NSEventModifierFlags::empty(), None, false);
+    // again+ctrl+m: held down until it comes a second time. sign and dead: the keys beside L and Backspace, ö and ´ on a Swedish keyboard.
+    for k in keys.split('+') { match k { "again" => again = true, "p" => key = Some((35, "p")), "sign" => key = Some((41, "ö")), "dead" => key = Some((24, "´")), "ctrl" => flags |= NSEventModifierFlags::Command, "shift" => flags |= NSEventModifierFlags::Shift, "alt" => flags |= NSEventModifierFlags::Option, "esc" => key = Some((53, "\u{1b}")), "down" => key = Some((125, "\u{f701}")), "enter" => key = Some((36, "\r")), "o" => key = Some((31, "o")), "w" => key = Some((13, "w")), "t" => key = Some((17, "t")), "k" => key = Some((40, "k")), "m" => key = Some((46, "m")), "n" => key = Some((45, "n")), "c" => key = Some((8, "c")), "f7" => key = Some((98, "\u{f70a}")), "f12" => key = Some((111, "\u{f70f}")), _ => return println!("press: {k} only on Windows") } }
+    let (Some((code, c)), Some(at)) = (key, app.keyWindow().or_else(|| super::key_win().filter(|_| super::unseen()).map(|w| w.shell.window.clone()))) else { return println!("press: nothing to press it in") };
+    for (kind, more) in [(NSEventType::KeyDown, false), (NSEventType::KeyDown, true), (NSEventType::KeyUp, false)].into_iter().filter(|k| again || !k.1) {
+        let e = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(kind, NSPoint::ZERO, flags, NSProcessInfo::processInfo().systemUptime(), at.windowNumber(), None, &NSString::from_str(c), &NSString::from_str(c), more, code);
+        if let Some(e) = e { app.postEvent_atStart(&e, false) }
+    }
+}
+/// A click with Shift held down.
+pub fn shift_tap(w: &Win, x: f64, y: f64) { for k in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] { post_with(w, k, (x, y), NSEventModifierFlags::Shift) } }
 pub fn tap(w: &Win, x: f64, y: f64) { post(w, NSEventType::LeftMouseDown, (x, y)); post(w, NSEventType::LeftMouseUp, (x, y)) }
 
 pub fn film(w: &Rc<Win>, name: String, left: u32, n: u32) {
@@ -30,6 +54,23 @@ pub fn film(w: &Rc<Win>, name: String, left: u32, n: u32) {
     unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &none) }.unwrap().writeToFile_atomically(&NSString::from_str(&format!("{name}-{n:02}.png")), true);
     let w = w.clone();
     super::later(0.03, move || film(&w, name, left - 1, n + 1));
+}
+/// What the window server shows of this window, right now and in the moments after: `left` pictures, as small as they can be and still tell a page from an empty one.
+pub fn seen(w: &Rc<Win>, name: String, left: u32, since: std::time::Instant) {
+    type Take = unsafe extern "C" fn(NSRect, u32, u32, u32) -> *mut objc2_core_graphics::CGImage;
+    unsafe extern "C" { fn dlsym(from: *mut std::ffi::c_void, name: *const std::ffi::c_char) -> *mut std::ffi::c_void; }
+    let f = unsafe { dlsym(-2isize as *mut _, c"CGWindowListCreateImage".as_ptr()) };
+    if f.is_null() { return println!("seen: this macOS has no pictures of windows") }
+    let take: Take = unsafe { std::mem::transmute(f) };
+    // Only this window, without its shadow, one point to a pixel.
+    let nowhere = NSRect::new(NSPoint::new(f64::INFINITY, f64::INFINITY), NSSize::new(0.0, 0.0));
+    let at = since.elapsed().as_millis();
+    let Some(img) = std::ptr::NonNull::new(unsafe { take(nowhere, 8, w.shell.window.windowNumber() as u32, 1 | 16) }) else { return println!("seen: no picture") };
+    let rep = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), unsafe { img.as_ref() });
+    let none = NSDictionary::<NSString, AnyObject>::new();
+    unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &none) }.unwrap().writeToFile_atomically(&NSString::from_str(&format!("{name}-{at:04}.png")), true);
+    println!("seen {name} at {at} ms, {} x {}", rep.pixelsWide(), rep.pixelsHigh());
+    if left > 1 { let w = w.clone(); super::later(0.012, move || seen(&w, name, left - 1, since)) }
 }
 /// Aphelion photographs its own window: the parts it draws, then each visible page on top.
 pub fn shot(w: &Rc<Win>, path: String) {
@@ -54,7 +95,7 @@ pub fn shot(w: &Rc<Win>, path: String) {
     img.unlockFocus();
     paste(&img, &picture(&w.shell.stage), w.shell.stage.frame());
     paste(&img, &picture(&w.shell.bar), w.shell.bar.frame());
-    let views: Vec<Retained<WKWebView>> = if w.locked.get() { vec![] } else { w.tabs.borrow().iter().flat_map(|t| [t.view.borrow().clone(), t.dev.borrow().clone()]).flatten().map(|v| v.web).filter(|v| unsafe { v.superview() }.is_some()).collect() };
+    let views: Vec<Retained<WKWebView>> = if w.locked.get() { vec![] } else { w.tabs.borrow().iter().flat_map(|t| [t.view.borrow().clone(), t.dev.borrow().clone()]).flatten().chain(w.chat.borrow().clone()).map(|v| v.web).filter(|v| unsafe { v.superview() }.is_some()).collect() };
     let over: Vec<_> = w.shell.panels().into_iter().filter(|v| !v.isHidden() && unsafe { v.superview() }.is_some()).map(|v| {
         let f = v.convertRect_toView(v.bounds(), None);
         (picture(&v), f)
@@ -130,9 +171,35 @@ pub fn mouse(w: &Win, at: &[(f64, f64)]) {
     send(NSEventType::LeftMouseUp, *at.last().unwrap(), 1);
 }
 /// Straight into the event queue, so the app handles it exactly like a real click.
-fn post(w: &Win, kind: NSEventType, p: (f64, f64)) {
-    let e = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(kind, NSPoint::new(p.0, w.shell.window.frame().size.height - p.1), NSEventModifierFlags::empty(), NSProcessInfo::processInfo().systemUptime(), w.shell.window.windowNumber(), None, 1, 1, 1.0).unwrap();
+fn post(w: &Win, kind: NSEventType, p: (f64, f64)) { post_with(w, kind, p, NSEventModifierFlags::empty()) }
+fn post_with(w: &Win, kind: NSEventType, p: (f64, f64), flags: NSEventModifierFlags) {
+    let e = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(kind, NSPoint::new(p.0, w.shell.window.frame().size.height - p.1), flags, NSProcessInfo::processInfo().systemUptime(), w.shell.window.windowNumber(), None, 1, 1, 1.0).unwrap();
     NSApplication::sharedApplication(MainThreadMarker::new().unwrap()).postEvent_atStart(&e, false);
+}
+/// Two fingers that go `dx` points to the side in `n` steps, and are lifted.
+pub fn swipe(w: &Rc<Win>, dx: f64, n: usize) {
+    use objc2_core_graphics::{CGEvent, CGEventField, CGScrollEventUnit};
+    let (web, f) = (w.web().unwrap().web, w.shell.window.frame());
+    let step = (dx / n as f64).round() as i32;
+    // They rest there for a moment before they are lifted.
+    let rest = n + 24;
+    for i in 0..=rest {
+        let (web, window) = (web.clone(), w.shell.window.clone());
+        super::later(0.016 * i as f64, move || {
+            let e = CGEvent::new_scroll_wheel_event2(None, CGScrollEventUnit::Pixel, 2, 0, if i >= n { 0 } else { step }, 0).unwrap();
+            let set = |k: u32, v: i64| CGEvent::set_integer_value_field(Some(&e), CGEventField(k), v);
+            // Smooth, and its phase: begins, goes on, ends.
+            set(88, 1);
+            set(99, if i == 0 { 1 } else if i == rest { 4 } else { 2 });
+            for k in [91, 92] { set(k, window.windowNumber() as i64) }
+            let high = NSScreen::mainScreen(MainThreadMarker::new().unwrap()).unwrap().frame().size.height;
+            CGEvent::set_location(Some(&e), NSPoint::new(f.origin.x + f.size.width / 2.0, high - f.origin.y - f.size.height / 2.0));
+            CGEvent::set_timestamp(Some(&e), (NSProcessInfo::processInfo().systemUptime() * 1e9) as u64);
+            let e = NSEvent::eventWithCGEvent(&e).unwrap();
+            if i < 3 { web.scrollWheel(&e) }
+            NSApplication::sharedApplication(MainThreadMarker::new().unwrap()).postEvent_atStart(&e, false);
+        });
+    }
 }
 /// Straight to the page, so it also works while another window is in front.
 pub fn right(w: &Win, x: f64, y: f64) {

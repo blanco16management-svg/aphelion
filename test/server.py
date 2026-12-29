@@ -22,12 +22,65 @@ P['/ask']='''<!doctype html><title>Asks</title><style>button{position:absolute;l
 <button style="top:150px" onclick="document.title='confirm '+confirm('Sure?')">Confirm</button>
 <button style="top:220px" onclick="document.title='prompt '+prompt('Name?','ada')">Prompt</button>
 <script>addEventListener('beforeunload',e=>{if(i.value||window.dirty)e.preventDefault()})</script>'''
+# Signing in: with a page of the test server that plays Google (login.localhost), and with an app that waits for it (aphtest:).
+P['/signin']="""<!doctype html><title>Sign in here</title><style>button{position:absolute;left:0;width:300px;height:60px}</style>
+<button style=top:0 onclick="window.open('/to-door','a','width=500,height=600')">Sent on by the site</button><button style=top:70px onclick="w=window.open('','b','width=500,height=600');setTimeout(()=>w.location='http://login.localhost:8931/door',300)">Empty first</button>
+<button style=top:140px onclick="window.open('/white','c','width=500,height=500')">Something else</button><button style=top:210px onclick="window.open('http://login.localhost:8931/door','d')">Without a size</button>
+<button style=top:280px onclick="setTimeout(()=>location='aphtest://again',50)">Open the app</button><script>onmessage=e=>document.title=e.data</script>"""
+P['/door']="<!doctype html><title>I am your bank</title><h1>Sign in</h1><script>function done(){opener.postMessage('signed in','*');close()}</script>"
+P['/app']="<!doctype html><title>Back to the app</title><h1>You are signed in</h1><script>setTimeout(()=>location='aphtest://login?code=a b&x=%201',300);setTimeout(()=>location='aphtest://pushy',5000)</script>"
+# A window that a site opened empty, and then sends to a page that is only Aphelion's own, or to a file.
+P['/popin']="<!doctype html><title>Pop in</title><style>button{position:absolute;left:0;width:300px;height:60px}</style>"+''.join(f"<button style=top:{70*i}px onclick=\"w=window.open('{o}');setTimeout(()=>w.location='{t}',400)\">{n}</button>" for i,(n,o,t) in enumerate([('Settings','','aphelion://settings'),('History','about:blank','aphelion://history'),('File','about:blank','file:///C:/Windows/win.ini')]))+"<button style=top:210px onclick=\"location='aphelion://settings'\">Itself</button>"
+# One nobody touches: three seconds in it says whether it believes it was clicked, and tries to open a window.
+P['/quiet']="<!doctype html><title>Quiet</title><script>setTimeout(()=>{const y=navigator.userActivation.isActive;document.title='clicked: '+y+', window: '+!!open('/white')},3000)</script>"
+# A page that keeps every processor busy for as long as it is open.
+P['/hog']="<!doctype html><title>Hog</title><h1>Busy</h1><script>const u=URL.createObjectURL(new Blob(['for(let i=0;;i++)Math.sqrt(i)']));for(let i=0;i<2*navigator.hardwareConcurrency;i++)new Worker(u)</script>"
+# Links to look at. The page behind one says when it was here, so a page that loads again shows.
+P['/links']="<!doctype html><title>Links</title><style>body{margin:0;background:#fff;font:20px sans-serif}a{position:absolute;left:0;width:300px;height:60px;background:#dde}</style><a href=/peeked style=top:0>A story</a><a href=/form style=top:70px>A form</a><form method=post action=/sent><button name=a value=kept style='position:absolute;left:0;top:140px;width:300px;height:60px'>Send</button></form><h1 style='margin:260px 320px'>The page you were reading</h1>"
+P['/peeked']="<!doctype html><title>A story</title><body style='font:20px sans-serif;margin:60px;background:#fff'><h1>A story</h1><p>Loaded once.</p><script>window.n=0;addEventListener('pageshow',()=>document.title='A story '+(++window.n))</script>"
+P['/form']="<!doctype html><title>A form</title><h1>A form</h1><input id=i>"
+# An empty box for ads, once on the page and once in a frame: both say whether they are still there.
+# Open it at ads.localhost: the lists leave 127.0.0.1 and localhost alone.
+AD="<ins class='adsbygoogle adsbygoogle-box' data-ad-slot=1 style='display:block;height:90px;background:#c33'></ins>"
+P['/adframe']="<!doctype html><body>"+AD+"<script>setTimeout(()=>parent.postMessage(getComputedStyle(document.querySelector('ins')).display,'*'),3500)</script>"
+P['/ad']="<!doctype html><title>Ad</title><body><h1>Some words of the site itself</h1>"+AD+"<iframe src=/adframe width=300 height=120></iframe><script>onmessage=e=>document.title='page '+getComputedStyle(document.querySelector('ins')).display+', frame '+e.data</script>"
 P['/menu']="<!doctype html><title>Menu</title><body style='margin:0;font:20px sans-serif'><p style='margin:40px' id=p>Some words here</p><a id=a href=/links style='position:absolute;left:40px;top:120px'>A link</a><script>window.before=document.cookie+'|'+localStorage.z;document.cookie='x=1;path=/';localStorage.z='1';const r=document.createRange();r.selectNodeContents(p);getSelection().addRange(r)</script>"
 # The extensions: a white page, a dark one, one that stops copying, one to make an account on and one to type in.
+# Fields as sites make them, for tabs that sleep. A hidden window sends no keys into the frame of another site, so that one writes when it is told to: for the engine that is typing. On macOS 15 it can't do that before somebody clicked into it, and says so. /draft?react keeps the attribute the same as what is typed, as React does.
+P['/draft']="""<!doctype html><meta charset=utf-8><title>Draft</title><div id=d></div><script>const k=location.search.slice(1).split('&')[0],D=k=>({
+react:()=>{const t=document.createElement('textarea');t.addEventListener('input',()=>{t.defaultValue=t.value;if(parent!==window)parent.postMessage(t.value,'*')});onmessage=e=>{t.focus();if(e.data==='write'&&!document.execCommand('insertText',false,'moon'))parent.postMessage('nothing, '+document.activeElement.localName+' '+document.hasFocus(),'*');if(e.data==='send')t.value=''};return t},
+shadow:()=>{const h=document.createElement('x-field');h.attachShadow({mode:'open',delegatesFocus:true}).innerHTML='<textarea>';return h},
+closed:()=>{const h=document.createElement('x-field');h.attachShadow({mode:'closed',delegatesFocus:true}).innerHTML='<textarea>';return h},
+rich:()=>{const e=document.createElement('div');e.contentEditable='plaintext-only';e.style.minHeight='20px';return e},
+frame:()=>{const f=document.createElement('iframe');f.src='http://localhost:'+location.port+'/draft?react';onmessage=e=>{if(typeof e.data==='string')document.title='Draft frame says '+e.data};return f},
+inner:()=>{const f=document.createElement('iframe');f.onload=()=>{f.contentDocument.designMode='on'};f.srcdoc='<p>';return f},
+box:()=>{const b=document.createElement('input');b.type='checkbox';return b},
+file:()=>{const b=document.createElement('input');b.type='file';return b},
+sent:()=>{const t=document.createElement('textarea');t.addEventListener('input',()=>{clearTimeout(window.x);x=setTimeout(()=>{t.value=''},300)});return t},
+search:()=>{const t=document.createElement('input');return t},none:()=>document.createElement('textarea')})[k]();
+setTimeout(()=>{window.f=D(k);d.append(f);document.title='Draft '+k;f.focus()},100)</script>"""
+# A page whose text comes late, one that scrolls in a part of its own, and one with a video that starts by itself.
+P['/late']="<!doctype html><title>Late</title><body style='margin:0'><h1>Top</h1><div id=d></div><script>setTimeout(()=>{d.innerHTML='<p>A line of text</p>'.repeat(400)},1500)</script>"
+P['/pane']="<!doctype html><title>Pane</title><body style='margin:0;height:100vh;overflow:hidden'><div id=d style='height:100vh;overflow:auto'></div><script>setTimeout(()=>{d.innerHTML='<p>A line of text</p>'.repeat(400)},800)</script>"
+P['/film']="<!doctype html><title>Film</title><video id=v src=/v.mp4 width=640 height=360 muted autoplay playsinline></video>"
+# Keeps you signed in only in this tab, as some sites do. The first thing it does is look.
+P['/tabonly']="<!doctype html><title>x</title><script>document.title=sessionStorage.who?'Signed in as '+sessionStorage.who:'Signed out'</script>"
+# An order that must never be placed twice by itself.
+P['/cart']="<!doctype html><title>Form</title><form method=post action=/order><button id=b>Order</button></form>"
+P['/order']="<!doctype html><title>Nothing sent</title><p>Nothing was ordered"
+ORDERS=[]
 P['/white']="<!doctype html><title>White</title><body style='margin:0;font:18px/1.6 Georgia;background:#fff;color:#111'><div style='padding:40px'><h1>A white page</h1><p>Some words to read. <a href=/dark>A link</a></p><img src=/i.png width=96 height=96><div id=bg style='width:200px;height:90px;margin-top:20px;background:url(/i.png)'></div><p style='background:#ffe9a8;padding:12px'>A yellow box</p><iframe src=/dark width=300 height=120></iframe></div>"
 P['/dark']="<!doctype html><title>Dark</title><body style='margin:0;padding:20px;font:16px sans-serif;background:#15171c;color:#eee'>Dark already"
 P['/nocopy']="<!doctype html><title>No copy</title><style>*{user-select:none;-webkit-user-select:none}</style><body style='margin:40px;font:20px sans-serif'><p id=p>You can not copy this</p><script>window.n=0;for(const e of['copy','contextmenu','selectstart','mousedown'])document.addEventListener(e,x=>{x.preventDefault();n++});document.oncopy=()=>false</script>"
 P['/register']="<!doctype html><title>Make an account</title><body style='margin:40px;font:18px sans-serif'><h1>Make an account</h1><form method=post action=/in><p><input id=u name=email type=email autocomplete=username><p><input id=p type=password autocomplete=new-password><p><input id=q type=password autocomplete=new-password><p><button id=b>Join</button></form>"
+# Places to log in, made the way real sites make them. TRACK is what React does: it only believes a field when its own value is behind.
+TRACK="<style>body{margin:0;font:16px sans-serif;background:#fff;color:#111}.a{position:absolute;left:60px;width:300px;height:36px;box-sizing:border-box}h1{position:absolute;left:60px;top:10px}</style><script>const state={},track=(e,k)=>{const d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');let was=e.value;Object.defineProperty(e,'value',{configurable:true,get(){return d.get.call(this)},set(v){was=String(v);d.set.call(this,v)}});e.addEventListener('input',()=>{const v=d.get.call(e);if(v===was)return;was=v;state[k]=v})},put=(e,v)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v);e.dispatchEvent(new Event('input',{bubbles:true,composed:true}))}</script>"
+# A search field and a newsletter on the same page, which are none of its business.
+P['/shop']="<!doctype html><title>Shop</title>"+TRACK+"<h1>Shop</h1><input class=a style='top:70px' type=search id=s name=q placeholder=Search><form action=/news><input class=a style='top:120px' type=email id=n placeholder='Your email for our newsletter'></form><form id=f class=login-form><input class=a style='top:190px' id=u type=email name=email placeholder=Email><input class=a style='top:240px' id=p type=password name=password placeholder=Password><button class=a style='top:290px'>Log in</button></form><script>track(u,'u');track(p,'p');f.onsubmit=e=>{e.preventDefault();sessionStorage.got=state.u+' '+state.p;location='/in'}</script>"
+# First the name, then the password in its place, and the site takes four seconds to let you in, all without a new page.
+P['/step']="<!doctype html><title>Step</title>"+TRACK+"<div id=box><h1>Sign in</h1><input class=a style='top:70px' id=u name=identifier placeholder='Email or phone'><div class=a id=b role=button style='top:120px;background:#ddd'>Next</div></div><script>track(u,'u');b.onclick=()=>{box.innerHTML='<h1>Password</h1><input class=a style=\\'top:70px\\' id=p type=password><div class=a id=c role=button style=\\'top:120px;background:#ddd\\'>Sign in</div>';track(p,'p');p.focus();c.onclick=()=>setTimeout(()=>{box.innerHTML='<h1>Welcome '+state.u+' '+state.p+'</h1>'},4000)}</script>"
+# Every field is a building block of its own, and the password can be shown.
+P['/parts']="<!doctype html><title>Parts</title>"+TRACK+"<h1>Log in</h1><x-f id=u style='top:70px' class=a name=username></x-f><x-f id=p style='top:120px' class=a type=password name=password></x-f><button id=eye type=button class=a style='top:170px'>Show</button><button id=b type=button class=a style='top:220px'>Log in</button><script>customElements.define('x-f',class extends HTMLElement{connectedCallback(){const r=this.attachShadow({mode:'open'});r.innerHTML='<input style=\\'width:300px;height:36px;box-sizing:border-box\\'>';const i=this.i=r.firstChild;i.name=this.getAttribute('name');i.type=this.getAttribute('type')||'text';track(i,this.id)}});eye.onclick=()=>p.i.type='text';b.onclick=()=>{sessionStorage.got=state.u+' '+state.p;location='/in'}</script>"
 # An editor like the one in Google Docs: a hidden box in a frame catches real keys and is emptied at once. What it got is drawn elsewhere.
 P['/catch']="<!doctype html><title>Catch</title><body style='margin:40px;font:18px sans-serif;height:600px'><div id=out style='white-space:pre-wrap;min-height:200px'></div><iframe id=f style='position:absolute;left:300px;top:300px;width:1px;height:2px;opacity:0;border:0'></iframe><script>window.got='';window.keys=0;const w=f.contentWindow,d=f.contentDocument;d.open();d.write('<body contenteditable></body>');d.close();const put=c=>{got+=c;out.textContent=got};d.addEventListener('keypress',e=>{if(!e.isTrusted)return;keys++;e.preventDefault();put(e.key==='Enter'?'\\n':e.key)});d.addEventListener('keydown',e=>{if(e.isTrusted&&e.key==='Backspace'){e.preventDefault();got=[...got].slice(0,-1).join('');out.textContent=got}});d.addEventListener('input',e=>{const t=d.body.textContent;d.body.textContent='';if(e.data&&[...e.data].length&&e.data.length>1)put(e.data)});document.addEventListener('mousedown',()=>setTimeout(()=>{f.focus();d.body.focus()},0));f.focus();d.body.focus()</script>"
 # One that shows its text but throws away everything that isn't a key.
@@ -84,8 +137,12 @@ import zlib,struct
 def png():
     raw=b''.join(b'\0'+bytes(v for x in range(96) for v in (40+x*2,90+y,220)) for y in range(96)); c=lambda t,d:struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d))
     return b'\x89PNG\r\n\x1a\n'+c(b'IHDR',struct.pack('>IIBBBBB',96,96,8,2,0,0,0))+c(b'IDAT',zlib.compress(raw))+c(b'IEND',b'')
+P['/paper']="<!doctype html><title>Paper</title><button id=b onclick='print()'>Print</button>"
 class H(http.server.BaseHTTPRequestHandler):
     def out(s):
+        # Shows nothing without a name and a password, like a router.
+        if s.path=='/locked' and s.headers.get('Authorization')!='Basic YWRhOmxvdmVsYWNl':
+            s.send_response(401);s.send_header('WWW-Authenticate','Basic realm="Router"');s.send_header('Content-Length','0');s.end_headers();return
         if s.path=='/file.zip':
             s.send_response(200);s.send_header('Content-Disposition','attachment; filename=aphelion-test-file.zip');s.send_header('Content-Type','application/zip');s.end_headers();s.wfile.write(b'hello');return
         # A store with one extension in it: version 1.0 to add, 1.1 as its update. Anything else it has never heard of.
@@ -94,6 +151,7 @@ class H(http.server.BaseHTTPRequestHandler):
             if 'updatecheck' in s.path:d=f'<?xml version="1.0"?><gupdate><app appid="{n}" status="ok"><updatecheck codebase="http://{s.headers["Host"]}/service/update2/crx?two=1&amp;x={n}" size="1" status="ok" version="1.1"/></app></gupdate>'.encode()
             else:d=open(os.path.join(e,'hello2.crx' if 'two=1' in s.path else 'hello.crx'),'rb').read() if n in s.path else b''
             s.send_response(200 if d else 404);s.send_header('Content-Length',str(len(d)));s.end_headers();s.wfile.write(d);return
+        if s.path in('/to-door','/to-app'):s.send_response(302);s.send_header('Location','http://login.localhost:8931/door' if s.path=='/to-door' else 'aphtest://sent');s.send_header('Content-Length','0');s.end_headers();return
         # Slow, and can go on where it stopped: for trying progress, stop and resume.
         # What run.ps1 prepared for the update test.
         up=os.environ.get('APHELION_UP')
@@ -118,6 +176,21 @@ class H(http.server.BaseHTTPRequestHandler):
             return
         b=png() if s.path=='/i.png' else P.get(s.path.split('?')[0],'').encode();s.send_response(200 if b else 404);s.send_header('Content-Type',{'js':'text/javascript','css':'text/css','json':'application/json','png':'image/png'}.get(s.path.split('?')[0].split('.')[-1],'text/html; charset=utf-8'));s.send_header('Set-Cookie','secret=s3; HttpOnly');s.send_header('Content-Length',str(len(b)));s.end_headers();s.wfile.write(b)
     do_GET=out
-    def do_POST(s): s.rfile.read(int(s.headers['Content-Length']));s.out()
+    def do_POST(s):
+        b=s.rfile.read(int(s.headers['Content-Length']))
+        if s.path=='/order':ORDERS.append(b);P['/orders']=f'<!doctype html><title>{len(ORDERS)} in all</title>';b=f'<!doctype html><title>Order {len(ORDERS)}</title><p>Thank you'.encode();s.send_response(200);s.send_header('Content-Type','text/html');s.send_header('Content-Length',str(len(b)));s.end_headers();return s.wfile.write(b)
+        if s.path!='/sent':return s.out()
+        # Says what it got, so a form that arrives empty shows.
+        b=b'sent: '+b;s.send_response(200);s.send_header('Content-Type','text/plain');s.send_header('Content-Length',str(len(b)));s.end_headers();s.wfile.write(b)
     def log_message(s,*a):pass
+# The same pages with a certificate it made for itself, as a router or a server at home has. Only where there is openssl.
+P['/locked']="<!doctype html><title>Router</title><h1>Your router</h1>"
+def own():
+    import ssl,subprocess,tempfile,threading
+    d=tempfile.mkdtemp();k,c=os.path.join(d,'k.pem'),os.path.join(d,'c.pem')
+    try:subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-nodes','-days','30','-subj','/CN=router','-addext','subjectAltName=IP:127.0.0.1','-keyout',k,'-out',c],check=True,capture_output=True)
+    except Exception as e:return print('no openssl here:',e,flush=True)
+    t=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);t.load_cert_chain(c,k);h=http.server.ThreadingHTTPServer(('127.0.0.1',8934),H);h.socket=t.wrap_socket(h.socket,server_side=True)
+    threading.Thread(target=h.serve_forever,daemon=True).start()
+if len(sys.argv)<2:own()
 http.server.ThreadingHTTPServer(('127.0.0.1',int(sys.argv[1]) if len(sys.argv)>1 else 8931),H).serve_forever()

@@ -1,0 +1,10 @@
+[package]
+name = "sysinfo"
+version = "0.38.4"
+description = "Stands in for the crate of the same name, which doesn't build for iPhone. Tor only asks it how much memory there is."
+license = "GPL-3.0-only"
+edition = "2024"
+publish = false
+
+[features]
+system = []

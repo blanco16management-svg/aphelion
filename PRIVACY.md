@@ -1,12 +1,35 @@
 # Privacy policy
 
-This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: December 24, 2026.
+This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: December 28, 2026.
 
-**What you do in Aphelion is not collected.** You need no account, and there are no statistics. Aphelion for Mac and Windows has a small server for two things you can choose to use: an @handle, and the weather. If you use neither, it hears nothing from you. This page says exactly what it keeps.
+**What you do in Aphelion is not collected.** You need no account, and there are no statistics about it. Aphelion has a small server for a few things you can choose to use: an @handle, and on Mac and Windows the weather, the chat with us and reports when Aphelion closed by itself. If you use none of them, it hears nothing from you. This page says exactly what it keeps.
 
-## @handles and invites, on Mac and Windows
+## Who is responsible
 
-An @handle is your name in Aphelion, like @nova. You can choose one in the setup or in Settings. You never have to. It takes no email, no password and no real name.
+Who that is stands in the same policy on [aphelionbrowser.com/privacy](https://aphelionbrowser.com/privacy). Write to hello@aphelionbrowser.com about anything on this page.
+
+## @handles
+
+An @handle is your name in Aphelion, like @nova. You can choose one in the setup or in Settings. You never have to, and everything else works without it. It takes no email, no password and no real name. You have to be 16 or older.
+
+### On iPhone
+
+If you choose one, the server keeps this:
+
+| What | Why |
+| --- | --- |
+| Your @handle | So that nobody else can have it |
+| Your member number | It is shown with your name |
+| The month you joined | It is part of the record of every name. It isn't on your public page |
+| A hash of your recovery code, and a hash of a secret key for each device you use the name on, with the time it was added | To know that the name is yours. The code and the keys themselves can't be read from it |
+
+That is all. Aphelion sends nothing that says which iPhone you have, and doesn't say when you use it. The key and the recovery code are kept in the iPhone's keychain, only on this iPhone and not in its backup. They can stay there if you delete the app. Choose **Remove from this iPhone** in Settings first if you don't want that. Then the server also forgets this iPhone's key, and your name stays.
+
+Aphelion contacts the server when you choose, look up, change, bring over or delete an @handle, when you open **@handle** in Settings and have one, and when you report a name. Otherwise it never does. When you type a name to see if it's free, the server looks it up and doesn't keep it.
+
+If you bring over a name you already have on a computer, what the server keeps from there stays as it is in the next list.
+
+### On Mac and Windows
 
 If you choose one, the server keeps this:
 
@@ -15,23 +38,88 @@ If you choose one, the server keeps this:
 | Your @handle | So that nobody else can have it |
 | Your member number | It is shown with your name |
 | How many friends you invited | It unlocks short names, and is shown on your page from the first friend on. The server doesn't keep who they are, or who invited you |
+| The last day you opened Aphelion, without the time. Only the last one | So the person behind Aphelion can count how many people use it. It isn't shown to anyone |
 | The month you joined | You see it on your own profile page. It isn't on your public page |
 | Your picture, if you choose one | It is shown on your page. The server keeps which of Aphelion's own pictures it is. You can't upload one |
 | The badges you switch on | They are shown on your page. All of them are off until you switch them on |
 | Your type in Aphelion Wrapped, like Night owl, if you switch on that badge | It is shown on your page. When you switch the badge off, it is erased from the server. Nothing else from Wrapped goes there |
 | If you used a rare code: that you did, and which code it was | A rare code gives a short name and a mark, and works once. The person behind Aphelion makes them, and can see which @handle used which |
-| A hash of your recovery code, and a hash of a secret key for each computer you use the name on, with the time it was added | To know that the name is yours. The code and the keys themselves can't be read from it |
+| A hash of your recovery code, and a hash of a secret key for each device you use the name on, with the time it was added | To know that the name is yours. The code and the keys themselves can't be read from it |
 | A hash made from your computer's own number | So that one computer counts as one invited friend. It is kept apart from your name, and doesn't say whose it is |
 
-**Anyone can see** your @handle, your member number, how many friends you invited and whether your name is rare, at aphelionbrowser.com/ followed by your name. If you chose a picture or switched on badges, anyone can see those there too, and your Wrapped type if you show it. The page asks search engines not to list it.
+### Your page
+
+**Anyone can see** your @handle, your member number, how many friends you invited on a computer and whether your name is rare, at aphelionbrowser.com/ followed by your name. If you chose a picture or switched on badges, anyone can see those there too, and your Wrapped type if you show it. The page asks search engines not to list it.
+
+### More about computers
 
 The key and the recovery code are kept in the Mac keychain or in Windows Credential Manager.
 
-Aphelion contacts the server when you choose, change or look up an @handle, when you change your picture or your badges, when you type a friend's @handle or a rare code, when you open your profile page, and at most once a day from the home screen to see how many friends have come. If you have no @handle and aren't choosing one, none of this happens.
+On a computer, Aphelion contacts the server when you choose, change or look up an @handle, when you change your picture or your badges, when you type a friend's @handle or a rare code, when you open your profile page, and at most once a day from the home screen to see how many friends have come. If you have no @handle and aren't choosing one, none of this happens.
 
-When you delete your @handle on your profile page, everything in the list above that belongs to it is erased from the server at once: your name, number, invites, picture, badges, Wrapped type and keys. Your public page is gone too. A rare code you used stays used, but no longer says by whom. The hash from your computer's number stays, because it isn't tied to your name, and without it one computer could count again and again.
+### Deleting it
 
-The server runs at Cloudflare. It sees your IP address when Aphelion contacts it, uses it for a minute to stop floods of requests, and doesn't keep it. If the Everyday profile uses Tor, the server sees Tor instead.
+You can delete your @handle in Settings on iPhone, and on your profile page on a computer. Then everything in the lists above that belongs to it is erased from the server at once: your name, number, invites, picture, badges, Wrapped type and keys. Your public page is gone too. A rare code you used stays used, but no longer says by whom. The hash from a computer's number stays, because it isn't tied to your name, and without it one computer could count again and again.
+
+Copies that the database makes of itself, to repair mistakes, are gone after 30 days at most.
+
+### Blocking and reporting
+
+On iPhone you can block a name. The list of names you blocked is only on your iPhone, and nobody hears about it.
+
+Anyone can report a name, in the app or at aphelionbrowser.com/report. Then the server keeps which name it is, what you chose and wrote, the time, and your mail address if you want an answer. The person with the name doesn't hear who it was. The report is deleted when it is answered. If you left an address, the mails with you stay in our mailbox until you ask us to delete them. Mails are sent by Resend, a company in the USA.
+
+If a name breaks [the rules](https://aphelionbrowser.com/terms), we remove it and everything that belongs to it. Two things stay: the name with the reason, so nobody takes it again, and for six months the hashes of its keys and its code, so that your devices can show you the reason.
+
+### Where it is
+
+The server runs at Cloudflare, a company in the USA with computers in many countries. It handles the information for us and may not use it for anything else. When information leaves the EU, the EU's rules for that apply, with the contract terms the EU has approved. The server sees your IP address when Aphelion contacts it, uses it for a minute to stop floods of requests, and doesn't keep it. If the Everyday profile on a computer uses Tor, the server sees Tor instead.
+
+### Why we may, and what you can ask for
+
+We keep what belongs to your @handle because you asked for a name, and it doesn't work without it. We keep reports, removed names and the hash from a computer's number, and count the last day a computer was used, because we have a fair reason to: to keep the names decent, the counting honest, and to know if anyone uses Aphelion. You can object to that.
+
+We keep a chat because you wrote to us and want an answer, and count how often an address writes for the same fair reason. A name is on the Thanks page because you said yes, and you can take that back.
+
+You can ask to see what we have about you, to get a copy, to correct it or to have it deleted. Most of it you can do yourself in the app. We don't know who you are, so we may ask you to show that a name is yours. If you think we do something wrong, you can complain to the authority in your country. In Sweden it is [Integritetsskyddsmyndigheten](https://www.imy.se).
+
+## The chat with us, on Mac and Windows
+
+From version 2.3.2 on, you can write to the person who makes Aphelion right in the browser. It takes no account, no name and no mail address. Aphelion asks the server nothing about it until you open the chat.
+
+### What is locked
+
+Everything you write, and every picture you send, is locked on your computer before it leaves. Only the person who makes Aphelion has the key that opens it, on their own devices. The server in between can't read it, and neither can Cloudflare, where the server runs. The answers are locked for you in the same way.
+
+The name of the site you are on, and a few details about your computer, only go along if you turn that on, and only with that one message. The details are the system, the kind of chip, the version of Aphelion and how many tabs are open and asleep. You see them before you send them, and they are locked too. Before you send a picture, you can cover what is private in it.
+
+For those who want to know how: every message is locked with AES-256-GCM and a key of its own. The key of the chat is exchanged with X25519 and ML-KEM-768 together.
+
+### What the server keeps
+
+| What | Why |
+| --- | --- |
+| Your locked messages and pictures, and the locked answers | To bring them to the other side. The server can't open them |
+| A random number for the chat, and a hash of the secret that shows it is yours | So that nobody else can fetch it |
+| When something was written and by which side, about how long it is, if a picture belongs to it, and how far it was read | To show the messages in order, and "Seen" |
+| How often an address wrote that day | To stop floods. The server makes a code from your IP address that only works for that day, and deletes it the day after. The address itself isn't kept |
+| How many people pressed "Me too" on a problem we know about | To know what to fix first. It is only a number, and doesn't say who |
+
+While you have a chat, Aphelion asks the server for answers: every few seconds while you look at it, and less often the longer it is quiet. If you pressed "Me too", it asks once a day if the problem is fixed. In a window that uses Tor, the chat goes through Tor as well.
+
+When you write, the person who makes Aphelion gets a notification on their iPhone. It goes through Apple, and your words in it are locked.
+
+### When it is deleted
+
+When you or we close the chat, every message and picture is deleted on both sides at once. You can also delete a single message of yours. A chat where nobody writes for 90 days closes by itself. If we close it, the server keeps the chat's number for 14 days, so Aphelion can tell you. The copies that the database makes of itself are gone after 30 days at most, and what is in them is just as locked.
+
+The key to your chat is kept in the Mac keychain or in Windows Credential Manager until the chat is closed. In a private window it is never saved, and when you close the window, nobody can open the chat on your computer again.
+
+### The Thanks page
+
+If you helped to fix something, you can choose to be thanked for it at aphelionbrowser.com/thanks. That is off until you turn it on, and only for people who are 16 or older. The server then keeps the nickname you typed, the version, a few words from us about what you helped with, and when you said yes. Anyone can see the name, the version and the words as soon as we have looked at them. Until then, Aphelion asks once a day if your name is there. The page asks search engines not to list it.
+
+You can take your name off at any time, in the menu of the chat in Aphelion. Then it is deleted at once.
 
 ## Weather, on Mac and Windows
 
@@ -47,8 +135,10 @@ They show the city, the forecast and the countdowns you chose in Aphelion. Aphel
 
 - History, tabs, bookmarks or favorites, downloads and settings are kept on your device. If you back it up, the backup may include them.
 - On Mac, saved logins go in the keychain. On Windows, they go in Credential Manager, and stay there if you remove Aphelion. Delete them in Settings first if you don't want that. On iPhone, Aphelion doesn't save passwords.
-- On Mac and Windows, Aphelion Wrapped is counted on your computer: pages, searches, sites, songs and a few other numbers, by the hour. Private windows and Tor are never in it. It is deleted together with your history, and a year is kept until the end of February after it.
+- On Mac and Windows, Aphelion Wrapped is counted on your computer: pages, searches, sites, songs and a few other numbers, by the hour. Private windows and Tor are never in it. It is deleted together with your history, and a year is kept until the end of February after it. When you open the pack at the end, its card is kept on your computer until you delete the card: totals such as how many pages, sites, searches and hours of music, the dates, your type and your @handle. It never says which sites or songs, and it stays when you delete your history.
 - If you choose your own background picture or a countdown for the home screen, they are kept on your computer too.
+- On iPhone, an open tab also keeps its way back and how far down the page you were, so it is still there when iOS has closed Aphelion. It is deleted with the tab, and with your history. It is never saved for private tabs, and never in a backup.
+- The privacy report on iPhone counts how many ads and trackers were stopped each day. The numbers stay on your iPhone, and it doesn't save which sites they were on. If you turn on the Sunday notification, your iPhone makes it by itself.
 - Private windows and private tabs don't save history or logins. Everything is deleted when you close them. Files you download stay.
 - On Mac and Windows, Aphelion can delete old history by itself, after a day, a week or a month. That is off until you choose it in Settings.
 - In Settings you can delete your history and what sites have saved. On Mac and Windows, the shield can also delete what one site has saved.
@@ -63,14 +153,23 @@ When you search, your words go to the search engine you chose.
 
 On the pages where you sign in to Google, Microsoft or Apple, Aphelion for Mac and Windows blocks nothing and changes nothing, because they turn away browsers that do. It only offers to save the password. The Global Privacy Control signal isn't sent there either.
 
-**On iPhone**, Aphelion contacts nobody else by itself. The block lists come with the app.
+**On iPhone**, Aphelion only contacts these:
+
+| What | From | When |
+| --- | --- | --- |
+| New block lists | Aphelion's own website (aphelionbrowser.com) | Once a day at most. You can turn it off. Version 1.0 doesn't do this |
+| The icons of your favorites | Those sites themselves, without cookies | Once, and again after a month. Version 1.0 doesn't do this |
+| Does the internet work? | A page at Apple (captive.apple.com) and an address at Cloudflare (1.1.1.1) | When a page doesn’t load, but never in tabs that use Tor. They aren’t told which site you wanted |
+| The speed test | Cloudflare (speed.cloudflare.com) | Only when you start it. It gets and sends test files. The results are kept on your iPhone |
+| The Tor network | Tor's own servers | When you turn on Tor in private tabs |
+| Your @handle | Aphelion's own server (api.aphelionbrowser.com) | Only if you use one or report one, as it says above |
 
 **On Mac and Windows**, Aphelion also fetches these by itself:
 
 | What | From | When |
 | --- | --- | --- |
-| Block lists | easylist.to and ublockorigin.github.io | Once a day |
-| A new version of Aphelion | GitHub | Every six hours while Aphelion is open. You can turn it off. The version from the Microsoft Store doesn't do this: the Store updates it |
+| Block lists | easylist.to, and GitHub (ublockorigin.github.io and raw.githubusercontent.com) | Once a day |
+| A new version of Aphelion | Aphelion's own website (aphelionbrowser.com). Up to version 2.2.1: GitHub | Every six hours while Aphelion is open. You can turn it off. The version from the Microsoft Store doesn't do this: the Store updates it |
 | Icons and covers | The sites you visit or save as favorites | When they are shown |
 | The Tor network | Tor's own servers | When you choose Tor |
 | The addresses of sites | Quad9, Mullvad or Cloudflare | Only in profiles with encrypted lookups |
@@ -78,6 +177,8 @@ On the pages where you sign in to Google, Microsoft or Apple, Aphelion for Mac a
 | The speed test | Apple (mensura.cdn-apple.com) and Cloudflare (speed.cloudflare.com) | Only when you start it. It gets and sends test files, and never goes through Tor. The results are kept on your computer |
 | Optimize in the speed test | Quad9, Mullvad and Cloudflare | Only when you press it. It asks them for the addresses of a few well-known sites to see who is fastest. They aren't told which sites you visit |
 | @handles and weather | Aphelion's own server (api.aphelionbrowser.com) | Only if you use them, as it says above |
+| The chat with us, and the problems we know about | Aphelion's own server (aphelionbrowser.com) | Only when you open the chat, while you have one, and once a day if you pressed "Me too" or wait for your name on the Thanks page |
+| A report when Aphelion closed by itself | Aphelion's own server (aphelionbrowser.com) | Only when you press Send report. It says the version, Mac or Windows, and the place in the code where it stopped. It has nothing about you, your websites or what you typed, and the server doesn't keep your IP address |
 | Extensions you added | Google (clients2.google.com) | When you add one, and once a day for new versions. Google sees which ones you have. You can turn the daily check off |
 
 They see your IP address, like any site does. Except for your @handle on Aphelion's own server, Aphelion doesn't tell them who you are.
@@ -127,8 +228,8 @@ They can lock private windows and tabs, if you turn that on. Your device does th
 
 ## Children
 
-Aphelion can open any site on the web. It has no parental controls of its own.
+Aphelion can open any site on the web. It has no parental controls of its own. An @handle is for people who are 16 or older. We don't ask for your birthday. If a child has one, write to us and we delete it.
 
 ## Changes and questions
 
-If this policy changes, the new text is put here, and the old ones can be seen in the history of this file. Ask questions under [Issues](https://github.com/blanco16management-svg/aphelion/issues). Everyone can read what you write there.
+If this policy changes, the new text is put here, with the day at the top. If something important changes for people who have an @handle, Aphelion says so in the app. Ask questions at hello@aphelionbrowser.com.

@@ -1,6 +1,8 @@
 // The galaxy: the same one as on the iPhone and in the film. A map of gas, old stars, birth clouds and dust is made once by the
 // graphics chip. Each line of sight walks through it for the soft part, and sharp single stars lie on top. Nothing is downloaded.
 //   const G=galaxy(canvas,{ready,part})   gives nothing back when it can't be drawn. ready() is called with the first picture
+//   test: true tries out how fast this computer is before the first picture. G.slow: it has to save, so others on the page should too. Nothing as long as that isn't known
+//   black: true draws it on pure black instead of the color of the pages
 //   G.go(seat,speed)   glides there. G.sit(seat) is there at once
 //   G.pour(seat,slow)  begins as the logo, which opens and pours out into the arms
 //   G.build={core,all,spots:[[x,z,how much]]}   lights only a part of it. Null lights all
@@ -14,9 +16,9 @@
 //   G.size(w,h,scale), G.energy, G.light, G.spin, G.wake(), G.stop(), G.still
 const SEAT={x:0,y:0,z:0,around:0,above:.127,far:173,roll:0,zoom:2.4,sx:0,sy:0,gas:.9,stars:1,sky:1,color:1,wx:0,wy:0,ww:1,wh:1,calm:0,blur:0},SEATS=Object.keys(SEAT);
 /// The places it is seen from, for a page of this size. y is where its middle lies, and words is the quiet place below, from and to.
-function seats(w,h){const u=Math.min(w*.62,h*.72),s=(o,y,a,b)=>({...SEAT,sx:w/2,sy:h*y,wx:w/2,wy:h*(a+b)/2,ww:Math.min(w,900),wh:h*(b-a),...o}),S={
+function seats(w,h){const low=h<=640,u=Math.min(w*.62,h*.72),s=(o,y,a,b)=>({...SEAT,sx:w/2,sy:h*y,wx:w/2,wy:h*(a+b)/2,ww:Math.min(w,900),wh:h*(b-a),...o}),S={
 home:s({above:.52,around:.5,roll:-.16,far:170,zoom:u*.0061,calm:.8},.30,.55,.92),
-hello:s({above:.60,around:.5,roll:-.16,far:170,zoom:u*.0062,calm:.8},.31,.58,.94),
+hello:s({above:.60,around:.5,roll:-.16,far:170,zoom:u*.0062,calm:low?.9:.8},low?.25:.31,low?.46:.58,.94),
 engine:s({above:.30,around:1.35,roll:.10,far:74,zoom:u*.0100,calm:.9},.18,.34,1),
 favorites:s({above:.74,around:2.5,roll:-.10,far:150,zoom:u*.0058,calm:.9},.20,.40,1),
 import:s({above:.42,around:3.3,roll:.12,far:120,zoom:u*.0068,calm:.9},.20,.38,1),
@@ -68,7 +70,8 @@ void main(){vec2 p=(gl_FragCoord.xy/W*2.-1.)*REACH;float r=length(p)+1e-4;vec2 q
 vec2 bend=vec2(cloud(q*.045+3.1+S,1,5),cloud(q*.045+27.7+S,9,5))-.5;q+=bend*(3.+r*.42);
 float th=atan(q.y,q.x),u=log(max(r,1.))*3.2+bend.x*.7,v=th/6.2831853,a4=cos(K.x*th),big=mod(K.x,2.)>.5?.8:.62+.38*cos(K.x*.5*th),arm=exp((a4-1.)*1.7),core=exp((a4-1.)*5.);
 float lump=cloud(q*.11+S,21,6),fine=cloud(q*.42+9.+S,33,5),hair=strand(vec2(u*1.6+S.x,v*14.),41,14,6),hair2=strand(vec2(u*2.6+v*20.+S.y,v*22.),61,22,5);
-float edge=1.-smoothstep(78.,122.,r+bend.y*40.),inner=smoothstep(5.,17.,r);
+// The bends push some of it past 122, where the gas ends. It has to be gone before that, or there is a line.
+float edge=(1.-smoothstep(78.,122.,r+bend.y*40.))*(1.-smoothstep(98.,121.,r)),inner=smoothstep(5.,17.,r);
 float young=big*(arm*(.06+3.1*pow(lump,2.6))*(.22+1.7*hair*hair+.35*hair)+.035*hair2*lump)*exp(-r/62.)*inner*edge;
 float old=exp(-r/19.)*(.42+.75*arm)*(.60+.80*lump)*edge;
 float spot=smoothstep(.56,.80,fine)*smoothstep(.38,.62,lump),pink=big*core*spot*(.4+hair)*1.9*exp(-r/70.)*inner*edge;
@@ -135,7 +138,7 @@ for(let i=0;i<128;i++){const t=i/128*2*Math.PI-Math.PI*0+u,c=Math.cos(t),s=Math.
 return{edges:out,hole:[-85*Math.cos(u)/W,85*Math.sin(u)/W]}})();
 return{HEAD,FULL,MAP,LUMP,GAS,SHOW,SUNS,SUN,FAR,DUST,SPECK,RING}})();
 // Without a graphics chip the processor would have to draw it, seconds of work for every new tab. There a ready-made picture
-// takes its place, with the same controls. pictures/make.mjs in microsoft-store makes the two.
+// takes its place, with the same controls. pictures/make.mjs in microsoft-store makes the two, on black, so nobody sees where they end.
 const STILL={galaxy:['{{still}}',3.3,331,720],quiet:['{{quiet}}',5.2,150,300]};
 // Many screens on Windows show dark tones a good deal lighter than a Mac does. There the galaxy is darker, and next to black behind words.
 const shade=()=>/Windows/.test(navigator.userAgent),hush=c=>shade()?1-(1-c)*.3:c;
@@ -143,7 +146,7 @@ let chip_;const chip=()=>chip_??=able();
 function able(){const g=document.createElement('canvas').getContext('webgl2');if(!g)return false;const e=g.getExtension('WEBGL_debug_renderer_info'),name=String(g.getParameter(e?e.UNMASKED_RENDERER_WEBGL:g.RENDERER)),ok=(g.getExtension('EXT_color_buffer_float')||g.getExtension('EXT_color_buffer_half_float'))&&!/swiftshader|basic render|llvmpipe|software/i.test(name);g.getExtension('WEBGL_lose_context')?.loseContext();return!!ok}
 function picture(canvas,ready){const x=canvas.getContext('2d'),I={},no=()=>{};let W=1,H=1,k=1,s=null,said=false;
 const draw=()=>{if(!s)return;const n=s.color<.5?'quiet':'galaxy',[url,zoom,mid,high]=STILL[n];if(!I[n]){I[n]=new Image();I[n].onload=draw;I[n].src=url}if(!I[n].naturalWidth)return;
-const f=s.zoom/zoom,b=me.build,a=s.wy-s.wh/2,z=s.wy+s.wh/2,t=Math.max(1,z-a+140);x.setTransform(k,0,0,k,0,0);x.fillStyle='#08090a';x.fillRect(0,0,W,H);x.globalAlpha=(shade()?.7:1)*Math.min(1,me.light*s.stars*(n==='quiet'?2:1)*(b?.12+.88*Math.max(b.all,b.core*.5+Math.min(.4,(b.spots||[]).length*.05)):1));x.drawImage(I[n],s.sx-600*f,s.sy-mid*f,1200*f,high*f);x.globalAlpha=1;
+const f=s.zoom/zoom,b=me.build,a=s.wy-s.wh/2,z=s.wy+s.wh/2,t=Math.max(1,z-a+140);x.setTransform(k,0,0,k,0,0);x.fillStyle='#08090a';x.fillRect(0,0,W,H);x.globalAlpha=(shade()?.7:1)*Math.min(1,me.light*s.stars*(n==='quiet'?2:1)*(b?.12+.88*Math.max(b.all,b.core*.5+Math.min(.4,(b.spots||[]).length*.05)):1));x.globalCompositeOperation='screen';x.drawImage(I[n],s.sx-600*f,s.sy-mid*f,1200*f,high*f);x.globalCompositeOperation='source-over';x.globalAlpha=1;
 const g=x.createLinearGradient(0,a-70,0,z+70);for(const[p,o]of[[0,0],[100/t,hush(s.calm)],[1-100/t,hush(s.calm)],[1,0]])g.addColorStop(Math.min(1,Math.max(0,p)),`rgba(8,9,10,${o})`);x.fillStyle=g;x.fillRect(0,a-70,W,t);if(!said){said=true;ready()}};
 const sit=o=>{s=o;draw()},me={energy:0,light:1,spin:0,build:null,still:true,small:1,draw,wake:draw,sit,place:sit,go:sit,pour:sit,size(w,h,r){W=w;H=h;k=r;canvas.width=Math.max(1,Math.round(w*r));canvas.height=Math.max(1,Math.round(h*r));draw()},spot:p=>[s.sx+p[0]*s.zoom,s.sy+p[1]*s.zoom*Math.sin(s.above)],ring:no,lean:no,turn:no,at:no,touch:no,release:no,step:no,stop(){s=null}};return me}
 // Another galaxy: how many arms, how tightly they wind, where in the noise it lies, and the colors of its arms, its middle and its clouds.
@@ -156,7 +159,7 @@ function mineOf(kept){let k={};try{k=JSON.parse(kept)||{}}catch{}const n=(v,a,b,
 const shapeOf=m=>({arms:m.arms,wind:m.wind,at:m.at,ink:m.ink==='home'?null:INKS[m.ink]});
 function inks(k){const i=k.ink;if(!i)return{gas:[.16,.38,1,1,.66,.34,1,.13,.30,.42,.58,1,1,.72,.46,1,.36,.46,1,.62,.29],young:[[118,164,255],[214,228,255]],hot:[[255,128,92],[255,176,120]],old:[[255,190,128],[255,232,204]],pink:[[255,84,120],[255,160,176]],core:[[255,168,92],[255,226,184]],far:[[255,200,150],[230,236,255]]};
 const pale=(c,v)=>c.map(x=>x+(1-x)*v),dot=(c,v)=>{const t=Math.max(...c);return pale(c.map(x=>(x/t)**.45),v).map(x=>x*255)},[a,b,c]=i;return{gas:[...a,...b,...c,...pale(a,.3),...pale(b,.18),...pale(c,.26),...b],young:[dot(a,0),dot(a,.65)],hot:[dot(c,.1),dot(b,.2)],old:[dot(b,0),dot(b,.55)],pink:[dot(c,0),dot(c,.45)],core:[dot(b,0),dot(b,.5)],far:[dot(b,.3),[230,236,255]]}}
-function galaxy(canvas,{ready=()=>{},part=.07,fine=1024,gasAt=4,keep=false,shape=SHAPE,least=3,key='galaxy'}={}){if(!chip())return picture(canvas,ready);
+function galaxy(canvas,{ready=()=>{},part=.07,fine=1024,gasAt=4,keep=false,shape=SHAPE,least=3,key='galaxy',test=false,black=false}={}){if(!chip())return picture(canvas,ready);
 const g=canvas.getContext('webgl2',{antialias:false,alpha:false,depth:false,powerPreference:'low-power',preserveDrawingBuffer:keep});if(!g||!g.getExtension('EXT_color_buffer_float')&&!g.getExtension('EXT_color_buffer_half_float'))return null;
 const deep=shade()?.48:1,calm=matchMedia('(prefers-reduced-motion:reduce)').matches,par=g.getExtension('KHR_parallel_shader_compile'),T=g.TEXTURE_2D,seat=n=>SEATS.map(k=>k==='far'||k==='zoom'?Math.log(n[k]):n[k]),open=v=>Object.fromEntries(SEATS.map((k,i)=>[k,k==='far'||k==='zoom'?Math.exp(v[i]):v[i]]));
 // ── the parts, compiled beside the page so nothing waits for them ──
@@ -166,7 +169,7 @@ const tex=(n,kind,how,filter=g.LINEAR,wrap=g.CLAMP_TO_EDGE)=>{const t=g.createTe
 const frame=g.createFramebuffer(),none=g.createVertexArray(),U=new Float32Array(76);let all,map,lump,glow,small,sw=0,sh=0,count=0,dead=false,up=false;
 const use=(o)=>{g.useProgram(o.p);if(o.at.U)g.uniform4fv(o.at.U,U)};
 function wait(){if(dead)return;for(const k in P)if(par&&!g.getProgramParameter(P[k].p,par.COMPLETION_STATUS_KHR))return setTimeout(wait,16);
-for(const k in P){const o=P[k];if(!g.getProgramParameter(o.p,g.LINK_STATUS)){console.error('galaxy',k,g.getProgramInfoLog(o.p),...g.getAttachedShaders(o.p).map(s=>g.getShaderInfoLog(s)));return}for(const n of['U',...o.names])o.at[n]=g.getUniformLocation(o.p,n)}
+for(const k in P){const o=P[k];if(!g.getProgramParameter(o.p,g.LINK_STATUS)){if(!g.isContextLost())console.error('galaxy',k,g.getProgramInfoLog(o.p),...g.getAttachedShaders(o.p).map(s=>g.getShaderInfoLog(s)));return}for(const n of['U',...o.names])o.at[n]=g.getUniformLocation(o.p,n)}
 g.bindVertexArray(none);g.bindFramebuffer(g.FRAMEBUFFER,frame);g.disable(g.BLEND);
 map=tex(0,T,()=>g.texStorage2D(T,Math.log2(fine)+1,g.RGBA16F,fine,fine),g.LINEAR_MIPMAP_LINEAR);g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,T,map,0);if(g.checkFramebufferStatus(g.FRAMEBUFFER)!==g.FRAMEBUFFER_COMPLETE)return;
 g.viewport(0,0,fine,fine);use(P.map);g.uniform1f(P.map.at.W,fine);g.uniform4f(P.map.at.K,shape.arms,shape.wind,...shape.at);g.drawArrays(g.TRIANGLES,0,3);g.activeTexture(g.TEXTURE0);g.generateMipmap(T);
@@ -176,7 +179,7 @@ glow=tex(2,T,()=>g.texStorage2D(T,1,g.R8,48,48));small=g.createTexture();
 // It takes a few milliseconds at a time, so a page that is just coming in never waits for a hundred thousand stars.
 const n=256;const got=px=>{const work=scatter(px,n,shape);work.next();(function some(){if(dead)return;const t=performance.now();let v;do v=work.next(3000);while(!v.done&&performance.now()-t<5);v.done?there(v.value):setTimeout(some,0)})()},there=made=>{all=stars(made);paint(shape);
 for(const k of['gas','suns']){g.useProgram(P[k].p);g.uniform1i(P[k].at.map,0);if(k==='gas')g.uniform1i(P[k].at.lump,1);g.uniform1i(P[k].at.glow,2)}g.uniform2fv(P.suns.at.ring,X.RING.edges);g.useProgram(P.show.p);g.uniform1i(P.show.at.gas,3);
-up=true;began=performance.now();draw(0);ready();wake()};back(map,n,got)}
+up=true;const begin=()=>{began=performance.now();draw();ready();wake()};test&&!known?trial(begin):begin()};back(map,n,got)}
 const paint=k=>{g.useProgram(P.gas.p);g.uniform3fv(P.gas.at.INK,inks(k).gas)};
 function back(t,n,then){const b=g.createBuffer();g.bindFramebuffer(g.FRAMEBUFFER,frame);g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,T,t,Math.log2(fine/n));g.bindBuffer(g.PIXEL_PACK_BUFFER,b);g.bufferData(g.PIXEL_PACK_BUFFER,n*n*16,g.STREAM_READ);g.readPixels(0,0,n,n,g.RGBA,g.FLOAT,0);g.bindBuffer(g.PIXEL_PACK_BUFFER,null);const s=g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE,0);g.flush();
 (function look(){if(dead)return;const y=g.clientWaitSync(s,0,0);if(y===g.TIMEOUT_EXPIRED)return setTimeout(look,8);const px=new Float32Array(n*n*4);g.bindBuffer(g.PIXEL_PACK_BUFFER,b);g.getBufferSubData(g.PIXEL_PACK_BUFFER,0,px);g.bindBuffer(g.PIXEL_PACK_BUFFER,null);g.deleteBuffer(b);then(px)})()}
@@ -201,8 +204,16 @@ function stars(D){const a=g.createVertexArray(),b=g.createBuffer();g.bindVertexA
 let W=1,H=1,scale=1,goal=seat(SEAT),first=goal,v1=goal.map(()=>0),second=goal,v2=v1,speed=3.2,turn=.4,time=0,wave=99,strong=0,form=-1,formed=1,held=0,logo=40,flick=0,grip=null,was=null,drift=[0,0,0],rush=0,dusty=1,lx=0,ly=0,mx=0,my=0,E=0,began=0,lit=null,cells=new Uint8Array(2304);
 // What this computer managed the last time, so the next one starts right and doesn't stutter first. Once a week it may try more.
 const KEEP=key,THRIFT=/Windows/.test(navigator.userAgent),learned=(()=>{try{const[l,t]=JSON.parse(KEEP&&localStorage[KEEP]);return Math.max(0,Math.min(least,l)-(Date.now()-t>6048e5?1:0))}catch{return 0}})();
+const known=(()=>{try{return!!(KEEP&&localStorage[KEEP])}catch{return false}})();
+/// How long a picture takes here, before anybody sees one. The setup is the first thing on a new computer, when nothing was learned about it yet,
+/// and it used to stutter until it had found out. The first picture doesn't count, because programs are often only finished with it. What comes out
+/// isn't kept: a chip that was asleep a moment ago looks slower than it is.
+let trying=false;function trial(then){trying=true;const was=me.light,from=performance.now();let n=0,best=1e9;(function one(){if(dead)return;const t=performance.now();me.light=0;draw();me.light=was;const s=g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE,0);g.flush();
+(function look(){if(dead)return;const now=performance.now(),took=now-t;if(!g.isContextLost()&&took<500&&g.clientWaitSync(s,0,0)===g.TIMEOUT_EXPIRED)return setTimeout(look,2);g.deleteSync(s);if(n++)best=Math.min(best,took);if(n<4&&now-from<700||n<2)return one();
+// What each level costs, next to the first. The page itself needs a part of every sixtieth of a second as well.
+const cost=[1,.88,.55,.38,.25,.17];let l=0;while(l<least&&best*cost[l]>13)l++;trying=false;if(l>level){level=l;if(dims)me.size(...dims)}then()})()})()}
 const learn=()=>{if(KEEP)try{localStorage[KEEP]=JSON.stringify([level,Date.now()])}catch{}};
-let raf=0,last=0,seen=performance.now(),pace=1,slow=0,level=learned,odd=0,tick=0,gap=16.7,dims=null;
+let raf=0,last=0,seen=performance.now(),pace=1,slow=0,level=learned,tick=0,gap=16.7,dims=null;
 let weak=false;
 const eyes=s=>{const c=Math.cos(s.above),q=[c*Math.sin(s.around),Math.sin(s.above),c*Math.cos(s.around)],f=q.map(v=>-v),r=[Math.cos(s.around),0,-Math.sin(s.around)],u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]],a=Math.cos(s.roll),b=Math.sin(s.roll);return{eye:[s.x+q[0]*s.far,s.y+q[1]*s.far,s.z+q[2]*s.far],right:r.map((v,i)=>v*a+u[i]*b),up:u.map((v,i)=>v*a-r[i]*b),front:f}};
 const now=()=>{const s=open(second);s.around+=lx*.05;s.above+=ly*.035;const M=me.music;if(M&&M.on){s.zoom*=1+.075*M.lift*M.level+.012*M.pulse;s.above-=.05*M.lift*M.level;s.gas*=1+.18*M.lift*M.level}return s};
@@ -228,26 +239,28 @@ put(10,s.blur,s.far,strong*Math.exp(-wave*1.1),me.small);put(11,...drift);put(12
 function draw(){if(!up||dead||g.isContextLost())return;const w=canvas.width,h=canvas.height,q=gasAt*(level>1?1.5:1),a=Math.max(1,Math.round(w/q)),b=Math.max(1,Math.round(h/q));g.bindVertexArray(none);
 if(a!==sw||b!==sh){sw=a;sh=b;g.deleteTexture(small);small=tex(3,T,()=>g.texStorage2D(T,1,g.RGBA16F,a,b))}
 const s=sky(a,b,scale*a/w);if(s.gas>.002){g.bindFramebuffer(g.FRAMEBUFFER,frame);g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,T,small,0);g.viewport(0,0,a,b);g.disable(g.BLEND);use(P.gas);g.drawArrays(g.TRIANGLES,0,3)}
-g.bindFramebuffer(g.FRAMEBUFFER,null);g.viewport(0,0,w,h);g.clearColor(8/255,9/255,10/255,1);g.clear(g.COLOR_BUFFER_BIT);g.enable(g.BLEND);g.blendFunc(g.ONE,g.ONE_MINUS_SRC_COLOR);sky(w,h,scale);
+g.bindFramebuffer(g.FRAMEBUFFER,null);g.viewport(0,0,w,h);black?g.clearColor(0,0,0,1):g.clearColor(8/255,9/255,10/255,1);g.clear(g.COLOR_BUFFER_BIT);g.enable(g.BLEND);g.blendFunc(g.ONE,g.ONE_MINUS_SRC_COLOR);sky(w,h,scale);
 if(s.gas>.002){use(P.show);g.drawArrays(g.TRIANGLES,0,3)}g.bindVertexArray(all);use(P.suns);g.drawArrays(g.POINTS,0,Math.round(count*[1,.75,.5,.35,.22,.14][level]));g.bindVertexArray(none);
 if(s.sky>.002){use(P.far);g.drawArrays(g.POINTS,0,2600)}if(me.over){me.over(U);g.bindVertexArray(none)}if(rush>.01||me.motes&&level<2){use(P.dust);g.drawArraysInstanced(g.TRIANGLE_STRIP,0,4,1400)}}
 function loop(t){raf=0;if(dead||document.hidden||!up||me.still||weak)return;const quiet=resting();
 // Sixty a second is enough, also on a screen that could show twice as many.
 gap+=(Math.min(40,t-tick)-gap)*.1;tick=t;if(gap<12&&t-last<15.8-gap/2){raf=requestAnimationFrame(loop);return}
-// Turning slowly needs only every other picture.
-if(quiet&&(odd^=1)&&t-last<30){raf=requestAnimationFrame(loop);return}
+// Turning slowly needs only thirty. And with next to no stars left, thirty at an even pace look better than forty that come and go.
+if((quiet||level>3)&&t-last<26){raf=requestAnimationFrame(loop);return}
 const dt=Math.min(.1,(t-last)/1000||.016);last=t;pace+=((performance.now()-seen<(THRIFT?20000:75000)||me.energy||me.busy||me.music?.on?1:0)-pace)*Math.min(1,dt*.8);me.before?.(dt,t);step(dt);draw();
 // Too slow for a while: fewer stars. Still too slow with the fewest: it stands still.
 if(!quiet||dt>.045){if(dt>.028&&performance.now()-began>900){if((slow+=dt<.1?1:3)>20){slow=0;if(level<least){level++;learn();if(dims)me.size(...dims)}else if(dt>.045){weak=true;return wake()}}}else if(slow)slow--}
-if(pace>.01||!resting())raf=requestAnimationFrame(loop)}
-function wake(){seen=performance.now();if(!up||dead)return;if(me.still||calm||weak){first=goal;second=goal;v1=goal.map(()=>0);v2=v1;form=-1;was=null;shine(9);draw();return}if(!raf&&!document.hidden){last=performance.now();raf=requestAnimationFrame(loop)}}
+if(!resting())raf=requestAnimationFrame(loop);else if(pace>.01)nap()}
+// Between two slow pictures nothing asks the screen for the next one: every question wakes the page, Aphelion and the graphics chip.
+function nap(){raf=1;setTimeout(()=>{raf=dead?0:requestAnimationFrame(loop)},24)}
+function wake(){seen=performance.now();if(!up||dead||trying)return;if(me.still||calm||weak){first=goal;second=goal;v1=goal.map(()=>0);v2=v1;form=-1;was=null;shine(9);draw();return}if(!raf&&!document.hidden){last=performance.now();raf=requestAnimationFrame(loop)}}
 document.addEventListener('visibilitychange',wake);
 const under=(x,y)=>{const s=now(),e=eyes(s),k=1/(s.zoom*s.far),d=e.front.map((v,i)=>v+e.right[i]*(x-s.sx)*k+e.up[i]*(s.sy-y)*k);if(d[1]*e.eye[1]>=-1e-6)return null;const t=e.eye[1]/d[1];return[e.eye[0]-d[0]*t,e.eye[2]-d[2]*t]};
 const me={motes:0,energy:0,light:1,spin:-.012,sink:null,busy:false,build:null,still:false,music:null,over:null,gl:g,small:1,wake,draw,
 size(w,h,r){dims=[w,h,r];r*=[1,1,.8,.66,.5,.4][level];W=w;H=h;scale=r;canvas.width=Math.max(1,Math.round(w*r));canvas.height=Math.max(1,Math.round(h*r));if(up&&!raf)draw()},
 sit(s){goal=seat(s);first=goal;second=goal;v1=goal.map(()=>0);v2=v1;was=null;wake()},go(s,v=3.2){goal=seat(s);speed=v;wake()},
 pour(to,slow=false,px=96){const s={...to,above:Math.PI/2,around:0,roll:0,gas:0,sky:0,calm:0};me.sit(s);goal=seat(to);form=0;formed=slow?.72:1;held=turn;dusty=0;logo=px/s.zoom;speed=slow?1.9:2.7;wake()},
-next,swap,get level(){return level},place(s){goal=first=second=seat(s);v1=v2=goal.map(()=>0);seen=performance.now()},
+next,swap,get level(){return level},get slow(){return up&&!trying?weak||level>1:performance.now()>1700||undefined},place(s){goal=first=second=seat(s);v1=v2=goal.map(()=>0);seen=performance.now()},
 ring(p=1){const s=seen,rest=THRIFT?20000:75000;wave=0;strong=p;wake();
 // A wave doesn't mean that somebody came back: it wakes up for it, and rests again.
 if(performance.now()-s>rest-5000)seen=performance.now()-rest+5000},lean(x,y){mx=x;my=y;wake()},turn(a){turn=a},get angle(){return turn},at(t){time=t},

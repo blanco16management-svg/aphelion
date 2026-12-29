@@ -125,6 +125,8 @@ const m=document.createElement('meta');m.httpEquiv='x-dns-prefetch-control';m.co
 pub fn why() -> Option<&'static str> {
     match state() { ON => None, FAILED => Some("Tor can’t connect right now. Aphelion tries again by itself, and doesn’t use your own connection instead."), _ => Some("Tor is still connecting. Try again in a moment.") }
 }
+/// One of Tor's own sites didn't come, though Tor itself works.
+pub const NO_ONION: &str = "This .onion site isn’t online right now, or there is a mistake in its address.";
 /// Direct audio and video files can be fetched by macOS itself instead of WebKit, so they stay off here.
 #[cfg_attr(windows, allow(dead_code))]
 pub const GUARD_RULES: &str = r#"[{"trigger":{"url-filter":"^https?://","resource-type":["media"]},"action":{"type":"block"}}]"#;

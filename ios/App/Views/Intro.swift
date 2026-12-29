@@ -1,24 +1,32 @@
 import SwiftUI
 
-/// The first start: you build your galaxy. It lies there without light. The search engine lights the middle, every favorite is a star
-/// that flies into an arm, and the lock is a ring around it. Between the steps you fly, exactly as fast and as far as your finger goes.
+/// The first start: you build your galaxy. It lies there without light. The search engine lights the middle, what you learn about the bar
+/// lights the arms, blocking sweeps the junk out of it, the lock is a ring around it, and in the end you give it its colors.
+/// Between the steps you fly, exactly as fast and as far as your finger goes.
 struct Intro: View {
     @Bindable var browser: Browser
     let stage: Stage
-    enum Step { case hello, engine, favorites, lock, done }
+    enum Step { case hello, engine, bar, block, lock, look, name }
     /// How far you have flown: 0 is the first step, 1 the next, and everything in between is on the way.
     @State private var x: CGFloat = 0
     @State private var unlocked = false
     @State private var wind = Wind()
-    @State private var spots = Spots()
-    private let steps: [Step] = [.hello, .engine, .favorites] + (Lock.possible ? [.lock] : []) + [.done]
+    /// The galaxy goes on the home screen of the phone as well.
+    @State private var worn = false
+    private let steps: [Step] = [.hello, .engine, .bar, .block] + (Lock.possible ? [.lock] : []) + [.look] + Self.names
+    /// The last step is a name of your own. Only if this Aphelion has names.
+    private static var names: [Step] {
+        #if HANDLES
+        [.name]
+        #else
+        []
+        #endif
+    }
     /// The step you left from, so the page stays as it was while it fades away.
     @State private var last = 0
     private var at: Int { stage.intro ?? last }
     private var step: Step { steps[min(max(at, 0), steps.count - 1)] }
-    private var asking: Bool { at > 0 && at < steps.count - 1 }
-    /// Where the buttons are on the screen. The stars start there.
-    final class Spots { var at: [String: CGPoint] = [:] }
+    private var asking: Bool { at > 0 }
 
     var body: some View {
         GeometryReader { g in
@@ -28,17 +36,19 @@ struct Intro: View {
                 Color.clear.contentShape(.rect).onTapGesture { if at < 0 { show(0) } }.gesture(swipe(g.size.width), isEnabled: at >= 0).accessibilityHidden(true)
                 if at >= 0 { ForEach(max(0, at - 1)...min(steps.count - 1, at + 1), id: \.self) { i in
                     let p = Spot(g.size, g.safeAreaInsets, steps[i])
-                    Page(browser: browser, step: steps[i], here: i == at, away: Motion.calm ? CGFloat(at - i) : x - CGFloat(i), wide: p.wide, high: p.text.height, spots: spots, chose: chose)
+                    // In the last step the galaxy itself is what you swipe.
+                    if steps[i] == .look, i == at { Color.clear.contentShape(.rect).frame(width: p.wide ? p.text.minX : g.size.width, height: p.wide ? g.size.height : p.text.minY - 52).modifier(Paint(browser: browser, galaxy: stage.galaxy, top: g.safeAreaInsets.top + 48, left: g.safeAreaInsets.leading)).padding(.top, 48).accessibilityHidden(true) }
+                    Page(browser: browser, step: steps[i], here: i == at, away: Motion.calm ? CGFloat(at - i) : x - CGFloat(i), wide: p.wide, high: p.text.height, worn: $worn, stage: stage, act: act)
                         .frame(width: p.text.width, height: p.text.height, alignment: .top).gesture(swipe(g.size.width), isEnabled: i == at)
-                        .offset(x: p.text.minX, y: p.text.minY).allowsHitTesting(i == at).accessibilityHidden(i != at)
+                        .offset(x: p.text.minX, y: p.text.minY).allowsHitTesting(i == at).veiled(i != at)
                 } }
                 // Laid out, not moved there: VoiceOver and Voice Control press where the layout says.
                 VStack(alignment: .leading, spacing: 0) {
                     Spacer().frame(height: b.button.minY + (at < 0 && !Motion.calm ? 16 : 0))
-                    button.frame(width: b.button.width, height: b.button.height).allowsHitTesting(at >= 0).accessibilityHidden(at < 0).opacity(at < 0 ? 0 : 1).padding(.leading, b.button.minX)
+                    button.frame(width: b.button.width, height: b.button.height).allowsHitTesting(at >= 0).veiled(at < 0).opacity(at < 0 ? 0 : 1).padding(.leading, b.button.minX)
                 }
                 .animation(Motion.slow.delay(0.22), value: at < 0)
-                head.frame(width: b.head.width).padding(.leading, b.head.minX).allowsHitTesting(asking).accessibilityHidden(!asking).opacity(asking ? 1 : 0).animation(Motion.move, value: asking)
+                head.frame(width: b.head.width).padding(.leading, b.head.minX).allowsHitTesting(asking).veiled(!asking).opacity(asking ? 1 : 0).animation(Motion.move, value: asking)
             }
             .frame(width: g.size.width, height: g.size.height)
             .background { Follow(x: x) { [stage, wind] in if stage.galaxy.route != nil { stage.galaxy.along = Double($0) }; wind.blow($0) } }
@@ -57,10 +67,11 @@ struct Intro: View {
         HStack {
             Button { show(at - 1) } label: { Icon("back", 24).foregroundStyle(Look.mid).frame(width: 64, height: 44, alignment: .leading).contentShape(.rect) }.accessibilityLabel("Back")
             Spacer()
-            HStack(spacing: 9) { ForEach(1..<steps.count - 1, id: \.self) { i in Circle().fill(Look.text).frame(width: 6, height: 6).modifier(Near(x: x - CGFloat(i))) } }
-                .accessibilityElement().accessibilityLabel("Step \(at) of \(steps.count - 2)")
+            HStack(spacing: 9) { ForEach(1..<steps.count, id: \.self) { i in Circle().fill(Look.text).frame(width: 6, height: 6).modifier(Near(x: x - CGFloat(i))) } }
+                .accessibilityElement().accessibilityLabel("Step \(at) of \(steps.count - 1)")
             Spacer()
-            Button { show(at + 1) } label: { Text("Skip").inter(17, 400, Look.mid).frame(width: 64, height: 44, alignment: .trailing).contentShape(.rect) }
+            let last = at == steps.count - 1, no = last && step == .look
+            Button { if last { finish() } else { show(at + 1) } } label: { Text(last ? "Not now" : "Skip").inter(17, 400, Look.mid).fixedSize().frame(width: 64, height: 44, alignment: .trailing).contentShape(.rect) }.opacity(no ? 0 : 1).disabled(no).accessibilityHidden(no)
         }
         .buttonStyle(Quiet()).padding(.top, 4)
     }
@@ -69,7 +80,12 @@ struct Intro: View {
         Button(action: press) { ZStack { Text(label).id(label).transition(Motion.calm ? AnyTransition.opacity : AnyTransition(.blurReplace)) }.frame(maxWidth: .infinity) }
             .buttonStyle(MainButton(wide: true)).animation(Motion.quick, value: label)
     }
-    private var label: String { switch step { case .hello: "Get started"; case .engine, .favorites: "Continue"; case .lock: "Use \(Lock.name)"; case .done: "Start browsing" } }
+    #if HANDLES
+    fileprivate static let own = (title: "A name of your own", text: "Like @nova, with a page on the web.\nEverything works without one, too.", button: "Choose a name")
+    #else
+    fileprivate static let own = (title: "", text: "", button: "")
+    #endif
+    private var label: String { switch step { case .hello: "Get started"; case .engine, .bar, .block: "Continue"; case .lock: "Use \(Lock.name)"; case .look: steps.last == .look ? "Start browsing" : "Continue"; case .name: Intro.own.button } }
 
     // MARK: Flying
 
@@ -78,7 +94,7 @@ struct Intro: View {
         Feel.pour(slow: true)
         Task { try? await Task.sleep(for: .seconds(Motion.calm ? 0.3 : 1.7)); if at < 0 { show(0) } }
     }
-    private func route() { let s = stage.seats, all = steps.map { switch $0 { case .hello: s.hello; case .engine: s.engine; case .favorites: s.favorites; case .lock: s.lock; case .done: s.done } }; stage.galaxy.route = { Seats.way(all, $0) } }
+    private func route() { let s = stage.seats, all = steps.map { switch $0 { case .hello: s.hello; case .engine: s.engine; case .bar: s.arms; case .block: s.guarded; case .lock: s.lock; case .look: s.look; case .name: s.name } }; stage.galaxy.route = { Seats.way(all, $0) } }
     private func press() {
         switch step {
         case .lock:
@@ -88,13 +104,23 @@ struct Intro: View {
                 if !Motion.calm { stage.sparks.close(); Feel.close(); try? await Task.sleep(for: .seconds(0.86)); stage.galaxy.ring(1); try? await Task.sleep(for: .seconds(0.75)) } else { Feel.done() }
                 if step == .lock { show(at + 1) }
             }
-        case .done:
-            let g = stage.galaxy
-            Feel.arrive(); g.route = nil; g.speed = 2.3; g.goal = stage.seats.home; g.ring(1.2); stage.sparks.light = 0
-            stage.barred = true; stage.arriving = true; browser.prefs.introduced = true; withAnimation(Motion.quick) { stage.intro = nil }
-            Task { try? await Task.sleep(for: .seconds(1.6)); stage.arriving = false; g.build = nil; g.speed = 3.2; stage.sparks.clear() }
+        case .look where steps.last == .look: finish()
+        case .name:
+            #if HANDLES
+            stage.ending = { finish() }; withAnimation(Motion.slow) { browser.naming = .choose }
+            #endif
         default: show(at + 1)
         }
+    }
+    /// Home, with everything you chose.
+    private func finish() {
+        let g = stage.galaxy, icon = worn
+        #if HANDLES
+        stage.ending = nil
+        #endif
+        Feel.arrive(); g.route = nil; g.speed = 2.3; g.goal = stage.seats.home; g.ring(1.2); stage.sparks.light = 0
+        stage.barred = true; stage.arriving = true; browser.prefs.introduced = true; browser.prefs.news = NewsPanel.now; withAnimation(Motion.quick) { stage.intro = nil }
+        Task { try? await Task.sleep(for: .seconds(1.6)); stage.arriving = false; g.build = nil; g.speed = 3.2; stage.sparks.clear(); if icon { Wardrobe.shared.wear(.galaxy, browser.prefs.tone) } }
     }
     private func swipe(_ w: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 14, coordinateSpace: .global)
@@ -118,36 +144,45 @@ struct Intro: View {
         guard stage.intro != nil, at >= 0 else { return }
         let g = stage.galaxy, here = step
         if g.route == nil { x = CGFloat(at); g.along = Double(at); route(); if g.speed > 3 { g.speed = 3 } } else if !Motion.calm { g.speed = 9 }
-        withAnimation(Motion.calm ? nil : .smooth(duration: 1.15)) { x = CGFloat(at) }
+        withAnimation(Motion.calm ? nil : .smooth(duration: 1.05)) { x = CGFloat(at) }
         guard let b = g.build else { return }
-        stage.sparks.light = here == .hello || here == .engine ? 0.35 : 1; b.all = here == .done ? 1 : 0
+        stage.sparks.light = here == .hello || here == .engine ? 0.35 : 1; b.all = here == .look || here == .name ? 1 : 0
         if here == .hello { b.core = 0 }
+        // What you skipped comes on by itself.
+        if at > steps.firstIndex(of: .bar)! { for n in 0..<Self.arms { light(n, from: nil) } }
+        stage.sparks.dirty = here == .block ? 1 : 0
         Task {
-            try? await Task.sleep(for: .milliseconds(Motion.calm ? 0 : 620)); guard step == here, stage.intro != nil else { return }
+            try? await Task.sleep(for: .milliseconds(Motion.calm ? 0 : 560)); guard step == here, stage.intro != nil else { return }
             switch here {
             case .engine: if b.core < 0.6 { b.core = 0.6; g.ring(0.5) }
-            case .favorites: b.core = 1; try? await Task.sleep(for: .milliseconds(Motion.calm ? 0 : 280)); if step == here { gather() }
+            case .bar: b.core = 1
+            case .block: b.core = 1; try? await Task.sleep(for: .milliseconds(Motion.calm ? 0 : 500)); if step == here { sweep() }
             case .lock: b.core = 1
-            case .done: stage.barred = true; b.core = 1; b.flash(0.7); g.ring(1.4); if !Motion.calm { Feel.burst() }
+            case .look: stage.barred = true; b.core = 1; b.flash(0.7); g.ring(1.4); if !Motion.calm { Feel.burst() }
+            case .name: stage.barred = true; b.core = 1; g.ring(0.8)
             default: break
             }
         }
     }
-    /// The favorites you already have fly in one after another.
-    private func gather() {
-        var wait = 0.0
-        for (n, f) in Prefs.known.enumerated() where browser.prefs.isFavorite(f.url) && !stage.sparks.has(f.title) { fly(f, n, wait); wait += 0.11 }
+    /// How many stars the arms get while you try the bar.
+    private static let arms = 11
+    private func light(_ n: Int, from p: CGPoint?, wait: Double = 0) {
+        guard !stage.sparks.has("\(n)") else { return }
+        if Motion.calm || p == nil { stage.galaxy.build?.spots[stage.sparks.place(n)] = 1; if p == nil { return } }
+        if !Motion.calm, let p { stage.sparks.add("\(n)", n, from: p, wait: wait) }
     }
-    private func fly(_ f: Favorite, _ n: Int, _ wait: Double = 0) {
-        if Motion.calm { stage.galaxy.build?.spots[stage.sparks.place(n)] = 1; return }
-        stage.sparks.add(f.title, n, from: spots.at[f.title] ?? CGPoint(x: stage.size.width / 2, y: stage.size.height), wait: wait)
-    }
-    /// You chose something, and the galaxy answers.
-    private func chose(_ f: Favorite?) {
+    /// The wave takes the junk along. Strict leaves nothing.
+    private func sweep() { stage.sparks.sweep(browser.prefs.strict ? 1 : 0.8); stage.galaxy.ring(browser.prefs.strict ? 1.5 : 1); Feel.sweep(browser.prefs.strict) }
+    /// You did something, and the galaxy answers.
+    private func act(_ a: Act) {
         let g = stage.galaxy
-        guard let f, let n = Prefs.known.firstIndex(of: f) else { g.build?.core = 1; g.build?.flash(0.55); g.ring(0.9); Feel.light(); return }
-        if browser.prefs.isFavorite(f.url) { Feel.star(browser.prefs.favorites.count); fly(f, n) } else { Feel.step(); stage.sparks.remove(f.title); g.build?.spots[stage.sparks.place(n)] = nil }
+        switch a {
+        case .engine: g.build?.core = 1; g.build?.flash(0.55); g.ring(0.9); Feel.light()
+        case .swiped(let n, let p): for (k, i) in (n == 0 ? 0..<5 : 5..<Self.arms).enumerated() { light(i, from: p, wait: Double(k) * 0.07) }; g.ring(0.4)
+        case .block: sweep()
+        }
     }
+    enum Act { case engine, swiped(Int, CGPoint), block }
 
     /// Where everything is on a step, inside the safe area.
     struct Spot {
@@ -157,9 +192,9 @@ struct Intro: View {
             let low = s.height - 12, tall: CGFloat = 56, full = s.height + safe.top + safe.bottom
             if wide {
                 let w = min(400, s.width * 0.5), x = s.width * 0.73 - w / 2
-                button = CGRect(x: x, y: low - tall, width: w, height: tall); let y = step == .hello || step == .lock ? s.height * 0.24 : 52; text = CGRect(x: x, y: y, width: w, height: low - tall - 8 - y); head = CGRect(x: x, y: 0, width: w, height: 44)
+                button = CGRect(x: x, y: low - tall, width: w, height: tall); let y = step == .hello || step == .lock || step == .name ? s.height * 0.24 : 52; text = CGRect(x: x, y: y, width: w, height: low - tall - 8 - y); head = CGRect(x: x, y: 0, width: w, height: 44)
             } else {
-                let w = min(Look.column, s.width - 48), b = min(400, s.width - 48), part: CGFloat = switch step { case .hello: 0.555; case .engine: full < 700 ? 0.285 : 0.330; case .favorites: full < 700 ? 0.350 : 0.385; case .lock: 0.555; case .done: 0.375 }
+                let w = min(Look.column, s.width - 48), b = min(400, s.width - 48), part: CGFloat = switch step { case .hello: 0.555; case .engine: full < 700 ? 0.285 : 0.330; case .bar: full < 700 ? 0.300 : 0.372; case .block: full < 700 ? 0.430 : 0.505; case .lock: 0.555; case .look: full < 700 ? 0.420 : 0.520; case .name: 0.555 }
                 button = CGRect(x: (s.width - b) / 2, y: low - tall, width: b, height: tall); let y = max(56, full * part - safe.top)
                 text = CGRect(x: (s.width - w) / 2, y: y, width: w, height: button.minY - y - 12); head = CGRect(x: text.minX, y: 0, width: w, height: 44)
             }
@@ -203,10 +238,12 @@ private final class Wind {
     }
 }
 
-/// One step: a title, a line about it, and what you choose from.
+/// One step: a title, a line about it, and what you do there.
 private struct Page: View {
     @Bindable var browser: Browser
-    let step: Intro.Step, here: Bool, away: CGFloat, wide: Bool, high: CGFloat, spots: Intro.Spots, chose: (Favorite?) -> Void
+    let step: Intro.Step, here: Bool, away: CGFloat, wide: Bool, high: CGFloat
+    @Binding var worn: Bool
+    let stage: Stage, act: (Intro.Act) -> Void
     /// The very first words come by themselves. The others fly in.
     @State private var come = false
     @Namespace private var spot
@@ -232,7 +269,7 @@ private struct Page: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: wide ? 2 : 1), spacing: 2) {
                 ForEach(Array(Engine.all.enumerated()), id: \.element.id) { i, e in
                     let on = browser.prefs.engine == e.name
-                    Button { withAnimation(Motion.quick) { browser.prefs.engine = e.name }; chose(nil) } label: {
+                    Button { withAnimation(Motion.quick) { browser.prefs.engine = e.name }; act(.engine) } label: {
                         Text(e.name).inter(17, on ? 560 : 400, on ? Look.text : Look.faint).frame(maxWidth: .infinity).frame(height: 48 * grow)
                             .background { if on { Capsule().fill(Look.raised).matchedGeometryEffect(id: "on", in: spot) } }.contentShape(.capsule)
                     }
@@ -240,64 +277,43 @@ private struct Page: View {
                 }
             }
             .frame(maxWidth: wide ? .infinity : 260)
-        case .favorites:
-            Flow(space: 4, line: wide ? 1 : 6) {
-                ForEach(Array(Prefs.known.enumerated()), id: \.element.id) { i, f in
-                    let on = browser.prefs.isFavorite(f.url)
-                    Button { withAnimation(Motion.quick) { browser.prefs.toggle(f.url, f.title) }; chose(f) } label: {
-                        Text(f.title).inter(17, 510, on ? Look.text : Look.faint).padding(.horizontal, 17).frame(height: 44 * grow)
-                            .background { Capsule().fill(Look.raised).opacity(on ? 1 : 0).scaleEffect(on ? 1 : 0.82) }.contentShape(.capsule)
-                    }
-                    .buttonStyle(Quiet()).accessibilityAddTraits(on ? .isSelected : []).modifier(drift(2 + i / 2))
-                    .onGeometryChange(for: CGPoint.self) { let r = $0.frame(in: .global); return CGPoint(x: r.midX, y: r.midY) } action: { [spots] in spots.at[f.title] = $0 }
-                }
+        case .bar: TryBar(here: here, small: high < 390) { act(.swiped($0, $1)) }.modifier(drift(2))
+        case .block:
+            VStack(spacing: 4) {
+                way("Standard", "Sites keep working as they should.", false).modifier(drift(2))
+                way("Strict", "Also stops what the site itself puts in.\nNow and then a site breaks.", true).modifier(drift(3))
+            }.frame(maxWidth: 380)
+        case .look:
+            VStack(spacing: wide || high < 300 ? 12 : 22) {
+                Tones(browser: browser).modifier(drift(2))
+                HStack(spacing: 18) { icon(.logo, false); icon(.galaxy, true) }.modifier(drift(3))
             }
-        case .done: if !Motion.calm { ZStack { if here { Lesson() } }.frame(height: 216, alignment: .top).scaleEffect(wide ? 0.8 : 1, anchor: .top).frame(height: wide ? 172 : nil, alignment: .top).padding(.top, wide ? 0 : 6).modifier(drift(3)) }
         default: EmptyView()
         }
     }
-    private var title: String { switch step { case .hello: "Welcome to Aphelion"; case .engine: "Choose your search engine"; case .favorites: "Choose your favorites"; case .lock: "Lock private tabs"; case .done: "Aphelion is ready" } }
+    private func way(_ name: String, _ text: String, _ strict: Bool) -> some View {
+        let on = browser.prefs.strict == strict
+        return Button { withAnimation(Motion.quick) { browser.prefs.strict = strict }; act(.block) } label: {
+            VStack(spacing: 3) { Text(name).inter(17, on ? 560 : 400, on ? Look.text : Look.faint); Text(text).inter(15, 400, on ? Look.mid : Look.dim).multilineTextAlignment(.center).lineSpacing(2).fixedSize(horizontal: false, vertical: true) }
+                .padding(.horizontal, 20).padding(.vertical, 13).frame(maxWidth: .infinity)
+                .background { if on { RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Look.raised).matchedGeometryEffect(id: "way", in: spot) } }.contentShape(.rect(cornerRadius: 26))
+        }.buttonStyle(Quiet()).accessibilityAddTraits(on ? .isSelected : [])
+    }
+    private func icon(_ f: AppIcon, _ galaxy: Bool) -> some View {
+        let on = worn == galaxy, side: CGFloat = wide || high < 300 ? 52 : 62
+        return Button { Feel.touch(0.6); withAnimation(Motion.quick) { worn = galaxy } } label: { AppIcon.Tile(face: f, tone: browser.prefs.tone, on: on, side: side, name: galaxy ? "Galaxy" : "Aphelion") }
+            .buttonStyle(Quiet()).accessibilityLabel(galaxy ? "Galaxy as app icon" : "Logo as app icon").accessibilityAddTraits(on ? .isSelected : [])
+    }
+    private var title: String { switch step { case .hello: "Welcome to Aphelion"; case .engine: "Choose your search engine"; case .bar: "Try the bar"; case .block: "Block ads and trackers"; case .lock: "Lock private tabs"; case .look: "Choose your galaxy"; case .name: Intro.own.title } }
     private var words: String {
         switch step {
-        case .hello: "A browser that blocks ads and trackers.\nSetting it up takes a minute."
+        case .hello: "A browser that blocks ads and trackers.\nSetting it up takes half a minute."
         case .engine: "It finds what you type in the bar."
-        case .favorites: "They show up on your home screen."
+        case .bar: "It’s how you get around."
+        case .block: "How strict should Aphelion be?"
         case .lock: "\(Lock.name == "your passcode" ? "Your passcode" : Lock.name) opens your private tabs.\nNobody else can see them."
-        case .done: Motion.calm ? "Swipe the bar sideways to change tab.\nSwipe it up to see all tabs." : "The bar is how you get around."
+        case .look: "Swipe it, or pick a color. The icon follows."
+        case .name: Intro.own.text
         }
     }
-}
-
-/// Shows the two swipes on a small copy of the bar, over and over.
-private struct Lesson: View {
-    @State private var start = Date.now
-    private static let sites = ["Wikipedia", "GitHub", "Spotify"], round = 7.2
-    var body: some View {
-        TimelineView(.animation) { c in
-            let t = max(0, c.date.timeIntervalSince(start) - 0.6).truncatingRemainder(dividingBy: Self.round), up = t > Self.round / 2
-            // First half: sideways. Second half: up, wait, and down again.
-            let side = Self.ease(t, 0.7, 1.5) - Self.ease(t, 6.9, 7.2), rise = Self.ease(t, 4.2, 5.0) - Self.ease(t, 6.3, 6.9)
-            let finger = up ? Self.ease(t, 3.8, 4.1) - Self.ease(t, 5.2, 5.5) : Self.ease(t, 0.3, 0.6) - Self.ease(t, 1.7, 2.0)
-            VStack(spacing: 18) {
-                ZStack(alignment: .bottom) {
-                    HStack(spacing: 10) { ForEach(0..<3) { i in
-                        let r = min(1, max(0, rise * 1.3 - Double(abs(i - 1)) * 0.15))
-                        Text(Self.sites[i]).inter(11, 510, i == 1 ? Look.text : Look.dim).frame(width: 74, height: 96).background(i == 1 ? Look.raised : Look.card2, in: .rect(cornerRadius: 14, style: .continuous))
-                            .scaleEffect(0.7 + 0.3 * r, anchor: .bottom).offset(y: (1 - r) * 34).opacity(r)
-                    } }.offset(y: -68)
-                    HStack(spacing: 8) {
-                        ZStack { ForEach(0..<2) { i in Text(Self.sites[i]).inter(15, 400).offset(x: (Double(i) - side) * 190).opacity(max(0, 1 - abs(Double(i) - side) * 1.9)) } }.frame(width: 190, height: 46).background(Look.card2).clipShape(.capsule)
-                        Text("3").inter(12, 590, Look.bg).frame(width: 20, height: 20).background(Look.text, in: .rect(cornerRadius: 6)).frame(width: 46, height: 46).background(Look.card2, in: .capsule)
-                    }.offset(y: -rise * 6)
-                    Circle().fill(.white.opacity(0.9)).frame(width: 26, height: 26).scaleEffect(1.5 - 0.5 * finger).opacity(finger * 0.9)
-                        .offset(x: up ? -27 : 34 - side * 122, y: -10 - (up ? rise * 74 : 0))
-                }
-                .frame(width: 264, height: 172, alignment: .bottom).dynamicTypeSize(.large)
-                ZStack { Text(up ? "Swipe up to see all tabs" : "Swipe sideways to change tab").inter(15, 400, Look.mid).multilineTextAlignment(.center).id(up).transition(.blurReplace) }.animation(Motion.move, value: up)
-            }
-        }
-        .accessibilityHidden(true)
-        .overlay { Color.clear.accessibilityElement().accessibilityLabel("Swipe the bar sideways to change tab. Swipe it up to see all tabs.") }
-    }
-    private static func ease(_ t: Double, _ a: Double, _ b: Double) -> Double { let x = min(1, max(0, (t - a) / (b - a))); return x * x * x * (x * (x * 6 - 15) + 10) }
 }

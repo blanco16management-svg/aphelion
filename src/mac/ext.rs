@@ -163,8 +163,8 @@ pub fn key(ev: &NSEvent) -> bool {
     let f = ev.modifierFlags();
     if !f.intersects(NSEventModifierFlags::Command | NSEventModifierFlags::Option | NSEventModifierFlags::Control) { return false }
     let typed = ev.charactersIgnoringModifiers().map(|c| c.to_string().to_lowercase()).unwrap_or_default();
-    let how = if f.contains(NSEventModifierFlags::Option) { 2 } else { f.contains(NSEventModifierFlags::Shift) as u8 };
-    if f.contains(NSEventModifierFlags::Command) && (["q", "h", ",", "m", "z", "x", "c", "v", "a"].contains(&&*typed) && how == 0 || app::MENUS.iter().flat_map(|m| m.1).any(|i| i.1 == typed && i.2 == how)) { return false }
+    let more = f.intersects(NSEventModifierFlags::Option | NSEventModifierFlags::Shift);
+    if f.contains(NSEventModifierFlags::Command) && !more && ["q", "h", "m", "z", "x", "c", "v", "a"].contains(&&*typed) || super::typed(ev).is_some_and(|k| crate::keys::holder(&k).is_some()) { return false }
     let all: Vec<_> = en.live.borrow().values().cloned().collect();
     all.iter().any(|c| unsafe { c.performCommandForEvent(ev) })
 }
@@ -437,3 +437,10 @@ define_class!(
         }
     }
 );
+
+#[cfg(test)]
+mod classes {
+    /// In a test, a class says when the system doesn't know one of the methods it claims to stand in for.
+    #[test]
+    fn the_system_knows_every_method() { <super::TabFace as objc2::ClassType>::class(); <super::WinFace as objc2::ClassType>::class(); <super::Agent as objc2::ClassType>::class(); }
+}

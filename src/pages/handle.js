@@ -3,11 +3,8 @@
 //   const H=handle(box,G,{by,name,invited,rare,seat,over})   by: who invited you. name: the one you have now, when you only change it
 //   H.open() comes in. over('mine'|'later') when it is finished. The page hands on what Aphelion answers: H.me(d,what,r) and H.named(n,r)
 const HIGH_=1.28,GREY=[128,133,143],DARK=[62,65,72],WHITE=[255,255,255],RED=[255,99,105],GOLD=[246,208,132],ROWS=['abcdefghijklmnopqrstuvwxyz','ABCDEFGHIJKLMNOPQRSTUVWXYZ','0123456789'];
-// A small mechanical click: a tap of noise, and a little body under it. The only sound Aphelion makes by itself.
-let hears=null,hushed=0,clicked=0;function click(hard=1){const t0=performance.now();if(t0-clicked<20)return;clicked=t0;try{hears??=new AudioContext;if(hears.state==='suspended')hears.resume();clearTimeout(hushed);hushed=setTimeout(()=>hears.suspend(),1500);
-const t=hears.currentTime,n=hears.createBufferSource(),b=click.noise??=(()=>{const b=hears.createBuffer(1,hears.sampleRate*.02,hears.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.exp(-i/d.length*7);return b})(),f=hears.createBiquadFilter(),g=hears.createGain(),o=hears.createOscillator(),h=hears.createGain();
-n.buffer=b;f.type='bandpass';f.frequency.value=2500+Math.random()*500;f.Q.value=.9;g.gain.value=.16*hard;n.connect(f).connect(g).connect(hears.destination);n.start(t);
-o.type='triangle';o.frequency.setValueAtTime(210+Math.random()*24,t);o.frequency.exponentialRampToValueAtTime(92,t+.035);h.gain.setValueAtTime(.13*hard,t);h.gain.exponentialRampToValueAtTime(.0008,t+.05);o.connect(h).connect(hears.destination);o.start(t);o.stop(t+.06)}catch{}}
+// Aphelion plays it: a recording of a real key.
+let clicked=0;function click(hard=1){const t=performance.now();if(t-clicked<30)return;clicked=t;send('click',String(hard))}
 /// The row of letters. set(text) rolls to it, tint(color) goes through it from left to right, and spin() lets go of all of them until lock().
 function reel(box){const el=(t,c)=>{const e=document.createElement(t);if(c)e.className=c;return e},R=el('div','reel'),caret=el('u'),ink=document.createElement('canvas').getContext('2d');R.setAttribute('aria-hidden','true');R.append(caret);box.append(R);
 const known=new Map,wide=c=>{if(!document.fonts.check('590 100px Aphelion')){ink.font='590 100px Aphelion';return ink.measureText(c).width/100-.018}if(!known.size)ink.font='590 100px Aphelion';let v=known.get(c);if(v===undefined)known.set(c,v=ink.measureText(c).width/100-.018);return v},row=c=>ROWS.find(r=>r.includes(c)),back=(c,n)=>{const r=row(c)||'wxyz'+c,k=r.indexOf(c);return Array.from({length:n+1},(_,i)=>r[(k-n+i+r.length*3)%r.length])},next=c=>{const r=row(c);return r?r[(r.indexOf(c)+1)%r.length]:c};
@@ -73,13 +70,16 @@ const plain=()=>gold&&phase==='name'?GOLD:WHITE,spin=(v,s=0)=>{if(G){G.spin=-v;G
 const view=()=>seat?seat(phase):null,fly=(s=1.7)=>{if(G&&!CALM_)G.go(view(),s);else G?.sit?.(view())};
 // ── what you type ──
 const isCode=t=>/-/.test(t)||t.replace(/[^0-9A-Za-z]/g,'').length===16&&/\d/.test(t)&&/[A-Z]/.test(t);
-const clean=v=>{if(phase==='code'){v=v.trimStart().replace(/^@/,'').replace(/[^0-9A-Za-z_-]/g,'').slice(0,20);return isCode(v)?v.toUpperCase():v.toLowerCase()}return v.toLowerCase().replace(/[^a-z0-9_]/g,'').slice(0,20)};
+const clean=v=>{if(phase==='code'){v=v.trimStart().replace(/^@/,'').replace(/[^0-9A-Za-z_-]/g,'').slice(0,24);return isCode(v)?v.toUpperCase():v.toLowerCase()}return v.toLowerCase().replace(/[^a-z0-9_]/g,'').slice(0,20)};
 function type(v,quiet){i.value=v;if(!quiet)i.setSelectionRange(v.length,v.length);typed()}
 function typed(){if(busy)return;const v=clean(i.value),from=i.value.length-(i.selectionEnd??i.value.length);if(v!==i.value){i.value=v;const c=Math.max(0,v.length-from);i.setSelectionRange(c,c)}W.set(v);W.caret(i.selectionStart??v.length);box.classList.toggle('typing',!!v);W.sign(!(phase==='code'&&isCode(v)));clearTimeout(t);ok=false;hold.disabled=true;ideas.replaceChildren();
 if(phase==='code'){go.disabled=!v;say('');W.tint(WHITE,.0);return}
 W.tint(GREY,0);if(!v)return say('');if(!nameOk(v))return say(/^_|_$|__/.test(v)?'_ goes between letters, one at a time.':'');const need=v.length<4&&!rare&&!gold;if(need&&(NEED[v.length]||0)>invited){say('');t=setTimeout(()=>say(why('short',v)),650);return}
-t=setTimeout(()=>{asked=v;send('me',JSON.stringify(['check',v]));t=setTimeout(()=>{if(asked===v&&!ok&&i.value===v)say('Checking…')},700)},150)}
-function named(n,r){if(phase!=='name'||busy||n!==i.value)return;clearTimeout(t);asked='';if(r.error)return say(why(r.error,n),'bad');if(n===had){W.tint(plain());return say('@'+n+' is already yours.')}
+t=setTimeout(()=>check(v),150)}
+function check(v){asked=v;send('me',JSON.stringify(['check',v]));t=setTimeout(()=>{if(asked===v&&!ok&&i.value===v&&!says.querySelector('span:not(.gone)'))say('Checking…')},700)}
+function named(n,r){if(phase!=='name'||busy||n!==i.value)return;clearTimeout(t);asked='';if(r.error){say(why(r.error,n),'bad');
+// It asks again by itself, for as long as the name stands there.
+if(['away','server','slow'].includes(r.error))t=setTimeout(()=>{if(phase==='name'&&!busy&&i.value===n)check(n)},r.error==='slow'?15000:3000);return}if(n===had){W.tint(plain());return say('@'+n+' is already yours.')}
 if(!r.free&&n!==mine_){W.tint(RED,.012);W.bump();say('@'+n+' is taken.','bad');ideas.replaceChildren(...(r.ideas||[]).map((x,k)=>{const b=el('button','','@'+x);b.type='button';b.style.setProperty('--n',k);b.onclick=()=>{type(x);i.focus()};return b}));return}
 ok=true;hold.disabled=false;W.tint(plain());G?.ring(.9);say(isFree(),gold?'gold':'')}
 const isFree=()=>'@'+i.value+' is free.';
@@ -96,7 +96,7 @@ if(!G.next){const c=box.ownerDocument.getElementById('g');c.style.transition='fi
 await Promise.all([dim(.04,.55),Promise.race([new Promise(r=>G.next({...SHAPE,ink:INKS.gold},r,true)),nap(5)])]);G.swap();dim(1,.7);G.ring(1.7);await nap(.5)}
 // ── the screens ──
 const title=(a,b)=>{spell(h,a);p.textContent=b;for(const e of[p]){e.style.animation='none';e.offsetWidth;e.style.animation=''}};
-function toCode(){phase='code';title('Were you invited?','Type your friend’s @handle, or a rare code.');i.setAttribute('aria-label','Your friend’s @handle, or a rare code');i.maxLength=24;deal.hidden=true;hold.hidden=true;go.hidden=false;go.disabled=true;no.textContent='Skip';fly();if(by)setTimeout(()=>{if(phase==='code'&&!i.value)type(by)},700)}
+function toCode(){phase='code';title('Were you invited?','Type your friend’s @handle, or a rare code. If you have neither, skip this.');i.setAttribute('aria-label','Your friend’s @handle, or a rare code');i.maxLength=24;deal.hidden=true;hold.hidden=true;go.hidden=false;go.disabled=true;no.textContent='Skip';fly();if(by)setTimeout(()=>{if(phase==='code'&&!i.value)type(by)},700)}
 function toName(give){phase='name';type('');act.classList.remove('away');box.classList.remove('typing');title(had?'Choose a new @handle':'Choose your @handle',had?'@'+had+' is free for others as soon as you change it.':'It’s your name in Aphelion, with a page anyone can see. No email and no password.');i.setAttribute('aria-label','Your @handle');i.maxLength=24;deal.hidden=!!had;hold.hidden=false;hold.disabled=true;go.hidden=true;no.textContent=had?'Cancel':'Not now';say('');fly();i.focus();if(give)setTimeout(()=>type(give),500)}
 // ── holding it ──
 const agreed=()=>!!had||yes.getAttribute('aria-checked')==='true';let down=0,part=0,held=0;const NEEDS=.95;
@@ -107,9 +107,9 @@ hold.onpointerdown=e=>{if(e.button)return;e.preventDefault();try{hold.setPointer
 // A screen reader can't hold. Its click comes without a pointer.
 hold.onclick=e=>{if(!e.detail&&!down&&ok&&!busy)agreed()?claim():press()};
 i.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(e.repeat)return;phase==='code'?enter():press()}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();later()}};i.onkeyup=e=>{if(e.key==='Enter')let_()};i.onblur=()=>let_();addEventListener('blur',let_);
-function claim(){busy=true;down=0;part=1;const v=i.value;hold.classList.remove('down');box.classList.remove('pressed');act.classList.add('away');box.classList.add('held');W.shake(0);W.tint(plain(),0);W.spin();G?.ring(1.1);spin(2.6);say('');want=performance.now();send('me',JSON.stringify(had?['name',v]:['make',v,friend,ticket]))}
-async function back(why_,bump=true){await nap(Math.max(0,.45-(performance.now()-want)/1000));await W.lock(i.value,.03);busy=false;ok=false;part=0;hold.style.setProperty('--p',0);hold.disabled=true;act.classList.remove('away');box.classList.remove('held');spin(.016);fly();W.tint(bump?RED:plain(),.012);if(bump)W.bump();say(why_,'bad');i.focus()}
-async function mine(d,r){const m=d.me;await nap(Math.max(0,.7-(performance.now()-want)/1000));i.disabled=true;box.classList.add('mine');W.tint(gold?GOLD:WHITE,.0);await W.lock(m.name,.115);await nap(.06);G?.ring(1.8);click(1.4);spin(.5);if(G?.build)G.build.all=1;setTimeout(()=>spin(.05),900);setTimeout(()=>spin(.016),1900);
+function claim(){busy=true;down=0;part=1;const v=i.value;hold.classList.remove('down');box.classList.remove('pressed');act.classList.add('away');box.classList.add('held');W.shake(0);W.tint(plain(),0);W.spin();G?.ring(1.1);spin(2.6);say('');want=performance.now();send('me',JSON.stringify(had?['name',v]:['make',v,friend,ticket]));clearTimeout(t);t=setTimeout(()=>{if(busy&&!i.disabled)say('Aphelion’s server takes a while.')},5000)}
+async function back(why_,bump=true){clearTimeout(t);await nap(Math.max(0,.45-(performance.now()-want)/1000));await W.lock(i.value,.03);busy=false;ok=false;part=0;hold.style.setProperty('--p',0);hold.disabled=true;act.classList.remove('away');box.classList.remove('held');spin(.016);fly();W.tint(bump?RED:plain(),.012);if(bump)W.bump();say(why_,'bad');i.focus()}
+async function mine(d,r){clearTimeout(t);const m=d.me;await nap(Math.max(0,.7-(performance.now()-want)/1000));i.disabled=true;box.classList.add('mine');W.tint(gold?GOLD:WHITE,.0);await W.lock(m.name,.115);await nap(.06);G?.ring(1.8);click(1.4);spin(.5);if(G?.build)G.build.all=1;setTimeout(()=>spin(.05),900);setTimeout(()=>spin(.016),1900);
 if(had){say('@'+m.name+' is yours.',gold?'gold':'');finish('Done');return}
 await nap(.55);const small=m.name.length<4?.72:.6;W.rise(small,-innerHeight*.19);say('');if(m.rare)setTimeout(()=>stardust('@'+m.name),620);
 N=dial(dig,true);N.fit();N.jump(0);nr.classList.add('on');await nap(.12);N.set(m.no,4.4);let last_=0;const ticks=setInterval(()=>{const v=Math.floor(N.x);if(v!==last_){last_=v;click(.55)}if(N.x===N.goal)clearInterval(ticks)},34);setTimeout(()=>clearInterval(ticks),2600);
@@ -118,7 +118,7 @@ if(r.code){const row=el('div'),c=el('b','',r.code),b=el('button','','Copy');b.ty
 await nap(.35);finish(last)}
 function finish(text){deal.hidden=true;hold.hidden=true;go.hidden=false;go.disabled=false;go.textContent=text;no.hidden=true;act.classList.remove('away');busy=false;go.onclick=()=>leave('mine');go.focus({preventScroll:true,focusVisible:false})}
 /// A rare name is made of stardust in the end. The letters give way to it where they stand.
-let dust=null;function stardust(text){dust=grains||(typeof words==='function'&&!CALM_?words():null);if(!dust)return;const e=el('h1','dusted',text),r=W.el.getBoundingClientRect(),k=r.height/HIGH_;e.style.fontSize=k+'px';e.style.left=r.left+'px';e.style.right='auto';e.style.top=r.top+'px';box.append(e);const w=e.getBoundingClientRect().width;e.style.left=r.left+(r.width-w)/2+'px';const mid=()=>{const v=view();return[v.sx,v.sy]};dust.show(e,true,mid,mid,1);setTimeout(()=>W.fade(),420)}
+let dust=null;function stardust(text){dust=(typeof grains==='function'?grains():grains)||(typeof words==='function'&&!CALM_&&!G?.slow?words():null);if(!dust)return;const e=el('h1','dusted',text),r=W.el.getBoundingClientRect(),k=r.height/HIGH_;e.style.fontSize=k+'px';e.style.left=r.left+'px';e.style.right='auto';e.style.top=r.top+'px';box.append(e);const w=e.getBoundingClientRect().width;e.style.left=r.left+(r.width-w)/2+'px';const mid=()=>{const v=view();return[v.sx,v.sy]};dust.show(e,true,mid,mid,1);setTimeout(()=>W.fade(),420)}
 const later=()=>{if(busy||gone)return;if(phase==='code'){by='';return toName()}leave('later')};go.onclick=enter;no.onclick=later;
 function leave(how){if(gone)return;gone=true;box.style.transition='opacity .35s';box.style.opacity=0;const d=box.ownerDocument.getElementById('dust');if(d){d.style.transition='opacity .35s';d.style.opacity=0}setTimeout(()=>{box.classList.remove('on');W.stop();over(how)},300)}
 size();addEventListener('resize',()=>{size()});

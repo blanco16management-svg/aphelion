@@ -21,8 +21,10 @@ nonisolated enum Address {
     static func site(_ typed: String) -> URL? {
         let t = typed.trimmingCharacters(in: .whitespacesAndNewlines), low = t.lowercased()
         if low.hasPrefix("http://") || low.hasPrefix("https://") { return URL(string: t).flatMap { $0.host()?.isEmpty == false ? $0 : nil } }
-        guard !t.isEmpty, !t.contains(where: \.isWhitespace), !t.contains("@") else { return nil }
+        guard !t.isEmpty, !t.contains(where: \.isWhitespace) else { return nil }
         var host = String(t.prefix { !"/?#".contains($0) })
+        // An @ after the address belongs to the page, like youtube.com/@name. Before it, this is a mail address.
+        guard !host.contains("@") else { return nil }
         if let i = host.lastIndex(of: ":") {
             let port = host[host.index(after: i)...]
             guard !port.isEmpty, port.allSatisfy(\.isASCII), port.allSatisfy(\.isNumber) else { return nil }
@@ -64,6 +66,11 @@ nonisolated enum Address {
         return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
     }
 
+    /// The site, whether you see its page for phones or not: "en.m.wikipedia.org" is "en.wikipedia.org".
+    static func site(of url: URL?) -> String { let h = host(url), p = h.split(separator: "."), q = p.filter { $0 != "m" && $0 != "mobile" }; return q.count > 1 && q.count == p.count - 1 ? q.joined(separator: ".") : h }
+    /// The address of the page for computers, where a site keeps another one for phones.
+    static func wide(_ url: URL) -> URL { let h = site(of: url); guard h != host(url), var c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }; c.host = h; return c.url ?? url }
+
     /// "open.spotify.com" is "Spotify".
     /// "Comet - Wikipedia" is just "Comet" where there is little room and the site can be seen anyway.
     static func short(_ title: String, _ host: String) -> String {
@@ -102,10 +109,10 @@ nonisolated struct Key: Sendable {
 }
 
 struct Suggestion: Identifiable, Equatable {
-    enum Kind: Equatable { case site, search, history, tab(UUID) }
+    enum Kind: Equatable { case site, search, history, tab(UUID), speed }
     let kind: Kind, title: String, url: URL
     var id: String { "\(kind)\(url.absoluteString)" }
-    var icon: String { switch kind { case .site: "globe"; case .search: "search"; case .history: "clock"; case .tab: "tabs" } }
+    var icon: String { switch kind { case .site: "globe"; case .search: "search"; case .history: "clock"; case .tab: "tabs"; case .speed: "speed" } }
 
     /// The best answers first, and the rest of the address when the text is the start of a site you know.
     static func find(_ typed: String, visits: [Visit], keys: [Key]? = nil, favorites: [Favorite], tabs: [(id: UUID, title: String, url: URL)], engine: Engine, limit: Int = 5) -> (list: [Suggestion], rest: String?) {
@@ -129,6 +136,7 @@ struct Suggestion: Identifiable, Equatable {
         for f in favorites where f.title.lowercased().hasPrefix(low) { add(Suggestion(kind: .site, title: f.title, url: f.url)) }
         if let u = Address.site(t) { add(Suggestion(kind: .site, title: Address.host(u), url: u)) }
         if let u = Address.search(t, engine: engine) { add(Suggestion(kind: .search, title: t, url: u)) }
+        if low.count > 2, "speed test".hasPrefix(low) || "speedtest".hasPrefix(low) { add(Suggestion(kind: .speed, title: "Speed test", url: Door.speed.url)) }
 
         let words = low.split(separator: " ").map { Key.Word(String($0)) }
         for x in tabs where Key(x.url, x.title).fits(words) { add(Suggestion(kind: .tab(x.id), title: x.title, url: x.url)) }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 @main final class AppDelegate: UIResponder, UIApplicationDelegate {
     static let browser: Browser = {
@@ -8,9 +9,11 @@ import SwiftUI
         return Browser()
     }()
     func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        Blocker.shared.strict = UserDefaults.standard.bool(forKey: "strict")
         Task { await Blocker.shared.ready() }
         // Once the opening is over.
-        Task { try? await Task.sleep(for: .seconds(2)); await Self.browser.history.warm() }
+        Task { try? await Task.sleep(for: .seconds(1.2)); await Warm.up(Self.browser, Frame.stage); await Self.browser.history.warm() }
         return true
     }
     func applicationDidReceiveMemoryWarning(_ a: UIApplication) { Self.browser.relax() }
@@ -29,11 +32,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         #endif
         Door.knock = { Frame.come(in: $0, b) }
         if let d = o.shortcutItem.flatMap({ Door(rawValue: $0.type) }) { Door.open(d) }
-        if let u = o.urlContexts.first?.url { arrive(u) }
+        for u in o.urlContexts.map(\.url) + o.userActivities.compactMap(\.webpageURL) { arrive(u) }
     }
-    func scene(_ s: UIScene, openURLContexts c: Set<UIOpenURLContext>) { if let u = c.first?.url { arrive(u) } }
+    func scene(_ s: UIScene, openURLContexts c: Set<UIOpenURLContext>) { for c in c { arrive(c.url) } }
+    /// A page you had open on another device.
+    func scene(_ s: UIScene, continue a: NSUserActivity) { if let u = a.webpageURL { arrive(u) } }
     func windowScene(_ s: UIWindowScene, performActionFor i: UIApplicationShortcutItem) async -> Bool { guard let d = Door(rawValue: i.type) else { return false }; Door.open(d); return true }
-    private func arrive(_ u: URL) { if let d = Door(u) { Door.open(d) } else { if Frame.stage.overview { Frame.stage.reset() }; AppDelegate.browser.arrive(u) } }
+    private func arrive(_ u: URL) { if let d = Door(u) { Door.open(d) } else { if Frame.stage.overview { Frame.stage.reset() }; Frame.stage.postpone(); AppDelegate.browser.arrive(u) } }
     // Private tabs don't show in the app switcher.
     func sceneWillResignActive(_ s: UIScene) {
         let b = AppDelegate.browser
@@ -43,7 +48,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let v = Curtain(frame: window.bounds); window.addSubview(v); cover = v
     }
     func sceneDidBecomeActive(_ s: UIScene) {
-        Frame.stage.awake = true
+        Frame.stage.awake = true; AppDelegate.browser.tidy(); AppDelegate.browser.prefs.here(); Frame.stage.rest(); Onion.shared.back(Browser.store)
         guard let c = cover else { return }
         cover = nil
         // First what lies behind is drawn, locked if it should be. Then this goes away.
@@ -54,8 +59,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneDidEnterBackground(_ s: UIScene) {
         let b = AppDelegate.browser
         if b.prefs.brief, !b.privates.isEmpty { b.closeAll(private: true); Frame.stage.reset() }
-        b.seal()
+        b.meter.stop(); b.seal(); Onion.shared.rest()
         b.save(now: true)
+        if b.prefs.weekly { let t = UIApplication.shared.beginBackgroundTask(); Task { await Weekly.plan(b.prefs); UIApplication.shared.endBackgroundTask(t) } }
         if !b.isPrivate { Task { await b.current.picture() } }
     }
 }
@@ -97,9 +103,11 @@ final class Frame: UIViewController {
     /// You came in from a widget, Control Center, the app icon or Siri. Private tabs still ask who you are.
     static func come(in d: Door, _ b: Browser) {
         guard stage.intro == nil else { return }
-        b.panel = nil; b.sharing = nil; b.typing = false; if stage.overview { stage.reset() }
+        b.panel = nil; b.sharing = nil; b.typing = false; b.speeding = false; b.unname(); if d != .speed { b.probing = false }; if stage.overview { stage.reset() }
         if d == .hidden { if !b.isPrivate || !b.current.atHome { b.newTab(private: true) }; return }
         if b.isPrivate { b.show(private: false) }
+        if d == .speed { b.speed(start: true); return }
+        if d == .report { coming?.cancel(); coming = Task { for _ in 0..<200 where !stage.opened { try? await Task.sleep(for: .milliseconds(20)) }; if !Task.isCancelled { b.panel = .report } }; return }
         if !b.current.atHome || b.current.leaving { b.newTab() }
         guard d == .search else { return }
         coming?.cancel(); coming = Task {
@@ -110,9 +118,14 @@ final class Frame: UIViewController {
     }
     private static var coming: Task<Void, Never>?
     private func watch() {
-        withObservationTracking { light = browser.current.topIsLight && !Self.stage.overview && !browser.typing } onChange: { [weak self] in Task { @MainActor in self?.watch() } }
+        withObservationTracking { light = browser.current.topIsLight && !Self.stage.overview && !browser.typing; bare = Self.stage.wide } onChange: { [weak self] in Task { @MainActor in self?.watch() } }
     }
-    private var light = false { didSet { if light != oldValue { UIView.animate(withDuration: 0.25) { self.setNeedsStatusBarAppearanceUpdate() } } } }
+    /// After a pull the page needs a moment to get back under the clock.
+    private var light = false { didSet { if light != oldValue { let wait = light && browser.current.pulling ? 100 : 0; Task { if wait > 0 { try? await Task.sleep(for: .milliseconds(wait)) }; UIView.animate(withDuration: 0.25) { self.setNeedsStatusBarAppearanceUpdate() } } } } }
+    private var bare = false { didSet { if bare != oldValue { UIView.animate(withDuration: 0.25) { self.setNeedsStatusBarAppearanceUpdate() } } } }
+    override var prefersStatusBarHidden: Bool { bare }
+    override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .fade }
+    override var childForStatusBarHidden: UIViewController? { nil }
     override var preferredStatusBarStyle: UIStatusBarStyle { light ? .darkContent : .lightContent }
     override var childForStatusBarStyle: UIViewController? { nil }
 }

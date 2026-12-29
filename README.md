@@ -4,7 +4,7 @@
 
 <br><br>
 
-<p><a href="https://github.com/blanco16management-svg/aphelion/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/media/get-mac-light.webp"><img src=".github/media/get-mac.webp" height="46" alt="Download for Mac"></picture></a>&nbsp;&nbsp;<a href="https://github.com/blanco16management-svg/aphelion/releases/latest"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/media/get-windows-light.webp"><img src=".github/media/get-windows.webp" height="46" alt="Download for Windows"></picture></a></p>
+<p><a href="https://aphelionbrowser.com/download"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/media/get-mac-light.webp"><img src=".github/media/get-mac.webp" height="46" alt="Download for Mac"></picture></a>&nbsp;&nbsp;<a href="https://aphelionbrowser.com/download"><picture><source media="(prefers-color-scheme: dark)" srcset=".github/media/get-windows-light.webp"><img src=".github/media/get-windows.webp" height="46" alt="Download for Windows"></picture></a></p>
 
 <sub>macOS 14 or later · Windows 10 or 11 · free, and stays that way</sub>
 
@@ -14,7 +14,7 @@
 
 ### A home screen with nothing to sell
 
-No news and no ads. Only a clock of stardust, your favorites, a search field,<br>and a galaxy you can turn with the mouse.<br>Add the weather, countdowns or your own numbers. The galaxy follows the beat, tempo and key of your music.
+No news and no ads. Only a clock of stardust, your favorites, a search field,<br>and a galaxy in your own colors and shape.<br>Add the weather, countdowns or your own numbers. Turn on Move with the music, and the galaxy follows the beat, tempo and key of what you play.
 
 <br>
 
@@ -24,17 +24,23 @@ No news and no ads. Only a clock of stardust, your favorites, a search field,<br
 
 ### Aphelion Wrapped
 
-From December to February, look back on your year. Scroll, fall into a black hole,<br>and a galaxy made from your numbers comes out. Everything is counted on your computer.
+From December to February, look back on your year. Scroll, fall into a black hole<br>and cut open a pack with your own card in it, from Common to Legendary. Everything is counted on your computer.
 
 <br>
 
-<img src=".github/media/wrapped.webp" width="100%" alt="Aphelion Wrapped: a purple galaxy with six arms, made from a year of browsing">
+<img src=".github/media/wrapped.webp" width="100%" alt="Aphelion Wrapped: a gold Legendary card with a galaxy on it, made from your own numbers">
 
 <br><br>
 
 ### Your @handle
 
 Choose a name, a picture and your badges, without an email or a password.<br>Your invite link opens a page of your own. You never have to have one.
+
+<br><br>
+
+### Talk to the person who makes it
+
+Something is broken, or you miss something? Write right beside your tabs, without an account or a mail address.<br>It is end-to-end encrypted, and closing the chat deletes everything on both sides.
 
 <br><br>
 
@@ -119,6 +125,8 @@ Elements, console, network, sources, storage and a page report, made for Aphelio
 - **Many tabs stay readable.** They scroll instead of shrinking, the ones you always use can be pinned, and a list finds any of them by name.
 - **Links without the tracking codes**. Aphelion also asks before a site reaches your router or printer, and sends the Global Privacy Control signal, which asks sites not to sell or share your data. Some have to follow it, others may ignore it.
 - **Videos pop out** into a small window that stays on top while you do something else.
+- **Peek at a link.** Shift-click it, and the page opens over the one you are reading. Esc closes it again, and Ctrl+O (⌘O on a Mac) keeps it as a tab.
+- **Type what you want to do.** The address bar knows words like mute, dark, incognito or print, and says which keys do the same.
 - **Split view** for two pages side by side.
 - **Old tabs sleep**, so forty of them don't slow you down.
 - **Extensions from the Chrome Web Store.** Open an extension there and press Add to Aphelion. First you see what it may do. Needs macOS 15.4 or newer on a Mac.
@@ -137,7 +145,8 @@ Elements, console, network, sources, storage and a page report, made for Aphelio
 What you do in Aphelion is not collected. There is no account and there are no statistics. A small server knows your @handle and what you show on its page, but only if you choose one. These are the only things Aphelion fetches by itself:
 
 - new block lists, once a day, from the people who make them
-- a new version of Aphelion, every six hours, from GitHub. It is checked before it goes in, and you can turn it off
+- a new version of Aphelion, every six hours, from aphelionbrowser.com. It is checked before it goes in, and you can turn it off
+- the chat with the person who makes it, only when you open it, and while you have one
 - how many friends have used your invite, at most once a day, if you have an @handle
 - the weather, if you add it and type a city
 - icons and covers for sites you visit or save as favorites
@@ -162,7 +171,7 @@ Aphelion is Hush with a new name. Download it once by hand, because Hush can't u
 - Apple has checked the Mac download, so it opens like any other app.
 - The Windows download isn't signed yet, so Windows says it doesn't know the maker. Choose **More info**, then **Run anyway**.
 - Extensions from others can read a lot, sometimes everything on every page. Only add the ones you trust. They stay out of pages that go through Tor. Some that Chrome runs don't work in Aphelion.
-- The iPhone version is in open beta on [TestFlight](https://testflight.apple.com/join/12z9z2F6), and its code is in [ios](ios). The Microsoft Store is coming.
+- Aphelion is also [on the App Store](https://apps.apple.com/app/id6850816559) for iPhone, and its code is in [ios](ios). The Microsoft Store is coming.
 - Google turns most Tor visitors away, so those windows search with DuckDuckGo.
 
 ## Build it
@@ -187,6 +196,8 @@ cargo build --release     # Windows: target/release/aphelion.exe
 | `src/mcp.rs`, `src/pc/agents.rs` | What an AI agent can ask for, and the pages that open for it (`Aphelion.exe --mcp`) |
 | `src/pages` | Home screen, settings, developer tools and the scripts Aphelion adds to pages |
 | `lists` | Block lists, compiled into the app |
+| `ios` | The iPhone app (SwiftUI, WebKit), with its own [README](ios/README.md) |
+| `server` | The small server for @handles and the weather (Cloudflare) |
 | `test` | Scripts that drive the real app and photograph it |
 
 There is no framework and no second browser inside.
@@ -195,4 +206,4 @@ There is no framework and no second browser inside.
 
 ## License
 
-[GPL-3.0](LICENSE). The block lists belong to [their makers](lists/README.md). The font is [Inter](https://rsms.me/inter/), under the [SIL Open Font License](fonts/OFL.txt). Aphelion also stands on [Arti](https://gitlab.torproject.org/tpo/core/arti), [adblock-rust](https://github.com/brave/adblock-rust) and [SQLite](https://sqlite.org).
+[GPL-3.0](LICENSE). The block lists belong to [their makers](lists/README.md). The font is [Inter](https://rsms.me/inter/), under the [SIL Open Font License](fonts/OFL.txt). The sounds are [real recordings](sounds/README.md) in the public domain. Aphelion Wrapped is drawn with [three.js](https://threejs.org), [anime.js](https://animejs.com) and [NumberFlow](https://number-flow.barvian.me), under the [MIT license](src/pages/libs/LICENSES.txt). The foil of its rare cards follows [pokemon-cards-css](https://github.com/simeydotme/pokemon-cards-css) by Simon Goellner (GPL-3.0), and the wrinkles of its packs are a photo of real foil from [ambientCG](https://ambientcg.com), in the public domain. Aphelion also stands on [Arti](https://gitlab.torproject.org/tpo/core/arti), [adblock-rust](https://github.com/brave/adblock-rust) and [SQLite](https://sqlite.org).

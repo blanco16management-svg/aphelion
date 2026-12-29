@@ -1,0 +1,23 @@
+1 the main menu
+open ["New Tab", "New Tab in"
+open no menu
+2 the button closes it again
+open ["New Tab", "New Tab in"
+open no menu
+3 a click on a line
+] Bookmarks | aphelion://bookmarks | awake
+open no menu
+4 a tab
+"Move to Own Window"
+on Some("Move to Group")
+Some("Code")
+5 a click beside it goes through
+open no menu
+*3 [-] New tab
+6 a page
+"Search Google for
+open ["Search Google for
+open ["Open Link in New Tab"
+7 the address
+"Paste and Go"
+exit 0

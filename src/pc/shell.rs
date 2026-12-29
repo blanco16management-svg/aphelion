@@ -1,5 +1,6 @@
 //! The Windows window around the pages: its bar, floating panels, menus and dialogs.
-use super::draw::{Canvas, font_name};
+use super::draw::{Brush, Canvas, font_name};
+use super::menu::{self, Line, Place, What};
 use super::web::{Env, View};
 use super::{hstr, later};
 use crate::app::{self, Item};
@@ -13,6 +14,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::DataExchange::IsClipboardFormatAvailable;
 use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::UI::Controls::*;
 use windows::Win32::UI::HiDpi::*;
@@ -23,7 +25,7 @@ use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
 const DARK: ui::C = (0.031, 0.035, 0.039, 1.0);
 /// Space around a floating panel for its shadow.
-const SHADE: f64 = 30.0;
+pub(super) const SHADE: f64 = 40.0;
 /// What the find field lies on; the same as the panel around it.
 const SHEET: ui::C = ui::PANEL;
 
@@ -31,17 +33,27 @@ thread_local!(static WINS: RefCell<HashMap<isize, Weak<Win>>> = RefCell::default
 pub fn win_of(h: HWND) -> Option<Rc<Win>> { WINS.with(|w| w.borrow().get(&(h.0 as isize)).and_then(|w| w.upgrade())) }
 pub fn root(h: HWND) -> HWND { unsafe { GetAncestor(h, GA_ROOTOWNER) } }
 
+/// The picture of a page that slides away, and the shadow over the one below. Both are windows over the page, and gone when this is.
+/// `at`: where they are on the screen.
+/// `under`: the page you go to, as it looked the last time. Only where your fingers pull: a button waits for the page itself.
+struct Sheet { sheet: HWND, dark: HWND, under: Cell<Option<HWND>>, picture: Rc<Canvas>, at: POINT }
+impl Drop for Sheet { fn drop(&mut self) { for h in [Some(self.sheet), Some(self.dark), self.under.get()].into_iter().flatten() { unsafe { let _ = DestroyWindow(h); } } } }
+
 pub struct Shell {
+    trip: RefCell<Option<Sheet>>,
     pub hwnd: HWND,
     pub bar: HWND,
     pub stage: HWND,
-    edit: HWND,
+    pub edit: HWND,
     /// Only holds the text box. The panel around it is a picture, and those can't have anything inside.
     find: HWND,
     find_edit: HWND,
     /// What you looked for on a page, while the name of a group is in the field.
     kept: RefCell<Option<String>>,
     cover: HWND,
+    /// Darkens the page while you look at another one over it. How far it is, whether it should be there, and since when it moves.
+    shade: HWND,
+    shaded: Cell<(f64, bool, Option<Instant>)>,
     tips: HWND,
     floats: [Panel; FLOATS.len()],
     pub private: bool,
@@ -50,6 +62,8 @@ pub struct Shell {
     win: OnceCell<Weak<Win>>,
     text: RefCell<String>,
     typing: Cell<bool>,
+    /// Return comes to Aphelion instead of the page.
+    holding: Cell<bool>,
     /// Aphelion itself is changing the text, nobody is typing.
     quiet: Cell<bool>,
     field: Cell<COLORREF>,
@@ -57,7 +71,7 @@ pub struct Shell {
     font: Cell<HFONT>,
     /// How high a line of it is.
     line: Cell<i32>,
-    grips: [Cell<Option<R>>; 2],
+    grips: [Cell<Option<R>>; 3],
     dragging: Cell<Option<Grip>>,
     hot: Cell<Option<Grip>>,
     hint: RefCell<HSTRING>,
@@ -90,9 +104,12 @@ pub fn classes() {
     class(w!("AphelionBar"), Some(bar_proc), true);
     class(w!("AphelionStage"), Some(stage_proc), false);
     class(w!("AphelionPanel"), Some(panel_proc), false);
+    class(w!("AphelionMenu"), Some(menu::proc), false);
     class(w!("AphelionFind"), Some(find_proc), false);
     class(w!("AphelionCover"), Some(cover_proc), true);
     class(w!("AphelionSlot"), Some(slot_proc), false);
+    class(w!("AphelionShade"), Some(shade_proc), false);
+    class(w!("AphelionSmall"), Some(small_proc), false);
 }
 pub fn window(name: PCWSTR, title: &str, style: WINDOW_STYLE, ex: WINDOW_EX_STYLE, parent: Option<HWND>) -> HWND {
     unsafe { CreateWindowExW(ex, name, &hstr(title), style, CW_USEDEFAULT, 0, 10, 10, parent, None, Some(GetModuleHandleW(None).unwrap().into()), None).expect("window") }
@@ -123,12 +140,15 @@ impl Shell {
         let edit = window(w!("EDIT"), "", edit_style, none, Some(bar));
         let find = window(w!("AphelionFind"), "", WS_POPUP | WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, Some(hwnd));
         let find_edit = window(w!("EDIT"), "", edit_style | WS_VISIBLE, none, Some(find));
+        // The mouse goes right through it.
+        let shade = window(w!("AphelionShade"), "", WS_POPUP, WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, Some(hwnd));
         let tips = window(TOOLTIPS_CLASSW, "", WS_POPUP | WINDOW_STYLE(TTS_ALWAYSTIP | TTS_NOPREFIX), WS_EX_TOPMOST, Some(hwnd));
         dwm(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
         dwm(find, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0 as u32);
         let s = Shell {
-            hwnd, bar, stage, edit, find, find_edit, kept: RefCell::default(), cover, tips, floats: FLOATS.map(|f| Panel::new(f, hwnd)), private,
-            env: RefCell::new(private.then(|| super::ways::private(false))), win: OnceCell::new(), text: RefCell::default(), typing: Cell::new(false), quiet: Cell::new(false),
+            trip: RefCell::default(),
+            hwnd, bar, stage, edit, find, find_edit, kept: RefCell::default(), cover, shade, shaded: Cell::default(), tips, floats: FLOATS.map(|f| Panel::new(f, hwnd)), private,
+            env: RefCell::new(private.then(|| super::ways::private(false))), win: OnceCell::new(), text: RefCell::default(), typing: Cell::new(false), holding: Cell::new(false), quiet: Cell::new(false),
             pulled: Cell::new(false), placing: Cell::new(false), field: Cell::new(COLORREF(0xffffffff)), brush: Cell::default(), font: Cell::default(), line: Cell::new(19), grips: Default::default(), dragging: Cell::new(None), hot: Cell::new(None), hint: RefCell::default(), full: Cell::new(None), zoomed: Cell::new(false), leaving: Cell::new(false),
             caption: RefCell::default(), escapes: Cell::new((0, None)), middle: Cell::new(None), keeping: Cell::new(false),
         };
@@ -184,6 +204,31 @@ impl Shell {
             let _ = SetWindowPos(self.hwnd, None, m.rcWork.left + (sw - w) / 2, m.rcWork.top + (sh - h) / 2, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
         }
     }
+    fn on_screen(&self, x: f64, y: f64) -> POINT { let mut p = POINT { x: self.px(x), y: self.px(y) }; unsafe { let _ = ClientToScreen(self.hwnd, &mut p); } p }
+    /// The same point, from the top left of another window.
+    pub fn point_in(&self, other: &Shell, x: f64, y: f64) -> (f64, f64) {
+        let mut p = self.on_screen(x, y);
+        unsafe { let _ = ScreenToClient(other.hwnd, &mut p); }
+        (p.x as f64 / other.scale(), p.y as f64 / other.scale())
+    }
+    /// As large as `from`, with its own point `to` where `at` is in that window. All of it stays on the screen.
+    pub fn land_at(&self, from: &Shell, at: (f64, f64), to: (f64, f64)) {
+        let p = from.on_screen(at.0, at.1);
+        self.zoomed.set(false);
+        unsafe {
+            let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let _ = GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mut m);
+            let mut old = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+            let _ = GetWindowPlacement(from.hwnd, &mut old);
+            let (o, room) = (old.rcNormalPosition, m.rcWork);
+            let (w, h) = ((o.right - o.left).min(room.right - room.left), (o.bottom - o.top).min(room.bottom - room.top));
+            // The frame around it can't be seen, and may lie outside.
+            let e = edge(self.hwnd);
+            let x = (p.x - self.px(to.0) - e).min(room.right - w + e).max(room.left - e);
+            let y = (p.y - self.px(to.1)).min(room.bottom - h + e).max(room.top);
+            let _ = SetWindowPos(self.hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
     fn remember_place(&self) {
         let mut p = self.full.get().unwrap_or(WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() });
         if self.private || (self.full.get().is_none() && unsafe { GetWindowPlacement(self.hwnd, &mut p) }.is_err()) { return }
@@ -192,7 +237,8 @@ impl Shell {
         let big = p.showCmd == SW_SHOWMAXIMIZED.0 as u32 || p.flags.contains(WPF_RESTORETOMAXIMIZED);
         app::with(|a| a.store.borrow().set("frame", &format!("{} {} {} {} {}", r.left, r.top, r.right - r.left, r.bottom - r.top, big as i32)).ok());
     }
-    pub fn show(&self) {
+    /// Windows itself lets it grow into its place.
+    pub fn show(&self, _first: bool) {
         unsafe {
             let _ = ShowWindow(self.hwnd, if self.zoomed.get() { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL });
             let _ = SetForegroundWindow(self.hwnd);
@@ -248,6 +294,7 @@ impl Shell {
             let _ = SetWindowPos(self.cover, Some(HWND_TOP), 0, 0, w, h, SWP_NOACTIVATE);
         }
         self.place_edit();
+        self.place_shade();
         if let Some(w) = self.win() { for f in FLOATS { if self.at(f).on.get() { w.show(f) } } }
         self.redraw();
     }
@@ -255,7 +302,84 @@ impl Shell {
     fn carry(&self) {
         for p in self.floats.iter().filter(|p| p.on.get()) { p.push() }
         self.place_find();
+        self.place_shade();
     }
+    fn place_shade(&self) {
+        if self.shaded.get().0 == 0.0 { return }
+        let ((w, h), mut p) = (client(self.stage), POINT::default());
+        // Under every panel.
+        unsafe { let _ = ClientToScreen(self.stage, &mut p); let _ = SetWindowPos(self.shade, Some(self.floats[0].hwnd), p.x, p.y, w, h, SWP_NOACTIVATE); }
+    }
+    pub fn dim(&self, on: bool) {
+        let (at, was, _) = self.shaded.get();
+        if on == was { return }
+        self.shaded.set((if self.calm() { on as u8 as f64 } else { at.max(0.01) }, on, Some(Instant::now())));
+        self.place_shade();
+        self.dimming();
+    }
+    fn dimming(&self) {
+        let (at, on, since) = self.shaded.get();
+        let by = since.map_or(0.0, |t| t.elapsed().as_secs_f64());
+        let at = (at + if on { by / 0.2 } else { -by / 0.15 }).clamp(0.0, 1.0);
+        let done = at == on as u8 as f64;
+        self.shaded.set((at, on, (!done).then(Instant::now)));
+        unsafe {
+            let _ = SetLayeredWindowAttributes(self.shade, COLORREF(0), (at * (2.0 - at) * 120.0) as u8, LWA_ALPHA);
+            let _ = ShowWindow(self.shade, if at > 0.0 && !IsWindowVisible(self.cover).as_bool() { SW_SHOWNOACTIVATE } else { SW_HIDE });
+        }
+        if done { return }
+        let me = self.win.get().cloned();
+        super::frame(0.0, move || if let Some(w) = me.and_then(|w| w.upgrade()) { w.shell.dimming() });
+    }
+    /// A page is about to leave: its picture lies where it is.
+    pub fn sheet(&self, picture: Rc<Canvas>, at: R, _v: &View, back: bool) {
+        let mut p = POINT { x: self.px(at.x), y: self.px(at.y) };
+        let (sheet, dark) = (self.pane(), self.pane());
+        unsafe {
+            let _ = ClientToScreen(self.stage, &mut p);
+            let round = self.px(ui::ROUND * 2.0);
+            SetWindowRgn(dark, Some(CreateRoundRectRgn(0, 0, picture.w + 1, picture.h + 1, round, round)), false);
+            // Under the panels, and the shadow under the sheet.
+            let _ = SetWindowPos(sheet, Some(self.floats[0].hwnd), p.x, p.y, picture.w, picture.h, SWP_NOACTIVATE);
+            let _ = SetWindowPos(dark, Some(sheet), p.x, p.y, picture.w, picture.h, SWP_NOACTIVATE);
+        }
+        *self.trip.borrow_mut() = Some(Sheet { sheet, dark, under: Cell::new(None), picture, at: p });
+        self.slide_sheet(0.0, back);
+        if let Some(q) = &*self.trip.borrow() { unsafe { let _ = ShowWindow(q.sheet, SW_SHOWNOACTIVATE); let _ = ShowWindow(q.dark, SW_SHOWNOACTIVATE); } }
+    }
+    /// `x`: how far it is, from 0 to 1. Back it goes to the right, forward to the left. Only what is still over the page is shown.
+    pub fn slide_sheet(&self, x: f64, back: bool) {
+        let q = self.trip.borrow();
+        let Some(q) = &*q else { return };
+        let gone = ((x * q.picture.w as f64).round() as i32).clamp(0, q.picture.w - 1);
+        let (at, from) = if back { (POINT { x: q.at.x + gone, y: q.at.y }, POINT::default()) } else { (q.at, POINT { x: gone, y: 0 }) };
+        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+        unsafe {
+            let _ = SetLayeredWindowAttributes(q.dark, COLORREF(0), (82.0 * (1.0 - x)) as u8, LWA_ALPHA);
+            let _ = UpdateLayeredWindow(q.sheet, None, Some(&at), Some(&SIZE { cx: q.picture.w - gone, cy: q.picture.h }), Some(q.picture.dc), Some(&from), COLORREF(0), Some(&blend), ULW_ALPHA);
+        }
+    }
+    pub fn no_sheet(&self) { self.trip.take(); }
+    /// A window that only shows a picture, and that the mouse goes right through.
+    fn pane(&self) -> HWND { window(w!("AphelionShade"), "", WS_POPUP, WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, Some(self.hwnd)) }
+    /// What lies below the sheet while your fingers pull it. Nothing: an empty page.
+    pub fn under(&self, seen: Option<Rc<Canvas>>) {
+        let q = self.trip.borrow();
+        let Some(q) = &*q else { return };
+        let (w, h) = (q.picture.w, q.picture.h);
+        // The window had another size then, so that picture would not fit.
+        let Some(c) = seen.filter(|c| (c.w, c.h) == (w, h)).or_else(|| if q.under.get().is_some() { None } else { Canvas::paint(w, h, 1.0, |b| b.fill(R { x: 0.0, y: 0.0, w: w as f64, h: h as f64 }, self.px(ui::ROUND) as f64, (0.067, 0.071, 0.078, 1.0))).map(Rc::new) }) else { return };
+        let u = q.under.get().unwrap_or_else(|| { let u = self.pane(); q.under.set(Some(u)); u });
+        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+        unsafe {
+            let _ = UpdateLayeredWindow(u, None, Some(&q.at), Some(&SIZE { cx: w, cy: h }), Some(c.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA);
+            let _ = SetWindowPos(u, Some(q.dark), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+        }
+    }
+    /// The page that is on its way out, as it looked.
+    pub fn top(&self) -> Option<Rc<Canvas>> { self.trip.borrow().as_ref().map(|q| q.picture.clone()) }
+    /// It has left. What lies below stays a moment longer.
+    pub fn no_top(&self) { if let Some(q) = &*self.trip.borrow() { for h in [q.sheet, q.dark] { unsafe { let _ = ShowWindow(h, SW_HIDE); } } } }
     fn place_find(&self) {
         // It lies in whichever panel with a field is open.
         let Some((at, t)) = [Float::Find, Float::Group].into_iter().find_map(|f| Some((self.at(f), field_in(f)?)).filter(|q| q.0.on.get())).map(|q| (q.0.at.get(), q.1)) else { return };
@@ -318,6 +442,12 @@ impl Shell {
         String::from_utf16_lossy(&b[..n])
     }
     pub fn typing(&self) -> bool { self.typing.get() }
+    /// The engine keeps Return to itself, and the page would send its form. A script in the page could stop that, but then the page
+    /// could also pretend you pressed it, and get a password you never chose. So Windows holds it, only while you are on a saved login.
+    pub fn hold_return(&self, on: bool) {
+        if self.holding.replace(on) == on { return }
+        unsafe { if !on { let _ = UnregisterHotKey(Some(self.hwnd), 1); } else if RegisterHotKey(Some(self.hwnd), 1, MOD_NOREPEAT, VK_RETURN.0 as u32).is_err() { self.holding.set(false) } }
+    }
     /// In the address or in the find field.
     pub fn writing(&self) -> bool { let f = unsafe { GetFocus() }; f == self.edit || f == self.find_edit }
     pub fn address(&self) -> String { if self.typing.get() { self.read(self.edit) } else { self.text.borrow().clone() } }
@@ -342,6 +472,23 @@ impl Shell {
     fn write(&self, e: HWND, t: &str) {
         self.quiet.set(true);
         unsafe { let _ = SetWindowTextW(e, &hstr(t)); }
+        self.quiet.set(false);
+    }
+    /// The cursor stands behind the last letter.
+    pub fn at_end(&self) -> bool {
+        let (mut a, mut b) = (0u32, 0u32);
+        unsafe { SendMessageW(self.edit, EM_GETSEL, Some(WPARAM(&mut a as *mut _ as usize)), Some(LPARAM(&mut b as *mut _ as isize))); }
+        a == b && b as i32 == unsafe { GetWindowTextLengthW(self.edit) }
+    }
+    /// Adds this behind what you typed, selected.
+    pub fn add(&self, rest: &str) {
+        let (at, text) = (unsafe { GetWindowTextLengthW(self.edit) } as usize, hstr(rest));
+        self.quiet.set(true);
+        unsafe {
+            SendMessageW(self.edit, EM_REPLACESEL, Some(WPARAM(1)), Some(LPARAM(text.as_ptr() as isize)));
+            // From its end to its beginning, so the field doesn't scroll away from what you typed.
+            SendMessageW(self.edit, EM_SETSEL, Some(WPARAM(at + rest.encode_utf16().count())), Some(LPARAM(at as isize)));
+        }
         self.quiet.set(false);
     }
     #[cfg(feature = "drive")]
@@ -374,7 +521,7 @@ impl Shell {
         let Some(w) = self.win() else { return };
         let p = self.at(f);
         let was = p.on.get();
-        if on { p.at.set(w.float_at(f)) }
+        if on { p.at.set(w.float_now(f)) }
         p.show(&w, on);
         if field_in(f).is_none() { return }
         unsafe {
@@ -391,7 +538,8 @@ impl Shell {
             }
         }
     }
-    pub fn refresh_player(&self) { let p = self.at(Float::Player); if let (true, Some(w)) = (p.on.get(), self.win()) { p.draw(&w) } }
+    /// Draws a panel again where it is.
+    pub fn refresh(&self, f: Float) { let p = self.at(f); if let (true, Some(w)) = (p.on.get(), self.win()) { p.draw(&w) } }
     /// The window isn't put away.
     pub fn seen(&self) -> bool { unsafe { IsWindowVisible(self.hwnd).as_bool() && !IsIconic(self.hwnd).as_bool() } }
     /// What can be used on a panel right now.
@@ -435,8 +583,7 @@ impl Shell {
     }
     pub fn carrying(&self, on: bool) { unsafe { SetCursor(LoadCursorW(None, if on { IDC_SIZEALL } else { IDC_ARROW }).ok()); } }
     pub fn grip(&self, g: Grip, at: Option<R>) {
-        self.grips[g as usize].set(at);
-        self.redraw_stage();
+        if self.grips[g as usize].replace(at) != at { self.redraw_stage() }
     }
     pub fn cover(&self, on: bool) {
         unsafe {
@@ -444,10 +591,12 @@ impl Shell {
             let _ = ShowWindow(self.stage, if on { SW_HIDE } else { SW_SHOW });
             if on {
                 for p in &self.floats { let _ = ShowWindow(p.hwnd, SW_HIDE); }
+                let _ = ShowWindow(self.shade, SW_HIDE);
                 let _ = ShowWindow(self.find, SW_HIDE);
                 let _ = SetFocus(Some(self.cover));
             } else {
                 for p in self.floats.iter().filter(|p| p.on.get()) { let _ = ShowWindow(p.hwnd, SW_SHOWNOACTIVATE); }
+                if self.shaded.get().1 { let _ = ShowWindow(self.shade, SW_SHOWNOACTIVATE); }
                 if self.at(Float::Find).on.get() || self.at(Float::Group).on.get() { let _ = ShowWindow(self.find, SW_SHOWNOACTIVATE); }
                 let _ = SetFocus(Some(self.hwnd));
             }
@@ -457,6 +606,12 @@ impl Shell {
     // ── menus and dialogs ──
 
     pub fn menu(&self, items: &[Item], at: Option<(f64, f64)>) {
+        if read_aloud() { return self.menu_of_windows(items, at) }
+        let Some(w) = self.win() else { return };
+        let me = Rc::downgrade(&w);
+        menu::open(&w, Line::all(items), at.map_or(Place::Mouse, |(x, y)| Place::Under(x, y)), move |what| if let (Some(What::Act(cmd)), Some(w)) = (what, me.upgrade()) { later(0.0, move || w.chose(&cmd)) });
+    }
+    fn menu_of_windows(&self, items: &[Item], at: Option<(f64, f64)>) {
         fn build(items: &[Item], all: &mut Vec<String>) -> HMENU {
             unsafe {
                 let m = CreatePopupMenu().unwrap_or_default();
@@ -489,6 +644,28 @@ impl Shell {
         };
         if let (Some(cmd), Some(w)) = (picked.checked_sub(1).and_then(|i| all.get(i).cloned()), self.win.get().cloned()) { later(0.0, move || if let Some(w) = w.upgrade() { w.chose(&cmd) }) }
     }
+    /// Of the address and of the find field. `keyboard`: asked for with a key, so it is not where the mouse is.
+    fn text_menu(&self, w: &Rc<Win>, h: HWND, keyboard: bool) {
+        const GO: u32 = 1;
+        let (mut a, mut b, mut at) = (0u32, 0u32, RECT::default());
+        let (undo, paste) = unsafe {
+            SendMessageW(h, EM_GETSEL, Some(WPARAM(&mut a as *mut _ as usize)), Some(LPARAM(&mut b as *mut _ as isize)));
+            let _ = GetWindowRect(h, &mut at);
+            // Text that a clipboard has (CF_UNICODETEXT).
+            (SendMessageW(h, EM_CANUNDO, None, None).0 != 0, IsClipboardFormatAvailable(13).is_ok())
+        };
+        let (some, any, address) = (a != b, !self.read(h).is_empty(), h == self.edit);
+        let line = |t: &str, k: &str, on: bool, m: u32| Line::new(t, k, on, What::Edit(m));
+        let mut all = vec![line("Undo", "Ctrl+Z", undo, EM_UNDO), Line::gap(), line("Cut", "Ctrl+X", some, WM_CUT), line("Copy", "Ctrl+C", some, WM_COPY), line("Paste", "Ctrl+V", paste, WM_PASTE)];
+        if address { all.push(line("Paste and Go", "", paste, GO)) }
+        all.extend([Line::gap(), line("Select All", "Ctrl+A", any, EM_SETSEL)]);
+        let me = Rc::downgrade(w);
+        menu::open(w, all, if keyboard { Place::At(POINT { x: at.left, y: at.bottom }) } else { Place::Mouse }, move |what| unsafe {
+            let (Some(What::Edit(m)), Some(w)) = (what, me.upgrade()) else { return };
+            let all = || SendMessageW(h, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
+            match m { EM_SETSEL => { all(); } GO => { all(); SendMessageW(h, WM_PASTE, None, None); later(0.0, move || w.submit()) } m => { SendMessageW(h, m, None, None); } }
+        });
+    }
     fn dialog(&self, title: &str, text: &str, yes: Option<&str>) -> bool {
         let (t, b, y) = (hstr(title), hstr(text), hstr(yes.unwrap_or("")));
         let buttons = [TASKDIALOG_BUTTON { nButtonID: 100, pszButtonText: PCWSTR(y.as_ptr()) }];
@@ -499,6 +676,17 @@ impl Shell {
     }
     pub fn ask(&self, title: &str, text: &str, yes: &str) -> bool { self.dialog(title, text, Some(yes)) }
     pub fn tell(&self, title: &str, text: &str) { self.dialog(title, text, None); }
+    /// A file that ends in `kind`. None when nothing was chosen.
+    pub fn pick_file(&self, kinds: &[&str]) -> Option<String> {
+        unsafe {
+            let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+            let (name, ends) = (HSTRING::from(format!(".{}", kinds[0])), HSTRING::from(kinds.iter().map(|k| format!("*.{k}")).collect::<Vec<_>>().join(";")));
+            d.SetFileTypes(&[windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: PCWSTR(ends.as_ptr()) }]).ok()?;
+            d.SetOptions(FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST).ok()?;
+            d.Show(Some(self.hwnd)).ok()?;
+            path_of(&d.GetResult().ok()?)
+        }
+    }
     pub fn pick_folder(&self) -> Option<String> {
         unsafe {
             let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
@@ -575,29 +763,31 @@ fn path_of(i: &IShellItem) -> Option<String> {
 // ── floating panels ──
 
 /// Its own small see-through window, so it can lie over the page with soft corners and a shadow.
-struct Panel { hwnd: HWND, owner: HWND, kind: Float, on: Cell<bool>, at: Cell<R>, over: Cell<Option<(f64, f64)>>, held: Cell<Option<(usize, usize)>>, shown: Cell<f64>, last: Cell<Option<Instant>>, picture: RefCell<Option<Canvas>>, hits: RefCell<Vec<Spot>>, ticking: Cell<bool> }
+struct Panel { hwnd: HWND, owner: HWND, kind: Float, on: Cell<bool>, at: Cell<R>, over: Cell<Option<(f64, f64)>>, held: Cell<Option<(usize, usize)>>, shown: Cell<f64>, /// How far it still is from its place, 1 where it starts, and how fast that changes.
+    away: Cell<(f64, f64)>, last: Cell<Option<Instant>>, picture: RefCell<Option<Canvas>>, hits: RefCell<Vec<Spot>>, ticking: Cell<bool> }
 impl Panel {
     fn new(kind: Float, owner: HWND) -> Panel {
-        Panel { ticking: Cell::new(false), hwnd: window(w!("AphelionPanel"), "", WS_POPUP, WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, Some(owner)), owner, kind, on: Cell::new(false), at: Cell::default(), over: Cell::new(None), held: Cell::new(None), shown: Cell::new(0.0), last: Cell::new(None), picture: RefCell::default(), hits: RefCell::default() }
+        Panel { ticking: Cell::new(false), hwnd: window(w!("AphelionPanel"), "", WS_POPUP, WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, Some(owner)), owner, kind, on: Cell::new(false), at: Cell::default(), over: Cell::new(None), held: Cell::new(None), shown: Cell::new(0.0), away: Cell::new((0.0, 0.0)), last: Cell::new(None), picture: RefCell::default(), hits: RefCell::default() }
     }
     fn scale(&self) -> f64 { unsafe { GetDpiForWindow(self.owner) as f64 / 96.0 } }
     fn show(&self, w: &Win, on: bool) {
         let was = self.on.replace(on);
         unsafe {
-            // Clicks go through it once it is on its way out.
+            // Clicks go through it once it is on its way out, and always through the card under a tab and the note at a tab in your hand.
             if on != was {
                 let style = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
-                SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, if on { style & !(WS_EX_TRANSPARENT.0 as isize) } else { style | WS_EX_TRANSPARENT.0 as isize });
+                SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, if on && !matches!(self.kind, Float::Card | Float::Held) { style & !(WS_EX_TRANSPARENT.0 as isize) } else { style | WS_EX_TRANSPARENT.0 as isize });
                 self.over.set(None);
                 self.held.set(None);
                 // The find panel is there at once, because its text box can't fade along.
-                if field_in(self.kind).is_some() || !moves() { self.shown.set(on as u8 as f64) } else { self.last.set(Some(Instant::now())); }
+                if field_in(self.kind).is_some() || !moves() { self.shown.set(on as u8 as f64); self.away.set((0.0, 0.0)) } else { if on && self.shown.get() == 0.0 { self.away.set((1.0, 0.0)) } self.last.set(Some(Instant::now())); }
             }
             if on { self.draw(w) } else if was { self.push() }
             if on && !was && !w.locked.get() { let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE); }
         }
     }
     fn draw(&self, w: &Win) {
+        took!("panel drawn");
         // On its way out it stays as it was drawn last, whatever happens to what it was about.
         if !self.on.get() { return }
         let (at, scale) = (self.at.get(), self.scale());
@@ -606,7 +796,7 @@ impl Panel {
         let side = |v: f64| ((v + SHADE * 2.0) * scale).ceil() as i32;
         let made = Canvas::paint(side(at.w), side(at.h), scale, |p| {
             p.shift(SHADE, SHADE);
-            for i in 0..13 { let d = i as f64 * 1.6; p.fill(r(-d, 9.0 - d, at.w + 2.0 * d, at.h + 2.0 * d), ui::SHEET + d, (0.0, 0.0, 0.0, 0.04)) }
+            shadow(p, at.w, at.h);
             hits = w.float_paint(self.kind, p, at.w, over);
         });
         *self.hits.borrow_mut() = hits;
@@ -618,22 +808,31 @@ impl Panel {
         let was = on(self.over.replace(at));
         if self.on.get() && was != on(at) { self.draw(w) }
     }
-    /// Puts the finished picture on screen, partly faded while it comes or goes. It can turn around on the way.
+    /// Puts the finished picture on screen. It springs down from its button, and is gone in a blink. It can turn around on the way.
     fn push(&self) {
+        took!("panel moved");
         let on = self.on.get();
         if let Some(b) = self.last.get() {
             let by = b.elapsed().as_secs_f64();
-            self.shown.set((self.shown.get() + if on { by / 0.05 } else { -by / 0.07 }).clamp(0.0, 1.0));
+            self.shown.set((self.shown.get() + if on { by / 0.08 } else { -by / ui::FOLD.1 }).clamp(0.0, 1.0));
+            let (mut x, mut v) = self.away.get();
+            // On its way out it follows how much of it is left. Opened again halfway, it springs back from there.
+            if on { ui::swing(&mut x, &mut v, 0.0, ui::UNFOLD.0, by.min(0.05)) } else { (x, v) = (x.max(ui::folded(1.0 - self.shown.get())), 0.0) }
+            self.away.set(if on && x.abs() < 0.004 && v.abs() < 0.1 { (0.0, 0.0) } else { (x, v) });
             self.last.set(Some(Instant::now()));
         }
         let t = self.shown.get();
-        if t == on as u8 as f64 { self.last.set(None); }
+        if t == on as u8 as f64 && (!on || self.away.get() == (0.0, 0.0)) { self.last.set(None); }
         else if self.last.get().is_some() && !self.ticking.replace(true) { let h = self.hwnd.0 as isize; super::frame(0.0, move || unsafe { SendMessageW(HWND(h as _), WM_TIMER, Some(WPARAM(1)), Some(LPARAM(0))); }) }
         if t == 0.0 && !on { unsafe { let _ = ShowWindow(self.hwnd, SW_HIDE); } self.picture.take(); return }
         let pic = self.picture.borrow();
         let Some(c) = &*pic else { return };
-        let (at, scale) = (self.at.get(), self.scale());
-        let mut p = POINT { x: ((at.x - SHADE) * scale).round() as i32, y: ((at.y - SHADE) * scale).round() as i32 };
+        let (at, scale, away) = (self.at.get(), self.scale(), self.away.get().0);
+        // Smaller around the point its button is at. A little past its goal it is a little larger, and the shadow leaves room for that.
+        let side = match self.kind { Float::Shelf | Float::Player | Float::Vpn | Float::Kit => 0.92, _ => 0.5 };
+        let small = (away.abs() > 0.002).then(|| c.scaled(1.0 - (1.0 - ui::UNFOLD.1) * away, (SHADE + at.w * side) * scale, SHADE * scale)).flatten();
+        let c = small.as_ref().unwrap_or(c);
+        let mut p = POINT { x: ((at.x - SHADE) * scale).round() as i32, y: ((at.y - SHADE - ui::UNFOLD.2 * away) * scale).round() as i32 };
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (t * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
         unsafe {
             let _ = ClientToScreen(self.owner, &mut p);
@@ -645,12 +844,32 @@ impl Panel {
         w.float_press(self.kind, &hits, x, y);
     }
 }
+/// Under a panel or a menu. From far out to the edge: each layer adds just what is missing there, so it gets lighter without a line where it ends.
+pub(super) fn shadow(p: &Brush, w: f64, h: f64) {
+    const LAYERS: usize = 20;
+    let dark = |i: usize| 0.3 * (1.0 - i as f64 / LAYERS as f64).powi(2);
+    for i in (0..LAYERS).rev() { let d = i as f64 * 1.5; p.fill(r(-d, 10.0 - d, w + 2.0 * d, h + 2.0 * d), ui::SHEET + d, (0.0, 0.0, 0.0, 1.0 - (1.0 - dark(i)) / (1.0 - dark(i + 1)))) }
+}
+/// Someone has the screen read to them. The menus Windows draws can be read aloud, ours can't.
+pub(super) fn read_aloud() -> bool { let mut on = BOOL(0); unsafe { let _ = SystemParametersInfoW(SPI_GETSCREENREADER, 0, Some((&mut on as *mut BOOL).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); } on.as_bool() }
 /// Off when Windows is set to show fewer animations.
-fn moves() -> bool { let mut on = BOOL(1); unsafe { let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&mut on as *mut BOOL).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); } on.as_bool() }
+pub(super) fn moves() -> bool { let mut on = BOOL(1); unsafe { let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&mut on as *mut BOOL).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); } on.as_bool() }
 
 /// How far to go for a turn of the wheel: three lines a notch. Wheels that tilt count to the right.
-fn turned(wp: WPARAM) -> f64 { -((wp.0 >> 16) as i16 as f64) / WHEEL_DELTA as f64 * 72.0 }
-fn watch_leave(h: HWND) { unsafe { let _ = TrackMouseEvent(&mut TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 }); } }
+pub(super) fn turned(wp: WPARAM) -> f64 { -((wp.0 >> 16) as i16 as f64) / WHEEL_DELTA as f64 * 72.0 }
+/// A taskbar that hides itself comes up when the mouse touches the edge it is behind. A window over the whole screen would keep it
+/// from ever noticing, so a maximized one leaves a line free there.
+fn leave_for_taskbar(h: HWND, at: &mut RECT) {
+    let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    if !unsafe { GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut m) }.as_bool() { return }
+    let bar = |edge: u32| { let mut q = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, uEdge: edge, rc: m.rcMonitor, ..Default::default() }; unsafe { SHAppBarMessage(ABM_GETAUTOHIDEBAREX, &mut q) != 0 } };
+    const LINE: i32 = 2;
+    if bar(ABE_BOTTOM) { at.bottom = at.bottom.min(m.rcMonitor.bottom - LINE) }
+    if bar(ABE_LEFT) { at.left = at.left.max(m.rcMonitor.left + LINE) }
+    if bar(ABE_RIGHT) { at.right = at.right.min(m.rcMonitor.right - LINE) }
+    if bar(ABE_TOP) { at.top = at.top.max(m.rcMonitor.top + LINE) }
+}
+pub(super) fn watch_leave(h: HWND) { unsafe { let _ = TrackMouseEvent(&mut TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 }); } }
 /// One page covers nearly the whole area, so only the strips around it are worth painting.
 fn around(cards: &[(R, bool)], w: f64, h: f64) -> Vec<R> {
     let all = r(0.0, 0.0, w, h);
@@ -671,7 +890,10 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             let p = &mut *(lp.0 as *mut NCCALCSIZE_PARAMS);
             let top = p.rgrc[0].top;
             let done = next();
-            if GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0 { p.rgrc[0].top = top + if IsZoomed(h).as_bool() { edge(h) } else { 0 } }
+            if GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0 {
+                p.rgrc[0].top = top + if IsZoomed(h).as_bool() { edge(h) } else { 0 };
+                if IsZoomed(h).as_bool() { leave_for_taskbar(h, &mut p.rgrc[0]) }
+            }
             return done;
         }
         if m == WM_GETMINMAXINFO {
@@ -683,6 +905,8 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
         let Some(w) = win_of(h) else { return next() };
         let s = &w.shell;
         let max = low(wp) == HTMAXBUTTON;
+        // A menu belongs to a place, and to the window you are in.
+        if matches!(m, WM_SIZE | WM_MOVE | WM_CLOSE | WM_DPICHANGED | WM_ENDSESSION) || m == WM_ACTIVATE && low(wp) == WA_INACTIVE || m == WM_ACTIVATEAPP && wp.0 == 0 { menu::close() }
         match m {
             WM_NCHITTEST => {
                 let old = next();
@@ -706,7 +930,7 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_ENTERSIZEMOVE => s.pulled.set(true),
             WM_EXITSIZEMOVE => { s.pulled.set(false); w.place() }
             WM_SIZE => {
-                if wp.0 as u32 == SIZE_MINIMIZED { for t in w.tabs.borrow().iter() { if let Some(v) = &*t.view.borrow() { v.seen(false) } } } else {
+                if wp.0 as u32 == SIZE_MINIMIZED { for t in w.tabs.borrow().iter() { if let Some(v) = &*t.view.borrow() { v.unseen_now() } } if let Some(v) = &*w.chat.borrow() { v.unseen_now() } } else {
                     s.layout();
                     // While the edge is being pulled, the pages follow once for every picture on screen.
                     if !s.pulled.get() { w.place() } else if !s.placing.replace(true) { let me = Rc::downgrade(&w); super::frame(0.0, move || if let Some(w) = me.upgrade() { w.shell.placing.set(false); w.place() }) }
@@ -716,9 +940,11 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_MOVE => {
                 s.carry();
                 for t in w.tabs.borrow().iter() { if let Some(v) = &*t.view.borrow() { v.moved() } }
+                if let Some(v) = &*w.chat.borrow() { v.moved() }
             }
             WM_ACTIVATE if low(wp) != WA_INACTIVE => { super::touched(h); app::came(&w) }
             WM_ACTIVATE => { app::left(&w); if win_of(HWND(lp.0 as _)).is_none() { w.end_picks(); w.close_panels(None); } }
+            WM_HOTKEY => { if menu::is_open() { menu::key(VK_RETURN); } else if GetForegroundWindow() == h { w.returned() } return DONE }
             WM_ACTIVATEAPP if wp.0 == 0 => w.lock(),
             // Given to the page, it would count as a click there and close the panel that asked for it.
             WM_SETFOCUS if s.keeping.get() => return DONE,
@@ -794,7 +1020,7 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             WM_NCHITTEST => return through(h, &w, lp),
             WM_ERASEBKGND => return LRESULT(1),
             // Buttons come and go beside the address while you type in it.
-            WM_PAINT => { paint_in(h, |dc, at| s.paint_bar(&w, dc, at)); s.place_edit() }
+            WM_PAINT => { took!("bar drawn"); paint_in(h, |dc, at| s.paint_bar(&w, dc, at)); s.place_edit() }
             WM_CTLCOLOREDIT => return text_colors(&w, HDC(wp.0 as _), s.brush.get(), s.field.get()),
             WM_COMMAND if (wp.0 >> 16) as u32 == EN_CHANGE && !s.quiet.get() && s.typing.get() => w.typed(),
             WM_MOUSEMOVE => {
@@ -823,11 +1049,12 @@ unsafe extern "system" fn stage_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
         let Some(w) = win_of(h) else { return DefWindowProcW(h, m, wp, lp) };
         let s = &w.shell;
         let k = s.scale();
-        let grip = |x: f64, y: f64| [Grip::Split, Grip::Dev].into_iter().find(|g| s.grips[*g as usize].get().is_some_and(|r| r.has(x, y)));
+        let grip = |x: f64, y: f64| [Grip::Split, Grip::Dev, Grip::Chat].into_iter().find(|g| s.grips[*g as usize].get().is_some_and(|r| r.has(x, y)));
         let (x, y) = (point(lp).0 as f64 / k, point(lp).1 as f64 / k);
         match m {
             WM_ERASEBKGND => return LRESULT(1),
             WM_PAINT => paint_in(h, |dc, dirty| {
+                took!("stage drawn");
                 let (pw, ph) = client(h);
                 if s.is_full() { return flat(dc, pw, ph, DARK) }
                 if dirty.right <= dirty.left || dirty.bottom <= dirty.top { return }
@@ -836,7 +1063,7 @@ unsafe extern "system" fn stage_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                 // Often it is only the small galaxy of a page that takes long, many times a second. The rest is there already.
                 let made = Canvas::paint_in(pw, ph, k, Some(dirty), |p| {
                     for at in parts { p.clip(at); w.paint_stage(p, sw, sh); p.unclip() }
-                    for g in [Grip::Split, Grip::Dev] { if let Some(at) = s.grips[g as usize].get() { ui::grip(p, at, s.hot.get() == Some(g)) } }
+                    for g in [Grip::Split, Grip::Dev, Grip::Chat] { if let Some(at) = s.grips[g as usize].get() { ui::grip(p, at, s.hot.get() == Some(g)) } }
                 });
                 if let Some(c) = made { c.copy_part(dc, dirty) }
             }),
@@ -926,6 +1153,10 @@ unsafe extern "system" fn find_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
     }
 }
 
+unsafe extern "system" fn shade_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if m == WM_PAINT { paint(h, |dc| { let (a, b) = client(h); flat(dc, a, b, (0.0, 0.0, 0.0, 1.0)) }); return DONE }
+    unsafe { DefWindowProcW(h, m, wp, lp) }
+}
 unsafe extern "system" fn cover_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         let Some(w) = win_of(h) else { return DefWindowProcW(h, m, wp, lp) };
@@ -959,6 +1190,93 @@ unsafe extern "system" fn cover_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
 }
 
 /// Holds one web page.
+/// A small window over the main one, with one page in it and the name of its site above that. Windows keeps it in front of the
+/// main one, and puts it away together with it.
+#[derive(Clone)]
+pub struct Small { hwnd: HWND, view: View, main: HWND, stage: HWND }
+impl Small {
+    pub fn new(shell: &Shell, v: &View, size: (f64, f64)) -> Small {
+        let peek = v.win().and_then(|w| w.tab_of(v)).is_some_and(|t| t.peek.get());
+        let style = WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN | if peek { WS_MAXIMIZEBOX } else { WINDOW_STYLE(0) };
+        let (wide, high) = if peek { (1500.0, 1400.0) } else { (900.0, 900.0) };
+        let hwnd = window(w!("AphelionSmall"), "", style, WINDOW_EX_STYLE(0), Some(shell.hwnd));
+        dwm(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
+        unsafe {
+            let (mut over, mut m) = (RECT::default(), MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() });
+            let _ = GetWindowRect(shell.hwnd, &mut over);
+            let _ = GetMonitorInfoW(MonitorFromWindow(shell.hwnd, MONITOR_DEFAULTTONEAREST), &mut m);
+            let room = m.rcWork;
+            // A page may ask for anything. Smaller than this nobody can sign in, and larger it would pass for a whole window.
+            let mut r = RECT { left: 0, top: 0, right: shell.px(size.0.clamp(400.0, wide)), bottom: shell.px(size.1.clamp(480.0, high)) };
+            let _ = AdjustWindowRectExForDpi(&mut r, style, false, WINDOW_EX_STYLE(0), GetDpiForWindow(shell.hwnd));
+            let (w, h) = ((r.right - r.left).min(room.right - room.left), (r.bottom - r.top).min(room.bottom - room.top));
+            let mid = |a: i32, b: i32, own: i32, low: i32, most: i32| (a + (b - a - own) / 2).min(most - own).max(low);
+            let _ = SetWindowPos(hwnd, None, mid(over.left, over.right, w, room.left, room.right), mid(over.top, over.bottom, h, room.top, room.bottom), w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        if let Some(w) = shell.win.get() { WINS.with(|m| m.borrow_mut().insert(hwnd.0 as isize, w.clone())); }
+        let me = Small { hwnd, view: v.clone(), main: shell.hwnd, stage: shell.stage };
+        v.move_to(hwnd);
+        me.fit(shell);
+        me.hide(false);
+        me
+    }
+    /// The page fills it.
+    fn fit(&self, shell: &Shell) {
+        let ((w, h), k) = (client(self.hwnd), unsafe { GetDpiForWindow(self.hwnd) } as f64 / 96.0);
+        self.view.place(shell, Some((r(0.0, 0.0, w as f64 / k, h as f64 / k), 0.0)));
+    }
+    pub fn name(&self, name: &str) { unsafe { let _ = SetWindowTextW(self.hwnd, &hstr(name)); } }
+    #[cfg(feature = "drive")]
+    pub fn called(&self) -> String { let mut b = [0u16; 300]; let n = unsafe { GetWindowTextW(self.hwnd, &mut b) }; String::from_utf16_lossy(&b[..n.max(0) as usize]) }
+    #[cfg(feature = "drive")]
+    pub fn press_close(&self) { unsafe { let _ = PostMessageW(Some(self.hwnd), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0)); } }
+    pub fn is_front(&self) -> bool { unsafe { GetForegroundWindow() == self.hwnd } }
+    pub fn front(&self) { unsafe { let _ = SetForegroundWindow(self.hwnd); } self.view.focus() }
+    pub fn unseen(&self, on: bool) { unsafe { if SetWindowDisplayAffinity(self.hwnd, if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }).is_err() && on { let _ = SetWindowDisplayAffinity(self.hwnd, WDA_MONITOR); } } }
+    pub fn hide(&self, on: bool) { unsafe { let _ = ShowWindow(self.hwnd, if on { SW_HIDE } else { SW_SHOWNOACTIVATE }); } }
+    /// Windows fades it out by itself.
+    pub fn fall(&self, _calm: bool, done: impl FnOnce() + 'static) { done() }
+    pub fn close(&self) {
+        // The page may have a download to finish, and would go away together with the window it is in.
+        self.view.move_to(self.stage);
+        // The main window comes to the front first. Otherwise Windows may pick one of another program.
+        unsafe { if self.is_front() { let _ = SetForegroundWindow(self.main); } let _ = DestroyWindow(self.hwnd); }
+        WINS.with(|m| m.borrow_mut().remove(&(self.hwnd.0 as isize)));
+    }
+}
+unsafe extern "system" fn small_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        let next = || DefWindowProcW(h, m, wp, lp);
+        if m == WM_ERASEBKGND { return LRESULT(1) }
+        if m == WM_PAINT { paint(h, |dc| { let (a, b) = client(h); flat(dc, a, b, DARK) }); return DONE }
+        if m == WM_GETMINMAXINFO {
+            let s = GetDpiForWindow(h) as i32;
+            (*(lp.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: 360 * s / 96, y: 400 * s / 96 };
+            return DONE;
+        }
+        if !matches!(m, WM_SIZE | WM_MOVE | WM_SETFOCUS | WM_ACTIVATE | WM_DPICHANGED | WM_CLOSE) && !(m == WM_SYSCOMMAND && wp.0 as u32 & 0xfff0 == SC_MAXIMIZE) { return next() }
+        let Some(w) = win_of(h) else { return next() };
+        let it = w.small.borrow().iter().find_map(|s| s.frame.as_ref().filter(|f| f.hwnd == h).map(|f| (s.tab.id, f.clone())));
+        match m {
+            WM_ACTIVATE => if low(wp) == WA_INACTIVE { app::left(&w) } else { app::came(&w) },
+            WM_DPICHANGED => {
+                let r = &*(lp.0 as *const RECT);
+                let _ = SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                return DONE;
+            }
+            _ => if let Some((id, f)) = it { match m {
+                WM_SIZE => if wp.0 as u32 != SIZE_MINIMIZED { f.fit(&w.shell) },
+                WM_MOVE => f.view.moved(),
+                WM_SETFOCUS => { f.view.focus(); return DONE }
+                // As large as it gets is a tab.
+                WM_SYSCOMMAND => { later(0.0, move || w.keep_peek()); return DONE }
+                _ => { later(0.0, move || w.shut_small(id)); return DONE }
+            } }
+        }
+        next()
+    }
+}
+
 unsafe extern "system" fn slot_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match m {
@@ -1002,6 +1320,7 @@ unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id
                 }
                 return DONE;
             }
+            WM_CONTEXTMENU if !read_aloud() => { s.text_menu(&w, h, lp.0 == -1); return DONE }
             // Older mice and settings send the wheel here instead of to the list under the mouse.
             WM_MOUSEWHEEL if !finding => { w.float_wheel(Float::Drop, turned(wp)); return DONE }
             // Handled above; the field would beep at them.

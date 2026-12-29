@@ -2,7 +2,7 @@ size 640 440
 wait 7
 wrapped full
 go aphelion://newtab
-wait 3
+wait 7
 js document.getElementById('year').textContent.trim()+' '+document.getElementById('year').hidden
 shot twosoft-home.png
 go aphelion://new
@@ -22,24 +22,32 @@ go aphelion://wrapped
 wait 3
 js [...document.querySelectorAll('section')].map(s=>s.id).join()
 shot twosoft-wrapped.png
-js window.goes=id=>{const l=[...document.querySelectorAll('section')].map(s=>s.id);scrollTo(0,l.indexOf(id)*innerHeight*1.15);return l.indexOf(id)>=0?id:'WRONG: no '+id};goes('blocked')
-wait 3
+js window.goes=id=>{const s=document.getElementById(id);if(!s)return'WRONG: no '+id;scrollTo(0,s.dataset.at*innerHeight*1.15);return id};goes('blocked')
+wait 14
 js document.querySelector('section.on')?.id==='blocked'?'blocked':'WRONG: at '+document.querySelector('section.on')?.id
 shot twosoft-blocked.png
 js goes('clock')
 wait 3
 shot twosoft-clock.png
-js goes('type')
-wait 4
-shot twosoft-type.png
-js goes('own')
-wait 4
-shot twosoft-own.png
-js [...document.querySelectorAll('#own button')].map(b=>b.textContent).join()
-js document.querySelector('#own button').click();0
+js goes('question')
 wait 3
-js (()=>{const c=document.querySelector('canvas.card');return c&&c.width===1080&&c.height===1350?'a picture':'WRONG: no picture'})()
-shot twosoft-share.png
+shot twosoft-question.png
+js goes('pack')
+wait 9
+shot twosoft-pack.png
+js [...document.querySelectorAll('#ask.now button')].map(b=>b.textContent).join()||'WRONG: no pack'
+js document.querySelector('#ask button').click();0
+wait 14
+js document.querySelector('#share.now')?'the card is out: '+document.querySelector('.rank').textContent:'WRONG: no card'
+shot twosoft-card.png
+go aphelion://cards
+wait 4
+js document.querySelectorAll('.goals li').length===8&&document.querySelectorAll('nav button').length===2?'one card and the next pack in the album':'WRONG: the album has '+document.querySelectorAll('nav button').length
+shot twosoft-album.png
+go aphelion://settings#you
+wait 2
+js document.querySelector('section.on')?.id==='s-you'&&document.querySelectorAll('section.on .shelf img').length===1?'a profile with a card':'WRONG: no profile'
+shot twosoft-you.png
 go aphelion://settings#privacy
 wait 2
 js document.body.innerText.includes('Count for Wrapped')?'a switch':'WRONG: no switch for Wrapped'

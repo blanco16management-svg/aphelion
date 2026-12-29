@@ -37,7 +37,7 @@ pub fn colors(keys: &[String], private: bool) {
 }
 pub fn look(key: &str, private: bool) -> GroupLook {
     let mine = if private { LOOSE.with(|l| l.borrow().get(key).cloned()) } else { None }.or_else(|| looks(|l| l.get(key).cloned())).unwrap_or_default();
-    GroupLook { name: mine.0.unwrap_or_else(|| key.into()), color: mine.1.and_then(|i| ui::COLORS.get(i).copied()).or_else(|| AUTO.with(|a| a.borrow().get(key).copied())).unwrap_or_else(|| ui::group_color(key)), key: key.into(), open: false }
+    GroupLook { name: mine.0.unwrap_or_else(|| if key == "Watch" { "Videos" } else { key }.into()), color: mine.1.and_then(|i| ui::COLORS.get(i).copied()).or_else(|| AUTO.with(|a| a.borrow().get(key).copied())).unwrap_or_else(|| ui::group_color(key)), key: key.into(), open: false }
 }
 fn change(key: &str, private: bool, f: impl FnOnce(&mut (Option<String>, Option<usize>))) {
     if private {
@@ -107,6 +107,7 @@ impl Win {
         self.regroup();
         self.lay();
         self.shell.draw_now();
+        crate::sound::snap();
     }
     /// The same for a whole group, held by its name.
     pub fn carry_group(&self, key: &str, x: f64) {
@@ -118,6 +119,7 @@ impl Win {
         self.move_group(key, all[k..].iter().find_map(|q| q.id));
         self.lay();
         self.shell.draw_now();
+        crate::sound::snap();
     }
     /// Where everything will be the next time the bar is drawn. The mouse may be further by then, and counts from there.
     fn lay(&self) {

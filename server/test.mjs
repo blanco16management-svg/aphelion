@@ -6,10 +6,11 @@ import { createServer } from 'node:http';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import worker, { good, needs, typed, page } from './worker.js';
+import { rude } from './words.js';
 
 function database() {
   const db = new DatabaseSync(':memory:'); db.exec('PRAGMA foreign_keys = ON'); db.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
-  const st = (sql, args = []) => ({ bind: (...a) => st(sql, a), first: async () => db.prepare(sql).get(...args) ?? null, all: async () => ({ results: db.prepare(sql).all(...args) }), run: async () => ({ meta: { changes: db.prepare(sql).run(...args).changes } }), go: () => db.prepare(sql).run(...args) });
+  const st = (sql, args = []) => ({ bind: (...a) => st(sql, a), first: async () => db.prepare(sql).get(...args) ?? null, all: async () => ({ results: db.prepare(sql).all(...args) }), run: async () => ({ meta: { changes: db.prepare(sql).run(...args).changes } }), go: () => ({ meta: { changes: db.prepare(sql).run(...args).changes } }) });
   return { raw: db, prepare: s => st(s), async batch(l) { db.exec('BEGIN'); try { const r = l.map(s => s.go()); db.exec('COMMIT'); return r } catch (e) { db.exec('ROLLBACK'); throw e } } };
 }
 const make = () => ({ DB: database(), API_HOST: 'api.test', PEPPER: 'pepper', AGENT: 'test' }), ctx = { waitUntil() {}, passThroughOnException() {} };
@@ -93,7 +94,7 @@ else if (process.argv[2] === 'serve') {
     assert.equal((await call(e, 'DELETE', 'me', null, id(2)))[0], 200); assert.equal((await enter(RARE))[1].error, 'used'); assert.equal(e.DB.raw.prepare('SELECT used FROM codes ORDER BY used DESC').get().used, 0);
     // Someone who already has a name can use one too.
     assert.equal((await call(e, 'POST', 'me/rare', { rare: RARE }, id(1)))[1].error, 'used'); assert.equal((await call(e, 'POST', 'me/rare', { rare: RARE2 }))[0], 401);
-    assert.equal((await call(e, 'POST', 'me/rare', { rare: RARE2 }, id(1)))[1].rare, true); assert.equal((await call(e, 'POST', 'me/rare', { rare: RARE2 }, id(1)))[1].error, 'have');
+    assert.equal((await call(e, 'POST', 'me/rare', { rare: RARE2 }, id(1)))[1].rare, true); assert.equal((await call(e, 'POST', 'me/rare', { rare: RARE2 }, id(1)))[1].rare, true);
     assert.equal((await call(e, 'POST', 'me/name', { name: 'z' }, id(1)))[1].name, 'z');
     assert.match(page({ no: 5, name: 'x', invited: 0, joined: '2026-12', rare: 1 }), /<h1 [^>]*class=rare>@x<\/h1>/);
   });
@@ -113,9 +114,56 @@ else if (process.argv[2] === 'serve') {
     const c = (await call(e, 'POST', 'me/codes', {}, id(2)))[1].code; assert.match(c, /^([0-9A-HJKMNP-TV-Z]{4}-){3}[0-9A-HJKMNP-TV-Z]{4}$/);
     assert.equal((await join(e, 'q', 4, { rare: c }))[1].rare, true);
     const l = (await call(e, 'GET', 'me/codes', null, id(2)))[1].codes; assert.equal(l.length, 1); assert.deepEqual([l[0].start, l[0].name], [c.slice(0, 4), 'q']);
+    // A code the owner chose. It is typed like the others, and works once.
+    const own = (code, k = id(2)) => call(e, 'POST', 'me/codes', { code }, k), first = await own(' wajahat  2027 '); assert.equal(first[1].code, 'WAJAHAT-2027'); assert.match(first[1].id, /^[0-9a-f]{64}$/);
+    // Typed again before anyone used it, it is the same code, and shown again.
+    assert.deepEqual(await own('Wajahat2o27'), [200, { code: 'WAJAHAT2O27', id: first[1].id, again: true }]); assert.equal((await call(e, 'GET', 'me/codes', null, id(2)))[1].codes.length, 2);
+    assert.equal((await own('hello2', id(3)))[0], 404);
+    for (const bad of ['short', '-----', 'a b c d e', 'wåjahat2027', '<b>hello</b>', 'x'.repeat(21), 'THANK-YOU-FOR-TESTING', 'a-b-c-d-e-f-g-h-i-j-k-l-m-n', '😀😀😀😀😀😀']) assert.deepEqual(await own(bad), [400, { error: 'own' }], bad);
+    // What is somebody's name, or Aphelion's own, stays a name.
+    await join(e, 'mr_olli', 7); for (const n of ['MrOlli', 'mr-0111', 'aphelion', 'Support']) assert.deepEqual(await own(n), [409, { error: 'person' }], n);
+    assert.deepEqual((await call(e, 'POST', 'enter', { word: '@wajahat2027' }))[1], { error: 'by' }); assert.deepEqual((await call(e, 'POST', 'enter', { word: 'wajahat-2027' }))[1], { rare: true });
+    assert.equal((await call(e, 'POST', 'me/rare', { rare: 'wajahat2027' }, id(3)))[1].rare, true); assert.equal((await call(e, 'POST', 'me/name', { name: 'w' }, id(3)))[1].name, 'w');
+    assert.equal((await call(e, 'POST', 'me/rare', { rare: 'WAJAHAT-2027' }, id(7)))[1].error, 'used'); assert.deepEqual(await own('WAJAHAT-2027'), [409, { error: 'used' }]);
+    // One that nobody has used can be taken back. The owner's own code can't.
+    const list = async () => (await call(e, 'GET', 'me/codes', null, id(2)))[1].codes, gone = (i, k = id(2)) => call(e, 'POST', 'me/codes', { gone: i }, k), two = (await own('second-one'))[1];
+    assert.deepEqual([(await list())[0].start, (await list())[0].id], ['SECO…', two.id]); assert.equal((await gone(two.id, id(3)))[0], 404); assert.equal((await gone(first[1].id))[1].error, 'used'); assert.deepEqual(await gone(two.id), [200, { gone: true }]); assert.deepEqual(await gone(two.id), [200, { gone: true }]);
+    assert.deepEqual((await call(e, 'POST', 'enter', { word: 'second-one' }))[1], { error: 'rare' }); assert.equal((await list()).length, 2); assert.equal((await gone(e.DB.raw.prepare('SELECT code FROM codes WHERE boss = 1').get().code))[1].error, 'used');
     // The owner can leave the name and come back to it. Nobody else gets it meanwhile.
     await call(e, 'POST', 'me/name', { name: 'boss1' }, id(2)); assert.equal((await call(e, 'POST', 'me/name', { name: 'bro' }, id(4)))[1].error, 'taken');
     assert.equal((await call(e, 'POST', 'me/name', { name: 'bro' }, id(2)))[1].name, 'bro');
+  });
+  test('a lost answer costs nobody a code or a name', async () => {
+    const e = make(); await put(e, OWN, 1); await put(e, RARE); await put(e, RARE2); await join(e, 'bro', 1, { rare: OWN });
+    // The same request twice, as Aphelion sends it when no answer came.
+    const mk = b => call(e, 'POST', 'me/codes', b, id(1)), list = async () => (await call(e, 'GET', 'me/codes', null, id(1)))[1].codes, n = (await list()).length;
+    const a = await mk({ code: 'ABCD-EFGH-JKMN-PQRS', random: true }), b = await mk({ code: 'ABCD-EFGH-JKMN-PQRS', random: true });
+    assert.equal(a[1].again, undefined); assert.deepEqual(b, [200, { ...a[1], again: true }]); assert.equal((await list()).length, n + 1); assert.equal((await list())[0].start, 'ABCD');
+    assert.deepEqual(await mk({ code: OWN }), [409, { error: 'used' }]);
+    // A name with a rare code: the second time the app hears that it has it, and asks for it.
+    assert.equal((await join(e, 'q', 2, { rare: RARE }))[0], 200); assert.deepEqual(await join(e, 'q', 2, { rare: RARE }), [409, { error: 'have' }]); assert.equal((await call(e, 'GET', 'me', null, id(2)))[1].name, 'q');
+    // Using one on a name that is there already.
+    await join(e, 'maja', 3); const use = k => call(e, 'POST', 'me/rare', { rare: RARE2 }, id(k)); assert.equal((await use(3))[1].rare, true); assert.equal((await use(3))[0], 200); assert.deepEqual(await use(2), [409, { error: 'have' }]);
+    await join(e, 'olle', 4); assert.deepEqual(await use(4), [409, { error: 'used' }]); assert.equal((await call(e, 'GET', 'me', null, id(4)))[1].rare, undefined);
+    // Two at once: one code makes one of them rare, and only one.
+    await mk({ code: 'one for two' }); await join(e, 'axel', 5); const r = await Promise.all([4, 5].map(k => call(e, 'POST', 'me/rare', { rare: 'one-for-two' }, id(k)))); assert.deepEqual(r.map(x => x[0]).sort(), [200, 409]);
+    assert.equal(e.DB.raw.prepare("SELECT sum(rare) n FROM people WHERE name IN ('olle', 'axel')").get().n, 1);
+  });
+  test('nobody can name themselves like a code that is still waiting', async () => {
+    const e = make(); await put(e, OWN, 1); await join(e, 'bro', 1, { rare: OWN }); await call(e, 'POST', 'me/codes', { code: 'gold 2027' }, id(1)); await join(e, 'maja', 2);
+    assert.deepEqual(await join(e, 'gold2027', 3), [409, { error: 'taken' }]); assert.deepEqual(await call(e, 'POST', 'me/name', { name: 'go1d_2027' }, id(2)), [409, { error: 'taken' }]);
+    // Whoever brings the code can have it as a name too. After that it is only a name.
+    assert.equal((await join(e, 'gold2027', 3, { rare: 'GOLD-2027' }))[1].name, 'gold2027'); assert.equal((await call(e, 'POST', 'me/name', { name: 'go1d_2027' }, id(2)))[0], 200);
+  });
+  test('badges and codes are not stopped by the limit for guessing', async () => {
+    const e = make(); await put(e, OWN, 1); await join(e, 'bro', 1, { rare: OWN }); let w = 0, r = 0; e.WRITES = { limit: async () => ({ success: ++w <= 12 }) }; e.READS = { limit: async () => ({ success: ++r <= 120 }) };
+    for (let i = 0; i < 40; i++) assert.equal((await call(e, 'POST', 'me/look', { badges: i % 2 ? ['early'] : [] }, id(1)))[0], 200);
+    for (let i = 0; i < 20; i++) assert.equal((await call(e, 'POST', 'me/codes', {}, id(1)))[0], 200);
+    assert.equal(w, 0); for (let i = 0; i < 12; i++) await call(e, 'POST', 'enter', { word: 'aaaa-' + i }); assert.deepEqual(await call(e, 'POST', 'enter', { word: 'bbbb-1' }), [429, { error: 'slow' }]); assert.deepEqual(await call(e, 'POST', 'me/rare', { rare: RARE }, id(1)), [429, { error: 'slow' }]);
+  });
+  test('the public page shows a badge at once', async () => {
+    const e = make(); await join(e, 'lowe', 1); const see = async () => { const r = await worker.fetch(new Request('https://aphelionbrowser.com/lowe'), e, ctx); return [r.headers.get('cache-control'), (await r.text()).includes('Early member')] };
+    assert.deepEqual(await see(), ['no-cache', false]); await call(e, 'POST', 'me/look', { badges: ['early'] }, id(1)); assert.deepEqual(await see(), ['no-cache', true]);
   });
   test('a picture and badges, and only your own', async () => {
     assert.equal(readFileSync(OURS, 'utf8'), shared(), 'run: node server/test.mjs share');
@@ -140,7 +188,7 @@ else if (process.argv[2] === 'serve') {
   test('the database from before gets the same columns', () => {
     const now = make().DB.raw, old = new DatabaseSync(':memory:'), schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
     old.exec(schema.replace(/DEFAULT 0,( +-- makes the rare codes[^\n]*\n)[^;]*?\);/, 'DEFAULT 0$1);')); assert.equal(old.prepare('PRAGMA table_info(people)').all().length, 7);
-    old.exec(readFileSync(new URL('./two.sql', import.meta.url), 'utf8')); const look = d => d.prepare('PRAGMA table_info(people)').all().map(c => [c.name, c.type, c.notnull, c.dflt_value]);
+    old.exec(readFileSync(new URL('./two.sql', import.meta.url), 'utf8')); old.exec(readFileSync(new URL('./seen.sql', import.meta.url), 'utf8')); const look = d => d.prepare('PRAGMA table_info(people)').all().map(c => [c.name, c.type, c.notnull, c.dflt_value]);
     assert.deepEqual(look(old), look(now));
   });
   test('two at once: one gets the name, and an invite counts once', async () => {
@@ -166,7 +214,7 @@ else if (process.argv[2] === 'serve') {
     const e = make(); await put(e, RARE); await join(e, 'lowe', 1); await join(e, 'friend', 2, { by: 'lowe' }); await join(e, 'x', 3, { rare: RARE });
     const all = JSON.stringify(['people', 'keys', 'computers', 'codes'].map(t => e.DB.raw.prepare(`SELECT * FROM ${t}`).all()));
     for (const s of [id(1), code(1), id(1001), id(1002), RARE, RARE.replaceAll('-', '')]) assert.ok(!all.includes(s));
-    assert.deepEqual(Object.keys(e.DB.raw.prepare('SELECT * FROM people').get()), ['no', 'name', 'code', 'invited', 'joined', 'rare', 'boss', 'face', 'badges', 'type']);
+    assert.deepEqual(Object.keys(e.DB.raw.prepare('SELECT * FROM people').get()), ['no', 'name', 'code', 'invited', 'joined', 'rare', 'boss', 'face', 'badges', 'type', 'seen']);
   });
   test('wrong things are turned away', async () => {
     const e = make();
@@ -189,5 +237,63 @@ else if (process.argv[2] === 'serve') {
   test('the page says what is so', () => {
     assert.match(page({ no: 1234, name: 'ab', invited: 1, joined: '2026-12' }), /No\. 1,234 · 1 friend invited</);
     assert.match(page({ no: 1, name: 'ab', invited: 0, joined: '2026-12' }), /No\. 1</);
+  });
+}
+
+if (!process.argv[2]) test('the last day is kept, only the last, and nobody else sees it', async () => {
+  const env = make(), day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(new Date()), seen = () => env.DB.raw.prepare("SELECT seen FROM people WHERE name = 'nova'").get().seen;
+  await join(env, 'nova', 1); assert.equal(seen(), day);
+  env.DB.raw.exec("UPDATE people SET seen = '2020-01-01'");
+  const r = await call(env, 'GET', 'me', null, id(1)); assert.equal(seen(), day); assert.ok(!JSON.stringify(r).includes(day));
+});
+
+if (!process.argv[2]) {
+  test('an iPhone makes a name without saying anything about itself', async () => {
+    const e = make(), r = await call(e, 'POST', 'me', { name: 'maja', key: id(1), code: code(1) });
+    assert.deepEqual([r[0], r[1].name, r[1].counted], [200, 'maja', false]);
+    assert.equal(e.DB.raw.prepare('SELECT COUNT(*) n FROM computers').get().n, 0);
+    assert.equal(e.DB.raw.prepare('SELECT seen FROM people').get().seen, '');
+    const ask = await worker.fetch(new Request('https://api.test/me', { headers: { authorization: 'Bearer ' + id(1), dnt: '1' } }), e, ctx);
+    assert.equal(ask.status, 200); assert.equal(e.DB.raw.prepare('SELECT seen FROM people').get().seen, '');
+    // Without a computer nobody can be the one who invited.
+    assert.deepEqual(await call(e, 'POST', 'me', { name: 'other', key: id(2), code: code(2), by: 'maja' }), [400, { error: 'broken' }]);
+    assert.equal((await call(e, 'POST', 'me/recover', { code: code(1), key: id(3) }))[1].name, 'maja');
+    // One device leaves, and the other keeps the name.
+    assert.deepEqual(await call(e, 'POST', 'me/leave', {}, id(1)), [200, { left: true }]);
+    assert.equal((await call(e, 'GET', 'me', null, id(1)))[0], 401); assert.equal((await call(e, 'GET', 'me', null, id(3)))[1].name, 'maja');
+  });
+  test('rude and hateful names', async () => {
+    const e = make(); await join(e, 'maja', 1);
+    for (const n of ['fuck', 'f_u_c_k', 'fuuuuck', 'n1gger', 'h1tler', '1488', 'kys_now', 'white_power', 'killjews', 'horunge', 'big_tits']) assert.ok(rude(n), n);
+    for (const n of ['dominique', 'nazir', 'rakshit', 'asuka', 'cassandra', 'hancock', 'essex', 'therapist', 'scunthorpe', 'pussycat', 'nigeria', '455', 'classic', 'bro', 'nova']) assert.ok(!rude(n), n);
+    assert.deepEqual(await call(e, 'GET', 'name/fuckyou'), [200, { free: false, rude: true, ideas: [] }]);
+    assert.deepEqual(await join(e, 'fuckyou', 2), [409, { error: 'taken', rude: true }]);
+    assert.deepEqual(await call(e, 'POST', 'me/name', { name: 'fuckyou' }, id(1)), [409, { error: 'taken', rude: true }]);
+  });
+  test('reports, and a name that was taken away', async () => {
+    const e = make(); await join(e, 'pretender', 1); await join(e, 'maja', 2);
+    assert.deepEqual(await call(e, 'POST', 'report', { name: '@Pretender', why: 'pretend', note: 'It’s me', email: 'Ann@example.com' }), [200, { got: true }]);
+    assert.deepEqual(await call(e, 'POST', 'report', { name: 'nobody_here', why: 'rude' }), [404, { error: 'who' }]);
+    assert.deepEqual(await call(e, 'POST', 'report', { name: 'maja', why: 'x' }), [400, { error: 'why' }]);
+    assert.deepEqual(await call(e, 'POST', 'report', { name: 'maja', why: 'rude', email: 'no' }), [400, { error: 'email' }]);
+    assert.deepEqual({ ...e.DB.raw.prepare('SELECT no, name, why, note, email FROM reports').get() }, { no: 2, name: 'pretender', why: 'pretend', note: 'It’s me', email: 'ann@example.com' });
+    for (let i = 0; i < 60; i++) await call(e, 'POST', 'report', { name: 'maja', why: 'rude' });
+    assert.equal(e.DB.raw.prepare("SELECT COUNT(*) n FROM reports WHERE name = 'maja'").get().n, 50);
+    // Deleting the name deletes what was said about it.
+    await call(e, 'DELETE', 'me', null, id(2)); assert.equal(e.DB.raw.prepare("SELECT COUNT(*) n FROM reports WHERE name = 'maja'").get().n, 0);
+    // What the dashboard does when the owner presses Remove.
+    e.DB.raw.exec("INSERT INTO removed SELECT name, 'It pretends to be someone else.', code, 1 FROM people WHERE no = 2; INSERT INTO gone SELECT key, 'pretender', 1 FROM keys WHERE no = 2; DELETE FROM keys WHERE no = 2; DELETE FROM people WHERE no = 2");
+    const why = { name: 'pretender', why: 'It pretends to be someone else.' };
+    assert.deepEqual(await call(e, 'GET', 'me', null, id(1)), [401, { error: 'key', removed: why }]);
+    assert.deepEqual(await call(e, 'POST', 'me/recover', { code: code(1), key: id(5) }), [404, { error: 'code', removed: why }]);
+    assert.deepEqual(await join(e, 'pretender', 3), [409, { error: 'taken', rude: true }]);
+    assert.equal((await join(e, 'someoneelse', 1))[0], 200);
+  });
+  test('the page can be reported, and only from the website itself', async () => {
+    const e = make(); await join(e, 'maja', 1);
+    const send = origin => worker.fetch(new Request('https://aphelionbrowser.com/report', { method: 'POST', headers: { origin }, body: JSON.stringify({ name: 'maja', why: 'rude' }) }), e, ctx);
+    assert.equal((await send('https://elsewhere.example')).status, 404); assert.equal((await send('https://aphelionbrowser.com')).status, 200);
+    const html = await (await worker.fetch(new Request('https://aphelionbrowser.com/maja'), e, ctx)).text();
+    assert.ok(html.includes('href="/report#maja"')); for (const n of ['report', 'rules']) assert.equal((await join(e, n, 7))[1].error, 'taken');
   });
 }

@@ -26,7 +26,8 @@ pub fn last(s: &Store) -> Value { kept(s).filter(|k| now() - k.0 < STALE).map_or
 
 /// The home screen shows the weather and would like it new.
 pub fn look() {
-    thread_local!(static ASKED: Cell<i64> = const { Cell::new(0) });
+    // LOST: the last answer never came.
+    thread_local! { static ASKED: Cell<i64> = const { Cell::new(0) }; static LOST: Cell<bool> = const { Cell::new(false) }; }
     let (at, old) = app::with(|a| { let s = a.store.borrow(); (spot(&s).filter(|_| s.on("home_weather")), kept(&s)) });
     let Some(at) = at else { return };
     if let Some((t, d)) = &old && now() - t < FRESH { return tell(d) }
@@ -39,8 +40,12 @@ pub fn look() {
         // You may have chosen another city meanwhile.
         if app::with(|a| spot(&a.store.borrow())).as_deref() != Some(&*at) { return look() }
         match got {
-            Some(d) => { app::with(|a| a.store.borrow().set("weather", &json!({"spot": at, "at": now(), "d": d}).to_string()).ok()); tell(&d); #[cfg(target_os = "macos")] plat::widgets::tell(); }
-            None => tell(&app::with(|a| last(&a.store.borrow()))),
+            Some(d) => { LOST.set(false); app::with(|a| a.store.borrow().set("weather", &json!({"spot": at, "at": now(), "d": d}).to_string()).ok()); tell(&d); #[cfg(target_os = "macos")] plat::widgets::tell(); }
+            None => {
+                tell(&app::with(|a| last(&a.store.borrow())));
+                // Mostly it was only for a moment. After that the home screen asks every few minutes.
+                if !LOST.replace(true) { plat::later(3.0, || { ASKED.set(0); look() }) }
+            }
         }
         ASKED.set(now());
     });

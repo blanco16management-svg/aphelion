@@ -26,7 +26,8 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           # Aphelion was called Hush until 1.0. The last Hush people could download is open, is the default browser and is pinned.
-          gh release download v0.2.0 -R $env:GITHUB_REPOSITORY -p Hush-Setup.exe -D old
+          # A repository without that old release has nothing to try here.
+          gh release download v0.2.0 -R $env:GITHUB_REPOSITORY -p Hush-Setup.exe -D old; if ($LASTEXITCODE -ne 0) { "No Hush here"; exit 0 }
           Start-Process old\Hush-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
           $programs = "$env:LOCALAPPDATA\Programs"; $menu = [Environment]::GetFolderPath('Programs'); $classes = 'HKCU:\Software\Classes\HushURL'
           $hush = Start-Process "$programs\Hush\Hush.exe" -PassThru; Start-Sleep 8
@@ -54,6 +55,29 @@ jobs:
           if ((Test-Path $exe) -or (Test-Path $classes)) { throw "uninstall left something" }
           Remove-Item "$env:LOCALAPPDATA\Aphelion" -Recurse -Force
           "Hush became Aphelion"
+      - name: Update from the last release
+        shell: pwsh
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          # What everyone who has Aphelion goes through: the last one is open, with its own data, and the new one takes its place.
+          New-Item -ItemType Directory -Force last | Out-Null; Invoke-WebRequest https://aphelionbrowser.com/get/windows -OutFile last\Aphelion-Setup.exe
+          Start-Process last\Aphelion-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\Aphelion\Aphelion.exe"; $was = (Get-Item $exe).VersionInfo.FileVersion
+          $p = Start-Process $exe -PassThru; Start-Sleep 12
+          if (-not (Test-Path "$env:LOCALAPPDATA\Aphelion\aphelion.db")) { throw "$was didn't make its data" }
+          Set-Content "$env:LOCALAPPDATA\Aphelion\mark.txt" 'mine'
+          $s = Start-Process dist\Aphelion-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/UPDATE=1', '/RELAUNCH=1' -PassThru
+          Start-Sleep 2; $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(10000)) { throw "$was didn't close" }
+          if (-not $s.WaitForExit(60000)) { throw "The update didn't finish" }
+          Start-Sleep 12; $p = Get-Process Aphelion -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1
+          if (-not $p) { throw "Aphelion isn't open after the update" }
+          $now = (Get-Item $exe).VersionInfo.FileVersion; $want = (Select-String Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ($now -notlike "$want*") { throw "after the update it is $now, not $want" }
+          if (-not (Test-Path "$env:LOCALAPPDATA\Aphelion\mark.txt")) { throw "the data is gone" }
+          $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(10000)) { throw "$now didn't close" }
+          Start-Process "$env:LOCALAPPDATA\Programs\Aphelion\unins000.exe" -ArgumentList '/VERYSILENT' -Wait; Start-Sleep 3
+          Remove-Item "$env:LOCALAPPDATA\Aphelion" -Recurse -Force
+          "from $was to $now"
       - name: Try the installer
         shell: pwsh
         run: |

@@ -5,15 +5,15 @@ use super::{BLOCK, CLEAN, LOCAL, SIGNAL, ways};
 use crate::app::{self, End};
 use crate::{block, lookup, net, pages};
 use crate::profile::{Profile, Route};
-use crate::ui::R;
+use crate::ui::{self, R};
 use crate::win::Win;
 use block2::{DynBlock, RcBlock};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, ProtocolObject, Sel};
-use objc2::{AllocAnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
+use objc2::{AllocAnyThread, DefinedClass, class, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send, sel};
 use objc2_app_kit::*;
 use objc2_foundation::*;
-use objc2_quartz_core::CATransaction;
+use objc2_quartz_core::{CABasicAnimation, CAMediaTiming, CASpringAnimation, CATransaction};
 use objc2_web_kit::*;
 use serde_json::{Value, json};
 use std::cell::{Cell, OnceCell};
@@ -36,8 +36,9 @@ pub fn store_for(private: bool, mtm: MainThreadMarker) -> Retained<WKWebsiteData
     if private { ways::fresh_private(mtm) } else { unsafe { WKWebsiteDataStore::defaultDataStore(mtm) } }
 }
 
-/// A sleeping page: its history and scroll position.
-pub struct Saved(Retained<AnyObject>);
+const AGAIN: &str = "Send the form again?";
+/// A sleeping page: its history and scroll position, and whether it was the answer to a form.
+pub struct Saved(Retained<AnyObject>, bool);
 #[derive(Default)]
 struct Info {
     private: bool,
@@ -46,19 +47,45 @@ struct Info {
     agent: Cell<bool>,
     /// Asked for your own network since the page was opened.
     asked: Cell<bool>,
+    /// The block lists don't count for the page that is open. When newer ones come, it keeps the ones it knows, which are in here, until it goes
+    /// somewhere else: a page leaves a list alone by its name, and the new ones have other names.
+    pub off: Cell<bool>,
+    kept: std::cell::RefCell<Vec<objc2::rc::Retained<WKContentRuleList>>>,
+    /// Newer lists came while it was open, and it doesn't have them.
+    old: Cell<bool>,
+    /// How often each list has stopped an address on this page. Two lists often know the same one, and that is still one request.
+    told: std::cell::RefCell<std::collections::HashMap<u64, Vec<(String, u32)>>>,
+    /// The website it was last on its way to, also when that one only sends it on.
+    heading: std::cell::RefCell<String>,
     /// The page that says Focus keeps this site closed is on its way.
     shut: Cell<bool>,
+    /// The page on its way, and the one that is open, is the answer to a form. Loading it again would send that again: an order would be placed twice.
+    sending: Cell<bool>,
+    sent: Cell<bool>,
+    /// You said that it may be sent again.
+    again: Cell<bool>,
+    /// The next page would be that answer once more, in a tab that wakes up or whose engine stopped. On macOS 15 WebKit asks for it like
+    /// for any other page then, and sends the form again.
+    woken: Cell<bool>,
+    /// There is a page. Not in a tab that wakes up, nor when the engine under it has stopped.
+    there: Cell<bool>,
     /// How many alerts this page has put up, and whether you had enough of them.
     says: Cell<(u32, bool)>,
     /// On its way to full screen, and full screen that broke off on the way.
     filling: Cell<bool>,
+    /// Another page lies on top of it, and it goes in a moment.
+    under: Cell<bool>,
     broken: Cell<bool>,
     /// It shows an extension's own pages, and nothing else.
     ext: bool,
+    /// A website opened it, and can go on sending it places.
+    by_page: bool,
     /// The scripts Aphelion put in, so the ones of extensions stay when they are renewed.
     mine: std::cell::RefCell<Vec<Retained<WKUserScript>>>,
     /// The address without a secure connection that WebKit tries to open with one.
     plain: std::cell::RefCell<Option<String>>,
+    /// The device on your own network that the page here asks about.
+    own: std::cell::RefCell<Option<String>>,
     /// The names that stay on screen, for each page and frame that asked what to hide.
     spared: std::cell::RefCell<std::collections::HashMap<String, std::collections::HashSet<String>>>,
 }
@@ -68,6 +95,72 @@ const PRINTS: usize = 64 | 256;
 impl Info {
     /// WebKit may ask a second time, for the secure address it made itself.
     fn asked_same(&self, url: &str) -> bool { self.plain.borrow().as_deref().and_then(net::secure).is_some_and(|s| s == url) }
+}
+/// What a website brought along to prove who it is. Named the way the system names it: a test build compares the two and stops at any other name.
+#[repr(C)]
+struct Trust { _own: [u8; 0] }
+// SAFETY: only ever behind a pointer that comes from the system and goes back to it.
+unsafe impl objc2::encode::RefEncode for Trust { const ENCODING_REF: objc2::encode::Encoding = objc2::encode::Encoding::Pointer(&objc2::encode::Encoding::Struct("__SecTrust", &[])); }
+#[cfg(test)]
+mod trust {
+    use objc2::encode::RefEncode;
+    use objc2::{class, sel};
+    /// Both calls that carry it, compared with what this very system says about them.
+    #[test]
+    fn is_named_the_way_the_system_does() {
+        let ours = super::Trust::ENCODING_REF.to_string();
+        let gives = class!(NSURLProtectionSpace).instance_method(sel!(serverTrust)).unwrap().return_type().to_string_lossy().into_owned();
+        let takes = class!(NSURLCredential).class_method(sel!(credentialForTrust:)).unwrap().argument_type(2).unwrap().to_string_lossy().into_owned();
+        assert_eq!((ours.as_str(), ours.as_str()), (gives.as_str(), takes.as_str()));
+    }
+}
+/// Who asks for a login, and how often that went wrong. WebKit gives us a stand-in that only passes calls on to the real thing.
+/// objc2 looks for the method first in a test build, doesn't find it on a stand-in, and stops. So these two are called without looking.
+fn asked(c: &NSURLAuthenticationChallenge) -> Option<(Retained<NSURLProtectionSpace>, isize)> {
+    // SAFETY: both are documented methods without arguments. One gives an object, the other a number, and each is called as just that.
+    unsafe {
+        let send = objc2::ffi::objc_msgSend as unsafe extern "C-unwind" fn();
+        let space: unsafe extern "C-unwind" fn(*const NSURLAuthenticationChallenge, objc2::runtime::Sel) -> *mut NSURLProtectionSpace = std::mem::transmute(send);
+        let count: unsafe extern "C-unwind" fn(*const NSURLAuthenticationChallenge, objc2::runtime::Sel) -> isize = std::mem::transmute(send);
+        Some((Retained::retain(space(c, sel!(protectionSpace)))?, count(c, sel!(previousFailureCount))))
+    }
+}
+/// Asks for the name and password of a site that won't show anything without. In a tab you aren't looking at it waits until you are.
+fn sign_in(at: Option<Weak<Win>>, v: View, site: String, secure: bool, again: bool, done: Box<dyn FnOnce(Option<Retained<NSURLCredential>>)>) {
+    let Some(w) = at.as_ref().and_then(Weak::upgrade).filter(|w| w.tab_of(&v).is_some()) else { return done(None) };
+    let seen = w.tab_of(&v).is_some_and(|t| t.id == w.active.get() || w.any_tab(t.id).is_some() && w.tab(t.id).is_none()) && !w.locked.get() && w.shell.window.attachedSheet().is_none();
+    if !seen { return super::later(0.4, move || sign_in(at, v, site, secure, again, done)) }
+    super::later(0.0, move || {
+        let mtm = MainThreadMarker::new().unwrap();
+        let say = match (again, secure) {
+            (true, true) => "That name or password wasn’t right.",
+            (true, false) => "That name or password wasn’t right. This connection isn’t encrypted, so others on the network could read them.",
+            (false, true) => "The site asks for them before it shows this page.",
+            (false, false) => "This connection isn’t encrypted, so others on the network could read them.",
+        };
+        #[cfg(feature = "drive")]
+        {
+            // Nobody is there to type, so a test says beforehand what it would be.
+            println!("sign in {site:?} {say}");
+            let _ = mtm;
+            let who = std::env::var("APHELION_SIGN").ok().filter(|_| !again).and_then(|s| s.split_once(' ').map(|(a, b)| (a.to_string(), b.to_string())));
+            return done(who.map(|(n, p)| NSURLCredential::credentialWithUser_password_persistence(&s(&n), &s(&p), NSURLCredentialPersistence::ForSession)));
+        }
+        #[cfg(not(feature = "drive"))]
+        {
+            let p = alert(mtm, &format!("Sign in to {site}"), say);
+            p.addButtonWithTitle(ns_string!("Sign In"));
+            p.addButtonWithTitle(ns_string!("Cancel"));
+            let (name, word, both) = (NSTextField::new(mtm), NSSecureTextField::new(mtm), NSView::new(mtm));
+            both.setFrame(super::draw::rect(0.0, 0.0, 260.0, 58.0));
+            for (f, y, hint) in [(&*name, 34.0, "Name"), (&**word, 0.0, "Password")] { f.setFrame(super::draw::rect(0.0, y, 260.0, 24.0)); f.setPlaceholderString(Some(&s(hint))); both.addSubview(f) }
+            unsafe { name.setNextKeyView(Some(&word)); word.setNextKeyView(Some(&name)); }
+            p.setAccessoryView(Some(&both));
+            p.window().setInitialFirstResponder(Some(&name));
+            let yes = p.runModal() == NSAlertFirstButtonReturn;
+            done(yes.then(|| NSURLCredential::credentialWithUser_password_persistence(&name.stringValue(), &word.stringValue(), NSURLCredentialPersistence::ForSession)));
+        }
+    });
 }
 #[derive(Clone)]
 pub struct View { pub web: Retained<WKWebView>, info: Rc<Info> }
@@ -93,6 +186,72 @@ fn fills(v: View, left: u32) {
     v.info.broken.set(!there);
     v.info.filling.set(false);
 }
+/// Runs a script of Aphelion's own, apart from the page's. WebKit takes every script an app sends for a click of yours,
+/// and for a few seconds after that a page may open windows and other apps. Its own way to leave the click out is asked for first.
+pub fn quietly(web: &WKWebView, js: &str, frame: Option<&WKFrameInfo>, done: Option<&DynBlock<dyn Fn(*mut AnyObject, *mut NSError)>>) {
+    let (js, world) = (s(js), unsafe { WKContentWorld::worldWithName(&s("aphelion"), web.mtm()) });
+    unsafe {
+        if web.respondsToSelector(sel!(_evaluateJavaScript:asAsyncFunction:withSourceURL:withArguments:forceUserGesture:inFrame:inWorld:completionHandler:)) {
+            msg_send![web, _evaluateJavaScript: &*js, asAsyncFunction: false, withSourceURL: None::<&NSURL>, withArguments: None::<&NSDictionary>, forceUserGesture: false, inFrame: frame, inWorld: &*world, completionHandler: done]
+        } else if web.respondsToSelector(sel!(_evaluateJavaScript:withSourceURL:inFrame:inContentWorld:withUserGesture:completionHandler:)) {
+            msg_send![web, _evaluateJavaScript: &*js, withSourceURL: None::<&NSURL>, inFrame: frame, inContentWorld: &*world, withUserGesture: false, completionHandler: done]
+        } else { web.evaluateJavaScript_inFrame_inContentWorld_completionHandler(&js, frame, &world, done) }
+    }
+}
+/// Everything the page and its engine tell the window goes to this one from now on.
+/// SAFETY for these three: the window outlives the page, or unties it first.
+unsafe fn tie(web: &WKWebView, d: &Delegate) {
+    unsafe {
+        web.setNavigationDelegate(Some(ProtocolObject::from_ref(d)));
+        web.setUIDelegate(Some(ProtocolObject::from_ref(d)));
+        if web.respondsToSelector(sel!(_setFindDelegate:)) { let _: () = msg_send![web, _setFindDelegate: d]; }
+        for k in KEYS { web.addObserver_forKeyPath_options_context(d, &s(k), NSKeyValueObservingOptions::New, std::ptr::null_mut()) }
+    }
+}
+unsafe fn untie(web: &WKWebView, d: &Delegate) {
+    unsafe {
+        for k in KEYS { web.removeObserver_forKeyPath(d, &s(k)) }
+        web.setNavigationDelegate(None);
+        web.setUIDelegate(None);
+        if web.respondsToSelector(sel!(_setFindDelegate:)) { let _: () = msg_send![web, _setFindDelegate: std::ptr::null::<AnyObject>()]; }
+    }
+}
+unsafe fn hear(c: &WKUserContentController, d: &Delegate) {
+    unsafe {
+        c.addScriptMessageHandler_name(ProtocolObject::from_ref(d), &s("aphelion"));
+        c.addScriptMessageHandler_contentWorld_name(ProtocolObject::from_ref(d), &WKContentWorld::worldWithName(&s("aphelion"), c.mtm()), &s("aphelionwatch"));
+    }
+}
+/// Only for measuring: APHELION_WITHOUT=scripts,lists,ext leaves those out, to see what each of them costs. nowait and pool: the old way.
+fn without(what: &str) -> bool { cfg!(feature = "drive") && std::env::var("APHELION_WITHOUT").is_ok_and(|v| v.split(',').any(|w| w == what)) }
+/// What all pages share. Apple says this has no effect any more, but every pool finds out for itself which fonts there are, and
+/// that takes a while in which nothing else happens. With one of its own that was so for every new tab. Tor keeps to itself.
+#[allow(deprecated)]
+fn pool(tor: bool, mtm: MainThreadMarker) -> Retained<WKProcessPool> {
+    thread_local!(static POOLS: [std::cell::OnceCell<Retained<WKProcessPool>>; 2] = const { [const { std::cell::OnceCell::new() }; 2] });
+    POOLS.with(|p| p[tor as usize].get_or_init(|| unsafe { WKProcessPool::new(mtm) }).clone())
+}
+impl Info {
+    /// False when another list has said the same about this request already.
+    fn first_to_tell(&self, list: &str, url: &str) -> bool {
+        use std::hash::{BuildHasher, Hasher};
+        let mut told = self.told.borrow_mut();
+        // A page that asks for something new all day long.
+        if told.len() > 20_000 { told.clear() }
+        let key = { let mut h = std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default().build_hasher(); h.write(url.as_bytes()); h.finish() };
+        let l = told.entry(key).or_default();
+        let most = l.iter().map(|x| x.1).max().unwrap_or(0);
+        let n = match l.iter_mut().find(|x| x.0 == list) { Some(x) => { x.1 += 1; x.1 } None => { l.push((list.into(), 1)); 1 } };
+        n > most
+    }
+}
+#[test]
+fn one_request_counts_once() {
+    let i = Info::default();
+    let l: Vec<bool> = [("a", "x"), ("b", "x"), ("a", "x"), ("b", "x"), ("b", "y"), ("b", "y"), ("a", "y")].iter().map(|(l, u)| i.first_to_tell(l, u)).collect();
+    assert_eq!(l, [true, false, true, false, true, true, false]);
+}
+
 impl View {
     /// There is no secure connection, so without one after all. Only in normal windows: private ones ask first.
     fn go_plain(&self) { if let Some(url) = self.info.plain.take() { app::let_plain(&url, false); self.load(&url) } }
@@ -103,22 +262,25 @@ impl View {
         let d = &shell.delegate;
         let (data, route) = if !shell.private { ways::data(profile.id) } else { (shell.data.borrow().clone(), if tor { Route::Tor } else { ways::private_route() }) };
         let tor = route == Route::Tor;
-        let info = Rc::new(Info { private: shell.private, route, profile: profile.id, ext, ..Default::default() });
+        let info = Rc::new(Info { private: shell.private, route, profile: profile.id, ext, by_page: popup.is_some(), ..Default::default() });
         unsafe {
             let own = WKWebViewConfiguration::new(mtm);
             let c = popup.unwrap_or(&own);
             let control = WKUserContentController::new(mtm);
-            let world = WKContentWorld::worldWithName(&s("aphelion"), mtm);
-            control.addScriptMessageHandler_name(ProtocolObject::from_ref(&**d), &s("aphelion"));
-            control.addScriptMessageHandler_contentWorld_name(ProtocolObject::from_ref(&**d), &world, &s("aphelionwatch"));
+            hear(&control, d);
             app::with(|a| {
-                for (_, r) in a.plat.rules.borrow().iter() { control.addContentRuleList(r) }
+                if !without("lists") { for (_, r) in a.plat.rules.borrow().iter() { control.addContentRuleList(r) } }
                 if let Some(g) = a.plat.guard.borrow().as_ref().filter(|_| tor) { control.addContentRuleList(g) }
             });
             if !ext { c.setUserContentController(&control) }
+            // When a page comes back to the window, WebKit lets the whole app wait until that page has painted itself, up to a quarter
+            // of a second. A busy site would hold up everything that way. What it looked like last is there at once anyway.
+            if !without("nowait") && c.respondsToSelector(sel!(_setWaitsForPaintAfterViewDidMoveToWindow:)) { let _: () = msg_send![c, _setWaitsForPaintAfterViewDidMoveToWindow: false]; }
+            #[allow(deprecated)]
             if popup.is_none() {
+                if !without("pool") { c.setProcessPool(&pool(tor, mtm)) }
                 // Extensions stay out of everything that goes through Tor.
-                if !tor { super::ext::join(c) }
+                if !tor && !without("ext") { super::ext::join(c) }
                 c.setWebsiteDataStore(&data);
                 c.setURLSchemeHandler_forURLScheme(Some(ProtocolObject::from_ref(&**d)), &s("aphelion"));
                 let p = c.preferences();
@@ -135,22 +297,20 @@ impl View {
                 match route { Route::Tor => super::tor::harden(&p), Route::Lookups => super::tor::no_lookups(&p), Route::Normal => 0 };
             }
             let web = WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), shell.stage.bounds(), c);
-            web.setNavigationDelegate(Some(ProtocolObject::from_ref(&**d)));
-            web.setUIDelegate(Some(ProtocolObject::from_ref(&**d)));
             web.setCustomUserAgent(Some(&s(&user_agent(false))));
             web.setAllowsBackForwardNavigationGestures(true);
             web.setAllowsMagnification(true);
             web.setInspectable(true);
             web.setUnderPageBackgroundColor(Some(&super::draw::color((0.035, 0.04, 0.052, 1.0))));
-            if web.respondsToSelector(sel!(_setFindDelegate:)) { let _: () = msg_send![&web, _setFindDelegate: &**d]; }
-            for k in KEYS { web.addObserver_forKeyPath_options_context(d, &s(k), NSKeyValueObservingOptions::New, std::ptr::null_mut()) }
+            tie(&web, d);
             let v = View { web, info };
             v.scripts();
             // Tests stay silent, and also run behind a locked screen where pages would act as if hidden.
             #[cfg(feature = "drive")]
             {
                 v.set_muted(true);
-                if v.web.respondsToSelector(sel!(_setWindowOcclusionDetectionEnabled:)) { let _: () = msg_send![&v.web, _setWindowOcclusionDetectionEnabled: false]; }
+                // bench/ wants the app as people have it, and there pages rest while nobody sees them. WITHOUT=hiding: also behind a locked screen.
+                if (std::env::var_os("APHELION_LIVE").is_none() || without("hiding")) && v.web.respondsToSelector(sel!(_setWindowOcclusionDetectionEnabled:)) { let _: () = msg_send![&v.web, _setWindowOcclusionDetectionEnabled: false]; }
             }
             v
         }
@@ -158,7 +318,7 @@ impl View {
     fn control(&self) -> Retained<WKUserContentController> { unsafe { self.web.configuration().userContentController() } }
 
     pub fn scripts(&self) {
-        if self.info.ext { return }
+        if self.info.ext || without("scripts") { return }
         let mtm = self.web.mtm();
         let start = WKUserScriptInjectionTime::AtDocumentStart;
         unsafe {
@@ -188,11 +348,36 @@ impl View {
     pub fn tor(&self) -> bool { self.info.route == Route::Tor }
     /// Whether a block list that is only ready now belongs in this page.
     pub fn wants(&self, list: &str) -> bool { list != super::GUARD || self.tor() }
+    /// A newer list in the place of `before`. Not while the page that is open has blocking turned off.
+    pub fn swap_rules(&self, name: &str, before: Option<&objc2::rc::Retained<WKContentRuleList>>, new: &WKContentRuleList) {
+        if self.info.off.get() && super::BLOCK.contains(&name) {
+            // Without one before it, right after launch, this page has none, and it stays like that too.
+            self.info.old.set(true);
+            return self.info.kept.borrow_mut().extend(before.cloned());
+        }
+        let c = unsafe { self.web.configuration().userContentController() };
+        unsafe { if let Some(b) = before { c.removeContentRuleList(b) } c.addContentRuleList(new) }
+    }
+    /// It goes somewhere else, so now it gets the ones of today.
+    fn todays_rules(&self) {
+        self.info.kept.take();
+        if !self.info.old.take() { return }
+        let c = unsafe { self.web.configuration().userContentController() };
+        unsafe { c.removeAllContentRuleLists() }
+        app::with(|a| {
+            for (_, r) in a.plat.rules.borrow().iter() { unsafe { c.addContentRuleList(r) } }
+            if let Some(g) = a.plat.guard.borrow().as_ref().filter(|_| self.tor()) { unsafe { c.addContentRuleList(g) } }
+        });
+    }
     pub fn same(&self, o: &View) -> bool { std::ptr::eq(&*self.web, &*o.web) }
     pub fn load(&self, url: &str) {
         let (web, Some(u)) = (self.web.clone(), NSURL::URLWithString(&s(url))) else { return };
-        self.calm(url, move || unsafe { web.loadRequest(&NSURLRequest::requestWithURL(&u)); });
+        // Also when the shield or "Fix this page" asks for it again: right after launch the block lists may not be there yet.
+        let me = self.clone();
+        app::when_ready(url, move || { me.calm(&u.absoluteString().map(|t| t.to_string()).unwrap_or_default(), move || unsafe { web.loadRequest(&NSURLRequest::requestWithURL(&u)); }) });
     }
+    /// Until the page has painted itself, the window's own dark shows and not WebKit's white. Only for a page that has a color of its own.
+    pub fn dark(&self) { if self.web.respondsToSelector(sel!(_setDrawsBackground:)) { let _: () = unsafe { msg_send![&self.web, _setDrawsBackground: false] }; } }
     /// The page fills the screen, the way a video does. Only while someone can see it.
     pub fn fill(&self) {
         let seen = self.web.window().is_some_and(|w| w.isVisible() && w.occlusionState().contains(NSWindowOcclusionState::Visible));
@@ -204,20 +389,93 @@ impl View {
     /// A page of Aphelion in the place of the one at this address, which couldn't be opened.
     pub fn stand_in(&self, url: &str, html: &str) {
         if let Some(t) = app::windows().into_iter().find_map(|w| w.tab_of(self)) { t.failed.set(true) }
+        self.info.woken.set(false);
         unsafe { self.web.loadHTMLString_baseURL(&s(html), NSURL::URLWithString(&s(url)).as_deref()); }
     }
     /// Dark behind Aphelion's own pages, so nothing flashes before they have drawn. White is what websites expect.
     pub fn behind(&self, url: &str) { if self.web.respondsToSelector(sel!(_setDrawsBackground:)) { let _: () = unsafe { msg_send![&self.web, _setDrawsBackground: !url.starts_with("aphelion:")] }; } }
     /// Aphelion's own pages never wait.
     fn calm(&self, url: &str, f: impl FnOnce() + 'static) { if url.starts_with("aphelion:") { f() } else { ways::when_calm(self.tor(), f) } }
-    pub fn restore(&self, saved: Saved, url: &str) { let web = self.web.clone(); self.calm(url, move || unsafe { web.setInteractionState(Some(&saved.0)) }) }
-    pub fn rest(&self) -> Option<Saved> { unsafe { self.web.interactionState() }.map(Saved) }
+    pub fn restore(&self, saved: Saved, url: &str) { let web = self.web.clone(); self.info.woken.set(saved.1); self.calm(url, move || unsafe { web.setInteractionState(Some(&saved.0)) }) }
+    /// Words of Aphelion in the place of the page at this address, whose engine is gone.
+    pub fn instead(&self, url: &str, html: &str) { self.stand_in(url, html) }
+    /// How much memory the page's own engine uses, in bytes. None: this WebKit doesn't say which one that is.
+    pub fn memory(&self, done: impl FnOnce(Option<u64>) + 'static) {
+        // What the system counts for a process. Only the number that is asked for has a name here.
+        #[repr(C)]
+        struct Counts { before: [u64; 9], footprint: u64, after: [u64; 27] }
+        const _: () = assert!(size_of::<Counts>() == 296 && std::mem::offset_of!(Counts, footprint) == 72);
+        unsafe extern "C" { fn proc_pid_rusage(pid: i32, flavor: i32, into: *mut Counts) -> i32; }
+        if !self.web.respondsToSelector(sel!(_webProcessIdentifier)) { return done(None) }
+        // SAFETY: a private WebKit call, checked first. `Counts` has the size and the places of rusage_info_v4, which flavor 4 fills.
+        done(unsafe {
+            let pid: i32 = msg_send![&*self.web, _webProcessIdentifier];
+            let mut c = Counts { before: [0; 9], footprint: 0, after: [0; 27] };
+            (pid > 1 && proc_pid_rusage(pid, 4, &mut c) == 0).then_some(c.footprint)
+        })
+    }
+    /// Ends the engine under a page that doesn't answer. `on_died` hears about it, and the page loads again.
+    pub fn cut_short(&self) {
+        unsafe extern "C" { fn kill(pid: i32, signal: i32) -> i32; }
+        if !self.web.respondsToSelector(sel!(_webProcessIdentifier)) { return self.reload() }
+        // SAFETY: a private WebKit call, checked first. The process is WebKit's helper for this page only.
+        unsafe { let pid: i32 = msg_send![&*self.web, _webProcessIdentifier]; if pid > 1 { kill(pid, 9); } else { self.reload() } }
+    }
+    /// Runs once, before anything of the next page does. It goes with the next `scripts`.
+    pub fn first(&self, js: &str) {
+        let mtm = self.web.mtm();
+        unsafe {
+            let u = WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(WKUserScript::alloc(mtm), &s(js), WKUserScriptInjectionTime::AtDocumentStart, true, &WKContentWorld::worldWithName(&s("aphelion"), mtm));
+            self.control().addUserScript(&u);
+            self.info.mine.borrow_mut().push(u);
+        }
+    }
+    /// The page is the answer to a form you sent, and can't be had again without sending that again.
+    pub fn sent(&self) -> bool { self.info.sent.get() }
+    fn ask_again(&self, url: &str) {
+        let Some((w, tab)) = app::windows().into_iter().find_map(|w| w.tab_of(self).map(|t| (w, t.id))) else { return };
+        let (v, url) = (self.clone(), url.to_string());
+        w.unask(|a| a.tab == Some(tab) && a.title == AGAIN);
+        w.ask(crate::win::Ask { bar: None, title: AGAIN.into(), sub: "You could order something twice.".into(), tab: Some(tab), skip: None, acts: vec![
+            ("Don’t send", Box::new(|_| ())),
+            ("Send again", Box::new(move |_| unsafe {
+                v.info.again.set(true);
+                // You were on your way back to it, or it is the page you see.
+                let l = v.web.backForwardList();
+                let near = if v.url() == url { None } else { [l.backItem(), l.forwardItem()].into_iter().flatten().find(|i| i.URL().absoluteString().is_some_and(|u| u.to_string() == url)) };
+                match near { Some(i) => { v.web.goToBackForwardListItem(&i); } None => v.reload() }
+            })),
+        ] });
+    }
+    pub fn rest(&self) -> Option<Saved> { unsafe { self.web.interactionState() }.map(|s| Saved(s, self.sent())) }
     /// The same, for a page that goes on until it is closed.
     pub fn keep(&self) -> Option<Saved> { self.rest() }
     pub fn reload(&self) { unsafe { self.web.reload() }; }
     pub fn stop(&self) { unsafe { self.web.stopLoading() } }
     pub fn back(&self) { unsafe { self.web.goBack() }; }
     pub fn forward(&self) { unsafe { self.web.goForward() }; }
+    /// What the page looks like right now, for the moment it slides away.
+    pub fn picture(&self, f: impl FnOnce(Option<Retained<NSImage>>) + 'static) {
+        let f = Cell::new(Some(f));
+        let done = RcBlock::new(move |i: *mut NSImage, _: *mut NSError| if let Some(f) = f.take() { f(unsafe { Retained::retain(i) }) });
+        unsafe {
+            let c = WKSnapshotConfiguration::new(self.web.mtm());
+            // As it is. Waiting for the next picture of the page would take a moment that you'd feel.
+            c.setAfterScreenUpdates(false);
+            self.web.takeSnapshotWithConfiguration_completionHandler(Some(&c), &done);
+        }
+    }
+    /// The same as a file, for you to look at and send.
+    pub fn snap(&self, f: impl FnOnce(Option<Vec<u8>>) + 'static) {
+        self.picture(move |i| f(i.and_then(|i| NSBitmapImageRep::imageRepWithData(&*i.TIFFRepresentation()?)).and_then(|r| unsafe { r.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()) }).map(|d| d.to_vec())))
+    }
+    /// `f` runs when what the page is now has been drawn.
+    pub fn drawn(&self, f: impl FnOnce() + 'static) {
+        if !self.web.respondsToSelector(sel!(_doAfterNextPresentationUpdate:)) { return super::later(0.05, f) }
+        let f = Cell::new(Some(f));
+        let done = RcBlock::new(move || if let Some(f) = f.take() { f() });
+        let _: () = unsafe { msg_send![&self.web, _doAfterNextPresentationUpdate: &*done] };
+    }
     pub fn can_back(&self) -> bool { unsafe { self.web.canGoBack() } }
     pub fn can_forward(&self) -> bool { unsafe { self.web.canGoForward() } }
     pub fn url(&self) -> String { unsafe { self.web.URL() }.and_then(|u| u.absoluteString()).map(|u| u.to_string()).unwrap_or_default() }
@@ -279,10 +537,9 @@ impl View {
             block::more(e, &names, &spared[&url])
         }).flatten();
         let Some(a) = answer else { return };
-        unsafe { self.web.evaluateJavaScript_inFrame_inContentWorld_completionHandler(&s(&format!("__aphelionlook({a})")), Some(f), &WKContentWorld::worldWithName(&s("aphelion"), self.web.mtm()), None) }
+        quietly(&self.web, &format!("__aphelionlook({a})"), Some(f), None)
     }
     pub fn run(&self, js: &str, own: bool) { self.js(js, own, |_| {}) }
-    /// As if you had clicked in the page, which sound and voices wait for. WebKit always takes Aphelion's scripts that way.
     /// A real key press in the page: one letter, a new line, or one step back.
     pub fn type_in(&self, c: &str) {
         // The letters of a keyboard, by the number of their key.
@@ -297,9 +554,11 @@ impl View {
             if let Some(e) = e { if kind == NSEventType::KeyDown { self.web.keyDown(&e) } else { self.web.keyUp(&e) } }
         }
     }
-    pub fn touch(&self, js: &str, done: impl FnOnce(Value) + 'static) { self.js(js, true, |r| done(r.unwrap_or(Value::Null))) }
-    /// Runs a script and gives its value, or what went wrong.
-    pub fn js(&self, js: &str, own: bool, done: impl FnOnce(Result<Value, String>) + 'static) {
+    /// As if you had clicked in the page, which sound and voices wait for.
+    pub fn touch(&self, js: &str, done: impl FnOnce(Value) + 'static) { self.say(js, true, true, |r| done(r.unwrap_or(Value::Null))) }
+    /// Runs a script and gives its value, or what went wrong. `own`: apart from the page's own scripts, and the page doesn't get a click from it.
+    pub fn js(&self, js: &str, own: bool, done: impl FnOnce(Result<Value, String>) + 'static) { self.say(js, own, !own, done) }
+    fn say(&self, js: &str, own: bool, click: bool, done: impl FnOnce(Result<Value, String>) + 'static) {
         let mtm = self.web.mtm();
         let done = Cell::new(Some(done));
         let b = RcBlock::new(move |r: *mut AnyObject, e: *mut NSError| if let Some(f) = done.take() {
@@ -310,6 +569,7 @@ impl View {
                 None => Ok(value(unsafe { r.as_ref() })),
             })
         });
+        if own && !click { return quietly(&self.web, js, None, Some(&b)) }
         unsafe {
             let world = if own { WKContentWorld::worldWithName(&s("aphelion"), mtm) } else { WKContentWorld::pageWorld(mtm) };
             self.web.evaluateJavaScript_inFrame_inContentWorld_completionHandler(&s(js), None, &world, Some(&b));
@@ -332,12 +592,20 @@ impl View {
             self.web.findString_withConfiguration_completionHandler(&s(text), Some(&c), &done);
         }
     }
-    pub fn end_find(&self) { if self.web.respondsToSelector(sel!(_hideFindUI)) { let _: () = unsafe { msg_send![&self.web, _hideFindUI] }; } }
+    pub fn end_find(&self) { self.run(&pages::now_js(false), true); if self.web.respondsToSelector(sel!(_hideFindUI)) { let _: () = unsafe { msg_send![&self.web, _hideFindUI] }; } }
     /// The page's own video, in the system's small window.
     pub fn pop_out(&self, want: Option<bool>) { self.run(&pages::pop_js(want), false) }
     pub fn print(&self, shell: &Shell) {
         unsafe {
             let op = self.web.printOperationWithPrintInfo(&NSPrintInfo::sharedPrintInfo());
+            self.print_as(shell, &op);
+        }
+    }
+    fn print_as(&self, shell: &Shell, op: &NSPrintOperation) {
+        #[cfg(feature = "drive")]
+        return println!("prints {:?}", (op.view().is_some(), shell.window.isVisible()));
+        #[cfg(not(feature = "drive"))]
+        unsafe {
             if let Some(p) = op.view() { p.setFrame(self.web.bounds()) }
             op.runOperationModalForWindow_delegate_didRunSelector_contextInfo(&shell.window, None, None, std::ptr::null_mut());
         }
@@ -346,7 +614,8 @@ impl View {
     /// Where the page goes under the bar, and how round its corners are.
     pub fn place(&self, shell: &Shell, at: Option<(R, f64)>) {
         let v = &self.web;
-        let Some((at, round)) = at else { return v.removeFromSuperview() };
+        let Some((at, round)) = at else { if !self.info.under.get() { v.removeFromSuperview() } return };
+        let under = self.info.under.replace(false);
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         v.setFrame(ns(at));
@@ -355,16 +624,54 @@ impl View {
             l.setCornerRadius(round);
             l.setMasksToBounds(round > 0.0);
         }
-        if unsafe { v.superview() }.is_none() { shell.stage.addSubview(v) }
+        if unsafe { v.superview() }.is_none() {
+            // In a small window it grew along with that one.
+            v.setAutoresizingMask(NSAutoresizingMaskOptions::empty());
+            shell.stage.addSubview(v)
+        } else if under {
+            // You came back before it had left: in front again.
+            shell.stage.addSubview(v)
+        }
         CATransaction::commit();
+    }
+    /// Where it is, unless it is on its way out.
+    pub fn spot(&self) -> Option<R> { (unsafe { self.web.superview() }.is_some() && !self.info.under.get()).then(|| { let f = self.web.frame(); R { x: f.origin.x, y: f.origin.y, w: f.size.width, h: f.size.height } }) }
+    /// Another page is on top of all of it now. It stays until that one has arrived.
+    pub fn covered(&self) {
+        self.info.under.set(true);
+        let me = self.clone();
+        super::later(0.3, move || if me.info.under.replace(false) { me.web.removeFromSuperview() });
+    }
+    /// Comes in from the left, -1, or the right, 1, over the page you leave.
+    pub fn aside(&self, side: f64) {
+        self.web.setWantsLayer(true);
+        let Some(l) = self.web.layer() else { return };
+        let number = |n: f64| NSNumber::new_f64(n);
+        let a = CASpringAnimation::animationWithKeyPath(Some(&s("transform.translation.x")));
+        let (pull, held) = ui::GLIDE;
+        a.setStiffness(pull);
+        a.setDamping(2.0 * held * pull.sqrt());
+        a.setDuration(a.settlingDuration());
+        unsafe { a.setFromValue(Some(&number(side * ui::ASIDE))); a.setToValue(Some(&number(0.0))) };
+        l.addAnimation_forKey(&a, Some(&s("aside")));
+        let a = CABasicAnimation::animationWithKeyPath(Some(&s("opacity")));
+        unsafe { a.setFromValue(Some(&number(0.0))); a.setToValue(Some(&number(1.0))) };
+        a.setDuration(0.12);
+        l.addAnimation_forKey(&a, Some(&s("comes")));
+    }
+    /// From one window to another, while it goes on with whatever it does.
+    pub fn adopt(&self, from: &Shell, to: &Shell) {
+        unsafe {
+            untie(&self.web, &from.delegate);
+            self.web.removeFromSuperview();
+            if !self.info.ext { let c = self.control(); c.removeAllScriptMessageHandlers(); hear(&c, &to.delegate); }
+            tie(&self.web, &to.delegate);
+        }
     }
     pub fn close(&self, shell: &Shell) {
         let v = &self.web;
         unsafe {
-            for k in KEYS { v.removeObserver_forKeyPath(&shell.delegate, &s(k)) }
-            v.setNavigationDelegate(None);
-            v.setUIDelegate(None);
-            if v.respondsToSelector(sel!(_setFindDelegate:)) { let _: () = msg_send![v, _setFindDelegate: std::ptr::null::<AnyObject>()]; }
+            untie(v, &shell.delegate);
             v.stopLoading();
             v.pauseAllMediaPlaybackWithCompletionHandler(None);
             self.control().removeAllScriptMessageHandlers();
@@ -412,6 +719,27 @@ pub(super) fn value(o: Option<&AnyObject>) -> Value {
     Value::Null
 }
 
+// Two fingers have hold of a page, on their way back or forward.
+thread_local!(static SWIPED: Cell<bool> = const { Cell::new(false) });
+/// So far a page has to be pulled to go when you let go of it: a quarter of its width. The Mac decides that, for every app.
+const GOES: f64 = 0.25;
+/// Where that is you feel in the trackpad. `far`: it was past it the last time.
+fn swipe(v: Retained<WKWebView>, far: bool) {
+    if !SWIPED.get() { return }
+    // The page itself slides away, or a picture of the next one slides in over it, and then has that much less to go.
+    fn pulled(l: &objc2_quartz_core::CALayer, wide: f64, deep: u32) -> f64 {
+        let x = l.transform().m41.abs() / wide;
+        let name = l.name().map(|n| n.to_string()).unwrap_or_default();
+        if x > 0.0 && x <= 1.0 { if name == "Gesture Swipe Root Layer" { return 1.0 - x } else if !name.starts_with("Gesture") { return x } }
+        unsafe { l.sublayers() }.filter(|_| deep < 3).map_or(0.0, |s| s.iter().map(|q| pulled(&q, wide, deep + 1)).fold(0.0, f64::max))
+    }
+    let part = v.layer().map_or(0.0, |l| pulled(&l, v.bounds().size.width.max(1.0), 0));
+
+    let now = part >= if far { GOES - 0.03 } else { GOES };
+    if now && !far { super::tap() }
+    super::frame(1.0 / 60.0, move || swipe(v, now));
+}
+
 define_class!(
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
@@ -427,11 +755,18 @@ define_class!(
             if let (Some(k), Some(v)) = (key, obj.and_then(|o| o.downcast_ref::<WKWebView>())) { self.changed(&k.to_string(), v); }
         }
         #[unsafe(method(_webView:didFindMatches:forString:withMatchIndex:))]
-        fn found(&self, v: &WKWebView, n: usize, _t: &NSString, _i: isize) { if let Some(w) = self.win() { w.on_found(&self.view(v), None, n) } }
+        fn found(&self, v: &WKWebView, n: usize, _t: &NSString, _i: isize) { self.view(v).run(&pages::now_js(true), true); if let Some(w) = self.win() { w.on_found(&self.view(v), None, n) } }
         #[unsafe(method(_webView:didFailToFindString:))]
-        fn found_none(&self, v: &WKWebView, _t: &NSString) { if let Some(w) = self.win() { w.on_found(&self.view(v), Some(0), 0) } }
+        fn found_none(&self, v: &WKWebView, _t: &NSString) { self.view(v).run(&pages::now_js(false), true); if let Some(w) = self.win() { w.on_found(&self.view(v), Some(0), 0) } }
         #[unsafe(method(_webView:contentRuleListWithIdentifier:performedAction:forURL:))]
         fn acted_(&self, v: &WKWebView, list: &NSString, a: &AnyObject, url: &NSURL) { self.acted(v, &list.to_string(), a, url) }
+        /// The page has been busy with itself for so long that it doesn't hear the mouse any more.
+        #[unsafe(method(_webViewWebProcessDidBecomeUnresponsive:))]
+        unsafe fn stuck(&self, v: &WKWebView) { let (v, w) = (self.view(v), self.win()); super::later(0.0, move || if let Some(w) = w { w.on_stuck(&v) }) }
+        #[unsafe(method(_webViewDidBeginNavigationGesture:))]
+        fn swipes(&self, v: &WKWebView) { SWIPED.set(true); swipe(v.retain(), false) }
+        #[unsafe(method(_webViewWillEndNavigationGesture:withNavigationToBackForwardListItem:))]
+        fn swiped(&self, _v: &WKWebView, _to: *mut AnyObject) { SWIPED.set(false) }
         /// The same for where you are. A private window doesn't give that away, and doesn't bother you with it.
         #[unsafe(method(_webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:))]
         unsafe fn place_(&self, v: &WKWebView, o: &WKSecurityOrigin, _f: &WKFrameInfo, done: &DynBlock<dyn Fn(WKPermissionDecision)>) {
@@ -500,6 +835,18 @@ define_class!(
                 if let Some(u) = at.and_then(|u| u.absoluteString()) { w.on_url(&me, u.to_string()) }
             });
         }
+        /// The page has a button of its own for printing.
+        #[unsafe(method(_webView:printFrame:pdfFirstPageSize:completionHandler:))]
+        unsafe fn prints(&self, v: &WKWebView, frame: &AnyObject, _size: NSSize, done: &DynBlock<dyn Fn()>) {
+            let me = self.view(v);
+            if let Some(w) = self.win().filter(|w| w.web().is_some_and(|x| x.same(&me)) && w.shell.window.attachedSheet().is_none() && !w.locked.get()) {
+                let info = NSPrintInfo::sharedPrintInfo();
+                // SAFETY: a private WebKit call, checked first. Without it the whole page is printed.
+                let op: Option<Retained<NSPrintOperation>> = if v.respondsToSelector(sel!(_printOperationWithPrintInfo:forFrame:)) { unsafe { msg_send![v, _printOperationWithPrintInfo: &*info, forFrame: frame] } } else { None };
+                match op { Some(op) => me.print_as(&w.shell, &op), None => me.print(&w.shell) }
+            }
+            done.call(());
+        }
         /// Camera and microphone: Aphelion asks once per site and remembers.
         #[unsafe(method(webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:))]
         unsafe fn capture(&self, v: &WKWebView, o: &WKSecurityOrigin, _f: &WKFrameInfo, kind: WKMediaCaptureType, done: &DynBlock<dyn Fn(WKPermissionDecision)>) {
@@ -530,8 +877,11 @@ define_class!(
         #[unsafe(method(webView:didCommitNavigation:))]
         unsafe fn commit(&self, v: &WKWebView, _n: Option<&WKNavigation>) {
             let me = self.view(v);
+            super::passkeys::at(&me.url());
             me.info.asked.set(false);
             me.info.shut.set(false);
+            me.info.sent.set(me.info.sending.get());
+            me.info.there.set(true);
             me.info.says.set((0, false));
             me.info.plain.take();
             // What the page before asked for doesn't belong to this one.
@@ -545,6 +895,8 @@ define_class!(
         unsafe fn failed(&self, v: &WKWebView, _n: Option<&WKNavigation>, e: &NSError) {
             // -999: cancelled. 102 and 204: became a download or a media plug-in took over.
             if matches!(e.code(), -999 | 102 | 204) { return; }
+            #[cfg(feature = "drive")]
+            println!("failed {} {}", e.code(), e.domain());
             let bad = e.userInfo().objectForKey(ns_string!("NSErrorFailingURLKey")).and_then(|o| o.downcast::<NSURL>().ok()).and_then(|u| u.absoluteString()).map(|s| s.to_string());
             let Some(url) = bad.or_else(|| self.win().and_then(|w| w.tab_of(&self.view(v))).map(|t| t.url.borrow().clone())) else { return };
             let why = match e.code() {
@@ -565,10 +917,16 @@ define_class!(
                 unsafe { v.loadHTMLString_baseURL(&s(&pages::plain(&url)), NSURL::URLWithString(&s(&url)).as_deref()); }
                 return;
             }
+            if matches!(e.code(), -1204..=-1201) && app::own_device(&url) && !me.tor() {
+                if let Some(t) = self.win().and_then(|w| w.tab_of(&me)) { t.failed.set(true) }
+                *me.info.own.borrow_mut() = Some(url.clone());
+                unsafe { v.loadHTMLString_baseURL(&s(&pages::own_device(&url)), NSURL::URLWithString(&s(&url)).as_deref()); }
+                return;
+            }
             let real = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
             let known = match me.info.route { Route::Lookups => lookup::why(&real), _ => None };
             if known == Some(lookup::Why::Local) { self.ask_local(v, &host) }
-            let why = match me.info.route { Route::Normal => None, Route::Lookups => known.map(|k| k.text()), Route::Tor if crate::net::is_local(&real) => Some("Tor doesn’t reach your own network. Open it in a normal window instead.".into()), Route::Tor => crate::tor::why().map(String::from) }.unwrap_or_else(|| why.into());
+            let why = match me.info.route { Route::Normal => None, Route::Lookups => known.map(|k| k.text()), Route::Tor if crate::net::is_local(&real) => Some("Tor doesn’t reach your own network. Open it in a normal window instead.".into()), Route::Tor => crate::tor::why().or_else(|| net::is_onion(&real).then_some(crate::tor::NO_ONION)).map(String::from) }.unwrap_or_else(|| why.into());
             if let Some(t) = self.win().and_then(|w| w.tab_of(&me)) { t.failed.set(true) }
             if crate::meter::cut_off(&me, &url, me.info.private, me.info.route == Route::Normal) { return }
             let look = me.info.route == Route::Normal && matches!(e.code(), -1009 | -1006..=-1003 | -1001 | -1200) && crate::meter::helps(&url);
@@ -576,16 +934,50 @@ define_class!(
             unsafe { v.loadHTMLString_baseURL(&s(&html), NSURL::URLWithString(&s(&url)).as_deref()); }
             if look { crate::meter::explain(&me, &url, matches!(e.code(), -1003 | -1006), me.info.private) }
         }
+        /// A site wants a name and a password before it shows anything, as routers and company pages do. Or its certificate is looked at.
+        #[unsafe(method(webView:didReceiveAuthenticationChallenge:completionHandler:))]
+        unsafe fn challenge(&self, v: &WKWebView, c: &NSURLAuthenticationChallenge, done: &DynBlock<dyn Fn(NSURLSessionAuthChallengeDisposition, *mut NSURLCredential)>) {
+            use NSURLSessionAuthChallengeDisposition as D;
+            let (Some((at, failures)), me) = (asked(c), self.view(v)) else { return done.call((D::PerformDefaultHandling, std::ptr::null_mut())) };
+            let how = at.authenticationMethod().to_string();
+            let usual = || done.call((D::PerformDefaultHandling, std::ptr::null_mut()));
+            let secure = at.receivesCredentialSecurely();
+            let url = format!("https://{}:{}/", if at.host().to_string().contains(':') { format!("[{}]", at.host()) } else { at.host().to_string() }, at.port());
+            if how == "NSURLAuthenticationMethodServerTrust" {
+                if !app::trusted(&url, me.info.private) { return usual() }
+                // SAFETY: both are plain Foundation calls. The trust is the one this very challenge brought along.
+                let own: Option<Retained<NSURLCredential>> = unsafe { let t: *const Trust = msg_send![&at, serverTrust]; if t.is_null() { None } else { msg_send![class!(NSURLCredential), credentialForTrust: t] } };
+                return match own { Some(o) => done.call((D::UseCredential, Retained::as_ptr(&o).cast_mut())), None => usual() };
+            }
+            let asks = ["HTTPBasic", "HTTPDigest", "NTLM"].iter().any(|m| how == format!("NSURLAuthenticationMethod{m}"));
+            if !asks || at.isProxy() { return usual() }
+            // Only the site you are on may ask. A picture from somewhere else could pretend to be it.
+            let host = at.host().to_string();
+            let here = unsafe { v.URL() }.and_then(|u| u.host()).map(|h| h.to_string()).unwrap_or_default();
+            if !host.eq_ignore_ascii_case(&here) || failures > 4 { return done.call((D::RejectProtectionSpace, std::ptr::null_mut())) }
+            let (done, again, port) = (done.copy(), failures > 0, at.port());
+            let name = if matches!(port, 80 | 443) { host } else { format!("{host}:{port}") };
+            sign_in(self.win().map(|w| Rc::downgrade(&w)), me, name, secure, again, Box::new(move |who| match who {
+                Some(who) => done.call((D::UseCredential, Retained::as_ptr(&who).cast_mut())),
+                None => done.call((D::CancelAuthenticationChallenge, std::ptr::null_mut())),
+            }));
+        }
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
-        unsafe fn died(&self, v: &WKWebView) { unsafe { v.reload(); } }
+        unsafe fn died(&self, v: &WKWebView) {
+            let (v, w) = (self.view(v), self.win());
+            v.info.there.set(false);
+            v.info.woken.set(v.sent());
+            // Not from inside this call: the page may go away with it.
+            super::later(0.0, move || if let Some(w) = w { w.on_died(&v) });
+        }
     }
 
     unsafe impl WKUIDelegate for Delegate {
         #[unsafe(method_id(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
-        unsafe fn create(&self, v: &WKWebView, c: &WKWebViewConfiguration, a: &WKNavigationAction, _f: &WKWindowFeatures) -> Option<Retained<WKWebView>> { self.opened(v, c, a) }
+        unsafe fn create(&self, v: &WKWebView, c: &WKWebViewConfiguration, a: &WKNavigationAction, f: &WKWindowFeatures) -> Option<Retained<WKWebView>> { self.opened(v, c, a, f) }
         #[unsafe(method(webViewDidClose:))]
         unsafe fn closed(&self, v: &WKWebView) {
-            if let Some(w) = self.win() { if let Some(t) = w.tab_of(&self.view(v)) { w.close_tab(t.id); } }
+            if let Some(w) = self.win() { if let Some(t) = w.tab_of(&self.view(v)) { w.closes_itself(t.id); } }
         }
         #[unsafe(method(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:))]
         unsafe fn alert(&self, v: &WKWebView, m: &NSString, f: &WKFrameInfo, done: &DynBlock<dyn Fn()>) {
@@ -632,7 +1024,7 @@ define_class!(
 
     unsafe impl WKURLSchemeHandler for Delegate {
         #[unsafe(method(webView:startURLSchemeTask:))]
-        unsafe fn start(&self, _v: &WKWebView, t: &ProtocolObject<dyn WKURLSchemeTask>) { self.serve(t); }
+        unsafe fn start(&self, v: &WKWebView, t: &ProtocolObject<dyn WKURLSchemeTask>) { self.serve(v, t); }
         #[unsafe(method(webView:stopURLSchemeTask:))]
         unsafe fn stop(&self, _v: &WKWebView, _t: &ProtocolObject<dyn WKURLSchemeTask>) {}
     }
@@ -677,7 +1069,23 @@ define_class!(
 
     unsafe impl NSWindowDelegate for Delegate {
         #[unsafe(method(windowDidResize:))]
-        fn resized(&self, _n: &NSNotification) { if let Some(w) = self.win() { w.shell.layout(); w.place(); } }
+        fn resized(&self, n: &NSNotification) { if let Some(w) = self.win().filter(|w| self.is(n, &w.shell.window)) { w.shell.layout(); w.place(); } }
+        /// As large as it gets, a page you only look at is a tab.
+        #[unsafe(method(windowShouldZoom:toFrame:))]
+        fn grows(&self, n: &NSWindow, _to: NSRect) -> bool {
+            let look = self.win().filter(|w| w.small.borrow().iter().any(|s| s.tab.peek.get() && s.frame.as_ref().is_some_and(|f| std::ptr::eq(f.window(), n))));
+            let more = look.is_none();
+            if let Some(w) = look { super::later(0.0, move || w.keep_peek()) }
+            more
+        }
+        /// A small one goes the same way with its button as with a key.
+        #[unsafe(method(windowShouldClose:))]
+        fn may_close(&self, n: &NSWindow) -> bool {
+            let small = self.win().and_then(|w| { let id = w.small.borrow().iter().find(|s| s.frame.as_ref().is_some_and(|f| std::ptr::eq(f.window(), n))).map(|s| s.tab.id); id.map(|i| (w, i)) });
+            let whole = small.is_none();
+            if let Some((w, id)) = small { super::later(0.0, move || w.shut_small(id)) }
+            whole
+        }
         #[unsafe(method(windowDidExitFullScreen:))]
         fn small(&self, _n: &NSNotification) { if let Some(w) = self.win() { w.shell.layout(); } }
         #[unsafe(method(windowDidBecomeKey:))]
@@ -685,7 +1093,13 @@ define_class!(
         #[unsafe(method(windowDidResignKey:))]
         fn away(&self, _n: &NSNotification) { if let Some(w) = self.win() { app::left(&w); w.end_picks(); w.close_panels(None); } }
         #[unsafe(method(windowWillClose:))]
-        fn closing(&self, _n: &NSNotification) { if let Some(w) = self.win() { app::closed(&w); } }
+        fn closing(&self, n: &NSNotification) {
+            let Some(w) = self.win() else { return };
+            if self.is(n, &w.shell.window) { return app::closed(&w) }
+            // You closed a small one. When Aphelion did, it is no longer in there.
+            let id = w.small.borrow().iter().find(|s| s.frame.as_ref().is_some_and(|f| self.is(n, f.window()))).map(|s| s.tab.id);
+            if let Some(id) = id { super::later(0.0, move || { w.close_small(id, false); }) }
+        }
     }
 
     unsafe impl NSControlTextEditingDelegate for Delegate {
@@ -718,25 +1132,28 @@ impl Delegate {
     }
     pub fn bind(&self, w: Weak<Win>) { let _ = self.ivars().set(w); }
     fn win(&self) -> Option<Rc<Win>> { self.ivars().get()?.upgrade() }
-    fn is(&self, n: &NSNotification, f: &NSTextField) -> bool {
-        n.object().is_some_and(|o| std::ptr::eq(Retained::as_ptr(&o) as *const u8, f as *const _ as *const u8))
+    /// The thing itself, never the pointer to it that Aphelion holds: with that one nothing is ever the same.
+    fn is(&self, n: &NSNotification, f: &AnyObject) -> bool {
+        n.object().is_some_and(|o| std::ptr::eq(Retained::as_ptr(&o), f))
     }
     /// Aphelion's own handle for a WebKit view.
     fn view(&self, v: &WKWebView) -> View {
-        let known = self.win().and_then(|w| w.tabs.borrow().iter().flat_map(|t| [t.view.borrow().clone(), t.dev.borrow().clone()]).flatten().find(|x| std::ptr::eq(&*x.web, v)));
+        let known = self.win().and_then(|w| w.views().into_iter().chain(w.tabs.borrow().iter().filter_map(|t| t.dev.borrow().clone())).chain(w.chat.borrow().clone()).find(|x| std::ptr::eq(&*x.web, v)));
         known.unwrap_or_else(|| View { web: unsafe { Retained::retain(v as *const _ as *mut WKWebView) }.unwrap(), info: Rc::default() })
     }
 
-    fn opened(&self, v: &WKWebView, c: &WKWebViewConfiguration, a: &WKNavigationAction) -> Option<Retained<WKWebView>> {
+    fn opened(&self, v: &WKWebView, c: &WKWebViewConfiguration, a: &WKNavigationAction, f: &WKWindowFeatures) -> Option<Retained<WKWebView>> {
         let url = unsafe { a.request() }.URL().and_then(|u| u.absoluteString()).map(|u| u.to_string()).unwrap_or_default();
         let w = self.win().filter(|_| !url.starts_with("aphelion:") && !url.starts_with("file:"))?;
         let old = self.view(v);
+        // A link for another app needs no tab.
+        if net::for_app(&url).is_some() { self.to_app(&w, v, a, url, true); return None }
         // Links in Aphelion's own pages and tools open as normal tabs.
         if old.url().starts_with("aphelion:") || old.info.ext { w.new_tab(&url, true); return None }
         let from = crate::profile::get(old.info.profile);
-        let v = w.popup(&url, |shell| View::make(shell, w.tor.get(), &from, Some(c), false));
-        // It stays with the page that opened it, also when another tab was in front.
-        if let Some(t) = w.tab_of(&v) { t.profile.set(from.id) }
+        // One that comes with a size isn't meant to be a tab.
+        let size = match unsafe { (f.width(), f.height()) } { (None, None) => None, (w, h) => Some((w.map_or(500.0, |n| n.as_f64()), h.map_or(650.0, |n| n.as_f64()))) };
+        let v = w.popup(&url, &old, size, from.id, |shell| View::make(shell, w.tor.get(), &from, Some(c), false));
         Some(v.web)
     }
 
@@ -784,15 +1201,18 @@ impl Delegate {
             // "Open anyway" on the page that says there is no secure connection.
             let again = unsafe { a.navigationType() } == WKNavigationType::LinkActivated && tab.is_some_and(|t| !text.starts_with("https") && *t.plain.borrow() == short && unsafe { v.URL() }.and_then(|u| u.host()).is_some_and(|h| h.to_string().trim_start_matches("www.") == short));
             if again { app::let_plain(&text, me.info.private) }
+            // The same on the page about a device that vouches for itself.
+            if unsafe { a.navigationType() } == WKNavigationType::LinkActivated && me.info.own.take().is_some_and(|o| o == text) && unsafe { v.URL() }.and_then(|u| u.absoluteString()).is_some_and(|u| u.to_string() == text) { app::trust(&text, me.info.private) }
             let plain = app::secure_first(&text, me.info.private).filter(|_| p.respondsToSelector(sel!(setPreferredHTTPSNavigationPolicy:)));
             // 3: an error when there is no secure connection. WebKit's own way back (1) hangs on sites that send you back themselves.
             let how = if plain.is_none() { 0 } else { 3isize };
             if p.respondsToSelector(sel!(setPreferredHTTPSNavigationPolicy:)) { let _: () = unsafe { msg_send![p, setPreferredHTTPSNavigationPolicy: how] }; }
-            if !me.info.asked_same(&text) || plain.is_some() {
-                let waits = plain.is_some() && !me.info.private;
-                *me.info.plain.borrow_mut() = plain.map(|_| text.clone());
+            // Through Tor nobody goes on without a secure connection, unless they asked for it.
+            let back = plain.map(|_| text.clone()).or_else(|| app::guessed(&text).filter(|_| !me.tor()));
+            if !me.info.asked_same(&text) || back.is_some() {
+                *me.info.plain.borrow_mut() = back.clone();
                 // Some sites never answer at all on the secure address.
-                if waits { let (v, text) = (me.clone(), text.clone()); super::later(7.0, move || if v.info.plain.borrow().as_deref() == Some(&text) { v.go_plain() }) }
+                if let Some(to) = back.filter(|_| !me.info.private) { let v = me.clone(); super::later(7.0, move || if v.info.plain.borrow().as_deref() == Some(&to) { v.go_plain() }) }
             }
         }
         let (open, fix) = (app::site_open(&host), if net::signs_in(short) { net::FIX_MAX } else { app::with(|a| a.store.borrow().fix(short)) });
@@ -811,7 +1231,10 @@ impl Delegate {
             LOCAL => !local,
             _ => open || fix > 1,
         };
-        let rules: Vec<_> = app::with(|a| a.plat.rules.borrow().iter().map(|(n, r)| (*n, unsafe { r.identifier() })).collect());
+        if main { me.info.told.borrow_mut().clear(); me.todays_rules(); me.info.off.set(open || fix > 1) }
+        let mut rules: Vec<_> = app::with(|a| a.plat.rules.borrow().iter().map(|(n, r)| (*n, unsafe { r.identifier() })).collect());
+        // A frame in a page that still has older ones.
+        rules.extend(me.info.kept.borrow().iter().map(|r| (BLOCK[0], unsafe { r.identifier() })));
         unsafe {
             if p.respondsToSelector(sel!(_setContentRuleListsEnabled:exceptions:)) {
                 let none = NSSet::from_retained_slice(&rules.iter().filter(|r| off(r.0)).map(|r| r.1.clone()).collect::<Vec<_>>());
@@ -836,7 +1259,7 @@ impl Delegate {
         let Some(t) = w.tab_of(&me) else { return };
         let (win, id, host) = (Rc::downgrade(&w), t.id, host.to_string());
         let site = host.clone();
-        w.permission(Some(id), &host, net::LOCAL, Box::new(move |yes| if let Some(t) = win.upgrade().filter(|_| yes).and_then(|w| w.tab(id)) {
+        w.permission(Some(id), &host, net::LOCAL, Box::new(move |yes| if let Some(t) = win.upgrade().filter(|_| yes).and_then(|w| w.any_tab(id)) {
             net::let_home(&site);
             // Only when you are still there.
             let url = t.url.borrow().clone();
@@ -849,7 +1272,8 @@ impl Delegate {
         let stopped: bool = unsafe { msg_send![a, blockedLoad] };
         let swapped: bool = BLOCK.iter().any(|b| list.starts_with(b)) && unsafe { msg_send![a, redirected] };
         if !stopped && !swapped { return }
-        super::saw(v, url.absoluteString().map(|u| u.to_string()).unwrap_or_default());
+        let text = url.absoluteString().map(|u| u.to_string()).unwrap_or_default();
+        if self.view(v).info.first_to_tell(list, &text) { super::saw(v, text) }
         if list.starts_with(LOCAL) { let host = unsafe { v.URL() }.and_then(|u| u.host()).map(|h| h.to_string()).unwrap_or_default(); self.ask_local(v, host.trim_start_matches("www.")) }
     }
 
@@ -861,6 +1285,8 @@ impl Delegate {
         let main = unsafe { a.targetFrame() }.is_none_or(|f| unsafe { f.isMainFrame() });
         let kind = unsafe { a.navigationType() };
         let Some(w) = self.win() else { return P::Cancel };
+        // The chat is one page and never becomes another.
+        if scheme != "aphelion" && w.is_chat(&self.view(v)) { return P::Cancel }
         match scheme.as_str() {
             // Only Aphelion itself (the address bar and its own pages) may open aphelion:// or local files.
             "aphelion" | "file" => {
@@ -868,7 +1294,7 @@ impl Delegate {
                 let from = unsafe { v.URL() }.and_then(|u| u.scheme()).map(|s| s.to_string());
                 let typed = kind == WKNavigationType::Other && w.tab_of(&me).is_some_and(|t| *t.url.borrow() == text);
                 let history = matches!(kind, WKNavigationType::BackForward | WKNavigationType::Reload);
-                if main && (from.as_deref() == Some("aphelion") || from.is_none() || typed || history) { P::Allow } else { P::Cancel }
+                if main && (from.as_deref() == Some("aphelion") || from.is_none() && !me.info.by_page || typed || history) { P::Allow } else { P::Cancel }
             }
             // An extension's page only opens in a tab that was made for it, and that tab shows nothing else.
             super::ext::SCHEME if !main => P::Allow,
@@ -881,12 +1307,28 @@ impl Delegate {
             super::ext::SCHEME => P::Allow,
             "http" | "https" => {
                 if unsafe { a.shouldPerformDownload() } { return P::Download }
+                if main {
+                    let me = self.view(v);
+                    me.info.sending.set(unsafe { a.request() }.HTTPMethod().is_some_and(|m| m.to_string() != "GET"));
+                    // Reload, or a page in a tab that wakes up, that you closed, or whose engine stopped.
+                    let woken = me.info.woken.take();
+                    if (woken || kind == WKNavigationType::FormResubmitted) && !me.info.again.take() {
+                        super::later(0.0, move || if me.info.there.get() { me.ask_again(&text) } else { me.stand_in(&text, &pages::sent(&text)) });
+                        return P::Cancel;
+                    }
+                }
                 let flags = unsafe { a.modifierFlags() };
                 let middle = unsafe { a.buttonNumber() } == 2 || flags.contains(NSEventModifierFlags::Command);
                 // The tools' own pane never turns into a website.
                 let tools = main && w.dev_of(&self.view(v)).is_some();
                 if tools || (middle && kind == WKNavigationType::LinkActivated) {
                     w.new_tab(&text, tools || flags.contains(NSEventModifierFlags::Shift));
+                    return P::Cancel;
+                }
+                // Shift and a click: only a look.
+                if kind == WKNavigationType::LinkActivated && flags.contains(NSEventModifierFlags::Shift) && !flags.intersects(NSEventModifierFlags::Option | NSEventModifierFlags::Control) && !net::signs_in(&crate::store::host_of(&text)) {
+                    let me = self.view(v);
+                    super::later(0.0, move || w.peek(&text, &me, None));
                     return P::Cancel;
                 }
                 // A click on a link. Forms, redirects and everything a page does by itself stay in this profile.
@@ -899,6 +1341,12 @@ impl Delegate {
                     if main { super::later(0.0, move || me.load(&text)) }
                     return P::Cancel;
                 }
+                // An address no browser opens. Older WebKit shows only white then and doesn’t report anything, so Aphelion says it. The page stands at the address without the port, which is an open one.
+                if let Some(at) = net::shut_port(&text).filter(|_| main) {
+                    let me = self.view(v);
+                    super::later(0.0, move || me.stand_in(&at, &pages::error(&text, "Browsers keep addresses like this one closed, to protect you.", false)));
+                    return P::Cancel;
+                }
                 // Focus keeps this site closed. Its own page has the same address, so that one may pass, once.
                 if let Some(left) = crate::kit::shut(&crate::store::host_of(&text)).filter(|_| main) {
                     let me = self.view(v);
@@ -908,6 +1356,21 @@ impl Delegate {
                     super::later(0.0, move || unsafe { me.web.loadHTMLString_baseURL(&s(&pages::shut(&text, left)), NSURL::URLWithString(&s(&text)).as_deref()); });
                     return P::Cancel;
                 }
+                // Only Tor finds this one. Its own page has the same address, so that one may pass, once, and a click on its button goes to Tor.
+                if main && !self.view(v).tor() && net::to_onion(&text) {
+                    let me = self.view(v);
+                    if me.info.shut.take() { return P::Allow }
+                    if kind == WKNavigationType::LinkActivated && net::to_onion(&me.url()) { super::later(0.0, move || app::with_tor(&text)); return P::Cancel }
+                    me.info.shut.set(true);
+                    if let Some(t) = w.tab_of(&me) { t.failed.set(true) }
+                    super::later(0.0, move || { unsafe { me.web.loadHTMLString_baseURL(&s(&pages::onion(&text)), NSURL::URLWithString(&s(&text)).as_deref()); } });
+                    return P::Cancel;
+                }
+                if main {
+                    let me = self.view(v);
+                    *me.info.heading.borrow_mut() = crate::store::host_of(&text);
+                    w.heads(&me, &text)
+                }
                 P::Allow
             }
             // Someone's page, open right here. Only a click counts.
@@ -915,14 +1378,34 @@ impl Delegate {
                 if let Some(by) = crate::me::from_link(&text).filter(|_| main && kind == WKNavigationType::LinkActivated) { super::later(0.0, move || crate::me::invited(&by)) }
                 P::Cancel
             }
+            // The button of a page that says why a site didn't open. Only there, and only a click counts.
+            pages::SUPPORT => {
+                let me = self.view(v);
+                if main && kind == WKNavigationType::LinkActivated && w.tab_of(&me).is_some_and(|t| t.broken.get()) { super::later(0.0, move || w.show_chat(true, "site")) }
+                P::Cancel
+            }
             "about" | "blob" | "data" | "javascript" => if unsafe { a.shouldPerformDownload() } { P::Download } else { P::Allow },
+            // A link for another app. Pages where you sign in for an app send you on by themselves, so that counts as much as a click.
             _ => {
-                if main && kind == WKNavigationType::LinkActivated && w.shell.ask("Open another app?", &format!("{} wants to open a {scheme} link.", unsafe { v.URL() }.and_then(|u| u.host()).map(|h| h.to_string()).unwrap_or("This page".into())), "Open") {
-                    NSWorkspace::sharedWorkspace().openURL(&url);
-                }
+                self.to_app(&w, v, a, text, main);
                 P::Cancel
             }
         }
+    }
+    /// The page wants to open another app. A frame from somewhere else may only ask when you clicked in it.
+    fn to_app(&self, w: &Rc<Win>, v: &WKWebView, a: &WKNavigationAction, url: String, main: bool) {
+        // WebKit knows about more than clicks on links: a button that sends the page somewhere counts too.
+        let clicked = unsafe { a.navigationType() } == WKNavigationType::LinkActivated || a.respondsToSelector(sel!(_isUserInitiated)) && unsafe { msg_send![a, _isUserInitiated] };
+        // The page that asks, not the one on its way in: otherwise a page could borrow the name of another. There is none when you typed the address.
+        let from: Option<Retained<WKFrameInfo>> = unsafe { msg_send![a, sourceFrame] };
+        // A site that sends you straight on to the app: then the address is the app's already, and what looks like a site in it is not one.
+        let web = |u: &Retained<NSURL>| u.scheme().is_some_and(|s| s.to_string().to_lowercase().starts_with("http"));
+        let sent_on = a.respondsToSelector(sel!(_isRedirect)) && unsafe { msg_send![a, _isRedirect] };
+        let here = unsafe { v.URL() }.filter(web).and_then(|u| u.host()).map(|h| h.to_string().to_lowercase()).unwrap_or_else(|| if sent_on { self.view(v).info.heading.borrow().clone() } else { String::new() });
+        let who = from.map(|f| unsafe { f.securityOrigin().host() }.to_string().to_lowercase()).filter(|h| !h.is_empty()).unwrap_or_else(|| here.clone());
+        if !main && !clicked && net::site(&who) != net::site(&here) { return }
+        let (me, win) = (self.view(v), Rc::downgrade(w));
+        super::later(0.0, move || if let Some(w) = win.upgrade() { w.open_app(&me, &who, &url, clicked) });
     }
 
     fn received(&self, m: &WKScriptMessage) {
@@ -939,16 +1422,18 @@ impl Delegate {
         w.on_message(&self.view(&web), own, unsafe { f.isMainFrame() }, host.trim_start_matches("www."), &unsafe { m.name() }.to_string(), &get("a"), &get("v"));
     }
 
-    fn serve(&self, t: &ProtocolObject<dyn WKURLSchemeTask>) {
+    /// The engine keeps asking the window a page was made in, also when the page is in another one by now.
+    fn serve(&self, v: &WKWebView, t: &ProtocolObject<dyn WKURLSchemeTask>) {
+        let win = app::windows().into_iter().find(|w| w.views().iter().any(|x| std::ptr::eq(&*x.web, v))).or_else(|| self.win());
         let req = unsafe { t.request() };
         let Some(url) = req.URL() else { return };
         let doc = req.mainDocumentURL().and_then(|u| u.scheme()).is_none_or(|s| s.to_string() == "aphelion");
         let name = url.host().map(|h| h.to_string()).unwrap_or_default();
-        let (private, tor, stopped) = self.win().map_or((true, false, 0), |w| (w.private && name != "dev", w.tor.get(), w.stopped.get()));
+        let (private, tor, stopped) = win.map_or((true, false, 0), |w| (w.private && name != "dev", w.tor.get(), w.stopped.get()));
         if doc && name == "font" { return Self::answer(t, &url, "font/ttf", crate::ui::FONT) }
         if doc && name == "picture" && !private && let Ok(d) = std::fs::read(pages::picture_at()) { return Self::answer(t, &url, "image/jpeg", &d) }
         let playing = if matches!(&*name, "newtab" | "journey") { app::playing_json(private) } else { Value::Null };
-        let html = if doc { app::with(|a| pages::render(&name, &a.store.borrow(), private, tor, stopped, playing)) } else { None };
+        let html = if doc { app::with(|a| pages::render(&name, &a.store.borrow(), private, tor, stopped, playing)).or_else(|| pages::nowhere(&name)) } else { None };
         unsafe {
             let Some(html) = html else {
                 let e = NSError::errorWithDomain_code_userInfo(NSURLErrorDomain, -1100, None);
@@ -992,4 +1477,11 @@ impl Delegate {
         if p.suppressionButton().is_some_and(|b| b.state() == NSControlStateValueOn) { let me = self.view(v); me.info.says.set((me.info.says.get().0, true)) }
         yes
     }
+}
+
+#[cfg(test)]
+mod classes {
+    /// In a test, a class says when the system doesn't know one of the methods it claims to stand in for.
+    #[test]
+    fn the_system_knows_every_method() { <super::Delegate as objc2::ClassType>::class(); }
 }

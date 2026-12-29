@@ -1,0 +1,24 @@
+size 1100 700
+wait 6
+new http://127.0.0.1:8931/white
+wait 1.5
+own globalThis.put=(id,html)=>{const d=document.createElement('div');d.innerHTML=html;d.firstChild.id=id;document.body.append(d.firstChild)};globalThis.W='Here are quite a few words that belong to the site itself.';globalThis.see=(...l)=>l.map(i=>i+' '+(getComputedStyle(document.getElementById(i)).display==='none'?'hidden':'shown')).join(', ');put('a1','<div class=ta1></div>');put('a2',`<div class=ta2>${W}</div>`);put('a3','<div class=ta3></div>');put('a6','<div class=ta6><img src="https://ads.example.net/x.png"></div>');put('a7','<div class=ta7><img src="https://ads.example.net/y.png"></div>');put('a8',`<section><p class=ta8>${W}</p></section>`);put('a9','<div class=ta9><div class=in><b></b></div></div>');put('b1','<div class=tb1>Ad</div>');1
+own __aphelionlook({site:'127.0.0.1',strict:false,more:true,acts:[],css:['.ta1','.ta2','.ta3','.ta4','.ta5','.ta6','.ta7','.on .ta8','.ta9','.tb1','.tb2 > i']});1
+wait 0.5
+say what was there from the start
+own see('a1','a2','a3','a6','a7','a8','a9','b1')
+own document.getElementById('a3').textContent=W;document.querySelector('#a7 img').src='/own.png';document.getElementById('a8').className='on';document.querySelector('#a9 b').textContent=W;put('a4','<div class=ta4></div>');put('a5','<div class=ta5><img src="/own.png"></div>');put('b2','<div class=tb2><i></i></div>');1
+wait 1.5
+say what came later
+own see('a1','a3','a4','a5','a6','a7','a9','b1')+', a8 '+(getComputedStyle(document.querySelector('.ta8')).display==='none'?'hidden':'shown')+', b2 '+(getComputedStyle(document.querySelector('.tb2 > i')).display==='none'?'hidden':'shown')
+own document.querySelector('.tb2 > i').textContent=W;for(let i=0;i<3000;i++){const s=document.createElement('span');s.className='x'+i;document.body.append(s)};put('b3',`<div class=tb3>${W}</div>`);put('b4','<div class=tb4></div>');__aphelionlook({css:['.tb3','.tb4']});1
+wait 1.5
+say after three thousand at once
+own see('b3','b4','a1')+', b2 '+(getComputedStyle(document.querySelector('.tb2 > i')).display==='none'?'hidden':'shown')
+wait 1.5
+say rules for this very site
+own put('c1',`<div class=tc1>${W}</div>`);put('c2',`<div class=tc2>${W}</div>`);put('c3',`<div class=tc3><p>${W}</p></div>`);document.head.insertAdjacentHTML('beforeend','<style>.tc3 p:before{content:"ANNONS"}</style>');__aphelionlook({site:'127.0.0.1',strict:false,more:true,css:['.tc2'],sure:['.tc1','.tc2 > :bad('],acts:[{selector:[{type:'css-selector',arg:'.tc3 p'},{type:'matches-css',arg:'before, content: "ANNONS"'},{type:'upward',arg:'1'}]}]});1
+wait 1.5
+own see('c1','c2','c3','a2')
+wait 1
+quit

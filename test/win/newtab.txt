@@ -1,0 +1,69 @@
+size 1366 768
+wait 8
+spare on
+new aphelion://newtab
+wait 3
+busy start
+say round 1, with a page kept ready
+spare on
+new aphelion://newtab
+wait 3
+busy one before
+new aphelion://newtab
+wait 2.8
+new aphelion://newtab
+wait 2.8
+new aphelion://newtab
+wait 2.8
+new aphelion://newtab
+wait 2.8
+busy 4 new tabs, kept ready
+say round 1, without
+spare off
+wait .5
+busy going
+new aphelion://newtab
+wait 2.8
+new aphelion://newtab
+wait 2.8
+new aphelion://newtab
+wait 2.8
+new aphelion://newtab
+wait 2.8
+busy 4 new tabs, from nothing
+say round 2, with a page kept ready
+spare on
+new aphelion://newtab
+wait 3
+busy one before
+new aphelion://newtab
+wait 2.8
+new aphelion://newtab
+wait 2.8
+new aphelion://newtab
+wait 2.8
+new aphelion://newtab
+wait 2.8
+busy 4 new tabs, kept ready
+say round 2, without
+spare off
+wait .5
+busy going
+new aphelion://newtab
+wait 2.8
+new aphelion://newtab
+wait 2.8
+new aphelion://newtab
+wait 2.8
+new aphelion://newtab
+wait 2.8
+busy 4 new tabs, from nothing
+say end
+memory
+wait 6
+spare on
+new aphelion://newtab
+wait 4
+spare
+memory
+quit

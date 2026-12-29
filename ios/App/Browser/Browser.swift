@@ -1,27 +1,39 @@
 import SwiftUI
 import WebKit
+import ImageIO
 
-struct Shared: Identifiable { let url: URL; var id: URL { url } }
+struct Shared: Identifiable { let url: URL; var quiet = false; var id: URL { url } }
 /// Tabs that belong together, under a name you chose.
 nonisolated struct TabGroup: Codable, Sendable, Identifiable, Equatable { let id: UUID; var name: String; init(id: UUID = UUID(), name: String) { self.id = id; self.name = name } }
-enum Panel: String, Identifiable { case menu, history, downloads, settings; var id: String { rawValue } }
+enum Panel: String, Identifiable { case menu, history, downloads, settings, look, news, report, handle; var id: String { rawValue } }
+
+/// A short line that falls out of the island, like "Opened in a new tab".
+struct Note: Equatable, Identifiable { let id = UUID(); let text: String; var icon: String? }
 
 /// All tabs, and what is on the screen.
 @Observable final class Browser {
     private(set) var tabs: [Tab] = []
     private(set) var privates: [Tab] = []
-    private(set) var current: Tab
+    private(set) var current: Tab { didSet { if current !== oldValue { current.front = .now } } }
     private(set) var groups: [TabGroup] = []
     /// The group you are in, or nil for all tabs.
     private(set) var group: UUID?
-    let prefs: Prefs, history: History, lock = Lock()
+    let prefs: Prefs, history: History, lock = Lock(), meter = Meter()
+    /// The speed test is on the screen.
+    var speeding = false
+    /// The speed test runs in the island, over whatever you were doing.
+    var probing = false
     var panel: Panel?
+    #if HANDLES
+    /// The screen for a name of your own, and a name you want to report.
+    var naming: Naming?
+    var reporting: Reported?
+    #endif
     var sharing: Shared?
     var typing = false
     /// A link that wants to open another app.
     var leaving: URL?
-    /// A short line above the bar, like "Opened in a new tab".
-    private(set) var note: String?
+    private(set) var note: Note?
     private(set) var closed: [(url: URL, title: String)] = []
     @ObservationIgnored private let file: URL?
     @ObservationIgnored private var saving: Task<Void, Never>?
@@ -38,12 +50,23 @@ enum Panel: String, Identifiable { case menu, history, downloads, settings; var 
         tabs = all.isEmpty ? [now] : all; current = now; groups = kept
         if let g = s?.group, now.group == g { group = g }
         for t in tabs { t.browser = self }
+        tidy()
         // The page you were on first, so its picture is there from the start. The others are read while you look at it.
         current.shot = Self.read(current.id)
-        let rest = tabs.filter { $0 !== current && $0.url != nil }
-        Task { for t in rest where t.shot == nil { if let i = await Self.ready(t.id), t.shot == nil { t.shot = i } } }
-        Downloads.shared.started = { [weak self] in self?.tell("Downloading") }
+        let rest = tabs.filter { $0.url != nil }
+        Task { for t in rest where t.card == nil { if let i = await Self.little(t.id), t.card == nil { t.card = i } }; near() }
+        // The first look is a little after the start, so it never gets in the way of what you opened the app for.
+        Task { [weak self] in try? await Task.sleep(for: .seconds(12)); while let self { await self.rest(); if self.prefs.introduced, self.prefs.shield, self.prefs.lists, UIApplication.shared.applicationState == .active { await Blocker.shared.refresh() }; try? await Task.sleep(for: .seconds(240)) } }
+        Onion.shared.joined = { [weak self] in if self?.isPrivate == true, self?.sealed == false { self?.tell("Tor is connected", "check") } }
+        Downloads.shared.started = { [weak self] in self?.tell("Downloading", "download") }
         current.wake()
+    }
+
+    /// Something else comes first now.
+    func unname() {
+        #if HANDLES
+        naming = nil; reporting = nil
+        #endif
     }
 
     var isPrivate: Bool { current.isPrivate }
@@ -57,8 +80,22 @@ enum Panel: String, Identifiable { case menu, history, downloads, settings; var 
 
     /// Lives only in memory, and only while there are private tabs.
     static var store: WKWebsiteDataStore?
-    static var privateStore: WKWebsiteDataStore { if let store { return store }; let s = WKWebsiteDataStore.nonPersistent(); store = s; return s }
-    private func forgetPrivate() { Self.store = nil; lock.close() }
+    static func privateStore(tor: Bool) -> WKWebsiteDataStore { if let store { return store }; let s = WKWebsiteDataStore.nonPersistent(); if tor { Onion.shared.lead(s) }; store = s; return s }
+    private func forgetPrivate() { Downloads.shared.forgetPrivate(); forgetStore(); lock.close(); praised[1] = []; hidden = Site() }
+    private func forgetStore() { Self.store = nil; Onion.shared.close() }
+    /// What you typed goes to this one. Google and others often lock out people who come through Tor.
+    var engine: Engine { Engine.named(isPrivate && prefs.tor ? "DuckDuckGo" : prefs.engine) }
+    /// Private tabs that Tor would have to close, so nothing from before can be linked to what comes after.
+    var others: Bool { privates.contains { $0 !== current && !$0.atHome || $0 === current && $0.canForward } }
+    func use(tor on: Bool) {
+        guard on != prefs.tor else { return }
+        for t in privates where t !== current { t.drop() }
+        privates.removeAll { $0 !== current }
+        if isPrivate { current.clear() }
+        forgetStore(); prefs.tor = on; ready()
+    }
+    /// Tor starts connecting when you open a private tab, not first when you go somewhere.
+    func ready() { if prefs.tor, isPrivate, !sealed { _ = Self.privateStore(tor: true) } }
 
     /// Private tabs are closed until you show that it's you.
     var sealed: Bool { prefs.lock && !lock.open }
@@ -78,7 +115,7 @@ enum Panel: String, Identifiable { case menu, history, downloads, settings; var 
     func opened() {
         guard !sealed else { return }
         for t in privates { t.web?.setAllMediaPlaybackSuspended(false) }
-        if isPrivate { current.wake() }
+        ready(); if isPrivate { current.wake() }
     }
 
     // MARK: Tabs
@@ -89,7 +126,7 @@ enum Panel: String, Identifiable { case menu, history, downloads, settings; var 
         insert(t)
         if !behind { select(t) }
         if let url { t.atHome = false; t.url = url; whenOpen(p) { [weak t] in t?.go(url) } }
-        if behind { tell("Opened in a new tab") }
+        if behind { tell("Opened in a new tab", "tabs") }
         save()
         return t
     }
@@ -108,23 +145,30 @@ enum Panel: String, Identifiable { case menu, history, downloads, settings; var 
         guard t !== current else { return }
         let old = current
         if picture, old.web != nil { Task { await old.picture() } }
-        if old.isPrivate, !t.isPrivate { seal() }
+        if old.isPrivate, !t.isPrivate { seal(); if prefs.lock, !privates.isEmpty { tell("Private tabs locked", "lock", for: 1.5) } } else if !old.isPrivate, t.isPrivate, !sealed { tell(prefs.tor ? "Private, with Tor" : "Private", "lock", for: 1.4) }
         old.used = .now; current = t; t.used = .now; t.small = false
         if !t.isPrivate, let g = group, t.group != g { group = t.group }
         whenOpen(t.isPrivate) { [weak t] in t?.wake() }
-        save(); Task { await rest() }
+        save(); near(); Task { await rest() }
     }
-    /// Only the newest few pages stay in memory, and those that play something.
-    private func rest(keep: Int = 6) async {
-        let awake = (tabs + privates).filter { $0.web != nil && $0 !== current }.sorted { $0.used < $1.used }
-        guard awake.count > keep else { return }
-        for t in awake.prefix(awake.count - keep) where await t.quiet() && t !== current { t.sleep() }
+    /// How many pages stay awake beside the one you look at. Phones with less memory keep fewer.
+    private static let awake = ProcessInfo.processInfo.physicalMemory > 7_000_000_000 ? 4 : 2
+    /// Only the newest few pages stay awake, and those that play something or hold words you haven't sent. After a quarter of an hour they sleep too.
+    private func rest(keep: Int = awake) async {
+        let all = (tabs + privates).filter { $0.web != nil && $0 !== current }.sorted { $0.used < $1.used }, old = Date.now.addingTimeInterval(-900)
+        for (i, t) in all.enumerated() where i < all.count - keep || t.used < old { if await t.quiet(), t !== current { t.sleep() } }
+    }
+    /// Large pictures only for the tabs you can swipe to and the last ones you used. All others have their card, and their large picture is on disk.
+    private func near() {
+        let l = list, i = place, close = [i - 1, i, i + 1].compactMap { l.indices.contains($0) ? l[$0] : nil } + tabs.sorted { $0.used > $1.used }.prefix(3)
+        for t in tabs where t.shot != nil && t.card != nil && !close.contains(where: { $0 === t }) { t.shot = nil }
+        Task { for t in close where t.shot == nil && !t.isPrivate && t.url != nil && !t.atHome { if let i = await Self.ready(t.id), t.shot == nil { t.shot = i } } }
     }
     func close(_ t: Tab) {
         let l = t.isPrivate ? privates : list, i = l.firstIndex { $0 === t } ?? 0
         if !t.isPrivate, let u = t.url { closed.insert((u, t.name), at: 0); if closed.count > 12 { closed.removeLast() } }
         t.drop()
-        if t.isPrivate { privates.removeAll { $0 === t }; if privates.isEmpty { forgetPrivate() } } else { tabs.removeAll { $0 === t }; try? FileManager.default.removeItem(at: Self.shot(t.id)) }
+        if t.isPrivate { privates.removeAll { $0 === t }; if privates.isEmpty { forgetPrivate() } } else { tabs.removeAll { $0 === t }; try? FileManager.default.removeItem(at: Self.shot(t.id)); untrack([t]) }
         if tabs.isEmpty { tabs = [fresh()] }
         if t === current {
             let left = t.isPrivate ? privates : inGroup(group)
@@ -139,6 +183,7 @@ enum Panel: String, Identifiable { case menu, history, downloads, settings; var 
     /// All private tabs, or all in the group you are in.
     func closeAll(private p: Bool) {
         let gone = p ? privates : list.filter { !$0.isPrivate }
+        if !p { untrack(gone) }
         for t in gone { t.drop(); if !p { try? FileManager.default.removeItem(at: Self.shot(t.id)) } }
         if p { privates = []; forgetPrivate(); if current.isPrivate { current = newest; current.wake() } } else {
             let ids = Set(gone.map(\.id)); tabs.removeAll { ids.contains($0.id) }
@@ -157,7 +202,31 @@ enum Panel: String, Identifiable { case menu, history, downloads, settings; var 
         }
     }
     func reopen(_ i: Int = 0) { guard closed.indices.contains(i) else { return }; let c = closed.remove(at: i); newTab(url: c.url) }
-    func relax() { Task { await rest(keep: 0) } }
+    // MARK: The way back
+
+    /// Beside the list of tabs: for each one the pages before this one, and how far down you were. Never for private tabs, and not in the phone's backup.
+    @ObservationIgnored private lazy var trails: URL? = file.map { f in
+        var u = f.deletingLastPathComponent().appending(path: "Trails"); try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+        var v = URLResourceValues(); v.isExcludedFromBackup = true; try? u.setResourceValues(v); return u
+    }
+    private func trail(_ id: UUID) -> URL? { trails?.appending(path: id.uuidString) }
+    func trail(_ t: Tab) -> Data? { t.isPrivate ? nil : trail(t.id).flatMap { try? Data(contentsOf: $0) } }
+    func track(_ t: Tab) { if !t.isPrivate, tabs.contains(where: { $0 === t }), let u = trail(t.id), let d = t.trail { Files.later(d, u) } }
+    private func untrack(_ t: [Tab]) { Files.gone(t.compactMap { trail($0.id) }) }
+    /// Of tabs that are no longer there, or that you haven't looked at since then.
+    private func sweep(before: Date?) {
+        guard let trails, let all = try? FileManager.default.contentsOfDirectory(at: trails, includingPropertiesForKeys: [.contentModificationDateKey]) else { return }
+        let known = Set(tabs.map(\.id.uuidString))
+        Files.gone(all.filter { u in !known.contains(u.lastPathComponent) || before.map { b in ((try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast) < b } == true })
+    }
+    /// With your history goes the way each tab came.
+    func forgetHistory(since: Date = .distantPast) {
+        history.remove(since: since); closed = []
+        for t in tabs { t.forget() }
+        untrack(tabs)
+    }
+
+    func relax() { Tab.unstock(); for t in tabs where t !== current && t.card != nil { t.shot = nil }; Task { await rest(keep: 0) } }
 
     // MARK: Groups and order
 
@@ -200,7 +269,7 @@ enum Panel: String, Identifiable { case menu, history, downloads, settings; var 
 
     // MARK: Addresses
 
-    func go(_ typed: String) { if let u = Address.resolve(typed, engine: Engine.named(prefs.engine)) { go(u) } }
+    func go(_ typed: String) { if let u = Address.resolve(typed, engine: engine) { go(u) } }
     func go(_ u: URL) { typing = false; let t = current; whenOpen(t.isPrivate) { [weak t] in t?.go(u) } }
     /// A link from another app.
     func arrive(_ u: URL) {
@@ -215,17 +284,56 @@ enum Panel: String, Identifiable { case menu, history, downloads, settings; var 
     func blocks(_ u: URL?) -> Bool { prefs.shield && !prefs.open.contains(Address.host(u)) }
     func setBlocks(_ on: Bool, _ t: Tab) { if on { prefs.open.remove(t.host) } else { prefs.open.insert(t.host) }; t.web?.reload() }
 
-    func tell(_ s: String) {
-        noting?.cancel(); withAnimation(Motion.move) { note = s }
-        noting = Task { try? await Task.sleep(for: .seconds(2)); if !Task.isCancelled { withAnimation(Motion.move) { note = nil } } }
+    /// What you chose for sites in private tabs. It is gone when they are.
+    private struct Site { var desktop: [String: Bool] = [:], sizes: [String: Int] = [:] }
+    private var hidden = Site()
+    /// The page as on a computer. Not through Tor, where everyone should look the same.
+    func desktop(_ u: URL?, _ t: Tab) -> Bool { let h = Address.site(of: u); return !t.tor && ((t.isPrivate ? hidden.desktop[h] : nil) ?? prefs.desktop.contains(h)) }
+    func setDesktop(_ on: Bool, _ t: Tab) { let h = Address.site(of: t.url); if t.isPrivate { hidden.desktop[h] = on } else if on { prefs.desktop.insert(h) } else { prefs.desktop.remove(h) }; t.again() }
+    /// How large a site's text is, in percent.
+    static let steps = [75, 85, 100, 115, 130, 150, 175, 200]
+    func size(_ u: URL?, _ t: Tab) -> Int { let h = Address.site(of: u); return (t.isPrivate ? hidden.sizes[h] : nil) ?? prefs.sizes[h] ?? 100 }
+    func setSize(_ n: Int, _ t: Tab) { let h = Address.site(of: t.url); if t.isPrivate { hidden.sizes[h] = n } else { prefs.sizes[h] = n == 100 ? nil : n }; for o in others(t.isPrivate) where Address.site(of: o.url) == h { o.fit() } }
+
+    func tell(_ s: String, _ icon: String? = nil, for time: Double = 2.2) {
+        noting?.cancel(); withAnimation(Motion.move) { note = Note(text: s, icon: icon) }; AccessibilityNotification.Announcement(s).post()
+        noting = Task { try? await Task.sleep(for: .seconds(time)); if !Task.isCancelled { withAnimation(Motion.move) { note = nil } } }
+    }
+
+    /// Sites that you were already told about since the app started, and the private ones until those tabs are gone.
+    @ObservationIgnored private var praised: [Set<String>] = [[], []]
+    /// A page with a lot of ads on it: the island says how many are gone, once for every site.
+    func praise(_ t: Tab) {
+        guard t === current, !t.atHome, note == nil, t.blocked >= 12, praised[t.isPrivate ? 1 : 0].insert(t.host).inserted else { return }
+        tell("\(t.blocked) ads and trackers blocked", "shield")
+    }
+
+    /// Other colors for the galaxy. They flow through it, and a wave takes them along.
+    func color(_ t: Tone) {
+        guard t != prefs.tone else { return }
+        Feel.step(); withAnimation(Motion.quick) { prefs.tone = t }
     }
 
     // MARK: Forgetting
 
+    /// History older than you want to keep.
+    func tidy(at now: Date = .now) { let edge = prefs.keep > 0 ? now.addingTimeInterval(Double(-prefs.keep) * 86400) : nil; if let edge { history.remove(before: edge) }; sweep(before: edge) }
+    /// Opens the speed test, and starts it if you asked for that.
+    /// With an island it runs in there, and you stay where you are. The first time, and where Tor hides your address, a page tells you first what it does.
+    func speed(start: Bool = false) {
+        panel = nil; sharing = nil; typing = false; let s = Frame.stage, told = start || !meter.past.isEmpty && !current.tor
+        if told, Island.place(s.size, s.safe.top) != nil { withAnimation(Motion.move) { speeding = false; probing = true }; if !meter.running { meter.start() } }
+        else { withAnimation(Motion.move) { speeding = true }; if start { meter.start() } }
+    }
+    /// The island closes. What stood in it stays until it is gone.
+    func hush() {
+        guard probing else { return }; withAnimation(Motion.move) { probing = false }
+        Task { try? await Task.sleep(for: .milliseconds(260)); if !probing, !speeding { meter.stop() } }
+    }
     func forget(since: Date) async {
-        history.remove(since: since); closed = []
+        forgetHistory(since: since)
         await WKWebsiteDataStore.default().removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: since)
-        tell("Deleted")
+        tell("Deleted", "check")
     }
 
     // MARK: Remembering
@@ -235,6 +343,16 @@ enum Panel: String, Identifiable { case menu, history, downloads, settings; var 
     private static func read(_ id: UUID) -> UIImage? { UIImage(contentsOfFile: shot(id).path(percentEncoded: false)) }
     /// Read and unpacked away from the main thread, so scrolling among tabs never waits for a picture.
     @concurrent private static func ready(_ id: UUID) async -> UIImage? { let u = await shot(id); return await UIImage(contentsOfFile: u.path(percentEncoded: false))?.byPreparingForDisplay() }
+    /// As large as a card, straight from disk. The whole picture is never unpacked for it.
+    @concurrent private static func little(_ id: UUID) async -> UIImage? {
+        guard let s = CGImageSourceCreateWithURL(await shot(id) as CFURL, nil), let i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: 1040] as CFDictionary) else { return nil }
+        return UIImage(cgImage: i)
+    }
+    @concurrent static func little(_ i: UIImage) async -> UIImage? {
+        let k = 1040 / max(i.size.height, i.size.width, 1), f = UIGraphicsImageRendererFormat(); f.scale = 1; f.opaque = true
+        let size = CGSize(width: i.size.width * k, height: i.size.height * k)
+        return UIGraphicsImageRenderer(size: size, format: f).image { _ in i.draw(in: CGRect(origin: .zero, size: size)) }
+    }
     func keep(_ i: UIImage, for t: Tab) {
         guard !t.isPrivate, file != nil else { return }
         let u = Self.shot(t.id)
@@ -244,7 +362,7 @@ enum Panel: String, Identifiable { case menu, history, downloads, settings; var 
         guard let file else { return }
         saving?.cancel()
         let write = { [self] (f: (Saved, URL) -> Void) in f(Saved(tabs: tabs.map { .init(id: $0.id, url: $0.atHome ? nil : $0.url, title: $0.title, group: $0.group) }, current: current.isPrivate ? newest.id : current.id, groups: groups, group: group), file) }
-        if now { write(Files.write); history.save(now: true) } else { saving = Task { try? await Task.sleep(for: .seconds(0.6)); if !Task.isCancelled { write(Files.later) } } }
+        if now { for t in tabs where t.web != nil { track(t) }; write(Files.write); history.save(now: true) } else { saving = Task { try? await Task.sleep(for: .seconds(0.6)); if !Task.isCancelled { write(Files.later) } } }
     }
 }
 

@@ -1,6 +1,9 @@
 //! Everything Aphelion remembers, in one local SQLite file. Private windows never touch it.
 use crate::profile::{Profile, Route};
 use rusqlite::{Connection, OptionalExtension, params};
+use std::any::Any;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -10,6 +13,8 @@ pub struct Kept { pub id: String, pub version: String, pub on: bool, pub private
 
 pub struct Store {
     pub(crate) db: Connection,
+    /// Answers from before, and how much had been written by then. The bar asks the same ten questions for every picture it draws.
+    answers: RefCell<(u64, HashMap<&'static str, HashMap<String, Box<dyn Any>>>)>,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -113,6 +118,9 @@ const OTHERS: &[(&str, &str, &str, &str)] = &[
     ("chrome", "Chrome", "Google/Chrome", "Google/Chrome/User Data"),
     ("edge", "Edge", "Microsoft Edge", "Microsoft/Edge/User Data"),
     ("brave", "Brave", "BraveSoftware/Brave-Browser", "BraveSoftware/Brave-Browser/User Data"),
+    ("arc", "Arc", "Arc/User Data", "Packages/TheBrowserCompany.Arc/LocalCache/Local/Arc/User Data"),
+    ("vivaldi", "Vivaldi", "Vivaldi", "Vivaldi/User Data"),
+    ("opera", "Opera", "com.operasoftware.Opera", "../Roaming/Opera Software/Opera Stable"),
 ];
 pub struct Other { pub key: &'static str, pub name: &'static str, pub dir: PathBuf }
 /// The ones with something to copy, the one used last first.
@@ -124,7 +132,7 @@ pub fn others() -> Vec<Other> {
     };
     let mut all: Vec<(std::time::SystemTime, Other)> = OTHERS.iter().filter_map(|&(key, name, mac, pc)| {
         let dir = last_used(&base.join(if cfg!(windows) { pc } else { mac }))?;
-        let when = ["History", "Bookmarks"].iter().filter_map(|f| dir.join(f).metadata().ok()?.modified().ok()).max()?;
+        let when = ["History"].iter().chain(&MARKS).filter_map(|f| dir.join(f).metadata().ok()?.modified().ok()).max()?;
         Some((when, Other { key, name, dir }))
     }).collect();
     all.sort_by_key(|o| std::cmp::Reverse(o.0));
@@ -145,18 +153,19 @@ fn find_browsers() -> Vec<(&'static str, &'static str)> {
 pub fn look_for_browsers() { std::thread::spawn(find_browsers); }
 /// These browsers have profiles too: the one that was open last, or the first.
 fn last_used(dir: &Path) -> Option<PathBuf> {
-    let full = |d: &PathBuf| d.join("History").exists() || d.join("Bookmarks").exists();
+    let full = |d: &PathBuf| ["History"].iter().chain(&MARKS).any(|f| d.join(f).exists());
     let named = || {
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("Local State")).ok()?).ok()?;
         let name = v["profile"]["last_used"].as_str()?;
         (!name.contains(['/', '\\', '.'])).then(|| dir.join(name))
     };
-    named().filter(full).or_else(|| Some(dir.join("Default")).filter(full))
+    // Older versions of Opera have a single profile, right in the folder.
+    named().filter(full).or_else(|| Some(dir.join("Default")).filter(full)).or_else(|| Some(dir.to_path_buf()).filter(full))
 }
 
 /// Every setting and what it is until you change it.
 pub const PREFS: &[(&str, &str)] = &[
-    ("engine", "Google"), ("start", "tabs"), ("accent", "Blue"), ("tint", "1"), ("light", "1"), ("clock", "24"),
+    ("engine", "Google"), ("start", "tabs"), ("accent", "Blue"), ("tint", "1"), ("light", "1"), ("gold", "0"), ("clock", "24"),
     ("scene", "galaxy"), ("home_favs", "1"), ("home_music", "1"), ("home_count", "1"), ("home_me", "1"), ("home_motion", "1"),
     // Your own galaxy and picture, and where everything stands. The galaxy: its colors, arms, how tightly it winds, and where in the noise it lies.
     ("home_galaxy", ""), ("home_picture", ""), ("home_place", ""), ("home_clock", "normal"), ("home_say", "jokes"), ("home_words", ""),
@@ -164,9 +173,11 @@ pub const PREFS: &[(&str, &str)] = &[
     ("home_nums", "0"), ("home_sizes", "{}"), ("home_day", "0"), ("home_dates", "[]"), ("home_weather", "0"), ("weather_place", ""), ("weather_unit", ""),
     // A Mac asks for permission first, so there it waits until you turn it on.
     ("home_beat", if cfg!(windows) { "1" } else { "" }),
-    ("groups", "1"), ("sleep", if cfg!(windows) { "10" } else { "30" }), ("shield", "1"), ("blocking", "standard"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
-    ("ask_save", "0"), ("folder", ""), ("quit_clear", "0"), ("dock", "bottom"), ("dock_size", "360"), ("dock_width", "480"),
-    ("update", "1"), ("pop", "0"), ("clean", "1"), ("signal", "1"), ("local", "1"), ("resolver", "Quad9"),
+    ("groups", "1"), ("sleep", "10"), ("shield", "1"), ("blocking", "standard"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
+    ("ask_save", "0"), ("folder", ""), ("quit_clear", "0"), ("dock", "bottom"), ("dock_size", "360"), ("dock_width", "480"), ("chat_width", "384"),
+    ("update", "1"),
+    // Which new versions it gets. Whoever begins with a beta stays with them.
+    ("channel", if env!("CARGO_PKG_VERSION_PRE").is_empty() { "stable" } else { "beta" }), ("pop", "0"), ("clean", "1"), ("signal", "1"), ("local", "1"), ("resolver", "Quad9"),
     ("private_engine", ""), ("private_tor", "0"), ("lock_idle", "5"), ("private_hide", "1"), ("private_clip", "0"), ("private_prints", "1"), ("https", "1"),
     // The extensions.
     ("x_dark", "0"), ("x_copy", "0"), ("x_calm", "0"), ("x_calm_shorts", "1"), ("x_calm_next", "1"), ("x_calm_talk", "1"), ("x_focus_time", "50"),
@@ -181,6 +192,8 @@ pub const PREFS: &[(&str, &str)] = &[
     ("strong", "1"),
     // Counts what the look back in December shows.
     ("wrapped", "1"),
+    // Short recordings of real things when something opens, closes or is done.
+    ("sounds", "1"), ("sound_style", "Deep"), ("sound_volume", "normal"),
     // Older history goes by itself after so many days. 0: never.
     ("keep", "0"),
 ];
@@ -201,6 +214,8 @@ fn up<T>(host: &str, ask: impl Fn(&str) -> Option<T>) -> Option<T> {
     }
 }
 
+/// The favorites of someone who just came.
+const FIRST: [(&str, &str); 6] = [("https://www.youtube.com/", "YouTube"), ("https://open.spotify.com/", "Spotify"), ("https://soundcloud.com/", "SoundCloud"), ("https://claude.ai/", "Claude"), ("https://discord.com/app", "Discord"), ("https://github.com/", "GitHub")];
 pub fn host_of(url: &str) -> String {
     url::Url::parse(url)
         .ok()
@@ -208,14 +223,76 @@ pub fn host_of(url: &str) -> String {
         .unwrap_or_default()
 }
 
+/// How the database was when Aphelion started.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Found { Well, Repaired, Shut }
+/// Copies what can still be read out of a damaged database. Every table from both ends, because the damage is often in one place.
+fn rescue(from: &Path, to: &Store) -> usize {
+    let Ok(old) = Connection::open_with_flags(from, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY) else { return 0 };
+    let names = |db: &Connection, t: &str| -> Vec<String> {
+        db.prepare(&format!("PRAGMA table_info({t})")).and_then(|mut q| q.query_map([], |r| r.get(1))?.collect()).unwrap_or_default()
+    };
+    let tables: Vec<String> = to.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite%'").and_then(|mut q| q.query_map([], |r| r.get(0))?.collect()).unwrap_or_default();
+    let mut n = 0;
+    let _ = to.db.execute_batch("BEGIN");
+    for t in &tables {
+        let had = names(&old, t);
+        let both: Vec<String> = names(&to.db, t).into_iter().filter(|c| had.contains(c)).collect();
+        if both.is_empty() { continue }
+        let (cols, holes) = (both.join(","), vec!["?"; both.len()].join(","));
+        let Ok(mut put) = to.db.prepare(&format!("INSERT OR IGNORE INTO {t}({cols}) VALUES({holes})")) else { continue };
+        for way in ["ASC", "DESC"] {
+            let Ok(mut q) = old.prepare(&format!("SELECT {cols} FROM {t} ORDER BY rowid {way}")) else { continue };
+            let Ok(mut rows) = q.query([]) else { continue };
+            // Ends at the end, or where the damage is.
+            while let Ok(Some(r)) = rows.next() {
+                let row: Vec<rusqlite::types::Value> = (0..both.len()).filter_map(|i| r.get(i).ok()).collect();
+                if row.len() == both.len() { n += put.execute(rusqlite::params_from_iter(row)).unwrap_or(0); }
+            }
+        }
+    }
+    let _ = to.db.execute_batch("COMMIT");
+    n
+}
+
 impl Store {
+    /// The database in this folder, whatever state it is in. A damaged one is put aside, and what can be read moves to a new one.
+    /// When the file can't be used at all, Aphelion runs without: it opens, but remembers nothing.
+    /// `careful`: the last time ended badly, so it is looked through first.
+    pub fn start(dir: &Path, careful: bool) -> (Self, Found) {
+        use rusqlite::ErrorCode::{DatabaseCorrupt, NotADatabase};
+        let at = database(dir);
+        let e = match Store::open(&at) {
+            Ok(s) if !careful || s.db.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0)).is_ok_and(|a| a == "ok") => return (s, Found::Well),
+            Ok(_) => None,
+            Err(e) => Some(e),
+        };
+        eprintln!("aphelion: database: {e:?}");
+        if e.is_none_or(|e| matches!(e.sqlite_error_code(), Some(DatabaseCorrupt | NotADatabase))) {
+            let day = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let aside = dir.join(format!("damaged-{day}.db"));
+            let with = |p: &Path, end: &str| { let mut n = p.as_os_str().to_owned(); n.push(end); PathBuf::from(n) };
+            if std::fs::rename(&at, &aside).is_ok() {
+                for end in ["-wal", "-shm"] { let _ = std::fs::rename(with(&at, end), with(&aside, end)); }
+                if let Ok(s) = Store::open(&dir.join("aphelion.db")) {
+                    let n = rescue(&aside, &s);
+                    eprintln!("aphelion: database: {n} rows are back");
+                    return (s, Found::Repaired);
+                }
+            }
+        }
+        (Store::open(Path::new(":memory:")).expect("memory"), Found::Shut)
+    }
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
-        let db = Connection::open(path)?;
+        #[allow(unused_mut)]
+        let mut db = Connection::open(path)?;
         db.execute_batch(
             "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
              CREATE TABLE IF NOT EXISTS visits(url TEXT PRIMARY KEY, title TEXT NOT NULL, host TEXT NOT NULL, count INTEGER NOT NULL, last INTEGER NOT NULL);
              CREATE INDEX IF NOT EXISTS visits_last ON visits(last);
-             CREATE INDEX IF NOT EXISTS visits_host ON visits(host);
+             CREATE INDEX IF NOT EXISTS visits_site ON visits(host,count,last);
+             DROP INDEX IF EXISTS visits_host;
+             CREATE INDEX IF NOT EXISTS visits_top ON visits(host,count,last) WHERE substr(url,1,6)='https:';
              CREATE TABLE IF NOT EXISTS bookmarks(url TEXT PRIMARY KEY, title TEXT NOT NULL, added INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS learned(host TEXT PRIMARY KEY, name TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS taught(host TEXT NOT NULL, words TEXT NOT NULL, name TEXT NOT NULL, at INTEGER NOT NULL);
@@ -238,10 +315,42 @@ impl Store {
         // Aphelion's own pages started with hush:// before 1.0.
         for t in ["visits", "bookmarks", "downloads"] { db.execute(&format!("UPDATE OR IGNORE {t} SET url='aphelion'||substr(url,5) WHERE url>='hush://' AND url<'hush:/0'"), [])?; }
         db.execute(r#"UPDATE settings SET v=replace(v,'"u":"hush://','"u":"aphelion://') WHERE k='session'"#, [])?;
-        let s = Self { db };
+        #[cfg(feature = "drive")]
+        crate::drive::count(&mut db);
+        let s = Self::with(db)?;
         crate::net::rules_changed(&s);
         Ok(s)
     }
+    fn with(db: Connection) -> rusqlite::Result<Self> {
+        // SQLite's own lower() and LIKE only know A to Z: "Återvinning" was never found with "återvinning".
+        // The word has such a letter and is already small, so a text of only A to Z can't have it in it.
+        db.create_scalar_function("has", 2, rusqlite::functions::FunctionFlags::SQLITE_UTF8 | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC, |c| {
+            let (text, word) = (c.get_raw(0).as_str().unwrap_or(""), c.get_raw(1).as_str().unwrap_or(""));
+            Ok(!text.is_ascii() && text.to_lowercase().contains(word))
+        })?;
+        Ok(Self { db, answers: RefCell::default() })
+    }
+    /// A second connection to the same file, for seek.rs. It can only read. What it remembers doesn't notice what the first one writes, so
+    /// it has to forget that before every question.
+    pub fn reader(path: &Path) -> rusqlite::Result<Self> { Self::with(Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX)?) }
+    /// Nothing when it is only in memory.
+    pub fn path(&self) -> Option<PathBuf> { self.db.path().filter(|p| !p.is_empty()).map(PathBuf::from) }
+
+    /// Asks only when something was written since the last time. Every write counts, whatever it was about, so an answer is never old.
+    fn known<T: Clone + 'static>(&self, what: &'static str, of: &str, ask: impl FnOnce() -> T) -> T {
+        let now = self.db.total_changes();
+        {
+            let mut a = self.answers.borrow_mut();
+            if a.0 != now || a.1.values().map(|m| m.len()).sum::<usize>() > 400 { *a = (now, HashMap::new()) }
+            if let Some(v) = a.1.get(what).and_then(|m| m.get(of)).and_then(|v| v.downcast_ref::<T>()) { return v.clone() }
+        }
+        let v = ask();
+        self.answers.borrow_mut().1.entry(what).or_default().insert(of.into(), Box::new(v.clone()));
+        v
+    }
+
+    /// A private window looked at sites too.
+    pub fn forget_answers(&self) { self.answers.take(); }
 
     pub fn visit(&self, url: &str, title: &str) -> rusqlite::Result<()> {
         self.db.execute(
@@ -257,28 +366,89 @@ impl Store {
         Ok(())
     }
 
-    /// Address bar matches: the start of a site name wins, then how often and how recently.
+    /// What fits the words you type, from your history, bookmarks and favorites. The start of a site's address wins, then the start of a
+    /// word, then how often and how recently you were there.
     pub fn suggest(&self, typed: &str, limit: usize) -> rusqlite::Result<Vec<Page>> {
-        let esc = typed.to_lowercase().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
-        let (start, any) = (format!("{esc}%"), format!("%{esc}%"));
-        self.pages(
-            "SELECT url,title,last FROM visits WHERE host LIKE ?1 ESCAPE '\\' OR title LIKE ?2 ESCAPE '\\' OR url LIKE ?2 ESCAPE '\\'
-             ORDER BY (host LIKE ?1 ESCAPE '\\') DESC, count * 1.0 / (1 + (?3 - last) / 604800.0) DESC, length(url) LIMIT ?4",
-            params![start, any, now(), limit as i64],
-        )
+        let typed = typed.to_lowercase();
+        let words: Vec<&str> = typed.split_whitespace().take(8).collect();
+        let Some(first) = words.first() else { return Ok(vec![]) };
+        let like = |w: &str| w.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+        let all = words.iter().enumerate().map(|(i, w)| if w.is_ascii() { format!("(title LIKE ?{0} ESCAPE '\\' OR url LIKE ?{0} ESCAPE '\\')", i + 3) } else { format!("(has(title, ?{0}) OR has(url, ?{0}))", i + 3) }).collect::<Vec<_>>().join(" AND ");
+        let mut args: Vec<rusqlite::types::Value> = vec![now().into(), format!("{}%", like(first)).into()];
+        args.extend(words.iter().map(|w| if w.is_ascii() { format!("%{}%", like(w)) } else { w.to_string() }.into()));
+        let mut q = self.db.prepare_cached(&format!("SELECT url,title,last,count * 1.0 / (1 + max(0, ?1 - last) / 604800.0) AS worth FROM visits WHERE {all} ORDER BY (host LIKE ?2 ESCAPE '\\') DESC, worth DESC LIMIT 60"))?;
+        let mut found: Vec<(Page, f64)> = q.query_map(rusqlite::params_from_iter(&args), |r| Ok((Page { url: r.get(0)?, title: r.get(1)?, last: r.get(2)? }, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
+        // One page has one row, with www. or without.
+        fn same(u: &str) -> &str { let u = u.split_once("://").map_or(u, |p| p.1); u.strip_prefix("www.").unwrap_or(u).trim_end_matches('/') }
+        let mut seen = std::collections::HashSet::new();
+        found.retain(|f| seen.insert(same(&f.0.url).to_string()));
+        // What you kept yourself is worth a little more, also when you haven't been there with Aphelion yet.
+        let mut q = self.db.prepare_cached(&format!("SELECT url,title,added FROM bookmarks WHERE {all} AND ?1 = ?1 AND ?2 = ?2 LIMIT 60"))?;
+        let mut kept: Vec<Page> = q.query_map(rusqlite::params_from_iter(&args), |r| Ok(Page { url: r.get(0)?, title: r.get(1)?, last: r.get(2)? }))?.collect::<rusqlite::Result<_>>()?;
+        kept.extend(self.chosen().into_iter().map(|(url, title)| Page { url, title, last: 0 }).filter(|p| { let t = format!("{} {}", p.title, p.url).to_lowercase(); words.iter().all(|w| t.contains(w)) }));
+        for p in kept {
+            match found.iter_mut().find(|f| same(&f.0.url) == same(&p.url)) { Some(f) => f.1 += 1.0, None => found.push((p, 1.0)) }
+        }
+        let place = |p: &Page| {
+            let title = p.title.to_lowercase();
+            if host_of(&p.url).starts_with(first) { 2 } else if words.iter().all(|w| title.split(|c: char| !c.is_alphanumeric()).any(|t| t.starts_with(w))) { 1 } else { 0 }
+        };
+        found.sort_by(|a, b| place(&b.0).cmp(&place(&a.0)).then(b.1.total_cmp(&a.1)).then(a.0.url.len().cmp(&b.0.url.len())));
+        Ok(found.into_iter().map(|f| f.0).take(limit).collect())
+    }
+    /// The site whose address begins with what you type: "you" is youtube.com. Only one that you have as a favorite or a bookmark, or
+    /// opened more than once. What is still missing of its address, and its front door.
+    pub fn completes(&self, typed: &str) -> Option<(String, Page)> {
+        let t = typed.to_lowercase();
+        let t = t.strip_prefix("https://").or(t.strip_prefix("http://")).unwrap_or(&t);
+        let t = t.strip_prefix("www.").unwrap_or(t);
+        if t.is_empty() || !t.starts_with(char::is_alphanumeric) || !t.chars().all(|c| c.is_alphanumeric() || c == '.' || c == '-') { return None }
+        // Its address, what it is worth, its name if you gave it one.
+        // This happens before the letter shows, so it only reads the sites that begin like that, and all of it from the index visits_site.
+        let mut all: Vec<(String, f64, Option<String>)> = self.db.prepare_cached("SELECT host, sum(count * 1.0 / (1 + max(0, ?3 - last) / 604800.0)), sum(count) FROM visits WHERE host>=?1 AND host<?2 GROUP BY host").ok()?
+            .query_map(params![t, format!("{t}\u{10FFFF}"), now()], |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?, r.get::<_, i64>(2)?))).ok()?.flatten().filter(|h| h.2 > 1).map(|h| (h.0, h.1, None)).collect();
+        let favorites = self.chosen();
+        let marks: Vec<String> = self.db.prepare_cached("SELECT url FROM bookmarks WHERE url LIKE ?1").ok()?.query_map([format!("%{t}%")], |r| r.get(0)).ok()?.flatten().collect();
+        for (url, name, worth) in favorites.iter().map(|f| (&f.0, Some(&f.1), 2.0)).chain(marks.iter().map(|u| (u, None, 1.0))) {
+            let host = host_of(url);
+            if !host.starts_with(t) { continue }
+            match all.iter_mut().find(|h| h.0 == host) { Some(h) => { h.1 += worth; if h.2.is_none() { h.2 = name.cloned() } } None => all.push((host, worth, name.cloned())) }
+        }
+        let (host, _, name) = all.into_iter().max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.len().cmp(&a.0.len())).then(b.0.cmp(&a.0)))?;
+        let most = |q: &str| self.db.prepare_cached(q).ok()?.query_row([&host], |r| r.get::<_, String>(0)).ok();
+        let been = most("SELECT url FROM visits WHERE host=?1 AND substr(url,1,6)='https:' ORDER BY count DESC LIMIT 1").or_else(|| most("SELECT url FROM visits WHERE host=?1 ORDER BY count DESC LIMIT 1"));
+        let url = been.or_else(|| favorites.iter().map(|f| &f.0).chain(&marks).find(|u| host_of(u) == host).cloned())?;
+        let front = format!("{}/", url::Url::parse(&url).ok()?.origin().ascii_serialization());
+        let title = name.or_else(|| self.db.query_row("SELECT title FROM visits WHERE url=?1 AND title<>'' AND length(title)<40", [&front], |r| r.get(0)).ok()).unwrap_or_else(|| site_name(&host));
+        Some((host[t.len()..].into(), Page { url: front, title, last: 0 }))
     }
 
+    /// A week of made-up pages, bookmarks and downloads, to look at Aphelion's own pages with something on them.
+    #[cfg(test)]
+    pub fn pretend(&self) {
+        let sites = [("https://en.wikipedia.org/wiki/", "Wikipedia", ["Aphelion", "Andromeda Galaxy", "Halley’s Comet", "Lagrange point"]), ("https://www.youtube.com/watch?v=", "YouTube", ["How a black hole bends light", "Lo-fi for a long night", "Building a telescope at home", "The quiet of deep space"]),
+            ("https://github.com/rust-lang/", "GitHub", ["rust-lang/rust: Empowering everyone to build reliable software", "Pull requests", "Issues", "cargo"]), ("https://www.nytimes.com/", "The New York Times", ["A long look at the night sky", "Cooking: weeknight pasta", "The Crossword", "Travel"]),
+            ("https://mail.example.com/", "", ["Inbox (3)", "Your ticket for Friday", "Re: photos", "Drafts"]), ("https://www.dn.se/", "DN", ["Senaste nytt", "Kultur", "Ekonomi", "Väder"])];
+        for i in 0..96usize {
+            let (base, site, names) = &sites[(i * 5 + i / 7) % sites.len()];
+            let name = names[(i / 3) % 4];
+            let (url, title) = (format!("{base}{}?{i}", name.replace(' ', "_")), if site.is_empty() { name.to_string() } else { format!("{name} - {site}") });
+            let at = now() - (i * i * 60 + i * 420) as i64;
+            self.db.execute("INSERT OR REPLACE INTO visits VALUES(?1,?2,?3,1,?4)", params![url, title, host_of(&url), at]).unwrap();
+            if i % 9 == 0 { self.db.execute("INSERT OR REPLACE INTO bookmarks VALUES(?1,?2,?3)", params![url, title, at]).unwrap(); }
+        }
+        for (i, f) in ["Cargo.toml", "Cargo.lock", "README.md", "gone/telescope-manual.pdf", "gone/moon.png"].iter().enumerate() { self.add_download(f, "https://files.example.org/x").unwrap(); self.db.execute("UPDATE downloads SET added=?2 WHERE path=?1", params![f, now() - 50000 * i as i64]).unwrap(); }
+    }
     pub fn history(&self, find: &str, limit: usize) -> rusqlite::Result<Vec<Page>> {
-        self.pages(
-            "SELECT url,title,last FROM visits WHERE instr(lower(title||' '||url), lower(?1))>0 ORDER BY last DESC LIMIT ?2",
-            params![find, limit as i64],
-        )
+        let find = find.to_lowercase();
+        let fits = if find.is_ascii() { "instr(lower(title||' '||url), ?1)>0" } else { "has(title||' '||url, ?1)" };
+        self.pages(&format!("SELECT url,title,last FROM visits WHERE {fits} ORDER BY last DESC LIMIT ?2"), params![find, limit as i64])
     }
 
-    /// One entry per site: its front door, ranked by all visits to it.
+    /// One entry per site: its front door, ranked by all visits to it. Every new tab asks, so it has an index with all it needs: visits_top.
     pub fn top_sites(&self, limit: usize) -> rusqlite::Result<Vec<Page>> {
         let mut rows = self.pages(
-            "SELECT 'https://'||host||'/', host, max(last) FROM visits WHERE host<>'' AND url LIKE 'https:%' GROUP BY host ORDER BY sum(count) DESC LIMIT ?1",
+            "SELECT 'https://'||host||'/', host, max(last) FROM visits WHERE host<>'' AND substr(url,1,6)='https:' GROUP BY host ORDER BY sum(count) DESC LIMIT ?1",
             params![limit as i64],
         )?;
         for p in &mut rows {
@@ -328,10 +498,19 @@ impl Store {
     }
 
     pub fn is_bookmarked(&self, url: &str) -> bool {
-        self.db.prepare_cached("SELECT 1 FROM bookmarks WHERE url=?1").and_then(|mut q| q.exists([url])).unwrap_or(false)
+        self.known("bookmark", url, || self.db.prepare_cached("SELECT 1 FROM bookmarks WHERE url=?1").and_then(|mut q| q.exists([url])).unwrap_or(false))
     }
 
     /// Returns whether the page is bookmarked afterwards.
+    /// Something you removed from a list, and want back after all.
+    pub fn put_back(&self, kind: &str, url: &str, name: &str, last: i64) -> rusqlite::Result<()> {
+        match kind {
+            "history" => self.db.execute("INSERT OR IGNORE INTO visits VALUES(?1,?2,?3,1,?4)", params![url, name, host_of(url), last]),
+            "bookmarks" => self.db.execute("INSERT OR IGNORE INTO bookmarks VALUES(?1,?2,?3)", params![url, name, last]),
+            "downloads" => self.db.execute("INSERT OR IGNORE INTO downloads(path,url,added) VALUES(?1,?2,?3)", params![name, url, last]),
+            _ => Ok(0),
+        }.map(|_| ())
+    }
     pub fn toggle_bookmark(&self, url: &str, title: &str) -> rusqlite::Result<bool> {
         if self.db.execute("DELETE FROM bookmarks WHERE url=?1", [url])? > 0 {
             return Ok(false);
@@ -353,8 +532,8 @@ impl Store {
     }
     /// Before 1.3 it was a whole site at a time. Those still count where nothing else says more.
     pub fn taught(&self) -> rusqlite::Result<Vec<crate::group::Taught>> {
-        self.db.prepare("SELECT host, words, name FROM (SELECT host, words, name, 0 AS old, at, rowid AS n FROM taught UNION ALL SELECT host, '', name, 1, 0, rowid FROM learned) ORDER BY old DESC, at, n")?
-            .query_map([], |r| Ok(crate::group::Taught { host: r.get(0)?, words: r.get::<_, String>(1)?.split_whitespace().map(String::from).collect(), name: r.get(2)? }))?.collect()
+        Ok(self.known("taught", "", || self.db.prepare("SELECT host, words, name FROM (SELECT host, words, name, 0 AS old, at, rowid AS n FROM taught UNION ALL SELECT host, '', name, 1, 0, rowid FROM learned) ORDER BY old DESC, at, n")
+            .and_then(|mut q| q.query_map([], |r| Ok(crate::group::Taught { host: r.get(0)?, words: r.get::<_, String>(1)?.split_whitespace().map(String::from).collect(), name: r.get(2)? }))?.collect::<rusqlite::Result<Vec<_>>>()).unwrap_or_default()))
     }
 
     pub fn count_blocked(&self, day: i64, n: i64) -> rusqlite::Result<()> {
@@ -397,7 +576,7 @@ impl Store {
 
     /// Sites where the shield is off.
     pub fn is_open(&self, host: &str) -> bool {
-        self.db.query_row("SELECT 1 FROM open_sites WHERE host=?1", [host], |_| Ok(())).is_ok()
+        self.known("open", host, || self.db.query_row("SELECT 1 FROM open_sites WHERE host=?1", [host], |_| Ok(())).is_ok())
     }
     pub fn set_open(&self, host: &str, open: bool) -> rusqlite::Result<()> {
         self.db.execute(if open { "INSERT OR IGNORE INTO open_sites VALUES(?1)" } else { "DELETE FROM open_sites WHERE host=?1" }, [host])?;
@@ -406,8 +585,11 @@ impl Store {
     }
 
     pub fn accounts(&self, origin: &str) -> rusqlite::Result<Vec<String>> {
-        let mut q = self.db.prepare_cached("SELECT user FROM accounts WHERE origin=?1 ORDER BY user")?;
-        q.query_map([origin], |r| r.get(0))?.collect()
+        Ok(self.known("accounts", origin, || self.db.prepare_cached("SELECT user FROM accounts WHERE origin=?1 ORDER BY user").and_then(|mut q| q.query_map([origin], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()).unwrap_or_default()))
+    }
+    /// Everything saved at this address or at any other secure one, for whoever knows which of those are the same site.
+    pub fn site_accounts(&self, origin: &str) -> Vec<(String, String)> {
+        self.known("offers", origin, || self.db.prepare_cached("SELECT origin,user FROM accounts WHERE origin=?1 OR origin LIKE 'https:%' ORDER BY user,origin").and_then(|mut q| q.query_map([origin], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<(String, String)>>>()).unwrap_or_default())
     }
     pub fn all_accounts(&self) -> rusqlite::Result<Vec<(String, String)>> {
         let mut q = self.db.prepare_cached("SELECT origin,user FROM accounts ORDER BY origin,user")?;
@@ -416,6 +598,12 @@ impl Store {
     pub fn add_account(&self, origin: &str, user: &str) -> rusqlite::Result<()> {
         self.db.execute("INSERT OR IGNORE INTO accounts VALUES(?1,?2)", [origin, user])?;
         Ok(())
+    }
+    /// Many at once: all of them or none.
+    pub fn add_accounts(&self, all: &[(String, String)]) -> rusqlite::Result<()> {
+        let tx = self.db.unchecked_transaction()?;
+        for (origin, user) in all { self.add_account(origin, user)? }
+        tx.commit()
     }
     pub fn remove_account(&self, origin: &str, user: &str) -> rusqlite::Result<()> {
         self.db.execute("DELETE FROM accounts WHERE origin=?1 AND user=?2", [origin, user])?;
@@ -438,7 +626,7 @@ impl Store {
     }
 
     pub fn get(&self, k: &str) -> Option<String> {
-        self.db.query_row("SELECT v FROM settings WHERE k=?1", [k], |r| r.get(0)).optional().ok().flatten()
+        self.known("setting", k, || self.db.query_row("SELECT v FROM settings WHERE k=?1", [k], |r| r.get(0)).optional().ok().flatten())
     }
 
     pub fn pref(&self, k: &str) -> String {
@@ -470,10 +658,12 @@ impl Store {
 
     /// Everyday first, always.
     pub fn profiles(&self) -> Vec<Profile> {
-        let mut all: Vec<Profile> = self.db.prepare("SELECT id,name,color,route,key FROM profiles ORDER BY id")
-            .and_then(|mut q| q.query_map([], |r| Ok(Profile { id: r.get(0)?, name: r.get(1)?, color: r.get(2)?, route: Route::from_key(&r.get::<_, String>(3)?), key: r.get(4)? }))?.collect()).unwrap_or_default();
-        if all.first().is_none_or(|p| p.id != 0) { all.insert(0, Profile::everyday()) }
-        all
+        self.known("profiles", "", || {
+            let mut all: Vec<Profile> = self.db.prepare("SELECT id,name,color,route,key FROM profiles ORDER BY id")
+                .and_then(|mut q| q.query_map([], |r| Ok(Profile { id: r.get(0)?, name: r.get(1)?, color: r.get(2)?, route: Route::from_key(&r.get::<_, String>(3)?), key: r.get(4)? }))?.collect()).unwrap_or_default();
+            if all.first().is_none_or(|p| p.id != 0) { all.insert(0, Profile::everyday()) }
+            all
+        })
     }
     pub fn save_profile(&self, p: &Profile) -> rusqlite::Result<()> {
         self.db.execute("INSERT OR REPLACE INTO profiles VALUES(?1,?2,?3,?4,?5)", params![p.id, p.name, p.color, p.route.key(), p.key]).map(|_| ())
@@ -499,12 +689,12 @@ impl Store {
         self.db.prepare("SELECT host,profile FROM profile_sites ORDER BY host")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()
     }
     pub fn profile_of(&self, host: &str) -> Option<u32> {
-        up(host, |h| self.db.query_row("SELECT profile FROM profile_sites WHERE host=?1", [h], |r| r.get(0)).optional().ok().flatten())
+        self.known("profile of", host, || up(host, |h| self.db.query_row("SELECT profile FROM profile_sites WHERE host=?1", [h], |r| r.get(0)).optional().ok().flatten()))
     }
 
     /// How far "Fix this page" went on a site: 0 to `net::FIX_MAX`.
     pub fn fix(&self, host: &str) -> u8 {
-        up(host, |h| self.db.query_row("SELECT level FROM fixes WHERE host=?1", [h], |r| r.get(0)).optional().ok().flatten()).unwrap_or(0)
+        self.known("fix", host, || up(host, |h| self.db.query_row("SELECT level FROM fixes WHERE host=?1", [h], |r| r.get(0)).optional().ok().flatten()).unwrap_or(0))
     }
     pub fn set_fix(&self, host: &str, level: u8) -> rusqlite::Result<()> {
         if level == 0 { self.db.execute("DELETE FROM fixes WHERE host=?1", [host])? } else { self.db.execute("INSERT OR REPLACE INTO fixes VALUES(?1,?2)", params![host, level])? };
@@ -530,12 +720,16 @@ impl Store {
     }
 
     /// Favorites on the home screen: yours once you change them, your most visited sites until then.
+    /// The favorites you chose, or those that Aphelion begins with. Not the ones that only stand there because you go there often.
+    fn chosen(&self) -> Vec<(String, String)> {
+        self.get("favs").and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(|| FIRST.map(|(u, t)| (u.into(), t.into())).into())
+    }
     pub fn favorites(&self) -> Vec<(String, String)> {
         if let Some(v) = self.get("favs").and_then(|s| serde_json::from_str(&s).ok()) {
             return v;
         }
         let mut out: Vec<(String, String)> = self.top_sites(6).unwrap_or_default().into_iter().map(|p| (p.url, p.title)).collect();
-        for (u, t) in [("https://www.youtube.com/", "YouTube"), ("https://open.spotify.com/", "Spotify"), ("https://soundcloud.com/", "SoundCloud"), ("https://claude.ai/", "Claude"), ("https://discord.com/app", "Discord"), ("https://github.com/", "GitHub")] {
+        for (u, t) in FIRST {
             if out.len() < 6 && !out.iter().any(|f| f.1 == t) {
                 out.push((u.into(), t.into()));
             }
@@ -549,36 +743,43 @@ impl Store {
         Ok(())
     }
 
-    /// Bookmarks and history from Brave. Works on a copy, so Brave can stay open. Never reads passwords or cookies.
+    /// Bookmarks and history from another browser. Works on a copy, so that one can stay open. Never reads passwords or cookies.
+    /// What can't be read doesn't take the rest with it: it only matters when there is nothing else.
     pub fn import(&mut self, profile: &Path) -> Result<(usize, usize), String> {
-        let mut marks = vec![];
-        if let Ok(text) = std::fs::read_to_string(profile.join("Bookmarks")) {
-            let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-            if let Some(roots) = v["roots"].as_object() {
-                roots.values().for_each(|r| walk_bookmarks(r, &mut marks));
+        let (mut marks, mut wrong) = (vec![], None);
+        for f in MARKS {
+            let Ok(text) = std::fs::read_to_string(profile.join(f)) else { continue };
+            match serde_json::from_str::<serde_json::Value>(&text) {
+                Ok(v) => if let Some(roots) = v["roots"].as_object() { roots.values().for_each(|r| walk_bookmarks(r, &mut marks)) },
+                Err(e) => wrong = Some(e.to_string()),
             }
         }
-        let tmp = data_dir().join("import.tmp");
-        let mut visits: Vec<(String, String, i64, i64)> = vec![];
-        if profile.join("History").exists() {
-            std::fs::copy(profile.join("History"), &tmp).map_err(|e| e.to_string())?;
-            let read = || -> rusqlite::Result<Vec<(String, String, i64, i64)>> {
-                let src = Connection::open(&tmp)?;
-                // Chromium counts microseconds from 1601.
-                let mut q = src.prepare(
-                    "SELECT url, title, visit_count, last_visit_time/1000000-11644473600 FROM urls WHERE hidden=0 AND url LIKE 'http%' ORDER BY last_visit_time DESC LIMIT 20000",
-                )?;
-                q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect()
-            };
-            let got = read();
-            for ext in ["", "-wal", "-shm", "-journal"] {
-                let _ = std::fs::remove_file(format!("{}{ext}", tmp.display()));
-            }
-            visits = got.map_err(|e| e.to_string())?;
+        let visits = if profile.join("History").exists() { read_visits(&profile.join("History")).unwrap_or_else(|e| { wrong = Some(e); vec![] }) } else { vec![] };
+        if marks.is_empty() && visits.is_empty() { return Err(wrong.unwrap_or_else(|| "There was nothing to copy.".into())) }
+        self.take_in(marks, visits)
+    }
+    /// The file that every browser can save its bookmarks to: Safari, Firefox and all the others.
+    pub fn import_file(&mut self, file: &Path) -> Result<usize, String> {
+        if file.metadata().map_err(|e| e.to_string())?.len() > 50_000_000 { return Err("That file is too large.".into()) }
+        let mut data = std::fs::read(file).map_err(|e| e.to_string())?;
+        // Safari packs everything it saves into one file. Only the bookmarks are read: there can be passwords next to them.
+        if data.starts_with(b"PK") {
+            let is = |p: &Path| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("html")) && !p.components().any(|c| c.as_os_str() == "__MACOSX");
+            data = crate::ext::unzip(&data).and_then(|l| l.into_iter().find(|f| is(&f.0))).ok_or("There are no bookmarks in that file.")?.1;
         }
-        if marks.is_empty() && visits.is_empty() {
-            return Err("There was nothing to copy.".into());
-        }
+        let marks = marks_in(&String::from_utf8_lossy(&data));
+        if marks.is_empty() { return Err("There are no bookmarks in that file.".into()) }
+        self.take_in(marks, vec![]).map(|n| n.0)
+    }
+    /// How many bookmarks and visited pages there are. Two browsers often have the same ones, so what was copied doesn't add up to it.
+    pub fn amounts(&self) -> (i64, i64) {
+        let n = |t: &str| self.db.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0)).unwrap_or(0);
+        (n("bookmarks"), n("visits"))
+    }
+    /// Every address once, in all of it or in nothing.
+    fn take_in(&mut self, mut marks: Vec<(String, String)>, visits: Vec<Visit>) -> Result<(usize, usize), String> {
+        let mut seen = std::collections::HashSet::new();
+        marks.retain(|m| seen.insert(m.0.clone()));
         let mut save = || -> rusqlite::Result<()> {
             let tx = self.db.transaction()?;
             for (url, title) in &marks {
@@ -592,6 +793,60 @@ impl Store {
         save().map_err(|e| e.to_string())?;
         Ok((marks.len(), visits.len()))
     }
+}
+
+/// Where Chrome and its relatives keep bookmarks. The second holds those of the account, for whoever is signed in to the browser.
+const MARKS: [&str; 2] = ["Bookmarks", "AccountBookmarks"];
+type Visit = (String, String, i64, i64);
+fn read_visits(from: &Path) -> Result<Vec<Visit>, String> {
+    let tmp = data_dir().join("import.tmp");
+    let read = || -> rusqlite::Result<Vec<Visit>> {
+        let src = Connection::open(&tmp)?;
+        // Chromium counts microseconds from 1601.
+        let mut q = src.prepare(
+            "SELECT url, ifnull(title,''), visit_count, last_visit_time/1000000-11644473600 FROM urls WHERE hidden=0 AND url LIKE 'http%' ORDER BY last_visit_time DESC LIMIT 20000",
+        )?;
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect()
+    };
+    let got = std::fs::copy(from, &tmp).map_err(|e| e.to_string()).and_then(|_| read().map_err(|e| e.to_string()));
+    for ext in ["", "-wal", "-shm", "-journal"] {
+        let _ = std::fs::remove_file(format!("{}{ext}", tmp.display()));
+    }
+    got
+}
+
+/// The links in a saved file of bookmarks: <A HREF="address" …>Title</A>, in any case and with either kind of quotes.
+fn marks_in(html: &str) -> Vec<(String, String)> {
+    // Only plain letters change, so every place in it is the same as in the original.
+    let low = html.to_ascii_lowercase();
+    let (mut out, mut at) = (vec![], 0);
+    while let Some(i) = low[at..].find("<a ") {
+        let from = at + i;
+        let Some(open) = low[from..].find('>').map(|n| from + n) else { break };
+        let Some(end) = low[open..].find("</a").map(|n| open + n) else { break };
+        at = end;
+        let url = low[from..open].find("href=").and_then(|n| {
+            let v = &html[from + n + 5..open];
+            let q = v.chars().next().filter(|c| "\"'".contains(*c))?;
+            v[1..].split_once(q).map(|v| plain(v.0))
+        });
+        if let Some(url) = url.filter(|u| u.starts_with("http://") || u.starts_with("https://")) { out.push((url, plain(html[open + 1..end].trim()))) }
+    }
+    out
+}
+/// "Q &amp; A" is "Q & A".
+fn plain(s: &str) -> String {
+    let (mut out, mut left) = (String::with_capacity(s.len()), s);
+    while let Some(i) = left.find('&') {
+        out.push_str(&left[..i]);
+        left = &left[i..];
+        let c = left[1..].split_once(';').and_then(|(n, rest)| Some((match n {
+            "amp" => '&', "lt" => '<', "gt" => '>', "quot" => '"', "apos" => '\'', "nbsp" => ' ',
+            _ => { let n = n.strip_prefix('#')?; char::from_u32(match n.strip_prefix(['x', 'X']) { Some(h) => u32::from_str_radix(h, 16).ok()?, None => n.parse().ok()? })? }
+        }, rest)));
+        match c { Some((c, rest)) => { out.push(c); left = rest } None => { out.push('&'); left = &left[1..] } }
+    }
+    out + left
 }
 
 fn walk_bookmarks(v: &serde_json::Value, out: &mut Vec<(String, String)>) {
@@ -641,15 +896,27 @@ pub fn resolve(typed: &str, engine: &str) -> String {
     if ["http://", "https://", "aphelion://", "file://"].iter().any(|s| lower.starts_with(s)) {
         return t.into();
     }
+    if t.contains(char::is_whitespace) { return search(t, engine) }
     let host = t.split(['/', '?', '#']).next().unwrap_or("");
-    let bare = host.rsplit_once(':').filter(|(_, p)| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())).map_or(host, |(h, _)| h);
-    let is_ip = bare.parse::<std::net::Ipv4Addr>().is_ok();
-    let local = bare == "localhost" || is_ip;
-    let tld_ok = bare.rsplit_once('.').is_some_and(|(h, tld)| !h.is_empty() && !h.starts_with('.') && tld.len() >= 2 && tld.chars().all(char::is_alphabetic));
-    if !t.contains(char::is_whitespace) && !t.contains('@') && (local || tld_ok) {
-        return format!("{}://{t}", if local { "http" } else { "https" });
-    }
+    let port = host.rsplit_once(':').filter(|(_, p)| p.parse::<u16>().is_ok());
+    let bare = port.map_or(host, |(h, _)| h);
+    let more = port.is_some() || host.len() < t.len();
+    let named = bare.chars().any(char::is_alphabetic) && !bare.starts_with(['.', '-']) && bare.chars().all(|c| c.is_alphanumeric() || "-._".contains(c));
+    // This computer and what is on your own network. One word alone is a search, unless something says it is an address: nas/, nas:5000.
+    let own = bare.parse::<std::net::Ipv4Addr>().is_ok() || bare.starts_with('[') && bare.ends_with(']') && bare[1..bare.len() - 1].parse::<std::net::Ipv6Addr>().is_ok()
+        || bare == "localhost" || named && crate::net::is_own_name(&bare.to_ascii_lowercase()) && (bare.contains('.') || port.is_some() || t.len() == host.len() + 1);
+    // Tor's own sites are encrypted by Tor, and most have no other address than this.
+    let onion = crate::net::is_onion(bare);
+    // An ending nobody can register means it is something else: node.js, notes.txt. With more behind it, it is an address after all.
+    let ending = bare.rsplit_once('.').is_some_and(|(h, e)| !h.is_empty() && e.chars().count() >= 2 && (e.chars().all(char::is_alphabetic) || e.starts_with("xn--")));
+    let known = || url::Host::parse(bare).ok().is_some_and(|h| psl::suffix(h.to_string().as_bytes()).is_some_and(|s| s.is_known()));
+    if own || onion || named && ending && (more || known()) { return format!("{}://{t}", if own || onion { "http" } else { "https" }) }
     search(t, engine)
+}
+/// Typed without saying how, so the secure address was only a guess: the other one, if that is what it turns out to need.
+pub fn guessed(typed: &str, url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://")?;
+    (rest == typed.trim()).then(|| format!("http://{rest}"))
 }
 /// Always a search, also when it looks like an address.
 pub fn search(text: &str, engine: &str) -> String {
@@ -697,6 +964,39 @@ mod tests {
         assert_eq!(last_used(&d), Some(d.join("Default")));
         std::fs::remove_dir_all(&d).unwrap();
     }
+    /// The answers it keeps have to be the ones it would get, after every kind of write.
+    #[test]
+    fn an_answer_is_never_old() {
+        let s = mem();
+        s.forget_answers();
+        for _ in 0..2 { assert!(!s.is_bookmarked("https://a.se/") && !s.is_open("a.se") && s.fix("a.se") == 0 && s.accounts("https://a.se").unwrap().is_empty() && s.pref("tint") == "1" && s.taught().unwrap().is_empty()) }
+        let asked = || s.answers.borrow().1.values().map(|m| m.len()).sum::<usize>();
+        assert_eq!(asked(), 6);
+        s.toggle_bookmark("https://a.se/", "A").unwrap();
+        assert!(s.is_bookmarked("https://a.se/") && s.is_bookmarked("https://a.se/"));
+        s.toggle_bookmark("https://a.se/", "A").unwrap();
+        assert!(!s.is_bookmarked("https://a.se/"));
+        s.set_open("a.se", true).unwrap();
+        assert!(s.is_open("a.se"));
+        s.set_open("a.se", false).unwrap();
+        assert!(!s.is_open("a.se"));
+        s.set_fix("a.se", 2).unwrap();
+        assert_eq!((s.fix("a.se"), s.fix("www.b.a.se")), (2, 2));
+        s.set_fix("a.se", 0).unwrap();
+        assert_eq!((s.fix("a.se"), s.fix("www.b.a.se")), (0, 0));
+        s.add_account("https://a.se", "me").unwrap();
+        assert_eq!(s.accounts("https://a.se").unwrap(), ["me"]);
+        s.remove_account("https://a.se", "me").unwrap();
+        assert!(s.accounts("https://a.se").unwrap().is_empty());
+        s.set("tint", "0").unwrap();
+        assert_eq!(s.pref("tint"), "0");
+        s.set("zoom:a.se", "1.5").unwrap();
+        assert_eq!(s.get("zoom:a.se").as_deref(), Some("1.5"));
+        s.clear_history().unwrap();
+        assert_eq!((s.get("zoom:a.se"), s.pref("tint").as_str()), (None, "0"));
+        s.forget_answers();
+        assert_eq!(asked(), 0);
+    }
     #[test]
     fn profiles_and_their_sites() {
         let s = mem();
@@ -728,10 +1028,52 @@ mod tests {
         assert_eq!(resolve("youtube.com", "Google"), "https://youtube.com");
         assert_eq!(resolve("localhost:3000/a", "Google"), "http://localhost:3000/a");
         assert_eq!(resolve("127.0.0.1", "Google"), "http://127.0.0.1");
+        assert_eq!(resolve("abcdef.onion/a", "Google"), "http://abcdef.onion/a");
+        assert_eq!(resolve("www.abcdef.ONION", "Google"), "http://www.abcdef.ONION");
+        assert_eq!(resolve("https://abcdef.onion", "Google"), "https://abcdef.onion");
         assert_eq!(resolve("hur gör man å", "Google"), "https://www.google.com/search?q=hur+g%C3%B6r+man+%C3%A5");
-        for q in ["what is 3.5", "node.js tutorial", "3.14", "me@mail.com", "hello", "javascript:alert(1)"] {
+        for (t, to) in [("youtube.com/@name", "https://youtube.com/@name"), ("example.com/a?b=c@d", "https://example.com/a?b=c@d"), ("example.com:8443", "https://example.com:8443"), ("nas.local", "http://nas.local"), ("a.localhost:3000", "http://a.localhost:3000"), ("nas:5000", "http://nas:5000"), ("printer/", "http://printer/"), ("[::1]:8080/x", "http://[::1]:8080/x"),
+            ("192.168.1.1/login", "http://192.168.1.1/login"), ("köpa.se", "https://köpa.se"), ("пример.рф", "https://пример.рф"), ("xn--e1afmkfd.xn--p1ai", "https://xn--e1afmkfd.xn--p1ai"), ("a.b.co.uk", "https://a.b.co.uk"), ("site.unknownending/x", "https://site.unknownending/x"), ("my_page.github.io", "https://my_page.github.io")] { assert_eq!(resolve(t, "Google"), to, "{t}") }
+        assert_eq!(guessed(" example.com/a ", "https://example.com/a").as_deref(), Some("http://example.com/a"));
+        assert_eq!((guessed("https://example.com", "https://example.com"), guessed("cats", "https://duckduckgo.com/?q=cats"), guessed("nas.local", "http://nas.local")), (None, None, None));
+        for q in ["what is 3.5", "node.js tutorial", "node.js", "notes.txt", "and/or", "3:30", "a..b", ".com", "me@mail.com/x", "example.com/a b", "3.14", "me@mail.com", "hello", "javascript:alert(1)"] {
             assert!(resolve(q, "DuckDuckGo").starts_with("https://duckduckgo.com/?q="), "{q} → {}", resolve(q, ""));
         }
+    }
+    #[test]
+    fn a_site_is_completed_while_you_type() {
+        let s = mem();
+        let of = |t: &str| s.completes(t).map(|(rest, p)| (rest, p.url, p.title));
+        let is = |rest: &str, url: &str, title: &str| Some((rest.to_string(), url.to_string(), title.to_string()));
+        // The favorites that Aphelion begins with, from the first minute on.
+        assert_eq!(of("you"), is("tube.com", "https://www.youtube.com/", "YouTube"));
+        for t in ["www.you", "https://you", "https://www.you", "YOU"] { assert_eq!(of(t), of("you"), "{t}") }
+        assert_eq!(of("youtube.com"), is("", "https://www.youtube.com/", "YouTube"));
+        // Once isn't enough, twice is. It leads to the front door, not to the page you were on.
+        s.visit("https://news.example/today?id=4", "Today").unwrap();
+        assert_eq!(of("new"), None);
+        s.visit("https://news.example/today?id=5", "Today").unwrap();
+        assert_eq!(of("new"), is("s.example", "https://news.example/", "News"));
+        s.visit("https://news.example/", "The News").unwrap();
+        assert_eq!(of("new"), is("s.example", "https://news.example/", "The News"));
+        // The one you use more, and the shorter one when that is the same.
+        for _ in 0..3 { s.visit("https://newer.example/", "Newer").unwrap(); s.visit("https://newer.example/a", "Newer").unwrap(); }
+        assert_eq!(of("new").unwrap().1, "https://newer.example/");
+        // A bookmark counts without a visit. A site without encryption keeps its address.
+        s.db.execute("INSERT INTO bookmarks VALUES('http://old.example/list','List',0)", []).unwrap();
+        assert_eq!(of("old"), is(".example", "http://old.example/", "OLD"));
+        // Nothing for what can't be the start of an address.
+        for t in ["", "www.", "https://", "you tube", "youtube.com/", "%", "_ou", ".com", "-", "zzz"] { assert_eq!(of(t), None, "{t}") }
+    }
+    #[test]
+    fn capital_letters_of_every_language_are_found() {
+        let s = Store::open(Path::new(":memory:")).unwrap();
+        s.visit("https://avfall.example/a", "Återvinning i Örebro").unwrap();
+        s.visit("https://shop.example/b", "ЧАСЫ and Ελλάδα").unwrap();
+        for (typed, at) in [("återvinning", "a"), ("Återvinning", "a"), ("ÅTER", "a"), ("örebro åter", "a"), ("i örebro", "a"), ("часы", "b"), ("ελλάδα shop", "b"), ("ÅTERVINNING Q", "")] {
+            assert_eq!(s.suggest(typed, 9).unwrap().iter().map(|p| p.url.rsplit('/').next().unwrap()).collect::<Vec<_>>().join(""), at, "{typed}");
+        }
+        for (typed, n) in [("återvinning", 1), ("ÖREBRO", 1), ("avfall", 1), ("Часы", 1), ("ä", 0), ("", 2)] { assert_eq!(s.history(typed, 9).unwrap().len(), n, "{typed}"); }
     }
     #[test]
     fn suggestions_prefer_site_start() {
@@ -740,6 +1082,10 @@ mod tests {
         s.visit("https://www.youtube.com/", "YouTube").unwrap();
         assert_eq!(s.suggest("you", 5).unwrap()[0].url, "https://www.youtube.com/");
         assert!(s.suggest("100%", 5).unwrap().is_empty());
+        // Every word counts, in any order, and what you kept is found before you ever went there.
+        s.visit("https://en.wikipedia.org/wiki/Silence", "Silence - Wikipedia").unwrap();
+        s.db.execute("INSERT INTO bookmarks VALUES('https://recipes.example/pasta','Easy pasta',0)", []).unwrap();
+        for (q, url) in [("wiki silence", "https://en.wikipedia.org/wiki/Silence"), ("silence wikipedia", "https://en.wikipedia.org/wiki/Silence"), ("pasta", "https://recipes.example/pasta"), ("spotify", "https://open.spotify.com/")] { assert_eq!(s.suggest(q, 5).unwrap().first().map(|p| p.url.as_str()), Some(url), "{q}") }
         assert_eq!(s.top_sites(1).unwrap()[0].title, "Example");
     }
     #[test]
@@ -754,6 +1100,33 @@ mod tests {
         assert_eq!(s.favorites().len(), 6);
         s.set("favs", "[]").unwrap();
         assert!(s.favorites().is_empty());
+    }
+    /// Undo in the lists: it is back with its name, its site and its time, and nothing that came in between is lost.
+    #[test]
+    fn what_was_removed_comes_back() {
+        let s = Store::open(Path::new(":memory:")).unwrap();
+        s.pretend();
+        let first = |l: Vec<Page>| { let p = &l[1]; (p.url.clone(), p.title.clone(), p.last) };
+        let (h, b, d) = (first(s.history("", 9999).unwrap()), first(s.bookmarks().unwrap()), first(s.downloads().unwrap()));
+        let all = |s: &Store| [s.history("", 9999), s.bookmarks(), s.downloads()].map(|l| l.unwrap().into_iter().map(|p| (p.url, p.title, p.last)).collect::<Vec<_>>());
+        let mut before = all(&s);
+        s.forget(&h.0).unwrap();
+        assert!(s.is_bookmarked(&b.0));
+        s.toggle_bookmark(&b.0, "").unwrap();
+        assert!(!s.is_bookmarked(&b.0));
+        s.forget_download(&d.1).unwrap();
+        assert!(all(&s).iter().zip(&before).all(|(a, b)| a.len() + 1 == b.len()));
+        for (kind, p) in [("history", &h), ("bookmarks", &b), ("downloads", &d)] { s.put_back(kind, &p.0, &p.1, p.2).unwrap() }
+        assert!(s.is_bookmarked(&b.0));
+        let mut after = all(&s);
+        for l in before.iter_mut().chain(&mut after) { l.sort() }
+        assert_eq!(before, after);
+        // Visited again before you pressed Undo: the newer visit stays.
+        s.forget(&h.0).unwrap();
+        s.visit(&h.0, "Newer").unwrap();
+        s.put_back("history", &h.0, &h.1, h.2).unwrap();
+        assert_eq!(s.history(&h.0, 1).unwrap()[0].title, "Newer");
+        s.put_back("else", "x", "x", 1).unwrap();
     }
     #[test]
     fn bookmarks_toggle() {
@@ -900,6 +1273,92 @@ mod tests {
         assert_eq!(s.import(&d).unwrap(), (1, 1));
         assert_eq!(s.history("", 9).unwrap()[0].last, 13400000000 - 11644473600);
         assert!(!d.join("import.tmp").exists());
+        // A history that can't be read, or a broken second file, doesn't take the bookmarks with it.
+        std::fs::write(d.join("History"), "this is no database, and it is long enough to be looked at as one".repeat(20)).unwrap();
+        std::fs::write(d.join("AccountBookmarks"), "{").unwrap();
+        let mut s = mem();
+        assert_eq!(s.import(&d).unwrap(), (1, 0));
+        // With nothing else to show, it says what went wrong.
+        std::fs::remove_file(d.join("Bookmarks")).unwrap();
+        assert!(mem().import(&d).is_err());
+        assert!(!d.join("import.tmp").exists());
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// Saved by Safari, Firefox and Chrome: small and large letters, folders, signs written out, and links that aren't pages.
+    #[test]
+    fn imports_a_saved_file() {
+        let t = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DL><p>\n<DT><H3 FOLDED>Åäö</H3>\n<DL><p>\n<DT><A HREF=\"https://a.se/?x=1&amp;y=2\" ADD_DATE=\"1\">Q &amp; A &#39;ö&#x27; &x</A>\n<dt><a add_date='1' href='http://b.se/'>B</a>\n<DT><A HREF=\"javascript:alert(1)\">No</A>\n<DT><A HREF=\"place:sort=8\">No</A>\n<DT><A HREF=\"https://b.se\"></A></DL></DL><a href=\"https://cut.se";
+        assert_eq!(marks_in(t), [("https://a.se/?x=1&y=2".into(), "Q & A 'ö' &x".into()), ("http://b.se/".into(), "B".into()), ("https://b.se".to_string(), String::new())]);
+        let f = std::env::temp_dir().join(format!("aphelion-saved-{}.html", std::process::id()));
+        std::fs::write(&f, format!("{t}\"></a><A HREF=\"http://b.se/\">Again</A>")).unwrap();
+        let mut s = mem();
+        assert_eq!(s.import_file(&f).unwrap(), 4);
+        assert_eq!(s.bookmarks().unwrap().len(), 4);
+        std::fs::write(&f, "a text with & and < in it").unwrap();
+        assert!(s.import_file(&f).is_err());
+        // The way Safari saves it: packed, with other things beside it.
+        let pack = |l: &[(&str, &str)]| {
+            let (mut z, mut list) = (vec![], vec![]);
+            for (n, b) in l {
+                let (at, size, name) = ((z.len() as u32).to_le_bytes(), (b.len() as u32).to_le_bytes(), (n.len() as u16).to_le_bytes());
+                z.extend([b"PK\x03\x04".as_slice(), &[0; 14], &size, &size, &name, &[0; 2], n.as_bytes(), b.as_bytes()].concat());
+                list.extend([b"PK\x01\x02".as_slice(), &[0; 16], &size, &size, &name, &[0; 12], &at, n.as_bytes()].concat());
+            }
+            let (at, n) = ((z.len() as u32).to_le_bytes(), (l.len() as u16).to_le_bytes());
+            [z, list.clone(), b"PK\x05\x06\0\0\0\0".to_vec(), n.to_vec(), n.to_vec(), (list.len() as u32).to_le_bytes().to_vec(), at.to_vec(), vec![0; 2]].concat()
+        };
+        let marks = r#"<DT><H3>Favourites</H3><DL><p><DT><A HREF="https://packed.se/">Packed</A></DL>"#;
+        std::fs::write(&f, pack(&[("Passwords.csv", "a,b"), ("__MACOSX/Bookmarks.html", "x"), ("Safari Export/Bookmarks.html", marks)])).unwrap();
+        assert_eq!(s.import_file(&f).unwrap(), 1);
+        std::fs::write(&f, pack(&[("Passwords.csv", "a,b")])).unwrap();
+        assert!(s.import_file(&f).is_err());
+    }
+    /// Chrome keeps the bookmarks of whoever is signed in to it in a second file.
+    #[test]
+    fn imports_what_belongs_to_the_account() {
+        let d = std::env::temp_dir().join(format!("aphelion-account-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("Bookmarks"), r#"{"roots":{"bookmark_bar":{"type":"folder","children":[{"type":"url","url":"https://both.se/","name":"Both"}]}}}"#).unwrap();
+        std::fs::write(d.join("AccountBookmarks"), r#"{"roots":{"other":{"type":"folder","children":[{"type":"url","url":"https://both.se/","name":"Both"},{"type":"folder","children":[{"type":"url","url":"https://mine.se/","name":"Mine"}]}]}}}"#).unwrap();
+        let mut s = mem();
+        assert_eq!(s.import(&d).unwrap(), (2, 0));
+        assert_eq!(s.bookmarks().unwrap().len(), 2);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn a_damaged_database_is_no_dead_end() {
+        let d = std::env::temp_dir().join(format!("aphelion-damaged-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (s, how) = Store::start(&d, true);
+        assert_eq!(how, Found::Well);
+        for i in 0..4000 { s.visit(&format!("https://site{i}.se/a/rather/long/address/{i}"), "A title").unwrap(); }
+        s.set("engine", "Ecosia").unwrap();
+        s.db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).unwrap();
+        drop(s);
+        // Some of it is overwritten in the middle.
+        let at = d.join("aphelion.db");
+        let mut b = std::fs::read(&at).unwrap();
+        let mid = b.len() / 2;
+        for x in &mut b[mid..mid + 12000] { *x = 0xAB }
+        std::fs::write(&at, &b).unwrap();
+        let (s, how) = Store::start(&d, true);
+        assert_eq!(how, Found::Repaired);
+        let left: i64 = s.db.query_row("SELECT count(*) FROM visits", [], |r| r.get(0)).unwrap();
+        assert!(left > 1000, "{left}");
+        assert_eq!(s.pref("engine"), "Ecosia");
+        drop(s);
+        // Nothing in it is a database any more.
+        std::fs::write(&at, vec![7u8; 9000]).unwrap();
+        let _ = std::fs::remove_file(d.join("aphelion.db-wal"));
+        let (s, how) = Store::start(&d, false);
+        assert_eq!(how, Found::Repaired);
+        s.set("engine", "Bing").unwrap();
+        drop(s);
+        assert_eq!(Store::start(&d, true).0.pref("engine"), "Bing");
+        std::fs::remove_dir_all(&d).unwrap();
+        // A folder that doesn't exist and can't be made.
+        assert_eq!(Store::start(&d.join("no/such"), false).1, Found::Shut);
     }
 }

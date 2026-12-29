@@ -16,6 +16,8 @@ if [[ ! -f build/Aphelion.icns || design/icon.svg -nt build/Aphelion.icns || des
 fi
 cp "$bin" "$app/Contents/MacOS/aphelion"; cp app/Info.plist "$app/Contents/Info.plist"; cp build/Aphelion.icns "$app/Contents/Resources/"
 plutil -replace CFBundleIdentifier -string $id "$app/Contents/Info.plist"
+# The updater only takes an app that says the same number as Cargo.toml.
+plutil -replace CFBundleShortVersionString -string "$(sed -nE 's/^version = "(.+)"$/\1/p' Cargo.toml | head -1)" "$app/Contents/Info.plist"
 stamp=--timestamp
 if [[ "${1:-}" == test ]]; then stamp=--timestamp=none; plutil -insert NSAppTransportSecurity.NSAllowsLocalNetworking -bool true "$app/Contents/Info.plist"; fi
 sign() { codesign --force $stamp --options runtime --sign "Developer ID Application" "$@"; }
@@ -35,13 +37,29 @@ if [[ ! -f $made.appex || app/widgets/Widgets.swift -nt $made.appex || app/widge
   lipo -create $work/r-${^chips} -output $made.dylib; lipo -create $work/w-${^chips} -output $made.appex
 fi
 cp $made.appex "$w/Contents/MacOS/AphelionWidgets"; cp $made.dylib "$app/Contents/Frameworks/libAphelionReload.dylib"
-cp app/widgets/icons/*.svg src/pages/galaxy.webp "$w/Contents/Resources/"; cp fonts/InterVariable.ttf "$w/Contents/Resources/Aphelion.ttf"; cp app/widgets/Info.plist "$w/Contents/Info.plist"
+cp app/widgets/icons/*.svg app/widgets/galaxy.webp "$w/Contents/Resources/"; cp fonts/InterVariable.ttf "$w/Contents/Resources/Aphelion.ttf"; cp app/widgets/Info.plist "$w/Contents/Info.plist"
 for k in CFBundleShortVersionString CFBundleVersion; do plutil -replace $k -string "$(plutil -extract $k raw "$app/Contents/Info.plist")" "$w/Contents/Info.plist"; done
 plutil -replace CFBundleIdentifier -string $id.widgets "$w/Contents/Info.plist"; plutil -replace AphelionGroup -string $group "$w/Contents/Info.plist"
 [[ "${1:-}" == test ]] && plutil -replace NSAppTransportSecurity -json '{"NSAllowsLocalNetworking":true}' "$w/Contents/Info.plist"
 cp app/aphelion.entitlements $work/app.entitlements
 print '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>com.apple.security.app-sandbox</key><true/><key>com.apple.security.network.client</key><true/></dict></plist>' > $work/widgets.entitlements
 for e in app widgets; do plutil -replace 'com\.apple\.security\.application-groups' -json "[\"$group\"]" $work/$e.entitlements; done
+
+# Passkeys: macOS only lets browsers use them that Apple approved, and the proof is a profile inside the app. Save it as app/Aphelion.provisionprofile.
+# An app that claims this right without the proof doesn't start at all, so nothing is claimed unless the profile is for this app and has the right in it.
+profile=app/Aphelion.provisionprofile
+if [[ $id == $real && -f $profile ]]; then
+  security cms -D -i $profile -o $work/profile.plist
+  inside() { plutil -extract "Entitlements.$1" raw -o - $work/profile.plist 2>/dev/null || true; }
+  if [[ "$(inside 'com\.apple\.application-identifier')" == $team.$id && "$(inside 'com\.apple\.developer\.web-browser\.public-key-credential')" == true ]]; then
+    cp $profile "$app/Contents/embedded.provisionprofile"
+    plutil -insert AphelionPasskeys -bool true "$app/Contents/Info.plist"
+    plutil -insert 'com\.apple\.developer\.web-browser\.public-key-credential' -bool true $work/app.entitlements
+    plutil -insert 'com\.apple\.application-identifier' -string $team.$id $work/app.entitlements
+    plutil -insert 'com\.apple\.developer\.team-identifier' -string $team $work/app.entitlements
+    echo "With passkeys."
+  else echo "WITHOUT passkeys: $profile is not for $team.$id, or Apple's approval is not in it." >&2; fi
+else rm -f "$app/Contents/embedded.provisionprofile"; fi
 
 # From the inside out.
 sign "$app/Contents/Frameworks/libAphelionReload.dylib"; sign --entitlements $work/widgets.entitlements "$w"; sign --entitlements $work/app.entitlements "$app"
