@@ -2,7 +2,7 @@
 // address in it. What people write is put on the page with textContent, so words stay words.
 const CALM = matchMedia('(prefers-reduced-motion:reduce)').matches, $ = id => document.getElementById(id), wait = ms => new Promise(r => setTimeout(r, ms));
 const tell = (what, more = {}) => send('chat', JSON.stringify({ do: what, ...more }));
-const NAMES = 'bug globe star picture folder plus go check reload trash copy key lock x clock alert starred back'.split(' '), I = k => $('icons').children[NAMES.indexOf(k)].firstElementChild.cloneNode(true);
+const NAMES = 'bug globe star picture folder plus go check reload trash copy key lock x clock alert starred back smile reply shield info'.split(' '), I = k => $('icons').children[NAMES.indexOf(k)].firstElementChild.cloneNode(true);
 const button = (cls, words, run, ic) => { const b = E('button', cls); b.type = 'button'; if (ic) b.append(I(ic)); if (words) b.append(words); b.onclick = e => { e.stopPropagation(); run(b, e) }; return b };
 const round = (ic, words, run) => { const b = button('round', '', run, ic); b.setAttribute('aria-label', words); b.title = words; return b };
 const many = (n, one) => n + ' ' + one + (n === 1 ? '' : 's'), own = (o, k) => typeof k === 'string' && Object.hasOwn(o, k) ? o[k] : null;
@@ -11,11 +11,13 @@ const fade = async (e, to = 'translateY(-10px) scale(.98)') => { if (!CALM) { e.
 /// Whatever fn does, these glide to where they are then.
 const glide = (els, fn) => { const l = CALM ? [] : els.filter(e => e.isConnected).map(e => [e, e.getBoundingClientRect().top]), r = fn(); for (const [e, y] of l) if (e.isConnected) { const d = y - e.getBoundingClientRect().top; if (Math.abs(d) > .5) play(e, [{ transform: `translateY(${d}px)` }, { transform: 'none' }], MOVE, { composite: 'add' }) } return r };
 
-let S = null, about = '', pic = null, closing = false, open = false, draft = 0;
+let S = null, about = '', pic = null, re = null, closing = false, open = false, draft = 0;
 /// Yours that Aphelion hasn't heard of yet, and those you just took back.
 const fresh = new Map, dropped = new Set, pics = new Map, asked = new Set, ups = new Set, too = new Set, ON = { site: false, info: false };
-const talking = () => !!S?.talk && (S.talk.list.length > 0 || !S.talk.known) || fresh.size > 0;
-const DID = { fixed: ['You said it works now', 'check'], still: ['You said it isn’t fixed yet', 'alert'], updated: ['You pressed Update now', 'reload'], refreshed: ['You got the newest lists', 'reload'] };
+/// A face on a message travels as a message of its own, but is never shown as one. faced: the ones you just gave, until Aphelion says the same.
+const face = w => w.as === 'react', faced = new Map;
+const talking = () => !!S?.talk && (S.talk.list.some(n => !face(n.w)) || !S.talk.known) || fresh.size > 0;
+const DID = { fixed: ['You said it works now', 'check'], still: ['You said it isn’t fixed yet', 'alert'], updated: ['You pressed Update now', 'reload'], refreshed: ['You got the newest lists', 'reload'], yes: ['You said yes', 'check'], no: ['You said no', 'x'] };
 const ABOUT = { bug: ['Bug', 'bug', 'What did you do, and what happened?'], site: ['Broken site', 'globe', 'What doesn’t work there?'], idea: ['Idea', 'star', 'What should Aphelion do?'] };
 
 // ── one message ──
@@ -26,6 +28,7 @@ function fill(m) {
   if (w.k === 'broken') return { is: 'bubble', nodes: ['This message can’t be opened.'] };
   if (w.k === 'did') return { is: 'line', cls: w.did === 'fixed' ? 'good' : '', nodes: did ? [I(did[1]), E('span', '', did[0])] : [] };
   if (w.k === 'card') return card(m);
+  if (!m.mine && Object.hasOwn(DEALT, w.deck || '')) return dealt(m);
   if (m.pic || w.pic) return { is: 'pic', nodes: [picture(m), ...t ? [E('span', 'txt', t)] : []], info };
   return e ? { is: 'bare', cls: e === 1 ? 'big1' : 'big2', nodes: [t], info } : { is: 'bubble', nodes: [t], info };
 }
@@ -34,7 +37,43 @@ const size = (c, W, H) => { c.style.setProperty('--w', Math.max(90, W * Math.min
 function picture(m) { let c = pics.get(m.mid); if (!c) { c = blank(m); pics.set(m.mid, c) } if (c.classList.contains('wait') && !asked.has(m.mid)) { asked.add(m.mid); tell('picture', { mid: m.mid }) } c.onclick = () => { if (!c.classList.contains('wait')) enlarge(c, CALM) }; return c }
 globalThis.pictured = async (mid, b) => { const c = pics.get(mid); if (!c || !c.classList.contains('wait')) return; try { const s = await shot(Uint8Array.from(atob(b), x => x.charCodeAt(0))); c.width = s.width; c.height = s.height; size(c, s.width, s.height); c.getContext('2d').drawImage(s, 0, 0); c.classList.remove('wait') } catch {} };
 
+/// A message in a few words, for whoever answers it.
+const gist = w => (words(w).trim() || own({ fixed: `Fixed in ${w.version}`, thanks: 'Thank you', refresh_lists: 'Newer lists may solve it', screenshot: 'Can you show me?', status: 'Logged. Working on it' }, w.card) || (w.pic ? 'A picture' : 'A message')).replace(/\s+/g, ' ').slice(0, 140);
+const brief = n => gist(n.w), find = mid => fresh.get(mid) || S?.talk?.list.find(n => n.mid === mid);
+
 // ── what the owner sends with a button in it ──
+/// Something you write by pressing a button on a card. It answers exactly that card, and the button names what goes along.
+const quick = (text, re, more = {}) => { const m = { mid: id(), mine: true, at: Date.now() / 1000, state: 'going', w: { k: 'text', text, re, ...more.site ? { site: S.site } : {}, ...more.info ? { info: S.info } : {} } }; put(m, null); tell('say', { mid: m.mid, text, re, ...more }) };
+const replied = mid => [...S?.talk?.list || [], ...fresh.values()].some(n => n.mine && n.w.re === mid);
+/// The cards that come as a message with a name beside it. Each says what it is about, and has a button for yes and one for no. Nothing happens before you press.
+/// is: what you said to it already. Gives the icon, the title and what stands under it.
+const DEALT = {
+  works: (m, is) => ['check', 'Does it work now?', ...is.over ? [is.over] : [worked(m.mid)]],
+  restart: (m, is) => ['reload', 'Try a restart', is.over || 'Close Aphelion and open it again. Your tabs come back, and so does this chat. Did it help?', ...is.over ? [] : [worked(m.mid)]],
+  where: (m, is) => ['globe', 'Which site is it?', is.no ? 'That’s fine.' : is.done ? 'Thank you.' : S?.site ? `Only the name goes along: ${S.site}` : 'Open it first, or write its name.', ...is.no || is.done ? [] : [[...S?.site ? [button('main', 'Send it', () => quick('This one', m.mid, { site: true }))] : [], nope(m, 'Rather not')]]],
+  machine: (m, is) => ['info', 'Which computer is it?', is.no ? 'That’s fine.' : is.done ? 'Thank you.' : facts(S?.info), ...is.no || is.done ? [] : [[button('main', 'Send this', () => quick('This one', m.mid, { info: true })), nope(m, 'Rather not')]]],
+  invite: (m, is) => { const t = S?.thanks?.is; return t === 'shown' ? ['starred', 'You’re on the Thanks page', [button('main', 'See it', () => tell('thankspage'))]] : t === 'waiting' ? ['starred', 'Thank you', 'Your nickname goes on the Thanks page once the owner has looked at it.'] : ['star', 'Want to be on the Thanks page?', is.no ? 'That’s fine. Thank you anyway.' : S?.way !== 'mine' ? 'You helped to make Aphelion better. It only works from a normal window, because this one keeps nothing.' : 'You helped to make Aphelion better. Everybody can read your nickname there, and you can take it off again at any time.', ...is.no ? [] : [[...S?.way === 'mine' ? [button('main', 'Yes, gladly', () => naming(m))] : [], nope(m)]]] },
+  beta: (m, is) => ['star', 'Try new versions early?', ...is.no ? ['That’s fine.'] : S?.update?.is === 'store' ? ['The Microsoft Store only brings the finished ones.', [nope(m, 'Good')]] : is.yes ? ['You get them first now. In Settings, under Channel, you can go back at any time.', upping(m)] : ['You get them before everyone else. Now and then something in them doesn’t work yet.', [button('main', 'Yes, try it', () => tell('beta', { to: m.mid, mid: id() })), nope(m)]]],
+  blocker: (m, is) => ['shield', 'Try without the ad blocker', ...is.fixed ? ['Then it was the ad blocker. It stays off on that site.', ...on1()] : is.still ? ['Then it wasn’t the ad blocker.', ...on1()] : is.yes ? ['It’s off there, and the page loads again. Does it work now?', worked(m.mid)] : is.no ? ['That’s fine.'] : !S?.site ? ['Open the page that doesn’t work first.', [nope(m)]] : S.bare ? [`It’s off on ${S.site} already. Does it work there?`, worked(m.mid)] : [`Only on ${S.site}, and you can turn it on again right here.`, [button('main', 'Turn it off there', () => tell('shield', { on: false, to: m.mid, mid: id() })), nope(m)]]],
+  close: (m, is) => ['check', 'Is everything solved?', is.no ? 'Good, it stays open.' : 'Then we can close this chat. Every message and picture in it is deleted on both sides.', ...is.no ? [] : [[button('main', 'Close it', () => ending()), nope(m, 'Keep it')]]],
+  ask: (m, is) => ['', words(m.w), ...is.done ? [] : [[button('main', 'Yes', () => quick('Yes', m.mid)), button('', 'No', () => quick('No', m.mid))]]],
+};
+const nope = (m, t = 'No thanks') => button('', t, () => say('no', m.mid));
+const on1 = () => S?.bare && S.site ? [[button('', 'Turn it on again', () => tell('shield', { on: true }))]] : [];
+const upping = m => { const up = E('div', 'up'); up.mid = m.mid; ups.add(up); upgrade(up); return up };
+function dealt(m) {
+  const is = Object.fromEntries(['fixed', 'still', 'yes', 'no'].map(k => [k, answered(m.mid, k)])); is.done = replied(m.mid); is.over = is.fixed ? 'Good to hear.' : is.still ? 'Then it isn’t over. Tell me what still happens.' : '';
+  const [ic, title, ...rest] = DEALT[m.w.deck](m, is); return { is: 'card', cls: 'ask', nodes: [E('div', 'head', null, ...ic ? [I(ic)] : [], E('span', '', title)), ...rest.map(x => typeof x === 'string' ? E('p', '', x) : Array.isArray(x) ? E('div', 'do', null, ...x) : x)] };
+}
+/// Yes to the Thanks page: which nickname, and that you may.
+function naming(m) {
+  let old = false; const nick = E('input'), bad = E('p', 'say1'), b = button('primary', 'Put me on it', () => { b.disabled = true; bad.textContent = ''; tell('thank', { nick: nick.value.trim(), old, to: m.mid, mid: id() }) }), check = () => { b.disabled = !old || nick.value.trim().length < 2 };
+  nick.placeholder = 'Nickname'; nick.maxLength = 24; nick.spellcheck = false; nick.autocomplete = 'off'; nick.setAttribute('aria-label', 'Nickname'); nick.oninput = check; nick.onkeydown = e => { if (e.key === 'Enter' && !b.disabled) b.click() }; check();
+  sheet(E('h2', '', 'Which name should be there?'), E('p', '', 'Everybody can read it, and what you helped with. The owner looks at it first.'), nick, E('div', 'opt', null, SW('I’m 16 or older', '', on => { old = on; check() })), bad, E('div', 'acts', null, b, button('quiet', 'Not now', () => layer?.())));
+  globalThis.thanked = is => { if (is === 'ok') { layer?.(); return hint('Thank you!') } check(); bad.textContent = is === 'name' ? 'That name doesn’t work. Take 2 to 24 letters or numbers.' : 'That didn’t get through. Try again.' };
+}
+/// The same face again takes it back.
+function react(n, f) { const on = n.marks?.mine === f ? '' : f; faced.set(n.mid, on); tell('react', { mid: id(), to: n.mid, face: on }); refresh() }
 const answered = (mid, ...what) => S?.talk?.list.some(n => n.w.k === 'did' && n.w.to === mid && (!what.length || what.includes(n.w.did))) || [...fresh.values()].some(n => n.w.to === mid && (!what.length || what.includes(n.w.did)));
 const say = (did, to) => { const m = { mid: id(), mine: true, at: Date.now() / 1000, state: 'going', w: { k: 'did', did, to } }; put(m, null); tell('did', { mid: m.mid, did, to }) };
 const worked = mid => [button('main', 'Yes, it works', () => { say('fixed', mid); setTimeout(() => ending('yes'), 1100) }), button('', 'Not yet', () => say('still', mid))];
@@ -63,11 +102,27 @@ globalThis.listed = ok => { if (!ok) { hint('The lists didn’t come. Try again 
 
 // ── the list ──
 const head = E('div', 'day lock', 'You’re talking to the person who makes Aphelion. Only you two can read this.');
-const T = talk($('msgs'), { calm: CALM, head, fill, under: n => n.state === 'stuck' ? button('', n.why || 'Not sent. Press to try again.', () => tell('again')) : n.mine && n.mid === S?.talk?.seen ? E('span', '', 'Seen') : null,
-  menu: n => [...words(n.w) ? [round('copy', 'Copy', () => { tell('copy', { text: words(n.w) }); hint('Copied') })] : [], ...n.mine && n.w.k !== 'did' ? [round('trash', 'Delete on both sides', () => take(n))] : []] });
+const T = talk($('msgs'), { calm: CALM, head, fill, under: n => n.state === 'stuck' ? button('', n.why || 'Not sent. Press to try again.', () => tell('again')) : n.mine && n.mid === seen ? E('span', '', 'Seen') : null,
+  icon: I, faces: FACES, react, reply: n => answer(n), quote: n => { if (!n.w.re) return null; const o = find(n.w.re); return { text: o ? brief(o) : 'A message that is gone', mid: o?.mid } },
+  menu: n => [...words(n.w) ? [{ ic: 'copy', words: 'Copy', run: () => { tell('copy', { text: words(n.w) }); hint('Copied') } }] : [], ...n.mine && n.w.k !== 'did' ? [{ ic: 'trash', words: 'Delete on both sides', run: () => take(n), bad: true }] : []] });
 const id = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
-const look = n => { n.v = [n.state, n.why, n.w.k === 'card' ? answered(n.mid, 'fixed', 'still') + ' ' + answered(n.mid, 'refreshed') : ''].join(); return n };
+const look = n => { n.v = [n.state, n.why, ...n.w.k === 'card' || n.w.deck ? [...['fixed', 'still', 'refreshed', 'yes', 'no'].map(k => +answered(n.mid, k)), +replied(n.mid)] : [], ...n.w.deck ? [S?.site, S?.bare, S?.thanks?.is] : []].join(); return n };
 function take(n) { dropped.add(n.mid); fresh.delete(n.mid); tell('unsay', { mid: n.mid }); T.away([n.mid]).then(() => { if (!talking()) mode() }) }
+/// What is on the screen: every message, with the faces that belong to it.
+/// A yes or a no stands on its card already, so it needs no line of its own. Unless it didn't get through.
+let quiet = true, seen = null; const plain = n => ['yes', 'no'].includes(n.w.did) && n.state !== 'stuck';
+function visible() {
+  const l = S?.talk?.list || [], on = new Map; for (const n of l) if (face(n.w) && !dropped.has(n.mid)) { const o = on.get(n.w.to) || {}; o[n.mine ? 'mine' : 'theirs'] = n.w.text; on.set(n.w.to, o) }
+  for (const [mid, f] of faced) { if ((on.get(mid)?.mine || '') === f && !l.some(n => face(n.w) && n.mine && n.state === 'going')) faced.delete(mid); else on.set(mid, { ...on.get(mid), mine: f || undefined }) }
+  const out = [...l, ...fresh.values()].filter(n => !face(n.w) && !dropped.has(n.mid) && !plain(n)), at = l.findIndex(n => n.mid === S?.talk?.seen); seen = at < 0 ? null : l.slice(0, at + 1).findLast(n => n.mine && out.includes(n))?.mid;
+  return out.map(n => { n.marks = on.get(n.mid); return look(n) });
+}
+const refresh = () => { quiet = false; T.set(visible(), { typing: !!S?.talk?.typing }) };
+/// You are answering exactly this one.
+function answer(n) {
+  const old = field.querySelector('.re'), same = re && n; re = n ? { mid: n.mid } : null; const strip = n && answers(brief(n), I('x'), () => answer(null)); if (same && old) { old.replaceWith(strip); return box.focus() }
+  shift(() => { old?.remove(); if (strip) field.prepend(strip) }); if (strip && !CALM) play(strip, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], SOFT); box.focus({ preventScroll: true });
+}
 /// Puts what you just said in the list. from: what it flies out of.
 function put(m, from, before) { fresh.set(m.mid, look(m)); const r = from?.getBoundingClientRect(), s = from && getComputedStyle(from); T.send(m, r && { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height, color: s.backgroundColor, ink: getComputedStyle(from === field ? box : from).color }, before) }
 
@@ -83,10 +138,10 @@ form.onsubmit = e => { e.preventDefault(); post() }; field.onclick = e => { if (
 const shift = fn => T.change(() => glide([...$('stage').querySelectorAll('.start>*'), more, tiles], fn));
 function post() {
   if (!ready() || closing || S?.old) return; const t = box.value.trim(), first = !talking(), m = { mid: id(), mine: true, at: Date.now() / 1000, state: 'going', w: { k: 'text', text: t } }, out = { mid: m.mid, text: t, site: ON.site, info: ON.info };
-  if (first && about) out.about = m.w.about = about; if (ON.site && S.site) m.w.site = S.site; if (ON.info) m.w.info = S.info;
+  if (first && about) out.about = m.w.about = about; if (ON.site && S.site) m.w.site = S.site; if (ON.info) m.w.info = S.info; if (re) out.re = m.w.re = re.mid;
   if (pic) { const c = pic; Object.assign(out, { pic: jpeg(c), w: c.width, h: c.height }); m.pic = true; m.w.pic = { w: c.width, h: c.height }; const mine = E('canvas', 'shot'); mine.width = c.width; mine.height = c.height; mine.getContext('2d').drawImage(c, 0, 0); size(mine, c.width, c.height); pics.set(m.mid, mine) }
   const from = pic ? field.querySelector('.thumb canvas') : field; clearTimeout(draft);
-  put(m, from, () => { box.value = ''; box.style.height = '44px'; hold(null, true); for (const k in ON) ON[k] = false; can(); if (open) drawer(false); mode(); extras() });
+  put(m, from, () => { box.value = ''; box.style.height = '44px'; field.querySelector('.re')?.remove(); re = null; hold(null, true); for (const k in ON) ON[k] = false; can(); if (open) drawer(false); mode(); extras() });
   if (first && !CALM) for (const e of [head, ...$('msgs').querySelectorAll('.day:not(.lock)')]) e.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: 150, fill: 'backwards', easing: 'ease-out' });
   tell('say', out); box.focus({ preventScroll: true });
 }
@@ -95,7 +150,7 @@ function jpeg(c) { let q = .9, u; do { u = c.toDataURL('image/jpeg', q); q -= .1
 
 // ── pictures ──
 /// A picture that goes along with what you write next.
-function hold(c, silent) { pic = c; const old = field.querySelector('.thumb'), work = () => { old?.remove(); if (c) { const small = E('canvas'), k = Math.min(1, 380 / Math.max(c.width, c.height)), x = button('', '', () => hold(null), 'x'), t = E('div', 'thumb', null, small, x); small.width = c.width * k; small.height = c.height * k; small.getContext('2d').drawImage(c, 0, 0, small.width, small.height); x.setAttribute('aria-label', 'Leave the picture out'); field.prepend(t); if (!CALM) play(small, [{ transform: 'scale(.6)' }, { transform: 'none' }], POP) } }; silent ? work() : shift(work); can(); if (c) { drawer(false); box.focus() } }
+function hold(c, silent) { pic = c; const old = field.querySelector('.thumb'), work = () => { old?.remove(); if (c) { const small = E('canvas'), k = Math.min(1, 380 / Math.max(c.width, c.height)), x = button('', '', () => hold(null), 'x'), t = E('div', 'thumb', null, small, x); small.width = c.width * k; small.height = c.height * k; small.getContext('2d').drawImage(c, 0, 0, small.width, small.height); x.setAttribute('aria-label', 'Leave the picture out'); (field.querySelector('.re')?.after(t), t.isConnected) || field.prepend(t); if (!CALM) play(small, [{ transform: 'scale(.6)' }, { transform: 'none' }], POP) } }; silent ? work() : shift(work); can(); if (c) { drawer(false); box.focus() } }
 const left = () => S?.talk ? S.talk.room : 2;
 async function bring(blob) { if (!blob) return; if (left() < 1) return hint('No room for more pictures in this chat.'); if (!/^image\/(png|jpeg|webp)$/.test(blob.type)) return hint('Pictures as PNG, JPEG or WebP.'); try { cover(await shot(await blob.arrayBuffer())) } catch { hint('That picture can’t be opened.') } }
 file.onchange = () => { bring(file.files[0]); file.value = '' };
@@ -157,15 +212,15 @@ globalThis.state = s => {
   const first = !S; S = s; const is = $('is'), t = s.talk, w = s.away && !s.status ? 'Can’t be reached right now' : own(STATUS, s.status) || ''; is.classList.toggle('on', s.status === 'on'); if (is.lastChild.textContent !== w) { is.lastChild.textContent = w; if (!CALM && w) is.animate([{ opacity: 0 }, { opacity: 1 }], 200) }
   if (first && s.draft) { box.value = s.draft; can(); grow() } if (closing) return;
   if (t?.over === 'them') return finish('Aphelion closed this chat', 'Everything in it is deleted, on both sides.', !first && T.size);
-  if (ended && t && t.list.length) { ended.remove(); ended = null }
-  for (const n of t?.list || []) fresh.delete(n.mid); const list = [...t?.list || [], ...fresh.values()].filter(n => !dropped.has(n.mid)).map(look);
-  mode(); const quiet = first || !was; if (list.length || T.size) { const n = T.set(list, { typing: !!t?.typing, first: quiet && fresh.size === 0 }); if (n) { if (!CALM) play($('face'), [{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], curve(.7, .1)); if (!T.low()) hint(n === 1 ? 'A new answer' : n + ' new answers') } } was = !t || t.known;
-  T.change(() => T.again()); issues(); extras(); updating(s.update);
+  if (ended && t && t.list.some(n => !face(n.w))) { ended.remove(); ended = null }
+  for (const n of t?.list || []) fresh.delete(n.mid); quiet = first || !was; const list = visible(); if (re && !list.some(n => n.mid === re.mid)) answer(null);
+  mode(); if (list.length || T.size) { const n = T.set(list, { typing: !!t?.typing, first: quiet && fresh.size === 0 }); if (n) { if (!CALM) play($('face'), [{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], curve(.7, .1)); } } was = !t || t.known;
+  issues(); extras(); updating(s.update);
   if (s.old) { form.inert = true; box.placeholder = 'Update Aphelion first'; if (!old) { old = E('div', 'acts', null, button('primary', 'Update now', () => tell('update'))); old.style.cssText = 'margin:0;padding:0 14px 10px'; form.before(old); hint('This Aphelion is too old for the chat.') } } else if (old) { old.remove(); old = null; form.inert = false }
   if (first) { if (T.size) rise([$('msgs')], 16); else if (more.isConnected) rise([kSite, kInfo], 14); rise([form], 14) }
 };
 let old = null;
-globalThis.here = s => { if (S) { S.site = s; extras() } };
+globalThis.here = (s, bare) => { if (S) { S.site = s; S.bare = bare; extras(); if (T.size) refresh() } };
 /// Opened from a page that didn't work, so it begins with that.
 globalThis.begin = k => { if (k !== 'site') return box.focus(); if (talking()) drawer(true); else choose('site') };
 globalThis.bye = async () => { tell('draft', { text: box.value }); $('chat').classList.add('away'); await wait(CALM ? 0 : 150); tell('shut') };
@@ -189,8 +244,8 @@ $('menu').onclick = e => {
   pop = () => { pop = null; removeEventListener('pointerdown', out, true); fade(p, 'scale(.8)'); $('menu').focus({ preventScroll: true }) };
 };
 let pop = null; $('shut').onclick = () => bye(); $('safe').onclick = proof;
-addEventListener('keydown', e => { if (e.key !== 'Escape' || e.defaultPrevented) return; e.preventDefault(); if (pop) pop(); else if (layer) layer(); else if (open) drawer(false); else bye() });
-addEventListener('contextmenu', e => { if (!e.target.closest('textarea,input') && !String(getSelection())) e.preventDefault() });
+addEventListener('keydown', e => { if (e.key !== 'Escape' || e.defaultPrevented) return; e.preventDefault(); if (pop) pop(); else if (layer) layer(); else if (open) drawer(false); else if (re) answer(null); else bye() });
+addEventListener('contextmenu', e => { if (!e.defaultPrevented && !e.target.closest('textarea,input') && !String(getSelection())) e.preventDefault() });
 // Whatever you type belongs in the field, wherever you clicked last.
 addEventListener('keydown', e => { if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey && !layer && !pop && !form.inert && !closing && !['TEXTAREA', 'INPUT', 'BUTTON'].includes(document.activeElement?.tagName)) box.focus() });
 
@@ -228,7 +283,7 @@ function ending(fixed = '') {
   };
 }
 async function finish(title, text, dust) {
-  if (ended) return; ended = E('div', 'over', null, E('h2', '', title), E('p', '', text), E('div', 'btns', null, button('', 'New chat', () => { const e = ended; ended = null; fresh.clear(); dropped.clear(); pics.clear(); asked.clear(); about = ''; T.whole(); T.set([], { first: true }); tell('new'); if (S) S.talk = null; form.inert = false; fade(e).then(() => { mode(); extras(); box.focus() }) })));
+  if (ended) return; ended = E('div', 'over', null, E('h2', '', title), E('p', '', text), E('div', 'btns', null, button('', 'New chat', () => { const e = ended; ended = null; faced.clear(); fresh.clear(); dropped.clear(); pics.clear(); asked.clear(); about = ''; T.whole(); T.set([], { first: true }); tell('new'); if (S) S.talk = null; form.inert = false; fade(e).then(() => { mode(); extras(); box.focus() }) })));
   closing = true; form.inert = true; if (open) drawer(false); if (start) { fade(start); start = null } if (dust) await T.crumble(); T.whole(); fresh.clear(); T.set([], { first: true }); $('msgs').style.visibility = 'hidden'; more.remove(); $('stage').append(ended); rise([...ended.children], 16, 50); closing = false;
 }
 can(); extras(); box.placeholder = 'Message'; Promise.race([Promise.all([430, 590].map(w => document.fonts.load(w + ' 15px Aphelion'))), wait(400)]).finally(() => tell('open')); const from = location.hash.slice(1); const once = setInterval(() => { if (!S) return; clearInterval(once); from === 'site' ? begin('site') : box.focus() }, 30);

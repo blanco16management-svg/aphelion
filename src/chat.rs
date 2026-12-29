@@ -178,11 +178,25 @@ fn ask(way: Way, what: &str, v: Value, done: impl FnOnce(&str, Value) + 'static)
 
 // ── what the owner says ──
 
-/// Only what this Aphelion knows gets in: words, and five cards. Everything in them is a word, a number or a name, and none of it is ever an address.
+/// Cards with a button for yes and one for no (DEALT in pages/chat.js). They come as a message with the card's name beside it, so one that isn't known here is still a message.
+const DECK: [&str; 9] = ["works", "restart", "where", "machine", "invite", "beta", "blocker", "close", "ask"];
+/// What you can answer a message with in one press.
+const FACES: [&str; 6] = ["❤️", "👍", "😂", "😮", "😢", "🎉"];
+fn is_mid(m: &str) -> bool { m.len() == 16 && m.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) }
+/// A face on a message. It travels as a message of its own, and the page puts it where it belongs.
+fn is_face(v: &Value) -> bool { v["as"] == "react" }
+/// Only what this Aphelion knows gets in: words, and its cards. Everything in them is a word, a number or a name, and none of it is ever an address.
 fn tidy(v: &Value) -> Value {
     let cut = |s: &Value, n: usize| s.as_str().unwrap_or("").chars().filter(|c| !c.is_control() || *c == '\n').take(n).collect::<String>();
     match (v["k"].as_str(), v["card"].as_str()) {
-        (Some("text"), _) => json!({"k": "text", "text": cut(&v["text"], 4096)}),
+        (Some("text"), _) => {
+            let mut w = json!({"k": "text", "text": cut(&v["text"], 4096)});
+            let mid = |k: &str| v[k].as_str().filter(|m| is_mid(m));
+            if let Some(d) = v["deck"].as_str().filter(|d| DECK.contains(d)) { w["deck"] = d.into() }
+            if let Some(m) = mid("re") { w["re"] = m.into() }
+            if is_face(v) && FACES.contains(&w["text"].as_str().unwrap_or("")) && let Some(m) = mid("to") { w["as"] = "react".into(); w["to"] = m.into() }
+            w
+        }
         (Some("card"), Some("fixed")) => {
             let n = cut(&v["version"], 24);
             if update::is_version(&n) { json!({"k": "card", "card": "fixed", "version": n, "have": !update::newer(&n, pages::VERSION)}) } else { json!({"k": "card", "card": "status"}) }
@@ -197,6 +211,7 @@ fn line(v: &Value) -> String {
     match v["card"].as_str() {
         Some("fixed") => format!("Fixed in {}", update::words(v["version"].as_str().unwrap_or(""))),
         Some("thanks") => "Thank you!".into(), Some("refresh_lists") => "Newer lists may solve it".into(), Some("screenshot") => "Can you show me?".into(), Some(_) => "Working on it".into(),
+        None if is_face(v) => format!("{} on what you wrote", v["text"].as_str().unwrap_or("")),
         None => { let t = v["text"].as_str().unwrap_or("").replace('\n', " "); if t.chars().count() > 90 { format!("{}…", t.chars().take(88).collect::<String>().trim_end()) } else { t } }
     }
 }
@@ -208,7 +223,7 @@ fn pace() -> Option<f64> {
     let quiet = desk(|d| d.talks.values().filter(|t| t.made && t.over.is_none()).map(|t| if t.typing { 0 } else { now() - t.moved }).min())?;
     let (open, idle) = (app::windows().iter().any(|w| w.chat.borrow().is_some()), plat::idle());
     let front = open && plat::front_win().is_some_and(|w| w.chat.borrow().is_some());
-    let secs = if idle > 600.0 { 300.0 } else if front && idle < 120.0 { (quiet as f64 / 20.0).clamp(2.5, if desk(|d| d.status == "on") { 6.0 } else { 20.0 }) } else if open { 20.0 } else if quiet < 3600 { 45.0 } else { 240.0 };
+    let secs = if idle > 600.0 { 300.0 } else if front && idle < 120.0 { (quiet as f64 / 20.0).clamp(1.5, if desk(|d| d.status == "on") { 6.0 } else { 20.0 }) } else if open { 20.0 } else if quiet < 3600 { 45.0 } else { 240.0 };
     Some(if cfg!(feature = "drive") { 0.6 } else { secs })
 }
 /// From here on in that rhythm, beginning now or in a moment.
@@ -312,6 +327,7 @@ fn say(way: Way, mid: String, words: Value, picture: Option<Vec<u8>>) {
         keep(way, Some(&c));
         desk(|d| d.talks.insert(way, Talk::new(c, false)));
     }
+    let quiet = is_face(&words);
     talk(way, |t| {
         t.moved = now();
         if t.list.iter().any(|n| n.mid == mid) { return }
@@ -319,7 +335,7 @@ fn say(way: Way, mid: String, words: Value, picture: Option<Vec<u8>>) {
         for n in &mut t.list { if n.why == NET { (n.state, n.why) = (State::Going, "") } }
         t.list.push(Note { mid, theirs: false, n: 0, at: now(), words, pic: picture.is_some(), sent: false, picture: picture.map(Rc::new), state: State::Going, why: "" });
     });
-    sound::play(Sound::Sent);
+    sound::play(if quiet { Sound::Tick } else { Sound::Sent });
     tell(way);
     pump(way);
     bars();
@@ -405,17 +421,18 @@ fn close(way: Way, fixed: String, nick: Option<String>) {
         tell(way);
     }) };
     let Some(nick) = nick else { return end() };
+    thank(way, id, token, nick, move |is| match is { "ok" | "closed" => end(), "name" => run(way, "finished('name')"), _ => run(way, "finished('away')") });
+}
+/// Asks for a place on the Thanks page, under this nickname.
+fn thank(way: Way, id: String, token: String, nick: String, then: impl FnOnce(&str) + 'static) {
     // Made up now, and kept: it is the only thing that can take the name off again.
     let key = crate::lock::hex(&random::<32>());
-    ask(way, "thank", json!({"id": id, "token": token, "key": key, "nick": nick, "version": pages::VERSION, "old": true}), move |is, _| match is {
-        "ok" => {
+    ask(way, "thank", json!({"id": id, "token": token, "key": key, "nick": nick, "version": pages::VERSION, "old": true}), move |is, _| {
+        if is == "ok" {
             if way == Way::Mine { vault::set("thanks", &key); put("thanks", "1") }
             desk(|d| d.thanks = json!({"is": "waiting", "nick": nick}));
-            end()
         }
-        "name" => run(way, "finished('name')"),
-        "closed" => end(),
-        _ => run(way, "finished('away')"),
+        then(is)
     });
 }
 
@@ -426,11 +443,13 @@ fn run(way: Way, js: &str) { for w in app::windows() { if self::way(&w) == way {
 fn tell(way: Way) { for w in app::windows() { if self::way(&w) == way { show(&w) } } }
 fn show(w: &Win) { let v = w.chat.borrow().clone(); if let Some(v) = v { v.run(&format!("globalThis.state?.({})", look(w)), false) } }
 /// You are on another page now, or an update is on its way.
-pub fn moved(w: &Win) { let v = w.chat.borrow().clone(); if let Some(v) = v { v.run(&format!("globalThis.here?.({})", Value::from(site(w))), false) } }
+pub fn moved(w: &Win) { let v = w.chat.borrow().clone(); if let Some(v) = v { v.run(&format!("globalThis.here?.({},{})", Value::from(site(w)), bare(w)), false) } }
 pub fn updated() { for w in app::windows() { let v = w.chat.borrow().clone(); if let Some(v) = v { v.run(&format!("globalThis.updating?.({})", update::look()), false) } } }
 
 /// What would go along if you say so, and only then. The name of the site, never the address; about this computer nothing that others don't have too.
 fn site(w: &Win) -> String { w.current().filter(|t| t.web()).map(|t| t.host()).unwrap_or_default() }
+/// The ad blocker is off on the site beside the chat.
+fn bare(w: &Win) -> bool { let s = site(w); !s.is_empty() && app::site_open(&s) }
 /// Tabs of private windows are only counted in private windows.
 fn machine(w: &Win) -> Value {
     let (mut open, mut asleep) = (0, 0);
@@ -444,9 +463,9 @@ pub fn look(w: &Win) -> Value {
     desk(|d| {
         let mut out = json!({"way": match way { Way::Mine => "mine", Way::Private => "private", Way::Tor => "tor" }, "status": d.status, "old": d.old, "away": d.away, "thanks": d.thanks, "key": owner().map(Owner::name),
             "issues": d.issues.as_array().into_iter().flatten().map(|i| json!({"id": i["id"], "title": i["title"].as_str().unwrap_or("").chars().take(90).collect::<String>(), "on": i["id"].as_i64().is_some_and(|i| follows.contains(&i))})).collect::<Vec<_>>(),
-            "site": site(w), "info": machine(w), "update": update::look(), "version": pages::VERSION, "talk": null, "draft": d.drafts.get(&way)});
+            "site": site(w), "bare": bare(w), "info": machine(w), "update": update::look(), "version": pages::VERSION, "talk": null, "draft": d.drafts.get(&way)});
         if let Some(t) = d.talks.get(&way) {
-            let seen = t.list.iter().rfind(|n| !n.theirs && n.n > 0 && n.n <= t.seen).map(|n| n.mid.clone());
+            let seen = t.list.iter().rfind(|n| !n.theirs && !is_face(&n.words) && n.n > 0 && n.n <= t.seen).map(|n| n.mid.clone());
             out["talk"] = json!({"known": t.known, "typing": t.typing, "room": t.room, "seen": seen, "over": t.over, "made": t.made, "list": t.list.iter().map(|n| json!({
                 "mid": n.mid, "mine": !n.theirs, "at": n.at, "w": n.words, "pic": n.pic, "here": n.picture.is_some(), "state": match n.state { State::Going => "going", State::There => "there", State::Stuck => "stuck" }, "why": n.why})).collect::<Vec<_>>()});
         }
@@ -481,7 +500,7 @@ pub fn act(w: &Rc<Win>, v: &str) {
     let way = way(w);
     let word = |k: &str, n: usize| v[k].as_str().unwrap_or("").chars().take(n).collect::<String>();
     // The page has shown it already, under this name.
-    let named = || Some(word("mid", 16)).filter(|m| m.len() == 16 && m.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))).unwrap_or_else(mid);
+    let named = || Some(word("mid", 16)).filter(|m| is_mid(m)).unwrap_or_else(mid);
     match v["do"].as_str().unwrap_or("") {
         "open" => { show(w); opened(w) }
         // From Settings.
@@ -489,6 +508,7 @@ pub fn act(w: &Rc<Win>, v: &str) {
         "say" => {
             let mut words = json!({"k": "text", "text": word("text", 4096)});
             if let a @ ("bug" | "site" | "idea") = &*word("about", 8) { words["about"] = a.into() }
+            if is_mid(&word("re", 16)) { words["re"] = word("re", 16).into() }
             // The page only says that you ticked it. What goes along is what is known here.
             if v["site"] == true { let s = site(w); if !s.is_empty() { words["site"] = s.into() } }
             if v["info"] == true { words["info"] = machine(w) }
@@ -497,13 +517,27 @@ pub fn act(w: &Rc<Win>, v: &str) {
             if pic.is_some() || !words["text"].as_str().unwrap_or("").trim().is_empty() { desk(|d| d.drafts.remove(&way)); say(way, named(), words, pic) }
         }
         "again" => { talk(way, |t| for n in &mut t.list { if n.state == State::Stuck { (n.state, n.why) = (State::Going, "") } }); tell(way); pump(way) }
+        // A face on a message, one from each side. Nothing: it goes away again.
+        "react" => {
+            let (to, face) = (word("to", 16), word("face", 8));
+            if !is_mid(&to) || !face.is_empty() && !FACES.contains(&&*face) { return }
+            let Some((id, token, old)) = talk(way, |t| {
+                let mine = |n: &Note| !n.theirs && is_face(&n.words) && n.words["to"] == *to;
+                let old: Vec<String> = t.list.iter().filter(|n| mine(n) && n.state == State::There).map(|n| n.mid.clone()).collect();
+                t.list.retain(|n| !mine(n));
+                (t.chat.id.clone(), t.chat.token.clone(), old)
+            }) else { return };
+            for m in old { ask(way, "unsay", json!({"id": id, "token": token, "mid": m}), |_, _| {}) }
+            if face.is_empty() { sound::play(Sound::Tock); tell(way) } else { say(way, named(), json!({"k": "text", "text": face, "as": "react", "to": to}), None) }
+        }
         "unsay" => {
             let m = word("mid", 16);
-            let Some((id, token, there, left)) = talk(way, |t| { let there = t.list.iter().any(|n| n.mid == m && n.n > 0 || n.mid == m && n.state == State::There); t.list.retain(|n| n.mid != m || n.theirs); (t.chat.id.clone(), t.chat.token.clone(), there, t.list.len()) }) else { return };
-            if there { ask(way, "unsay", json!({"id": id, "token": token, "mid": m}), move |is, _| { if is == "closed" { forget(way) } else { read(way) } tell(way) }) } else if left == 0 { forget(way) }
+            let Some((id, token, there, left)) = talk(way, |t| { let there = t.list.iter().any(|n| n.mid == m && n.n > 0 || n.mid == m && n.state == State::There); t.list.retain(|n| n.mid != m || n.theirs); (t.chat.id.clone(), t.chat.token.clone(), there, t.list.iter().filter(|n| !is_face(&n.words)).count()) }) else { return };
+            // With the last message the chat closes, also when a face is still left of one that is gone.
+            if there && left == 0 { ask(way, "close", json!({"id": id, "token": token, "fixed": ""}), move |is, _| { if is == "closed" { forget(way) } else { read(way) } tell(way) }) } else if there { ask(way, "unsay", json!({"id": id, "token": token, "mid": m}), move |is, _| { if is == "closed" { forget(way) } else { read(way) } tell(way) }) } else if left == 0 { forget(way) }
             tell(way);
         }
-        "did" => if let d @ ("fixed" | "still" | "updated" | "refreshed") = &*word("did", 12) { say(way, named(), json!({"k": "did", "did": d, "to": word("to", 16)}), None) },
+        "did" => if let d @ ("fixed" | "still" | "updated" | "refreshed" | "yes" | "no") = &*word("did", 12) { say(way, named(), json!({"k": "did", "did": d, "to": word("to", 16)}), None) },
         "draft" => { let t = word("text", 4096); desk(|d| if t.trim().is_empty() { d.drafts.remove(&way); } else { d.drafts.insert(way, t); }) }
         "close" => { let nick = word("nick", 40); close(way, word("fixed", 3), Some(nick).filter(|n| !n.trim().is_empty() && v["old"] == true)) }
         "new" => { forget(way); tell(way) }
@@ -557,6 +591,23 @@ pub fn act(w: &Rc<Win>, v: &str) {
                 if let Some(v) = me.upgrade().and_then(|w| w.web()) { v.reload() }
                 say(way, m, json!({"k": "did", "did": "refreshed", "to": to}), None)
             });
+        }
+        // Yes to one of the owner's cards. Only what the card says happens, and only because you pressed it.
+        "thank" => {
+            let (nick, to, m) = (word("nick", 40), word("to", 16), named());
+            if way != Way::Mine || v["old"] != true || nick.trim().is_empty() { return }
+            let Some((id, token)) = talk(way, |t| (t.chat.id.clone(), t.chat.token.clone())) else { return };
+            thank(way, id, token, nick, move |is| {
+                run(way, match is { "ok" => "thanked('ok')", "name" => "thanked('name')", _ => "thanked('away')" });
+                if is == "ok" { say(way, m, json!({"k": "did", "did": "yes", "to": to}), None) }
+            });
+        }
+        "beta" => { app::set_pref("channel", "beta"); say(way, named(), json!({"k": "did", "did": "yes", "to": word("to", 16)}), None) }
+        "shield" => {
+            let on = v["on"] == true;
+            if site(w).is_empty() || bare(w) != on { return }
+            app::toggle_shield(w);
+            if on { tell(way) } else { say(way, named(), json!({"k": "did", "did": "yes", "to": word("to", 16)}), None) }
         }
         "source" => drop(w.new_tab(pages::SOURCE, true)),
         "thankspage" => thanks_page(&w),
@@ -640,6 +691,16 @@ mod tests {
         assert_eq!(tidy(&json!({"k": "card", "card": "fixed", "version": "1.0.0"}))["have"], true);
         for bad in ["", "2.3", "2.3.3/../x", "https://a.com", "2.3.3-beta.1.exe"] { assert_eq!(tidy(&json!({"k": "card", "card": "fixed", "version": bad}))["card"], "status", "{bad}") }
         for c in ["refresh_lists", "screenshot", "status"] { assert_eq!(tidy(&json!({"k": "card", "card": c, "x": 1})), json!({"k": "card", "card": c})) }
+        // The other cards are messages with a name beside them. The page and this list have to know the same ones.
+        let page = include_str!("pages/chat.js");
+        for d in DECK { assert!(page.contains(&format!("\n  {d}: (m, is) => ")), "{d}"); assert_eq!(tidy(&json!({"k": "text", "text": "Hi", "deck": d, "url": "x"})), json!({"k": "text", "text": "Hi", "deck": d})) }
+        assert_eq!(page.matches(": (m, is) => ").count(), DECK.len());
+        for f in FACES { assert!(include_str!("pages/bubbles.js").contains(f), "{f}") }
+        for odd in [json!("run"), json!(5), json!(null)] { assert_eq!(tidy(&json!({"k": "text", "text": "Hi", "deck": odd})), json!({"k": "text", "text": "Hi"})) }
+        let m = "00000000000000aa";
+        assert_eq!(tidy(&json!({"k": "text", "text": "Yes", "re": m})), json!({"k": "text", "text": "Yes", "re": m}));
+        assert_eq!(tidy(&json!({"k": "text", "text": "❤️", "as": "react", "to": m})), json!({"k": "text", "text": "❤️", "as": "react", "to": m}));
+        for (text, to) in [("<b>", m), ("❤️", "x"), ("❤️", "")] { assert!(!is_face(&tidy(&json!({"k": "text", "text": text, "as": "react", "to": to, "re": "../.."})))) }
         for odd in [json!({"k": "card", "card": "run"}), json!({"k": "html"}), json!(null), json!([1])] { assert_eq!(tidy(&odd)["k"], "text") }
         assert_eq!(tidy(&json!({"k": "text", "text": "x".repeat(9000)}))["text"].as_str().unwrap().len(), 4096);
     }
