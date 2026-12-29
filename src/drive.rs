@@ -279,6 +279,7 @@ fn run(line: &str) {
         "lookups" => println!("lookups {:?}", std::mem::take(&mut *crate::lookup::LOG.lock().unwrap())),
         "again" => if let Some(i) = arg.parse::<usize>().ok() { app::shelf_press(&w, i, "retry") },
         "in" => { let (id, u) = arg.split_once(' ').unwrap(); w.new_tab_in(u, true, Some(id.parse().unwrap())); }
+        "refused" => println!("refused {:?}", app::last_refused()),
         "profiles" => println!("profiles {:?} tabs {:?}", crate::profile::all().iter().map(|p| (p.id, p.name.clone(), p.route)).collect::<Vec<_>>(), w.order().iter().map(|t| (t.id, t.profile.get(), t.host())).collect::<Vec<_>>()),
         "report" => println!("report {:?}", w.current().map(|t| { let r = t.report.borrow(); (r.stopped(), r.parties(&t.host())) })),
         // stopped https://ads.example/x 12: as if the page had asked for that, so many times.

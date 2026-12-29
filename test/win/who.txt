@@ -1,0 +1,19 @@
+size 1280 820
+wait 4
+say Everyday, on a page where you sign in
+new http://login.localhost:8931/who
+wait 3
+js document.title
+js document.body.innerText
+say a new profile says the same
+profile Fresh Green normal example.org
+in 1 http://login.localhost:8931/who
+wait 6
+js document.title
+js document.body.innerText
+say Google says no, and only the reason is kept
+in 1 http://login.localhost:8931/v3/signin/rejected?identifier=ada%40example.com&rrk=46
+wait 3
+refused
+wait 0.5
+quit

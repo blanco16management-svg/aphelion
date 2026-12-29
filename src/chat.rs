@@ -454,7 +454,7 @@ fn bare(w: &Win) -> bool { let s = site(w); !s.is_empty() && app::site_open(&s) 
 fn machine(w: &Win) -> Value {
     let (mut open, mut asleep) = (0, 0);
     for w in app::windows().iter().filter(|x| x.private == w.private) { for t in w.tabs.borrow().iter() { open += 1; if t.asleep.get() { asleep += 1 } } }
-    json!({"system": plat::system(), "arch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" }, "version": pages::VERSION, "open": open, "asleep": asleep})
+    json!({"system": plat::system(), "arch": if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" }, "version": pages::VERSION, "engine": plat::engine_version(), "signin": app::last_refused(), "open": open, "asleep": asleep})
 }
 pub fn look(w: &Win) -> Value {
     let way = way(w);

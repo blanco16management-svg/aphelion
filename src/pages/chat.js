@@ -21,7 +21,7 @@ const DID = { fixed: ['You said it works now', 'check'], still: ['You said it is
 const ABOUT = { bug: ['Bug', 'bug', 'What did you do, and what happened?'], site: ['Broken site', 'globe', 'What doesn’t work there?'], idea: ['Idea', 'star', 'What should Aphelion do?'] };
 
 // ── one message ──
-const facts = i => i && [i.system, i.arch, i.version && 'Aphelion ' + i.version, Number.isFinite(i.open) && many(i.open, 'tab') + (i.asleep ? `, ${i.asleep} asleep` : '')].filter(Boolean).join(', ');
+const facts = i => i && [i.system, i.arch, i.version && 'Aphelion ' + i.version, i.engine, i.signin, Number.isFinite(i.open) && many(i.open, 'tab') + (i.asleep ? `, ${i.asleep} asleep` : '')].filter(Boolean).join(', ');
 const words = w => typeof w?.text === 'string' ? w.text : '';
 function fill(m) {
   const { w } = m, t = words(w), did = own(DID, w.did), e = emoji(t), info = m.mine ? [w.site, facts(w.info)].filter(Boolean).join(', ') : '';

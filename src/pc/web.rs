@@ -127,6 +127,7 @@ impl Env {
                 if let Err(e) = r { failed(e); return Ok(()) }
                 if let (Some(me), Some(env)) = (me.upgrade(), env) {
                     *me.made.borrow_mut() = Some(env.clone());
+                    super::engine_is(text(|p| env.BrowserVersionString(p)));
                     super::mark("engine");
                     for f in me.wait.take() { f(&env) }
                 }

@@ -2260,6 +2260,8 @@ impl Win {
     }
     /// Asks the page whether it is an article. Again a moment later, for sites that build themselves slowly.
     fn look_for_article(&self, v: &View, id: u32) {
+        // Where you sign in is nothing to read, and Aphelion leaves those pages alone.
+        if net::signs_in(&host_of(&v.url())) { return }
         let me = self.me.clone();
         v.js(pages::ARTICLE_JS, true, move |r| if let Some((w, t)) = me.upgrade().and_then(|w| w.tab(id).map(|t| (w, t))) {
             if t.reader.get() != Some(true) { let new = (r == Ok(Value::Bool(true))).then_some(false); if t.reader.replace(new) != new { w.shell.redraw() } }
@@ -2413,6 +2415,7 @@ impl Win {
             let z = if self.private { self.zooms.borrow().get(&host).copied() } else { app::with(|a| a.store.borrow().get(&format!("zoom:{host}"))).and_then(|z| z.parse().ok()) }.unwrap_or(1.0);
             if (v.zoom() - z).abs() > 0.01 { v.set_zoom(z) }
         }
+        if !self.private && !self.via_tor(&t) && *t.url.borrow() != url && let Some(n) = net::refused(&url) { app::sign_in_refused(&n, t.profile.get()) }
         *t.url.borrow_mut() = url;
         plat::ext::changed(&t, What::Url);
         if t.id == self.active.get() { self.show_address(); crate::chat::moved(self) }

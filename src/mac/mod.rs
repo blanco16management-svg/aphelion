@@ -214,6 +214,8 @@ pub fn send(method: &'static str, url: &str, key: Option<&str>, kind: &str, body
 }
 /// macOS 27.2: the version, as everyone with it has.
 pub fn system() -> String { let v = objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion(); format!("macOS {}.{}", v.majorVersion, v.minorVersion) }
+/// Comes with macOS, so its version says it all.
+pub fn engine_version() -> String { String::new() }
 /// The number this Mac has.
 pub fn computer() -> Option<String> {
     unsafe extern "C" { fn gethostuuid(id: *mut u8, wait: *const [i64; 2]) -> i32; }
