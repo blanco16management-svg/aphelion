@@ -11,5 +11,13 @@ wait 2.5
 fill
 wait 1
 js document.getElementById('u').value+'|'+document.getElementById('p').value
+say 2 four hundred at once
+go aphelion://settings#passwords
+wait 1.6
+file many.csv *400
+js window.took=0;[...document.querySelectorAll('#s-passwords button')].find(b=>b.textContent==='Choose file').click();const t0=performance.now(),was=window.brought;window.brought=r=>{window.took=Math.round(performance.now()-t0);was(r)};1
+wait 20
+js window.took>0&&document.querySelector('#s-passwords [role=status]').closest('.set').innerText.slice(0,22)
+js 'took '+window.took+' ms'
 wait .5
 quit

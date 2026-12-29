@@ -15,6 +15,8 @@ impl Drop for Asked { fn drop(&mut self) { OPEN.try_with(|o| o.set(o.get().satur
 /// A slow computer may still owe the last answers. Three seconds are enough, some pages never answer.
 fn quit(tries: u32) { if OPEN.get() > 0 && tries < 30 { later(0.1, move || quit(tries + 1)) } else { hands::quit() } }
 thread_local!(pub static CHOSEN: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) });
+/// Where a test keeps the files it chooses: with everything else that is thrown away after it.
+fn files() -> std::path::PathBuf { let d = std::env::var_os("APHELION_DATA").map_or_else(std::env::temp_dir, std::path::PathBuf::from).join("chosen"); std::fs::create_dir_all(&d).ok(); d }
 /// Every question the database got.
 static ASKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(vec![]);
 pub fn count(db: &mut rusqlite::Connection) {
@@ -328,8 +330,14 @@ fn run(line: &str) {
         "key" => { let (code, chars) = arg.split_once(' ').unwrap_or((arg, "")); hands::key(&w, code.parse().unwrap(), chars) }
         "press" => hands::press(arg),
         // file passwords.csv url,username,password\n…: writes that file, and it is the next one you choose.
-        "file" => { let (name, text) = arg.split_once(' ').unwrap_or((arg, "")); let p = std::env::temp_dir().join(format!("{}-{name}", std::process::id())); std::fs::write(&p, text.replace("\\n", "\n")).unwrap(); CHOSEN.set(Some(p.to_string_lossy().into())) }
-        "files" => println!("files {}", std::fs::read_dir(std::env::temp_dir()).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().starts_with(&format!("{}-", std::process::id()))).count()),
+        // file many.csv *400: the same with that many logins.
+        "file" => {
+            let (name, text) = arg.split_once(' ').unwrap_or((arg, ""));
+            let text = match text.strip_prefix('*').and_then(|n| n.parse::<u32>().ok()) { Some(n) => (0..n).fold(String::from("url,username,password\n"), |t, i| t + &format!("https://s{i}.example/,u{i},p{i}\n")), None => text.replace("\\n", "\n") };
+            std::fs::write(files().join(name), text).unwrap();
+            CHOSEN.set(Some(files().join(name).to_string_lossy().into()))
+        }
+        "files" => println!("files {}", std::fs::read_dir(files()).unwrap().count()),
         "blocked" => println!("blocked {} rules {}", app::with(|a| a.store.borrow().blocked(crate::pages::today())), hands::rules()),
         "js" => if let Some(v) = v { v.js(arg, false, say("js")) },
         "own" => if let Some(v) = v { v.js(arg, true, say("own")) },
