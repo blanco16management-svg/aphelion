@@ -95,7 +95,7 @@ fn say_found() {
         Found::Repaired => ("Aphelion repaired its data", "The file with your history, bookmarks and settings was damaged. What could still be read is back, and some of it may be missing."),
         Found::Shut => ("Nothing can be saved right now", "Aphelion can’t use its data folder. Make sure the disk isn’t full, then open Aphelion again."),
     };
-    if let Some(w) = windows().into_iter().find(|w| !w.private) { w.ask(crate::win::Ask { bar: None, title: title.into(), sub: sub.into(), acts: vec![("OK", Box::new(|_| {}))], tab: None, skip: None }) }
+    if let Some(w) = windows().into_iter().find(|w| !w.private) { w.ask(crate::win::Ask { page: false, bar: None, title: title.into(), sub: sub.into(), acts: vec![("OK", Box::new(|_| {}))], tab: None, skip: None }) }
 }
 /// The first windows, and the timers that run as long as Aphelion does.
 pub fn started() {
@@ -716,7 +716,7 @@ pub fn set_pref(k: &str, v: &str) {
         "keep" => tidy(),
         "wrapped" => with(|a| drop(a.store.borrow().year_gone())),
         "dock" => for w in windows() { w.place() },
-        "tabs_at" => { ui::set_beside(v == "side"); for w in windows() { w.regroup(); w.place() } }
+        "tabs_at" => { ui::set_beside(v == "side"); plat::keys_changed(); for w in windows() { w.regroup(); w.place() } }
         "update" => crate::update::started(),
         "channel" => crate::update::channel_changed(),
         "home_beat" => if v == "1" { crate::listen::again() },
@@ -985,6 +985,8 @@ pub const MENUS: &[(&str, &[(&str, &str, u8, i32)])] = &[
     ("Developer", &[("Developer Tools", "i", 2, 70), ("Console", "j", 2, 71), ("Pick an Element", "c", 2, 72), ("Network", "k", 2, 73)]),
 ];
 
+/// There is nothing for these to do while your tabs are in a row at the top, so they aren't in any menu then and their keys go to the page.
+pub fn offers(tag: i32) -> bool { ui::beside() || !(45..=50).contains(&tag) }
 /// All of them, also from a normal window.
 fn lock_private() {
     let all: Vec<Rc<Win>> = windows().into_iter().filter(|w| w.private).collect();
@@ -992,6 +994,7 @@ fn lock_private() {
     if locked < all.len() { all[0].shell.tell("Can’t lock this window", plat::NO_LOCK) }
 }
 pub fn command(tag: i32, w: Option<Rc<Win>>) {
+    if !offers(tag) { return }
     match tag {
         2 => return fresh(),
         3 => return private(HOME),

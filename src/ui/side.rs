@@ -333,7 +333,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, w: f64, h: f64, over: Option<&Hit>, m: &M
         let runs = (at.y - q.at.y).abs() + (at.h - q.at.h).abs() > 1.0;
         if held != Some(l.active) {
             p.clip(if q.list && !runs { d.list } else { zone });
-            glass(p, at, CORNER + 2.0 * !q.list as u8 as f64, white(0.115), l.accent, 1.0);
+            p.fill(at, CORNER + 2.0 * !q.list as u8 as f64, white(0.14));
             p.unclip();
         }
     } else { m.side.pill.set(None) }
@@ -576,7 +576,6 @@ pub fn bar(p: &dyn Paint, l: &BarLook, w: f64, h: f64, over: Option<&Hit>, m: &M
     m.fed.set(Some((lamp, l.active, runs, l.progress.clamp(0.0, 1.0), !l.web)));
     let laid = part > 0.0 && p.lays(&lamp);
     p.fill(a, CORNER, (0.0, 0.0, 0.0, 1.0));
-    if !l.typing { p.sheen(a, CORNER, None, white(0.05), white(0.0)) }
     pour(p, a, CORNER, filled, l.accent);
     p.line(a.inset(0.5), CORNER - 0.5, 1.0, white(lamp.edge * if laid { DIMMED } else { 1.0 - (1.0 - DIMMED) * bright * (part > 0.0) as u8 as f64 }));
     if !laid { light(p, &lamp) }

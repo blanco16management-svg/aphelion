@@ -246,6 +246,8 @@ pub struct Inner {
     recording: Cell<bool>,
     /// Blocking is off for this site.
     open: Cell<bool>,
+    /// What a page asks for goes past the blocker. See `look_at`.
+    looks: Cell<bool>,
     /// The page just became a download, so its failed navigation isn't an error.
     download: Cell<bool>,
     /// The names that stay on screen, for each page and frame that asked what to hide.
@@ -318,7 +320,7 @@ impl View {
         let slot = window(w!("AphelionSlot"), "", WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, WINDOW_EX_STYLE(0), Some(shell.stage));
         let v = View(Rc::new(Inner {
             slot, told: Cell::new(None), outline: Cell::new(None), bounds: Cell::new(None), stale: Cell::new(false), under: Cell::new(false), aside: Cell::new(0.0), glide: Cell::new(0), born: Cell::new(Some(std::time::Instant::now())), main: Cell::new(shell.hwnd), private, by_page: popup.is_some(), live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
-            agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), download: Cell::new(false), spared: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None),
+            agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), looks: Cell::new(false), download: Cell::new(false), spared: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None),
             profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), cleaned: RefCell::default(), plain: RefCell::default(), warn: RefCell::default(), own: RefCell::default(), shut: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), away: Cell::new(0), env: env.clone(),
         }));
         let me = Rc::downgrade(&v.0);
@@ -461,9 +463,7 @@ impl View {
             let w22: ICoreWebView2_22 = web.cast()?;
             w22.AddWebResourceRequestedFilterWithRequestSourceKinds(w!("aphelion://*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)?;
             // The kinds ads and trackers come as. Everything else skips the check and loads at full speed.
-            if !off!("asks") { for k in [COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT] {
-                w22.AddWebResourceRequestedFilterWithRequestSourceKinds(w!("http*"), k, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)?;
-            } }
+            if !off!("asks") { self.0.looks.set(false); self.look_at(&w22, true); w22.AddWebResourceRequestedFilterWithRequestSourceKinds(w!("http*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)?; }
             // And every kind of request to your own network. These are only looked at; `requested` decides.
             for p in ["localhost", "*.localhost", "*.local", "*.lan", "*.home", "*.internal", "*.home.arpa", "0.*", "10.*", "127.*", "169.254.*", "172.*", "192.168.*", "100.*", "[*"] {
                 w22.AddWebResourceRequestedFilterWithRequestSourceKinds(&hstr(&format!("http*://{p}{}", if p.ends_with('*') { "" } else { "*" })), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)?;
@@ -1082,6 +1082,9 @@ impl View {
             self.0.asked.borrow_mut().clear();
             self.0.download.set(false);
             self.0.open.set(app::site_open(&host(&url)));
+            // Off for a site means off: what that asks for doesn't even pass by here.
+            let web = self.0.live.borrow().as_ref().and_then(|l| l.web.cast::<ICoreWebView2_22>().ok());
+            if let Some(w) = web && !off!("asks") { self.look_at(&w, !self.0.open.get()) }
             // Dark behind Aphelion's own pages so nothing flashes; white is what websites expect.
             if let Some(c) = self.0.live.borrow().as_ref().and_then(|l| l.ctl.cast::<ICoreWebView2Controller2>().ok()) {
                 let _ = c.SetDefaultBackgroundColor(if url.starts_with("aphelion:") { COREWEBVIEW2_COLOR { A: 255, R: 9, G: 10, B: 13 } } else { COREWEBVIEW2_COLOR { A: 255, R: 255, G: 255, B: 255 } });
@@ -1340,6 +1343,14 @@ impl View {
 
     // ── blocking and Aphelion's own pages ──
 
+    /// Whether scripts, pictures and all else a page gets go past the blocker on their way. The pages themselves always do.
+    fn look_at(&self, web: &ICoreWebView2_22, on: bool) {
+        if self.0.looks.replace(on) == on { return }
+        for k in [COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING] {
+            // SAFETY: a view of this thread, that is still there.
+            unsafe { let _ = if on { web.AddWebResourceRequestedFilterWithRequestSourceKinds(w!("http*"), k, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL) } else { web.RemoveWebResourceRequestedFilterWithRequestSourceKinds(w!("http*"), k, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL) }; }
+        }
+    }
     fn requested(&self, a: &ICoreWebView2WebResourceRequestedEventArgs) -> Result<()> {
         unsafe {
             let url = text(|p| a.Request().and_then(|r| r.Uri(p)));

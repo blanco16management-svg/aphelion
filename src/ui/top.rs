@@ -422,7 +422,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         let away = (shown[i].x - left - spots[i].0).abs() > 0.5;
         whole(m.capsule(l.active, shown[i], m.drag.get().is_none_or(|d| d.id != l.active) && !(m.landing.get() == Some(l.active) && away) && carried.is_none()))
     });
-    let light_up = |at: R| glass(p, at, PILL.min(at.w / 2.0), white(0.115), l.accent, 1.0);
+    let light_up = |at: R| p.fill(at, PILL.min(at.w / 2.0), white(0.14));
     let (mut seen_pin, mut held_pin): (Option<(&TabLook, R)>, Option<(u32, f64)>) = (None, None);
     let pin_at: Vec<R> = pins.iter().enumerate().map(|(i, t)| match m.drag.get().filter(|d| d.id == t.id) {
         Some(q) => r(q.x - q.fx * PIN, Y, PIN, H),
@@ -529,7 +529,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
 
     // Row 2: buttons and address, each on an island of its own.
     let tools = 3.0 + [l.music.is_some(), l.download.is_some(), l.vpn.is_some(), l.talk.is_some()].iter().filter(|b| **b).count() as f64;
-    for b in [r(8.0, ROW2, TOOL * 3.0 + 4.0, 32.0), r(full - 12.0 - TOOL * tools, ROW2, TOOL * tools + 4.0, 32.0)] { glass(p, b, 16.0, white(0.04), l.accent, 0.6) }
+    for b in [r(8.0, ROW2, TOOL * 3.0 + 4.0, 32.0), r(full - 12.0 - TOOL * tools, ROW2, TOOL * tools + 4.0, 32.0)] { p.fill(b, 16.0, white(0.045)) }
     let dim = |on: bool| if on { GREY } else { FAINT };
     let spot = |i: f64| r(10.0 + TOOL * i, ROW2, TOOL, 32.0);
     button("back", spot(0.0), Hit::Back, 18.0, dim(l.back));
@@ -594,7 +594,6 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     let laid = part > 0.0 && p.lays(&lamp);
     let bow = body.h / 2.0;
     p.fill(body, bow, (0.0, 0.0, 0.0, 1.0));
-    if !l.typing { p.sheen(body, bow, None, white(0.05), white(0.0)) }
     pour(p, body, bow, filled, l.accent);
     p.line(body.inset(0.5), bow - 0.5, 1.0, white(lamp.edge * if laid { DIMMED } else { 1.0 - (1.0 - DIMMED) * bright * (part > 0.0) as u8 as f64 }));
     if !laid { light(p, &lamp) }

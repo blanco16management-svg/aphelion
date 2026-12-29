@@ -358,7 +358,7 @@ fn question(c: &Ctx, list: Vec<String>, done: impl FnOnce(bool) + 'static) {
     let done = Rc::new(Cell::new(Some(done)));
     let say = |yes: bool| { let d = done.clone(); move || if let Some(f) = d.take() { f(yes) } };
     let (yes, no, skip) = (say(true), say(false), say(false));
-    w.ask(Ask { bar: None, title: format!("{} wants more", e.name), sub: if list.is_empty() { "It asks for something it didn’t need before.".into() } else { format!("It asks to:\n{}", list.join("\n")) }, tab: None, skip: Some(Box::new(skip)), acts: vec![("Allow", Box::new(move |_| yes())), ("Don’t allow", Box::new(move |_| no()))] });
+    w.ask(Ask { page: false, bar: None, title: format!("{} wants more", e.name), sub: if list.is_empty() { "It asks for something it didn’t need before.".into() } else { format!("It asks to:\n{}", list.join("\n")) }, tab: None, skip: Some(Box::new(skip)), acts: vec![("Allow", Box::new(move |_| yes())), ("Don’t allow", Box::new(move |_| no()))] });
 }
 
 define_class!(

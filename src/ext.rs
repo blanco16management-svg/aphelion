@@ -340,7 +340,7 @@ pub fn options(w: &Rc<Win>, id: &str) { if let Some(e) = get(id).filter(|e| e.on
 
 // ── getting one ──
 
-fn sorry(w: &Win, why: &str) { w.ask(Ask { bar: None, title: "Couldn’t add this extension".into(), sub: why.into(), acts: vec![("OK", Box::new(|_| {}))], tab: None, skip: None }) }
+fn sorry(w: &Win, why: &str) { w.ask(Ask { page: false, bar: None, title: "Couldn’t add this extension".into(), sub: why.into(), acts: vec![("OK", Box::new(|_| {}))], tab: None, skip: None }) }
 fn busy(id: &str, on: bool) { BUSY.with(|b| if on { b.borrow_mut().insert(id.into()) } else { b.borrow_mut().remove(id) }); shown() }
 /// Fetches a package, checks it and lays it out beside the one in use. Nothing of it runs yet.
 fn bring(id: &str, url: String, done: impl FnOnce(Result<Ext, &'static str>) + 'static) {
@@ -378,7 +378,7 @@ fn propose(w: &Rc<Win>, e: Ext) {
     let no = { let id = id.clone(); move || { std::fs::remove_dir_all(&dir).ok(); busy(&id, false) } };
     let no = Rc::new(std::cell::Cell::new(Some(no)));
     let skip = no.clone();
-    w.ask(Ask { bar: None, title: format!("Add {name}?"), sub, tab: None, skip: Some(Box::new(move || if let Some(f) = skip.take() { f() })), acts: vec![
+    w.ask(Ask { page: false, bar: None, title: format!("Add {name}?"), sub, tab: None, skip: Some(Box::new(move || if let Some(f) = skip.take() { f() })), acts: vec![
         ("Add", Box::new(move |w: &Rc<Win>| {
             no.take();
             let (w, old) = (w.clone(), get(&id));
@@ -395,7 +395,7 @@ fn added(w: &Rc<Win>, e: &Ext) {
     let id = e.id.clone();
     let mut acts: Vec<(&'static str, crate::win::Act)> = vec![("OK", Box::new(|_| {}))];
     if e.options.is_some() { acts.push(("Its settings", Box::new(move |w: &Rc<Win>| options(w, &id)))) }
-    w.ask(Ask { bar: None, title: format!("{} is added", short(&e.name)), sub: if e.button { "Open it with the extensions button in the top bar.".into() } else { "It works by itself.".into() }, acts, tab: None, skip: None });
+    w.ask(Ask { page: false, bar: None, title: format!("{} is added", short(&e.name)), sub: if e.button { "Open it with the extensions button in the top bar.".into() } else { "It works by itself.".into() }, acts, tab: None, skip: None });
 }
 /// From the store. A private window keeps nothing, so there it goes to a normal one.
 pub fn add(w: &Rc<Win>, id: &str) {
@@ -461,7 +461,7 @@ pub fn look() {
             if e.can.iter().all(|c| old.can.contains(c)) { return settle(e, Some(&old), |_| shown()) }
             let Some(w) = app::windows().into_iter().rev().find(|w| !w.private) else { return };
             let more: Vec<String> = e.can.iter().filter(|c| !old.can.contains(c)).take(5).cloned().collect();
-            w.ask(Ask { bar: None, title: format!("Update {}?", short(&e.name)), sub: format!("The new version can also:\n{}", more.join("\n")), tab: None, skip: None, acts: vec![
+            w.ask(Ask { page: false, bar: None, title: format!("Update {}?", short(&e.name)), sub: format!("The new version can also:\n{}", more.join("\n")), tab: None, skip: None, acts: vec![
                 ("Update", Box::new(move |_| settle(e, Some(&old), |_| shown()))), ("Not now", Box::new(|_| {})),
             ] });
         });

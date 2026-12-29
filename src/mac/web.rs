@@ -436,7 +436,7 @@ impl View {
         let Some((w, tab)) = app::windows().into_iter().find_map(|w| w.tab_of(self).map(|t| (w, t.id))) else { return };
         let (v, url) = (self.clone(), url.to_string());
         w.unask(|a| a.tab == Some(tab) && a.title == AGAIN);
-        w.ask(crate::win::Ask { bar: None, title: AGAIN.into(), sub: "You could order something twice.".into(), tab: Some(tab), skip: None, acts: vec![
+        w.ask(crate::win::Ask { page: false, bar: None, title: AGAIN.into(), sub: "You could order something twice.".into(), tab: Some(tab), skip: None, acts: vec![
             ("Don’t send", Box::new(|_| ())),
             ("Send again", Box::new(move |_| unsafe {
                 v.info.again.set(true);

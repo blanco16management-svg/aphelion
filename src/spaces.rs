@@ -206,7 +206,7 @@ impl Win {
         self.unask(|a| a.title.starts_with(CLOSED));
         let title = format!("{CLOSED}{back} tab{}", if back == 1 { "" } else { "s" });
         let (me, mine) = (self.me.clone(), title.clone());
-        self.ask(Ask { bar: None, title, sub: format!("{} brings them back later too.", crate::does::keys(7)), tab: None, skip: None, acts: vec![("Undo", Box::new(|w| w.reopen_closed(None))), ("OK", Box::new(|_| {}))] });
+        self.ask(Ask { page: false, bar: None, title, sub: format!("{} brings them back later too.", crate::does::keys(7)), tab: None, skip: None, acts: vec![("Undo", Box::new(|w| w.reopen_closed(None))), ("OK", Box::new(|_| {}))] });
         plat::later(8.0, move || if let Some(w) = me.upgrade() { w.unask(|a| a.title == mine) });
     }
 
@@ -321,7 +321,7 @@ impl Win {
                 let (name, to) = (get(id).map(|s| s.name).unwrap_or_default(), { let l = all(); let i = l.iter().position(|s| s.id == id).unwrap_or(0); l.get(if i == 0 { 1 } else { i - 1 }).map(|s| s.name.clone()).unwrap_or_default() });
                 let sub = if n == 1 { format!("Its tab moves to {to}.") } else { format!("Its {n} tabs move to {to}.") };
                 self.unask(|a| a.title.starts_with("Delete “"));
-                return self.ask(Ask { bar: None, title: format!("Delete “{name}”?"), sub, tab: None, skip: None, acts: vec![("Delete", Box::new(move |w| w.drop_space(id))), ("Keep", Box::new(|_| {}))] });
+                return self.ask(Ask { page: false, bar: None, title: format!("Delete “{name}”?"), sub, tab: None, skip: None, acts: vec![("Delete", Box::new(move |w| w.drop_space(id))), ("Keep", Box::new(|_| {}))] });
             }
             _ => {}
         }

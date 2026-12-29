@@ -36,8 +36,6 @@ pub fn white(a: f64) -> C { (1.0, 1.0, 1.0, a) }
 pub fn tone(c: Rgb, a: f64) -> C { (c.0, c.1, c.2, a) }
 /// Near-black, and three strengths of text on it. Color is only for what has a state.
 pub const NIGHT: C = (0.031, 0.035, 0.039, 1.0);
-/// The tint of glass that has no color of its own.
-pub const GLASS: Rgb = (0.72, 0.8, 1.0);
 pub const PANEL: C = (0.09, 0.094, 0.102, 1.0);
 pub const INK: C = (0.969, 0.973, 0.973, 1.0);
 const SOFT: C = (0.816, 0.839, 0.878, 1.0);
@@ -66,8 +64,6 @@ pub trait Paint {
     fn dim(&self, a: f64);
     fn shape(&self, ops: &[Op], stroke: Option<f64>, c: C);
     fn picture(&self, img: &crate::plat::Icon, at: R, radius: f64);
-    /// Runs from one color at its top to another at its foot: all of a round box, or only a line of this width around it.
-    fn sheen(&self, _at: R, _radius: f64, _line: Option<f64>, _from: C, _to: C) {}
     /// Whether it lays the line of light over the finished bar by itself. Then nobody has to draw it here.
     fn lays(&self, _: &Light) -> bool { false }
     /// Light around a point, brightest in the middle.
@@ -125,15 +121,6 @@ impl Op {
 
 // ── the window ──
 
-/// Tinted glass, but solid: nothing shows through. Light falls on it from above, so it is a little brighter there, most of all along its
-/// edge and around its corners. `lit`: how much of that, `tint`: the color that is in the glass.
-pub fn glass(p: &dyn Paint, at: R, round: f64, base: C, tint: Rgb, lit: f64) {
-    if at.w <= 1.0 || at.h <= 1.0 { return }
-    let ray = |k: f64, a: f64| { let q = |v: f64| 1.0 + (v - 1.0) * k; (q(tint.0), q(tint.1), q(tint.2), a * lit) };
-    p.fill(at, round, base);
-    p.sheen(at, round, None, ray(0.35, 0.055), ray(0.35, 0.0));
-    p.sheen(at.inset(0.5), (round - 0.5).max(0.0), Some(1.0), ray(0.3, 0.2), ray(0.6, 0.045));
-}
 /// Behind everything: near-black, with a hint of the site's own color from the top. The bar and the
 /// area under it are two views, so `top` says how far down the window this one begins.
 pub fn backdrop(p: &dyn Paint, w: f64, h: f64, top: f64, look: &Backdrop) {
@@ -151,8 +138,6 @@ pub struct Backdrop { pub private: bool, pub accent: Rgb, pub tint: Option<Rgb> 
 /// The area pages lie in, with a ring around the active half of a split.
 pub fn bed(p: &dyn Paint, w: f64, h: f64, look: &Backdrop, cards: &[(R, bool)]) {
     backdrop(p, w, h, 0.0, look);
-    // Each page lies in the glass, and its corners catch the light.
-    for (c, _) in cards.iter().filter(|c| !c.1) { let a = look.accent; p.sheen(c.inset(-0.5), ROUND + 0.5, Some(1.0), blend(white(0.13), tone(a, 0.13), 0.25), blend(white(0.05), tone(a, 0.05), 0.5)) }
     for (c, _) in cards.iter().filter(|c| c.1) { p.line(c.inset(-1.5), ROUND + 1.5, 1.5, tone(look.accent, 1.0)) }
 }
 
@@ -720,7 +705,6 @@ fn pour(p: &dyn Paint, body: R, round: f64, (full, clear): (f64, f64), tint: Rgb
     let whole = |to: f64| {
         p.clip(r(body.x, body.y, to, body.h));
         p.fill(body, round, deep);
-        p.sheen(body, round, None, white(0.07 * clear), white(0.0));
         p.unclip();
     };
     if full >= 1.0 { return whole(body.w) }
@@ -738,7 +722,6 @@ fn pour(p: &dyn Paint, body: R, round: f64, (full, clear): (f64, f64), tint: Rgb
         let (crest, rest) = ((4.0 * k * (1.0 - k)).powi(2), k * k * (3.0 - 2.0 * k));
         p.clip(r(body.x + x, body.y, STEP.min(body.w - x), body.h));
         p.fill(body, round, blend(tone(tint, 0.2 * clear * rest + 0.13 * clear * crest), white(0.5 * clear), 0.12 * crest));
-        p.sheen(body, round, None, white(0.07 * clear * rest), white(0.0));
         p.unclip();
         x += STEP;
     }
@@ -891,7 +874,7 @@ pub const SHEET: f64 = 10.0;
 /// While the panel grows or shrinks it is as high as it is right now, and what is on it is already all there.
 fn sheet(p: &dyn Paint, b: R) {
     let h = TOUCH.with_borrow(|t| t.as_ref().and_then(|t| t.tall)).unwrap_or(b.h);
-    glass(p, R { h, ..b }, SHEET, PANEL, GLASS, 0.8);
+    p.fill(R { h, ..b }, SHEET, PANEL);
 }
 fn small_button(p: &dyn Paint, name: &str, at: R, over: At, c: C) {
     let (k, press) = felt(over, &at);

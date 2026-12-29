@@ -695,7 +695,7 @@ fn command_for(w: Option<&Rc<Win>>, k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt
     let is = typed(k, ctrl, shift, alt);
     // The ones you chose go first. A command with other keys doesn't answer to its usual ones any more.
     if let Some(tag) = is.as_ref().and_then(keys::yours) { return Some(tag) }
-    first_for(w, k, ctrl, shift, alt).filter(|t| !(keys::changed(*t) && is == keys::usual(*t)))
+    first_for(w, k, ctrl, shift, alt).filter(|t| app::offers(*t) && !(keys::changed(*t) && is == keys::usual(*t)))
 }
 /// What a key does as long as nobody changed anything. Several have a second one, like F5.
 fn first_for(w: Option<&Rc<Win>>, k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt: bool) -> Option<i32> {

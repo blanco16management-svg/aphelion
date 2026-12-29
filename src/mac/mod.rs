@@ -866,7 +866,13 @@ fn put_keys(i: &NSMenuItem, k: Option<Keys>) {
 pub fn keys_changed() {
     let Some(bar) = NSApplication::sharedApplication(mtm()).mainMenu() else { return };
     for m in bar.itemArray().iter().filter_map(|i| i.submenu()) {
-        for i in m.itemArray().iter().filter(|i| i.action() == Some(sel!(run:))) { put_keys(&i, keys::in_menu(i.tag() as i32)) }
+        for i in m.itemArray().iter().filter(|i| i.action() == Some(sel!(run:))) {
+            let on = app::offers(i.tag() as i32);
+            i.setHidden(!on);
+            put_keys(&i, keys::in_menu(i.tag() as i32).filter(|_| on));
+        }
+        // A menu with nothing in it isn't there either.
+        if let Some(top) = unsafe { m.supermenu() }.and_then(|b| b.itemArray().iter().find(|i| i.submenu().is_some_and(|s| s == m))) { top.setHidden(m.itemArray().iter().all(|i| i.isHidden())) }
     }
 }
 /// Which keys this Mac uses here for the signs in shortcuts that would take three on some keyboards. Only the lines in the menu bar know: Back and

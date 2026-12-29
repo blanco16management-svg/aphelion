@@ -150,7 +150,7 @@ pub fn wait() {
         if left().is_some() { return wait() }
         with(|a| a.store.borrow().set("focus_until", "0").ok());
         shown();
-        if let Some(w) = app::windows().into_iter().rev().find(|w| !w.private) { w.ask(Ask { bar: None, title: "Focus is over".into(), sub: "Your sites are open again.".into(), acts: vec![("OK", Box::new(|_| {}))], tab: None, skip: None }) }
+        if let Some(w) = app::windows().into_iter().rev().find(|w| !w.private) { w.ask(Ask { page: false, bar: None, title: "Focus is over".into(), sub: "Your sites are open again.".into(), acts: vec![("OK", Box::new(|_| {}))], tab: None, skip: None }) }
     });
 }
 

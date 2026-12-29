@@ -75,7 +75,7 @@ fn say() {
         None => vec![("OK", Box::new(|_| {}))],
     };
     let sub = if acts.len() > 1 { format!("{sub}{more}") } else { sub.into() };
-    w.ask(crate::win::Ask { bar: None, title: title.into(), sub, acts, tab: None, skip: None });
+    w.ask(crate::win::Ask { page: false, bar: None, title: title.into(), sub, acts, tab: None, skip: None });
 }
 fn send(s: Story) {
     let body = json!({"version": s.version, "system": if cfg!(windows) { "Windows" } else { "Mac" }, "place": s.place}).to_string();

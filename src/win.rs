@@ -171,6 +171,8 @@ pub struct Ask {
     pub sub: String,
     pub acts: Vec<(&'static str, Act)>,
     pub tab: Option<u32>,
+    /// The page itself asks this, so the question goes together with it.
+    pub page: bool,
     pub skip: Option<Box<dyn FnOnce()>>,
     /// How far something is, 0 to 1, drawn between the words and the buttons.
     pub bar: Option<Rc<Cell<f64>>>,
@@ -684,7 +686,7 @@ impl Win {
         if self.asks.borrow().iter().any(|a| a.tab == Some(id) && a.title == STUCK) { return }
         let me = self.me.clone();
         v.js("1", true, move |_| if let Some(w) = me.upgrade() { w.unask(|a| a.tab == Some(id) && a.title == STUCK) });
-        self.ask(Ask { bar: None, title: STUCK.into(), sub: "Loading it again helps most of the time. What you typed there may be lost.".into(), tab: Some(id), skip: None, acts: vec![
+        self.ask(Ask { page: false, bar: None, title: STUCK.into(), sub: "Loading it again helps most of the time. What you typed there may be lost.".into(), tab: Some(id), skip: None, acts: vec![
             ("Load again", Box::new(move |w| { let v = w.tab(id).and_then(|t| t.view.borrow().clone()); if let Some(v) = v { v.cut_short() } })),
             ("Wait", Box::new(move |w| if let Some(t) = w.tab(id) { t.patient.set(now() + 45) })),
         ] });
@@ -820,7 +822,7 @@ impl Win {
             if !typed { w.close_tab(id); return then(&w) }
             w.end_picks();
             w.select(id);
-            w.asks.borrow_mut().insert(0, Ask { bar: None, title: ASK.into(), sub: "What you typed there may not be saved.".into(), acts: vec![("Close", Box::new(move |w| w.close_tab(id))), ("Keep", Box::new(|_| {}))], tab: Some(id), skip: None });
+            w.asks.borrow_mut().insert(0, Ask { page: false, bar: None, title: ASK.into(), sub: "What you typed there may not be saved.".into(), acts: vec![("Close", Box::new(move |w| w.close_tab(id))), ("Keep", Box::new(|_| {}))], tab: Some(id), skip: None });
             w.show_ask();
         };
         let late = answer.clone();
@@ -2613,6 +2615,8 @@ impl Win {
             // Its first page is here, and pages that send you on do that right away.
             if v.url().starts_with("http") { self.land_in(0.4, t.id) }
         }
+        // Another page is there now, and it never asked for what the last one did.
+        self.unask(|a| a.page && a.tab == Some(t.id));
         t.left.borrow_mut().clear();
         // Only right after it wakes up, and only on the same page.
         // Without the page it waits for the next try.
@@ -2793,7 +2797,7 @@ impl Win {
             })
         };
         let (allow, block, skip) = (act(true), act(false), done.clone());
-        self.ask(Ask {
+        self.ask(Ask { page: true,
             bar: None, title: match kind { "notifications" => format!("Allow notifications from {host}?"), "local" => format!("Allow {host} to reach devices on your network?"), _ => format!("Allow {host} to use your {kind}?") },
             sub: if self.private { "Aphelion forgets your answer when you close this window." } else { "You can change this later in Settings." }.into(), acts: vec![("Allow", allow), ("Don’t allow", block)], tab, skip: Some(Box::new(move || if let Some(d) = skip.take() { d(false) })),
         });
@@ -2816,7 +2820,7 @@ impl Win {
         t.tried.borrow_mut().push(kind.clone());
         let Some(app) = plat::opener(url) else {
             // A page may only be trying which apps you have, so that says nothing. You pressing something for it is another matter.
-            if clicked { self.ask(Ask { bar: None, title: "No app opens this link".into(), sub: format!("Nothing on this computer opens {kind} links."), acts: vec![("OK", Box::new(|_| {}))], tab: Some(t.id), skip: None }) }
+            if clicked { self.ask(Ask { page: false, bar: None, title: "No app opens this link".into(), sub: format!("Nothing on this computer opens {kind} links."), acts: vec![("OK", Box::new(|_| {}))], tab: Some(t.id), skip: None }) }
             return self.spent(t.id);
         };
         let (who, rule, id) = (who.trim_start_matches("www.").to_string(), format!("app:{kind}"), t.id);
@@ -2840,7 +2844,7 @@ impl Win {
             })));
         }
         acts.push(("No", Box::new(move |w: &Rc<Win>| w.spent(id))));
-        self.ask(Ask { bar: None, title, sub, acts, tab: Some(id), skip: None });
+        self.ask(Ask { page: false, bar: None, title, sub, acts, tab: Some(id), skip: None });
     }
     /// The tab was only ever on its way to an app: nothing to look at, so it goes away.
     fn spent(&self, id: u32) {
@@ -2878,7 +2882,7 @@ impl Win {
         if !most { acts.push(("Try more", Box::new(|w| w.fix()))) }
         acts.push(("Undo", Box::new(|w| w.unfix())));
         if most && crate::chat::offered() { acts.push(("Tell us", Box::new(|w| w.show_chat(true, "site")))) }
-        self.ask(Ask {
+        self.ask(Ask { page: false,
             bar: None, title: "Does the page work now?".into(),
             sub: if most { "Aphelion’s protection is off on this site now.\nIf it still doesn’t work, the site itself may be broken." } else { "Aphelion no longer changes this page, but still blocks ads." }.into(),
             acts, tab: Some(id), skip: None,
@@ -2901,7 +2905,7 @@ impl Win {
             None => (kind.ask.to_string(), "It gets its own logins, apart from everything else.".into(), kind.make),
             Some(p) => (format!("Open {host} in {}?", p.name), "It then always opens there, with that profile’s logins.".into(), kind.open),
         };
-        self.ask(Ask { bar: None,
+        self.ask(Ask { page: false, bar: None,
             title, sub,
             acts: vec![(yes, Box::new(move |w: &Rc<Win>| {
                 let to = old.unwrap_or_else(|| profile::add(kind.name, kind.color, Route::Normal));
@@ -2943,7 +2947,7 @@ impl Win {
     fn new_pass(&self, v: &View) {
         let (Some(t), Some(origin)) = (self.tab_of(v).filter(|t| self.small_tab(t.id).is_none()), vault::origin(&v.url())) else { return };
         if self.private || app::with(|a| { let s = a.store.borrow(); !s.on("save_logins") || !s.on("strong") || s.is_never(&origin) }) { return }
-        self.ask(Ask {
+        self.ask(Ask { page: false,
             bar: None, title: "Use a strong password?".into(), sub: format!("Aphelion makes one for {} and saves it.", host_of(&origin)),
             acts: vec![("Use it", Box::new(move |w| w.make_pass(&t, origin))), ("Not now", Box::new(|_| {}))], tab: self.tab_of(v).map(|t| t.id), skip: None,
         });
@@ -2978,7 +2982,7 @@ impl Win {
         // Filled in from another part of the same site, so it is saved there.
         if old.is_none() && vault::offers(&origin).iter().any(|a| a.1 == user && plat::secret(&a.0, &a.1).as_deref() == Some(&pass)) { return }
         let o = origin.clone();
-        self.ask(Ask {
+        self.ask(Ask { page: false,
             bar: None, title: format!("{} for {}?", if old.is_some() { "Update password" } else { "Save password" }, host_of(&origin)),
             sub: if user.is_empty() { format!("It is saved in {}.", plat::VAULT) } else { user.clone() },
             acts: vec![("Save", Box::new(move |w| {

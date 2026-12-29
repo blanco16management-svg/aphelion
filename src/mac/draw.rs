@@ -76,17 +76,6 @@ impl Paint for Brush {
         // In a flipped view 90 degrees is downwards.
         if let Some(g) = NSGradient::initWithStartingColor_endingColor(NSGradient::alloc(), &color(from), &color(to)) { g.drawInRect_angle(ns(at), if across { 0.0 } else { 90.0 }) }
     }
-    fn sheen(&self, at: R, radius: f64, line: Option<f64>, from: C, to: C) {
-        let Some(g) = NSGradient::initWithStartingColor_endingColor(NSGradient::alloc(), &color(from), &color(to)) else { return };
-        let way = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(ns(at), radius, radius);
-        let Some(wide) = line else { return g.drawInBezierPath_angle(&way, 90.0) };
-        // The line itself becomes the shape that the colors run through.
-        let around = at.inset(-wide / 2.0);
-        let ring = NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(ns(around), radius + wide / 2.0, radius + wide / 2.0);
-        ring.appendBezierPath(&NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(ns(at.inset(wide / 2.0)), (radius - wide / 2.0).max(0.0), (radius - wide / 2.0).max(0.0)));
-        ring.setWindingRule(NSWindingRule::EvenOdd);
-        g.drawInBezierPath_angle(&ring, 90.0);
-    }
     fn clip(&self, at: R) {
         NSGraphicsContext::saveGraphicsState_class();
         NSBezierPath::bezierPathWithRect(ns(at)).addClip();

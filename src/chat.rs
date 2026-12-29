@@ -249,7 +249,7 @@ fn read(way: Way) {
         if is == "closed" {
             keep_over(way);
             if !watched(way) && let Some(w) = app::windows().into_iter().find(|w| self::way(w) == way && !w.locked.get()) {
-                w.ask(Ask { bar: None, title: "Your chat with Aphelion is closed".into(), sub: "Everything in it is deleted, on both sides.".into(), acts: vec![("Good", Box::new(move |_| forget(way)))], tab: None, skip: None });
+                w.ask(Ask { page: false, bar: None, title: "Your chat with Aphelion is closed".into(), sub: "Everything in it is deleted, on both sides.".into(), acts: vec![("Good", Box::new(move |_| forget(way)))], tab: None, skip: None });
             }
             tell(way);
             return bars();
@@ -302,7 +302,7 @@ fn arrived(way: Way) {
         if plat::idle() < 45.0 { sound::play(Sound::Got) }
         if let Some(w) = app::windows().into_iter().filter(|w| self::way(w) == way && !w.locked.get()).max_by_key(|w| plat::front_win().is_some_and(|f| Rc::ptr_eq(&f, w))) {
             w.unask(|a| a.title == ANSWERED);
-            w.ask(Ask { bar: None, title: ANSWERED.into(), sub: text, acts: vec![("Open", Box::new(|w| w.show_chat(true, ""))), ("Later", Box::new(|_| {}))], tab: None, skip: None });
+            w.ask(Ask { page: false, bar: None, title: ANSWERED.into(), sub: text, acts: vec![("Open", Box::new(|w| w.show_chat(true, ""))), ("Later", Box::new(|_| {}))], tab: None, skip: None });
         }
     }
     bars();
@@ -649,7 +649,7 @@ fn follow() {
             let Some(w) = app::windows().into_iter().find(|w| is == "shown" && !w.private && !w.locked.get()) else { return };
             put("thanks", "2");
             desk(|d| d.thanks = json!({"is": is, "nick": v["nick"]}));
-            w.ask(Ask { bar: None, title: "You’re on the Thanks page".into(), sub: "Your loading light can be gold now, in Settings.".into(), acts: vec![("See it", Box::new(|w| thanks_page(w))), ("Good", Box::new(|_| {}))], tab: None, skip: None });
+            w.ask(Ask { page: false, bar: None, title: "You’re on the Thanks page".into(), sub: "Your loading light can be gold now, in Settings.".into(), acts: vec![("See it", Box::new(|w| thanks_page(w))), ("Good", Box::new(|_| {}))], tab: None, skip: None });
         });
     }
     let all = follows();
@@ -665,7 +665,7 @@ fn follow() {
         let mut acts: Vec<(&'static str, crate::win::Act)> = vec![];
         if new { acts.push(("Update now", Box::new(|_| update::asked("check")))) }
         acts.push((if new { "Later" } else { "Good" }, Box::new(|_| {})));
-        w.ask(Ask { bar: None, title: "Something you reported is fixed".into(), sub: if new { format!("{title}\nIt is in Aphelion {}.", update::words(&version)) } else { title }, acts, tab: None, skip: None });
+        w.ask(Ask { page: false, bar: None, title: "Something you reported is fixed".into(), sub: if new { format!("{title}\nIt is in Aphelion {}.", update::words(&version)) } else { title }, acts, tab: None, skip: None });
     });
 }
 /// Your nickname stands after the #, which stays in the browser: the page brings you to it.
