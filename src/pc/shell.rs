@@ -1282,7 +1282,7 @@ unsafe extern "system" fn stage_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                 for part in &parts {
                     c.add(k, Some(*part), |p| {
                         w.paint_stage(p, sw, sh);
-                        for g in [Grip::Split, Grip::Dev, Grip::Chat, Grip::Side] { if let Some(at) = s.grips[g as usize].get() { ui::grip(p, at, s.hot.get() == Some(g)) } }
+                        for g in [Grip::Split, Grip::Dev, Grip::Chat, Grip::Side] { if let Some(at) = s.grips[g as usize].get() { ui::grip(p, at, s.hot.get() == Some(g), g == Grip::Side) } }
                     });
                 }
                 if calm { draw::put(h, c, parts) } else { for p in parts { c.copy_part(dc, p) } }

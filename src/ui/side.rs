@@ -51,7 +51,7 @@ pub fn lay(l: &BarLook, w: f64, h: f64) -> Lay {
     let rows = n.div_ceil(cols) as f64;
     let head = r(IN, if n == 0 { top - 2.0 } else { top + rows * (TILE + AIR) + 4.0 }, inner, HEAD);
     let dots = h - 8.0 - TOOL;
-    let tools = if l.spaces.is_empty() { dots } else { dots - TOOL - 2.0 };
+    let tools = if one_row(l, w) { dots } else { dots - TOOL - 2.0 };
     let y = head.y + head.h + 2.0;
     let list = r(0.0, y, w, tools - 4.0 - y);
     let ids: Vec<u32> = if l.spaces.is_empty() { vec![l.space] } else { l.spaces.iter().map(|s| s.id).collect() };
@@ -82,6 +82,12 @@ pub fn lay(l: &BarLook, w: f64, h: f64) -> Lay {
         Leaf { space, items, high: y + 6.0, pause, clear }
     }).collect();
     Lay { favs: favs.iter().enumerate().map(|(i, t)| (Slot::Tab(t.id), at(i))).collect(), zone: r(0.0, FIELD.0 + FIELD.1, w, head.y - FIELD.0 - FIELD.1), hint: (favs.is_empty() && n > 0).then(|| at(0)), head, list, leaves, tools, dots }
+}
+
+/// With one space there is nothing to switch to: then all buttons at the bottom share one row, if they fit.
+fn one_row(l: &BarLook, w: f64) -> bool {
+    let more = l.download.is_some() as u8 + l.music.is_some() as u8 + l.talk.is_some() as u8 + l.vpn.is_some() as u8;
+    l.spaces.is_empty() || l.spaces.len() == 1 && IN - 2.0 + TOOL * (4 + more) as f64 <= w
 }
 
 /// The favorites and the tabs of this space, where they are in the sidebar when its list is scrolled this far.
@@ -522,24 +528,28 @@ pub fn bar(p: &dyn Paint, l: &BarLook, w: f64, h: f64, over: Option<&Hit>, m: &M
     if l.update { p.fill(r(tool(0.0).x + 21.0, d.tools + 5.0, 7.0, 7.0), 3.5, tone(l.accent, 1.0)) }
     button("kit", tool(1.0), Hit::Kit, 17.0, if l.kit { INK } else { GREY });
     button("split", tool(2.0), Hit::Split, 18.0, if l.half.is_some() { INK } else { GREY });
-    let mut x = w - TOOL;
+    let alone = l.spaces.len() == 1 && one_row(l, w);
+    // What is only sometimes there comes from the right, a little closer together when all of it is there at once.
+    let (end, some) = (w - if alone { TOOL } else { 0.0 }, l.download.is_some() as u8 + l.music.is_some() as u8 + l.talk.is_some() as u8 + l.vpn.is_some() as u8);
+    let step = ((end - tool(3.0).x) / some.max(1) as f64).min(TOOL);
+    let mut x = end - step;
     if let Some(done) = l.download {
-        let at = r(x, d.tools, TOOL, TOOL);
+        let at = r(x, d.tools, step, TOOL);
         button("download", at, Hit::Downloads, 16.5, if done == 2.0 { INK } else { GREY });
-        if done <= 1.0 { p.shape(&crate::icons::arc(x + 16.0, d.tools + 16.0, 13.5, -90.0, -90.0 + 360.0 * done.clamp(0.03, 1.0)), Some(1.5), tone(l.accent, 1.0)) }
-        x -= TOOL;
+        if done <= 1.0 { p.shape(&crate::icons::arc(x + step / 2.0, d.tools + 16.0, 13.5, -90.0, -90.0 + 360.0 * done.clamp(0.03, 1.0)), Some(1.5), tone(l.accent, 1.0)) }
+        x -= step;
     }
-    if let Some(on) = l.music { button("note", r(x, d.tools, TOOL, TOOL), Hit::Music, 17.0, if on { INK } else { GREY }); x -= TOOL }
+    if let Some(on) = l.music { button("note", r(x, d.tools, step, TOOL), Hit::Music, 17.0, if on { INK } else { GREY }); x -= step }
     if let Some(news) = l.talk {
-        let at = r(x, d.tools, TOOL, TOOL);
+        let at = r(x, d.tools, step, TOOL);
         button("talk", at, Hit::Talk, 17.0, if news { INK } else { GREY });
         if news { answered(p, at, m) }
-        x -= TOOL;
+        x -= step;
     }
     if let Some(on) = l.vpn {
         // The spiral itself, too small for anything but a glance.
-        button("", r(x, d.tools, TOOL, TOOL), Hit::Vpn, 0.0, GREY);
-        Swirl::new(6.5, 1.0).paint(p, x + 16.0, d.tools + 16.0, 6.5, if on { Gather::Whole } else { Gather::Coming }, true);
+        button("", r(x, d.tools, step, TOOL), Hit::Vpn, 0.0, GREY);
+        Swirl::new(6.5, 1.0).paint(p, x + step / 2.0, d.tools + 16.0, 6.5, if on { Gather::Whole } else { Gather::Coming }, true);
     }
     // The spaces, in the middle. The nearer one is, the brighter it stands there, also while your fingers are still on their way.
     let mut dots = vec![];
@@ -547,7 +557,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, w: f64, h: f64, over: Option<&Hit>, m: &M
         let n = l.spaces.len() as f64;
         let step = ((w - IN - 2.0 * TOOL - 8.0) / n).min(TOOL);
         let from = IN + (w - IN - step * n) / 2.0;
-        for (i, s) in l.spaces.iter().enumerate() {
+        for (i, s) in l.spaces.iter().enumerate().filter(|_| !alone) {
             let near = (1.0 - (turn - i as f64).abs()).clamp(0.0, 1.0);
             let (at, h) = (r(from + step * i as f64, d.dots, step, TOOL), Hit::Space(s.id));
             let (glow, a) = (lit(&h), m.act(&h, over));
@@ -676,7 +686,15 @@ mod tests {
     }
     #[test]
     fn many_spaces_still_fit() {
-        for n in [1, 5, 12] {
+        // A single one has nothing to switch to: no sign for it, and one row of buttons, unless they don't fit in one.
+        let mut l = look(3, 0, 0, 1);
+        l.spaces = vec![SpaceLook { id: 1, icon: "home".into(), ..Default::default() }];
+        let hits = draw(&l, WIDE.0, 600.0, None, &still());
+        assert!(!hits.iter().any(|h| matches!(h.1, Hit::Space(_))) && spot(&hits, Hit::AddSpace).y == spot(&hits, Hit::Menu).y);
+        (l.download, l.music, l.talk, l.vpn) = (Some(0.5), Some(true), Some(true), Some(true));
+        let hits = draw(&l, WIDE.0, 600.0, None, &still());
+        assert!(spot(&hits, Hit::AddSpace).y > spot(&hits, Hit::Menu).y && spot(&hits, Hit::Vpn).x >= spot(&hits, Hit::Split).x + TOOL);
+        for n in [2, 5, 12] {
             let mut l = look(3, 0, 0, 1);
             l.spaces = (1..=n).map(|id| SpaceLook { id, icon: "home".into(), ..Default::default() }).collect();
             let hits = draw(&l, WIDE.0, 600.0, None, &still());

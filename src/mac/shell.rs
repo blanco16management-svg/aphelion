@@ -992,7 +992,7 @@ define_class!(
             }
         }
         #[unsafe(method(drawRect:))]
-        fn draw(&self, _r: NSRect) { let b = self.bounds().size; ui::grip(&Brush, r(0.0, 0.0, b.width, b.height), self.ivars().2.get()) }
+        fn draw(&self, _r: NSRect) { let b = self.bounds().size; ui::grip(&Brush, r(0.0, 0.0, b.width, b.height), self.ivars().2.get(), matches!(self.ivars().0, Grip::Side)) }
         #[unsafe(method(updateTrackingAreas))]
         fn track(&self) {
             unsafe { let _: () = msg_send![super(self), updateTrackingAreas]; }

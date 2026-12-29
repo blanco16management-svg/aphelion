@@ -1620,8 +1620,9 @@ pub fn left(secs: f64) -> String {
 /// Which profile a tab is in: a short line under its icon. Groups have dots, so the two can't be mixed up.
 fn mark(p: &dyn Paint, pic: R, c: Rgb) { p.fill(r(pic.x + pic.w / 2.0 - 5.0, pic.y + pic.h + 2.0, 10.0, 2.0), 1.0, tone(c, 1.0)) }
 
-/// The line between two pages, or between a page and its tools.
-pub fn grip(p: &dyn Paint, at: R, hot: bool) {
+/// The line between two pages, or between a page and its tools. `calm`: only there under the mouse, as at the edge of the sidebar.
+pub fn grip(p: &dyn Paint, at: R, hot: bool, calm: bool) {
+    if calm && !hot { return }
     let c = white(if hot { 0.5 } else { 0.2 });
     if at.w > at.h { p.fill(at.mid(32.0, 2.0), 1.0, c) } else { p.fill(at.mid(2.0, 32.0), 1.0, c) }
 }
