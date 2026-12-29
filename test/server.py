@@ -1,4 +1,4 @@
-import http.server,os,sys,time
+import http.server,json,os,sys,time
 P={'/':"<title>Demo login</title><body style='font:16px system-ui;padding:60px'><h1>Demo login</h1><form method=post action=/in><p><input name=username id=u placeholder=Username><p><input type=password name=p id=p placeholder=Password><p><button id=b style='position:absolute;left:60px;top:300px;width:200px;height:40px'>Log in</button></form>",
 '/in':"<title>Welcome</title><h1>Welcome</h1>",'/bad':"<title>Bad</title><h1>x</h1><iframe src='aphelion://history'></iframe><script>setTimeout(()=>{try{webkit.messageHandlers.aphelion.postMessage({a:'clear',v:''});document.title='sent'}catch(e){document.title='threw '+e}},300)</script>"}
 
@@ -28,6 +28,14 @@ P['/signin']="""<!doctype html><title>Sign in here</title><style>button{position
 <button style=top:140px onclick="window.open('/white','c','width=500,height=500')">Something else</button><button style=top:210px onclick="window.open('http://login.localhost:8931/door','d')">Without a size</button>
 <button style=top:280px onclick="setTimeout(()=>location='aphtest://again',50)">Open the app</button><script>onmessage=e=>document.title=e.data</script>"""
 P['/door']="<!doctype html><title>I am your bank</title><h1>Sign in</h1><script>function done(){opener.postMessage('signed in','*');close()}</script>"
+# Compares the headers with what scripts see, and with the visit before.
+LAST=''
+WHO=""";const u=navigator.userAgentData,m=s=>+(/Chrome\\/(\\d+)/.exec(s)||[])[1]||0,brands=(H['sec-ch-ua']||'').split(/,\\s*(?=")/).filter(Boolean).map(b=>b.replace(/";v="/,' ').replace(/"/g,'')).sort(),mine=(u?u.brands:[]).map(b=>b.brand+' '+b.version).sort(),core=+(mine.find(b=>b.startsWith('Chromium '))||'').split(' ')[1]||0;
+const bad=[];if(H['user-agent']!==navigator.userAgent)bad.push('user agent');if(String(brands)!==String(mine)||!mine.length)bad.push('client hints');if(m(navigator.userAgent)!==core)bad.push('version');if(navigator.webdriver)bad.push('webdriver');if(!navigator.cookieEnabled)bad.push('cookies');
+// Names Aphelion could have left on the page, and functions of the browser that aren't its own any more.
+const left=Object.getOwnPropertyNames(window).filter(k=>/aphelion/i.test(k)),own=f=>/\\[native code\\]/.test(Function.prototype.toString.call(f)),changed=['fetch','open','RTCPeerConnection','Notification'].filter(k=>window[k]&&!own(window[k]));if(left.length)bad.push('names '+left);if(changed.length)bad.push('changed '+changed);
+const f={ua:navigator.userAgent,brands:mine,platform:u&&u.platform,languages:navigator.languages,cores:navigator.hardwareConcurrency,webview:!!(window.chrome&&chrome.webview),plugins:navigator.plugins.length};p.textContent=JSON.stringify(f);
+fetch('/was?'+encodeURIComponent(JSON.stringify(f))).then(r=>r.text()).then(w=>{document.title='Who: '+(bad.length?'WRONG '+bad.join(', '):'agrees')+', '+(!w?'first':w===encodeURIComponent(JSON.stringify(f))?'the same as before':'NOT the same as before')})</script>"""
 P['/app']="<!doctype html><title>Back to the app</title><h1>You are signed in</h1><script>setTimeout(()=>location='aphtest://login?code=a b&x=%201',300);setTimeout(()=>location='aphtest://pushy',5000)</script>"
 # A window that a site opened empty, and then sends to a page that is only Aphelion's own, or to a file.
 P['/popin']="<!doctype html><title>Pop in</title><style>button{position:absolute;left:0;width:300px;height:60px}</style>"+''.join(f"<button style=top:{70*i}px onclick=\"w=window.open('{o}');setTimeout(()=>w.location='{t}',400)\">{n}</button>" for i,(n,o,t) in enumerate([('Settings','','aphelion://settings'),('History','about:blank','aphelion://history'),('File','about:blank','file:///C:/Windows/win.ini')]))+"<button style=top:210px onclick=\"location='aphelion://settings'\">Itself</button>"
@@ -151,6 +159,13 @@ class H(http.server.BaseHTTPRequestHandler):
             if 'updatecheck' in s.path:d=f'<?xml version="1.0"?><gupdate><app appid="{n}" status="ok"><updatecheck codebase="http://{s.headers["Host"]}/service/update2/crx?two=1&amp;x={n}" size="1" status="ok" version="1.1"/></app></gupdate>'.encode()
             else:d=open(os.path.join(e,'hello2.crx' if 'two=1' in s.path else 'hello.crx'),'rb').read() if n in s.path else b''
             s.send_response(200 if d else 404);s.send_header('Content-Length',str(len(d)));s.end_headers();s.wfile.write(d);return
+        # What the browser says about itself, to the server and to the page. /was gives back what the visit before it said. test/win/who.txt
+        if s.path=='/who':
+            h={k.lower():v for k,v in s.headers.items() if k.lower() in('user-agent','sec-ch-ua','sec-ch-ua-mobile','sec-ch-ua-platform')}
+            d=("<!doctype html><title>Who</title><pre id=p></pre><script>const H="+json.dumps(h)+WHO).encode();s.send_response(200);s.send_header('Content-Type','text/html; charset=utf-8');s.send_header('Cache-Control','no-store');s.send_header('Content-Length',str(len(d)));s.end_headers();s.wfile.write(d);return
+        if s.path.startswith('/was?'):
+            global LAST
+            d=LAST.encode();LAST=s.path[5:];s.send_response(200);s.send_header('Content-Type','text/plain');s.send_header('Content-Length',str(len(d)));s.end_headers();s.wfile.write(d);return
         if s.path in('/to-door','/to-app'):s.send_response(302);s.send_header('Location','http://login.localhost:8931/door' if s.path=='/to-door' else 'aphtest://sent');s.send_header('Content-Length','0');s.end_headers();return
         # Slow, and can go on where it stopped: for trying progress, stop and resume.
         # What run.ps1 prepared for the update test.

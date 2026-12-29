@@ -721,6 +721,22 @@ pub fn set_pref(k: &str, v: &str) {
     for w in windows() { w.shell.restyle(); w.shell.redraw() }
 }
 
+/// Google said no to a sign-in. Kept on this computer: when, the number of the reason and in what kind of profile. Not who, and not the address.
+pub fn sign_in_refused(reason: &str, profile: u32) {
+    let v = json!({"at": crate::store::now(), "reason": reason, "everyday": profile == 0, "engine": plat::engine_version()});
+    with(|a| a.store.borrow().set("signin_refused", &v.to_string()).ok());
+}
+/// The same in words, for what you can send along in the chat. Only for a week.
+pub fn last_refused() -> Option<String> {
+    let v: Value = with(|a| a.store.borrow().get("signin_refused")).and_then(|t| serde_json::from_str(&t).ok())?;
+    refused_words(&v, crate::store::now())
+}
+fn refused_words(v: &Value, now: i64) -> Option<String> {
+    let at = v["at"].as_i64().filter(|at| (0..7 * 86400).contains(&(now - at)))?;
+    let (reason, days) = (v["reason"].as_str().filter(|r| !r.is_empty()).map(|r| format!("reason {r}, ")).unwrap_or_default(), (now - at) / 86400);
+    Some(format!("Google refused a sign-in ({reason}{}, {})", if v["everyday"] == true { "Everyday" } else { "another profile" }, match days { 0 => "today".into(), 1 => "yesterday".into(), d => format!("{d} days ago") }))
+}
+
 /// The way Everyday goes from now on.
 pub fn everyday_goes(route: Route) { let p = profile::get(0); change_profile(0, &p.name, &p.color, route) }
 fn change_profile(id: u32, name: &str, color: &str, route: Route) {
@@ -1056,7 +1072,17 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
 
 #[cfg(test)]
 mod tests {
-    use super::file_name;
+    use super::{file_name, refused_words};
+    use serde_json::{Value, json};
+    #[test]
+    fn a_refused_sign_in_in_words() {
+        let day = 86400;
+        let v = |at: i64, reason: &str, everyday: bool| json!({"at": at, "reason": reason, "everyday": everyday});
+        assert_eq!(refused_words(&v(100 * day, "46", false), 100 * day + 5).as_deref(), Some("Google refused a sign-in (reason 46, another profile, today)"));
+        assert_eq!(refused_words(&v(98 * day, "", true), 100 * day).as_deref(), Some("Google refused a sign-in (Everyday, 2 days ago)"));
+        // Older than a week, from the future, or broken: nothing.
+        for v in [v(93 * day, "46", true), v(101 * day, "46", true), json!({"at": "x"}), Value::Null] { assert_eq!(refused_words(&v, 100 * day), None, "{v}") }
+    }
     #[test]
     fn names_every_system_takes() {
         let whole = |n: &str, room| { let (s, e) = file_name(n, room); s + &e };

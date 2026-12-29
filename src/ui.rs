@@ -62,6 +62,8 @@ pub trait Paint {
     fn dim(&self, a: f64);
     fn shape(&self, ops: &[Op], stroke: Option<f64>, c: C);
     fn picture(&self, img: &crate::plat::Icon, at: R, radius: f64);
+    /// Whether it lays the line of light over the finished bar by itself. Then nobody has to draw it here.
+    fn lays(&self, _: &Light) -> bool { false }
     /// Light around a point, brightest in the middle.
     fn glow(&self, x: f64, y: f64, size: f64, c: C) { for k in [1.0, 0.8, 0.62, 0.46, 0.32, 0.2] { self.fill(r(x - size * k, y - size * k, size * k * 2.0, size * k * 2.0), size * k, (c.0, c.1, c.2, c.3 * 0.2)) } }
 
@@ -264,6 +266,10 @@ pub struct Motion {
     pub moving: Cell<bool>,
     /// Nothing moves but the light, and it stays in here. The rest of the bar needn't be drawn again.
     pub lamp: Cell<Option<R>>,
+    /// That light, and what decides how far it goes on: the tab, whether it loads, how far it is, and whether it is a page of our own.
+    /// Nothing moves but the island and what is in it, and that stays in here.
+    pub isle: Cell<Option<R>>,
+    fed: Cell<Option<(Light, u32, bool, f64, bool)>>,
     /// The button that is held down, and one whose keyboard shortcut was just used.
     pub down: RefCell<Option<Hit>>,
     pub tapped: RefCell<Option<Hit>>,
@@ -284,6 +290,14 @@ pub struct Motion {
 struct Run { tab: u32, /// How far it has come, 0 to 1. 0: there is none.
     part: f64, /// Since the page began, and since the line closed.
     since: f64, over: Option<f64>, flash: f64 }
+impl Run { /// A spark that runs after the head of the line, again and again.
+    fn spark(&self) -> f64 { (self.since * 0.6).fract() * self.part } }
+/// The line of light the way it looks right now.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Light { /// The island it runs around.
+    pub body: R, /// How far it has come, how bright it is, how much of its flash is left, and where its spark is.
+    pub part: f64, pub lit: f64, pub flash: f64, pub spark: f64, pub gold: bool, /// How bright the edge of the island is without it.
+    pub edge: f64 }
 /// Where a tab is in the row, how wide, how fast both change, and how much of its name is there: all of it or nothing, once it rests.
 #[derive(Clone, Copy, Default)]
 struct Card { x: f64, w: f64, vx: f64, vw: f64, name: f64 }
@@ -351,6 +365,14 @@ impl Motion {
         let dt = self.last.replace(Some(now)).map_or(1.0, |t| (now - t).as_secs_f64());
         let was = self.moving.replace(false);
         self.dt.set((if was { dt } else { 1.0 / 60.0 }).min(0.05));
+    }
+    /// The next picture of the light, when it is all that moves. None: there is none any more, and the bar has to be drawn again.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn shine(&self) -> Option<Light> {
+        let (l, tab, on, to, slow) = self.fed.get()?;
+        self.begin();
+        let (part, lit, flash) = self.loading(tab, on, to, slow);
+        (part > 0.0).then(|| Light { part, lit, flash, spark: self.run.get().spark(), ..l })
     }
     /// How lit a button is: up to 1 under the mouse, brighter while it is pressed. It lights up fast and goes out a little slower.
     fn lit(&self, h: &Hit, over: Option<&Hit>) -> f64 {
@@ -559,24 +581,101 @@ fn rim(b: &R, from: f64, to: f64) -> Vec<Op> {
 /// How far the light shines around the head of the line.
 const SHINE: f64 = 9.0;
 /// The line of light: thin, brighter towards its head, which shines. When it closes, all of it flashes once. `gold`: for people on the Thanks page who like it.
-fn light(p: &dyn Paint, b: &R, part: f64, lit: f64, flash: f64, run: f64, gold: bool) {
+pub fn light(p: &dyn Paint, l: &Light) {
+    let Light { part, lit, flash, .. } = *l;
     if part <= 0.0 || lit <= 0.0 { return }
-    let edge = b.inset(0.8);
-    let tone = |a: f64| if gold { (0.965, 0.816, 0.518, a) } else { white(a) };
+    let edge = l.body.inset(0.8);
+    let tone = |a: f64| l.tone(a);
     let whole = |w: f64, a: f64| p.shape(&rim(&edge, 0.0, part), Some(w), tone(a * lit));
     if flash > 0.02 { for w in [9.0, 6.0, 3.8] { whole(w, 0.13 * flash) } }
     if part >= 1.0 { return whole(1.6 + 0.8 * flash, 1.0) }
-    // Each of these begins further on and lies over the ones before, so there is no seam to see.
-    const STEPS: usize = 18;
-    let want = |i: usize| 0.25 + 0.75 * (i as f64 / (STEPS - 1) as f64).powf(1.5);
-    for i in 0..STEPS {
-        let a = if i == 0 { want(0) } else { 1.0 - (1.0 - want(i)) / (1.0 - want(i - 1)) };
-        p.shape(&rim(&edge, part * i as f64 / STEPS as f64, part), Some(1.6), tone(a.clamp(0.0, 1.0) * lit));
-    }
+    for (i, a) in steps().into_iter().enumerate() { p.shape(&rim(&edge, part * i as f64 / STEPS as f64, part), Some(1.6), tone(a * lit)) }
     let shine = |t: f64, size: f64, a: f64| { let (x, y) = rim_at(&edge, t); p.glow(x, y, size, tone(a * lit)) };
     shine(part, SHINE, 0.85);
-    // A spark that runs after it, again and again.
-    shine((run * 0.6).fract() * part, 6.0, 0.55);
+    shine(l.spark, 6.0, 0.55);
+}
+// Each of these begins further on and lies over the ones before, so there is no seam to see.
+const STEPS: usize = 18;
+fn steps() -> [f64; STEPS] {
+    let want = |i: usize| 0.25 + 0.75 * (i as f64 / (STEPS - 1) as f64).powf(1.5);
+    std::array::from_fn(|i| if i == 0 { want(0) } else { (1.0 - (1.0 - want(i)) / (1.0 - want(i - 1))).clamp(0.0, 1.0) })
+}
+/// How much of the edge of the island stays while the line of light is as bright as it gets.
+const DIMMED: f64 = 0.4;
+impl Light {
+    fn tone(&self, a: f64) -> C { if self.gold { (0.965, 0.816, 0.518, a) } else { white(a) } }
+    /// The same light, laid over the finished bar by hand. Drawn like everything else it cost Windows more than all the rest of the bar,
+    /// up to 165 times a second. `bits`: the picture, `wide` pixels wide and without see-through parts. `k`: pixels in a point.
+    /// `on`: only from there to there, in pixels.
+    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
+    pub fn over(&self, bits: &mut [u32], wide: usize, k: f64, on: [usize; 4]) {
+        let (b, px) = (self.body.inset(0.8), 1.0 / k);
+        let (q, s, cx, cy) = (b.h / 2.0, (b.w - b.h).max(0.0), b.x + b.w / 2.0, b.y + b.h / 2.0);
+        let (turn, all) = (std::f64::consts::PI * q, 2.0 * (s + std::f64::consts::PI * q));
+        if all <= 0.0 || self.part <= 0.0 { return }
+        let c = self.tone(1.0);
+        let ink = [c.2 * 255.0, c.1 * 255.0, c.0 * 255.0];
+        // How much of a pixel lies on a line this wide, when the middle of the line is `d` away.
+        let on_line = |d: f64, w: f64| ((w / 2.0 - d.abs()) * k + 0.5).clamp(0.0, 1.0);
+        let glow = |x: f64, y: f64, at: (f64, f64), size: f64| {
+            let d = ((x - at.0).powi(2) + (y - at.1).powi(2)).sqrt() / size;
+            let of = |a: (f64, f64), b: (f64, f64)| a.1 + (b.1 - a.1) * (d - a.0) / (b.0 - a.0);
+            if d >= 1.0 { 0.0 } else if d >= 0.6 { of((0.6, 0.13), (1.0, 0.0)) } else if d >= 0.25 { of((0.25, 0.55), (0.6, 0.13)) } else { of((0.0, 1.0), (0.25, 0.55)) }
+        };
+        let whole = self.part >= 1.0;
+        let (start, head, spark) = (rim_at(&b, 0.0), rim_at(&b, self.part), rim_at(&b, self.spark));
+        // The edge itself lies a little further out, and comes back as the light goes.
+        let edge = { let (was, now) = (self.edge * DIMMED, self.edge * (1.0 - (1.0 - DIMMED) * self.lit)); 1.0 - (1.0 - now) / (1.0 - was) };
+        // What the first few of the steps leave of what lies below, where only this much of a pixel is on the line.
+        let steps = steps();
+        let after = |n: usize, on: f64| if on <= 0.0 { 1.0 } else { steps[..n].iter().map(|a| 1.0 - a * self.lit * on).product::<f64>() };
+        let full: [f64; STEPS] = std::array::from_fn(|i| after(i + 1, 1.0));
+        let reach = if self.flash > 0.02 { 4.5 } else { 1.7 } + px;
+        // Nothing of it is further away than this.
+        let far = self.body.inset(-SHINE - 1.0);
+        let [x0, y0, x1, y1] = [far.x, far.y, far.x + far.w, far.y + far.h].map(|v| (v * k).max(0.0) as usize);
+        let on = [on[0].max(x0), on[1].max(y0), on[2].min(x1 + 1), on[3].min(y1 + 1)];
+        for iy in on[1]..on[3].min(bits.len() / wide.max(1)) {
+            let y = (iy as f64 + 0.5) * px;
+            let dy = y - cy;
+            for ix in on[0]..on[2].min(wide) {
+                let x = (ix as f64 + 0.5) * px;
+                let dx = (x - cx).abs() - s / 2.0;
+                let d = if dx <= 0.0 { dy.abs() } else { (dx * dx + dy * dy).sqrt() } - q;
+                let near = |p: (f64, f64), r: f64| (x - p.0).abs() < r && (y - p.1).abs() < r;
+                let (by_head, by_spark) = (!whole && near(head, SHINE), !whole && near(spark, 6.0));
+                if d.abs() > reach && !by_head && !by_spark { continue }
+                // What is left of what lies below. All of it has one color, so the order doesn't matter.
+                let mut left = 1.0;
+                if d.abs() <= reach {
+                    left *= 1.0 - edge * on_line(d - 0.3, 1.0);
+                    if self.flash > 0.02 { for w in [9.0, 6.0, 3.8] { left *= 1.0 - 0.13 * self.flash * self.lit * on_line(d, w) } }
+                    if whole { left *= 1.0 - self.lit * on_line(d, 1.6 + 0.8 * self.flash) } else {
+                        let gone = match (dx <= 0.0, dy < 0.0, x >= cx) {
+                            (true, true, _) => (x - cx).rem_euclid(all),
+                            (true, false, _) => s / 2.0 + turn + cx + s / 2.0 - x,
+                            (_, _, true) => s / 2.0 + q * dx.atan2(-dy),
+                            _ => s / 2.0 + turn + s + q * dx.atan2(dy),
+                        } / all;
+                        left *= if gone <= self.part {
+                            let (n, on) = (((gone / self.part * STEPS as f64) as usize).min(STEPS - 1), on_line(d, 1.6));
+                            if on >= 1.0 { full[n] } else { after(n + 1, on) }
+                        } else {
+                            // Both of its ends are round.
+                            let end = |p: (f64, f64)| on_line(((x - p.0).powi(2) + (y - p.1).powi(2)).sqrt(), 1.6);
+                            after(STEPS, end(head)).min(after(1, end(start)))
+                        };
+                    }
+                }
+                if by_head { left *= 1.0 - 0.85 * self.lit * glow(x, y, head, SHINE) }
+                if by_spark { left *= 1.0 - 0.55 * self.lit * glow(x, y, spark, 6.0) }
+                if left >= 1.0 { continue }
+                let p = &mut bits[iy * wide + ix];
+                let mix = |i: usize| ((*p >> (8 * i) & 0xff) as f64 * left + ink[i] * (1.0 - left) + 0.5) as u32;
+                *p = 0xff00_0000 | mix(2) << 16 | mix(1) << 8 | mix(0);
+            }
+        }
+    }
 }
 
 impl BarLook {
@@ -1056,6 +1155,8 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     }
     // The address: an island that is as black as the one on an iPhone, and as alive.
     // It also opens to show a star you gave with the keyboard.
+    // What moves in the rest of the bar, in the island, and the light: each of them is asked for alone.
+    let rest = m.moving.replace(false);
     if !l.web || l.typing { m.burst.set(None) }
     let near = l.held || m.burst.get().is_some() || matches!(over, Some(Hit::Address | Hit::Shield | Hit::Star | Hit::Reader | Hit::Pop | Hit::Login));
     let rise = m.ease(&m.lit, &Hit::Address, (near || l.typing || l.loading) as u8 as f64, 0.0, 20.0);
@@ -1064,13 +1165,17 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     let most = address_most(l, full);
     let a = most.mid(wide.min(most.w), most.h);
     let body = r(a.x, a.y + 1.0 - rise, a.w, a.h - 2.0 + 2.0 * rise);
-    let calm = !m.moving.get();
-    let (part, bright, flash) = m.loading(l.active, l.loading && l.light, l.progress.clamp(0.0, 1.0), !l.web);
-    m.lamp.set(Some(body.inset(-SHINE - 1.0)).filter(|_| calm));
+    let inside = m.moving.replace(false);
+    let runs = l.loading && l.light && !off!("light");
+    let (part, bright, flash) = m.loading(l.active, runs, l.progress.clamp(0.0, 1.0), !l.web);
+    let shines = m.moving.replace(false);
+    let lamp = Light { body, part, lit: bright, flash, spark: m.run.get().spark(), gold: l.gold, edge: if l.typing { 0.26 } else { 0.115 + 0.075 * rise } };
+    m.fed.set(Some((lamp, l.active, runs, l.progress.clamp(0.0, 1.0), !l.web)));
+    let laid = part > 0.0 && p.lays(&lamp);
     let bow = body.h / 2.0;
     p.fill(body, bow, (0.0, 0.0, 0.0, 1.0));
-    p.line(body.inset(0.5), bow - 0.5, 1.0, white((if l.typing { 0.26 } else { 0.115 + 0.075 * rise }) * (1.0 - 0.6 * bright * (part > 0.0) as u8 as f64)));
-    light(p, &body, part, bright, flash, m.run.get().since, l.gold);
+    p.line(body.inset(0.5), bow - 0.5, 1.0, white(lamp.edge * if laid { DIMMED } else { 1.0 - (1.0 - DIMMED) * bright * (part > 0.0) as u8 as f64 }));
+    if !laid { light(p, &lamp) }
     hits.push((a, Hit::Address));
     if l.typing {
         p.sign(if l.listing { "tabs" } else { "search" }, r(a.x + 9.0, a.y, 24.0, 32.0), 15.0, GREY);
@@ -1097,6 +1202,10 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         if l.insecure { p.text("Not secure", r(a.x + 42.0, a.y, 90.0, 32.0), 13.0, Regular, AMBER, Left) }
     }
     if let Some(says) = on_tor(l, full).filter(|_| !l.typing) { p.text(says, r(a.x + a.w - 14.0 - 29.0 * keys(l, near) - TOR + 8.0, a.y, TOR - 8.0, 32.0), 13.0, Regular, GREY, Right) }
+    let inside = inside || m.moving.get();
+    m.lamp.set((!rest && !inside).then(|| body.inset(-SHINE - 1.0)));
+    m.isle.set((!rest).then(|| most.inset(-SHINE - 2.0)));
+    m.moving.set(rest || inside || shines);
     // These two reach up to the edge as well. They come after the buttons themselves, so who looks for a button finds that.
     for (x, h) in [(left + plus, Hit::New), (full - end - 30.0, Hit::Tabs)] { hits.push((tall(x, 30.0), h)) }
     if l.caption { hits.extend(caption(p, full, l.zoomed, over, m.down.borrow().as_ref())) }
@@ -2247,6 +2356,38 @@ mod tests {
                 last = now;
             }
         }
+    }
+    #[test]
+    fn the_light_laid_over_the_bar_by_hand() {
+        let (wide, high, k) = (600, 160, 2.0);
+        let body = r(50.0, 24.0, 200.0, 32.0);
+        let at = |l: &Light, x: f64, y: f64| {
+            let mut p = vec![0xff00_0000u32; wide * high];
+            l.over(&mut p, wide, k, [0, 0, wide, high]);
+            assert!(p.iter().all(|p| p >> 24 == 255));
+            (p[(y * k) as usize * wide + (x * k) as usize] & 255) as f64 / 255.0
+        };
+        // Half way around: it goes from the middle of the top over the right end to the middle of the bottom.
+        let half = Light { body, part: 0.5, lit: 1.0, flash: 0.0, spark: 0.1, gold: false, edge: 0.19 };
+        let (top, bottom, mid) = (24.8, 55.0, 150.0);
+        let (early, late) = (at(&half, mid + 12.0, top), at(&half, mid + 12.0, bottom));
+        assert!((0.2..0.5).contains(&early) && late > 0.85, "{early} {late}");
+        assert!(at(&half, 249.0, 40.0) > early, "around the right end");
+        assert!(at(&half, mid - 40.0, top) == 0.0 && at(&half, 51.0, 40.0) == 0.0 && at(&half, mid, 40.0) == 0.0);
+        // It shines around its head, also outside of the line.
+        assert!(at(&half, mid, 59.0) > 0.1 && at(&half, mid - 30.0, 59.0) == 0.0);
+        // Closed: all of it as bright, and the flash makes it wider.
+        let shut = Light { part: 1.0, ..half };
+        for (x, y) in [(mid, top), (mid - 60.0, top), (mid, bottom), (249.0, 40.0), (51.0, 40.0)] { assert!(at(&shut, x, y) > 0.9, "{x} {y}") }
+        assert!(at(&shut, mid, 21.8) == 0.0 && at(&Light { flash: 1.0, ..shut }, mid, 21.8) > 0.1);
+        // Out: only the edge of the island is back, as bright as without a light.
+        let out = at(&Light { lit: 0.0, ..shut }, mid, 24.4);
+        assert!((out - (1.0 - (1.0 - 0.19) / (1.0 - 0.19 * DIMMED))).abs() < 0.02, "{out}");
+        // Only where it was asked for, and nothing without a light.
+        let mut p = vec![0xff00_0000u32; wide * high];
+        shut.over(&mut p, wide, k, [0, 0, 300, high]);
+        assert!(p.iter().enumerate().all(|(i, p)| i % wide < 300 || *p == 0xff00_0000) && p.iter().any(|p| *p != 0xff00_0000));
+        Light { part: 0.0, ..half }.over(&mut vec![], wide, k, [0, 0, wide, high]);
     }
     #[test]
     fn the_light_goes_all_the_way_around_once() {
