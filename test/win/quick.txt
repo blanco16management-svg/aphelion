@@ -1,0 +1,45 @@
+size 1280 800
+wait 8
+slow 60
+say 1 the list is there at once, and what your history says a moment later
+quick tub
+wait .9
+say 2 the rows of the letter before stay until the answer is there
+quick e
+wait .9
+quick x
+wait .9
+say 3 the first step through the list waits for all of it
+quick <<<<<
+quick tub
+arrow down
+wait .9
+leave
+wait .3
+say 4 on a very slow disk rows go that no longer fit, and return never waits
+slow 260
+quick tube
+wait .9
+quick x
+wait .9
+leave
+wait .3
+quick 127.0.0.1:8931/white
+submit
+wait 1.5
+dump
+say 5 the field on the home screen does the same
+slow 100
+new aphelion://newtab
+wait 1.5
+js (()=>{$('q').focus();$('q').value='tub';typed()})()
+wait .01
+js 'now '+tips.length
+wait .5
+js 'later '+tips.map(t=>t.title).join(' | ')
+say 6 a private window never looks
+cmd 3
+wait 1.5
+quick tub
+wait .9
+quit

@@ -1,0 +1,26 @@
+1 the list is there at once
+now ["Search Google for “tub”"]
+then ["Search Google for “tub”", "YouTube"]
+2 the rows of the letter before
+now ["Search Google for “tube”", "YouTube"]
+then ["Search Google for “tube”", "YouTube"]
+now ["Search Google for “tubex”", "YouTube"]
+then ["Search Google for “tubex”"]
+3 the first step
+now ["Search Google for “tub”"]
+arrow down Some("YouTube")
+then ["Search Google for “tub”", "YouTube"]
+4 on a very slow disk
+now ["Search Google for “tube”"]
+then ["Search Google for “tube”", "YouTube"]
+now ["Search Google for “tubex”", "YouTube"]
+then ["Search Google for “tubex”"]
+now ["Go to 127.0.0.1:8931/white"]
+White | http://127.0.0.1:8931/white |
+5 the field on the home screen
+js "now 1"
+js "later Search Google for “tub” | YouTube"
+6 a private window
+now ["Search Google for “tub”"]
+then ["Search Google for “tub”"]
+exit 0

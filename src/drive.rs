@@ -139,8 +139,11 @@ fn run(line: &str) {
         "new" => drop(w.new_tab(arg, true)),
         "bg" => drop(w.new_tab(arg, false)),
         "go" => { w.end_typing(); w.go_typed(arg) }
-        "type" => { w.focus_address(); hands::write(&w, arg); println!("picks {:?}", w.picks.borrow().iter().map(|p| (&p.to, &p.row.title)).collect::<Vec<_>>()) }
-        "letters" => { if !w.shell.typing() { w.focus_address() } hands::letters(&w, arg); println!("field {} picks {:?}", hands::field(&w), w.picks.borrow().iter().map(|p| (&p.to, &p.row.title)).collect::<Vec<_>>()) }
+        "type" => { w.focus_address(); hands::write(&w, arg); w.all_found(); println!("picks {:?}", w.picks.borrow().iter().map(|p| (&p.to, &p.row.title)).collect::<Vec<_>>()) }
+        "letters" => { if !w.shell.typing() { w.focus_address() } hands::letters(&w, arg); w.all_found(); println!("field {} picks {:?}", hands::field(&w), w.picks.borrow().iter().map(|p| (&p.to, &p.row.title)).collect::<Vec<_>>()) }
+        // slow 60: looking through the history takes that much longer. quick tub: types that and tells the list right away, and again when it is complete.
+        "slow" => crate::seek::SLOW.store(arg.parse().unwrap(), std::sync::atomic::Ordering::Relaxed),
+        "quick" => { if !w.shell.typing() { w.focus_address() } hands::letters(&w, arg); let tell = |w: &Win, when: &str| println!("{when} {:?}", w.picks.borrow().iter().map(|p| p.row.title.clone()).collect::<Vec<_>>()); tell(&w, "now"); let w = w.clone(); later(0.8, move || tell(&w, "then")) }
         "leave" => w.end_typing(),
         "arrow" => { w.pick_step(if arg == "up" { -1 } else { 1 }); println!("arrow {arg} {:?}", w.picked.get().map(|i| w.picks.borrow()[i].row.title.clone())) }
         "field" => println!("field {}", hands::field(&w)),

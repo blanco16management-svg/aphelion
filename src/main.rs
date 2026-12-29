@@ -35,6 +35,7 @@ mod net;
 mod pages;
 mod profile;
 mod socks;
+mod seek;
 mod sound;
 mod store;
 mod tor;

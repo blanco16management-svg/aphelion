@@ -239,6 +239,8 @@ pub struct Win {
     pub stopped: Cell<u32>,
     pub picks: RefCell<Vec<Pick>>,
     pub picked: Cell<Option<usize>>,
+    /// The pages from your history in that list, and in the one on the home screen, and for which words they are.
+    past: [RefCell<(String, Vec<Pick>)>; 2],
     /// What you typed yourself, all that the field says since then, and the site that Aphelion completed it to.
     wrote: RefCell<(String, String, Option<String>)>,
     adding: Cell<bool>,
@@ -323,7 +325,7 @@ impl Win {
     pub fn new(shell: Shell, private: bool) -> Rc<Win> {
         Rc::new_cyclic(|me| Win {
             me: me.clone(), shell, private, tor: Cell::new(false), tabs: RefCell::default(), small: RefCell::default(), active: Cell::new(0), split: Cell::new(None), side: Cell::new(0.0), came: Cell::new((0, 0)), right: Cell::new(false), ratio: Cell::new(0.5), notch: Cell::new(0), travel: Default::default(),
-            sorted: Cell::new(0), dotted: RefCell::default(), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), wrote: RefCell::default(), adding: Cell::new(false), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), heard: RefCell::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
+            sorted: Cell::new(0), dotted: RefCell::default(), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), past: Default::default(), wrote: RefCell::default(), adding: Cell::new(false), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), heard: RefCell::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
             touch: Default::default(), tall: Default::default(), card: Default::default(), chat: RefCell::default(), talks: Cell::new(0.0), coming: Cell::new(false), glowing: Cell::new(false), held: Cell::new(None), asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), fold: RefCell::default(), fields: RefCell::default(), telling: Cell::new(false), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
         })
     }
@@ -1630,14 +1632,16 @@ impl Win {
     }
 
     pub fn typed(&self) {
+        took!("typed");
         if self.adding.get() { return }
         let t = self.shell.address();
         self.picked.set(None);
         self.first.set(0.0);
         let site = self.complete(&t);
-        let picks = if self.listing.get() { self.tab_picks(&t) } else { self.guesses(&t, site.as_ref()) };
-        *self.picks.borrow_mut() = picks;
-        self.show(Float::Drop);
+        let show = |w: &Win, p: Vec<Pick>| { *w.picks.borrow_mut() = p; w.show(Float::Drop) };
+        if self.listing.get() { crate::seek::forget(self.seeker(0)); return show(self, self.tab_picks(&t)) }
+        // Once you walk through the list it stays as it is.
+        self.guesses(0, &t, site.as_ref(), move |w, p, _| if w.picked.get().is_none() { show(w, p) });
     }
     /// Adds the rest of a site's address while you type it, selected, so that the next letter takes its place. Not when you take
     /// something away, paste, or write in the middle. Private windows don't show where you were.
@@ -1694,10 +1698,55 @@ impl Win {
         if self.private { return None }
         self.faces.borrow_mut().entry(host.into()).or_insert_with(|| app::with(|a| a.store.borrow().icon(host)).and_then(|d| plat::Icon::new(&d))).clone()
     }
-    /// `site`: what it was completed to.
-    fn guesses(&self, t: &str, site: Option<&crate::store::Page>) -> Vec<Pick> {
+    /// Who asks seek.rs: the address field (0) or the one on the home screen (1) of this window.
+    fn seeker(&self, field: usize) -> usize { self as *const Win as usize + field }
+    /// `site`: what it was completed to. `show` gets the list right away, with all of it that doesn't come from your history. That is there
+    /// a moment later when you have been to very many pages, and `show` gets the whole list again, then with `true`.
+    fn guesses(&self, field: usize, t: &str, site: Option<&crate::store::Page>, show: impl Fn(&Win, Vec<Pick>, bool) + 'static) {
+        let (before, after, room) = self.sure_guesses(t, site);
+        let (who, low, was) = (self.seeker(field), t.trim().to_lowercase(), self.past[field].take());
+        // One letter fits nearly everything.
+        if self.private || room == 0 || t.trim().chars().count() < 2 { crate::seek::forget(who); return show(self, [before, after].concat(), false) }
+        // Not what is in the list already.
+        let open: Vec<String> = before.iter().filter_map(|p| match &p.to { To::Tab(id) => self.tab(*id).map(|t| t.url.borrow().clone()), To::Url(u) => Some(u.clone()), _ => None }).collect();
+        let word = low.clone();
+        let put = Rc::new(move |w: &Win, mut past: Vec<Pick>, late: bool| {
+            past.retain(|p| !matches!(&p.to, To::Url(u) if open.contains(u)));
+            past.truncate(room);
+            *w.past[field].borrow_mut() = (word.clone(), past.clone());
+            show(w, before.iter().cloned().chain(past).chain(after.iter().cloned()).collect(), late)
+        });
+        let path = app::with(|a| a.store.borrow().path());
+        let (me, late) = (self.me.clone(), put.clone());
+        match crate::seek::ask(who, path, t.trim(), room, move |h| if let Some(w) = me.upgrade() { late(&w, w.past_picks(h), true) }) {
+            Some(h) => put(self, self.past_picks(h), false),
+            None => {
+                // The rows from the letter before stay until then, or the list would shrink and grow with every letter.
+                let same = low.starts_with(&was.0) || was.0.starts_with(&low);
+                put(self, if same { was.1 } else { vec![] }, false);
+                // On a very slow disk, only the ones that still fit.
+                let (me, asked) = (self.me.clone(), crate::seek::latest(who));
+                plat::later(0.12, move || if let Some(w) = me.upgrade().filter(|_| asked.is_some() && crate::seek::latest(who) == asked) {
+                    let fits = |p: &Pick| { let all = format!("{} {}", p.row.title, if let To::Url(u) = &p.to { u } else { "" }).to_lowercase(); low.split_whitespace().all(|w| all.contains(w)) };
+                    let past = w.past[field].borrow().1.iter().filter(|p| fits(p)).cloned().collect();
+                    put(&w, past, true)
+                });
+            }
+        }
+    }
+    /// Tests see the whole list, however slow the computer is.
+    #[cfg(feature = "drive")]
+    pub fn all_found(&self) { took!("rest"); crate::seek::hurry(self.seeker(0), std::time::Duration::from_secs(5)) }
+    fn past_picks(&self, hits: Vec<crate::seek::Hit>) -> Vec<Pick> {
+        hits.into_iter().map(|(p, kept)| {
+            let side = host_of(&p.url);
+            Pick { row: ui::Row { title: if p.title.is_empty() { p.url.clone() } else { p.title }, icon: self.face(&side), side, sign: if kept { "starred" } else { "clock" }, ..Default::default() }, to: To::Url(p.url) }
+        }).collect()
+    }
+    /// Everything that is known without looking through your history: what comes before that and after it, and how many rows are left for it.
+    fn sure_guesses(&self, t: &str, site: Option<&crate::store::Page>) -> (Vec<Pick>, Vec<Pick>, usize) {
         let mut picks = vec![];
-        if t.trim().is_empty() { return picks }
+        if t.trim().is_empty() { return (picks, vec![], 0) }
         // What Return does comes first: the site, the address, or a search for anything that isn't one, whatever the engine.
         let to = resolve(t, &self.engine());
         picks.push(if let Some(s) = site {
@@ -1706,8 +1755,7 @@ impl Win {
         } else if resolve(t, "Google") != resolve(t, "Bing") {
             Pick { to: To::Url(to), row: ui::Row { title: format!("Search {} for “{}”", self.engine(), t.trim()), sign: "search", ..Default::default() } }
         } else { Pick { to: To::Url(to), row: ui::Row { title: format!("Go to {}", t.trim()), sign: "go", ..Default::default() } } });
-        // One letter fits nearly everything.
-        if t.trim().chars().count() < 2 { return picks }
+        if t.trim().chars().count() < 2 { return (picks, vec![], 0) }
         // Then open tabs, so you jump back to one instead of opening it twice.
         let low = t.to_lowercase();
         picks.extend(self.tabs.borrow().iter().filter(|x| x.id != self.active.get() && x.web() && (x.name().to_lowercase().contains(&low) || x.host().starts_with(&low))).take(2).map(|x| Pick { to: To::Tab(x.id), row: self.tab_row(x) }));
@@ -1728,28 +1776,26 @@ impl Win {
         }).collect::<Vec<_>>();
         let room = 6_usize.saturating_sub(sure.len() + maybe.len());
         picks.extend(does(sure));
-        if !self.private {
-            // Not what is in the list already.
-            let open: Vec<String> = picks.iter().filter_map(|p| match &p.to { To::Tab(id) => self.tab(*id).map(|t| t.url.borrow().clone()), To::Url(u) => Some(u.clone()), _ => None }).collect();
-            picks.extend(app::with(|a| a.store.borrow().suggest(t.trim(), room)).unwrap_or_default().into_iter().filter(|p| !open.contains(&p.url)).map(|p| {
-                let side = host_of(&p.url);
-                let kept = p.last == 0 || app::with(|a| a.store.borrow().is_bookmarked(&p.url));
-                Pick { row: ui::Row { title: if p.title.is_empty() { p.url.clone() } else { p.title }, icon: self.face(&side), side, sign: if kept { "starred" } else { "clock" }, ..Default::default() }, to: To::Url(p.url) }
-            }));
-        }
-        picks.extend(does(maybe));
-        picks
+        (picks, does(maybe), room)
     }
     /// The same for the field on the home screen. `add`: a letter was added at its end, so a site may be completed. The first row is what
     /// Return does, and `rest` what is missing of its address.
-    pub fn page_guesses(&self, t: &str, add: bool) -> Value {
+    pub fn page_guesses(&self, view: &View, t: &str, add: bool) {
+        took!("page_guesses");
         let site = if add && !self.private { app::with(|a| a.store.borrow().completes(t)) } else { None };
+        let (view, typed, rest) = (view.clone(), Value::from(t), site.as_ref().map(|s| s.0.clone()));
+        self.guesses(1, t, site.as_ref().map(|s| &s.1), move |w, l, late| {
+            // By then another page may be there, and it is none of its business.
+            if !late { view.run(&format!("guessed({typed},{})", w.page_rows(l, &rest)), false) } else if view.url() == HOME { view.run(&format!("guessed({typed},{},1)", w.page_rows(l, &rest)), false) }
+        });
+    }
+    fn page_rows(&self, l: Vec<Pick>, rest: &Option<String>) -> Value {
         let icon = |host: &str| if self.private { None } else { app::with(|a| a.store.borrow().icon(host)).map(|d| pages::data_url(&d)) };
-        self.guesses(t, site.as_ref().map(|s| &s.1)).into_iter().enumerate().map(|(i, p)| { let mut row = match p.to {
+        l.into_iter().enumerate().map(|(i, p)| { let mut row = match p.to {
             To::Tab(id) => json!({"tab": id, "title": p.row.title, "side": p.row.side, "sign": p.row.sign, "icon": self.tab(id).and_then(|t| icon(&t.host()))}),
             To::Do(n) => json!({"do": n, "title": p.row.title, "side": p.row.side, "svg": crate::icons::svg(p.row.sign, 18)}),
             To::Url(u) => json!({"title": p.row.title, "side": p.row.side, "sign": p.row.sign, "icon": (!p.row.side.is_empty()).then(|| icon(&host_of(&u))).flatten(), "url": u}),
-        }; if i == 0 { row["first"] = true.into(); row["rest"] = site.as_ref().map(|s| s.0.clone()).into() } row }).collect::<Vec<_>>().into()
+        }; if i == 0 { row["first"] = true.into(); row["rest"] = rest.clone().into() } row }).collect::<Vec<_>>().into()
     }
     /// This tab's pages come through Tor, so nothing about it may be fetched any other way.
     pub fn via_tor(&self, t: &Tab) -> bool { self.tor.get() || (t.profile.get() != 0 || !self.private) && profile::get(t.profile.get()).route == Route::Tor }
@@ -1767,6 +1813,8 @@ impl Win {
         a..(a + most).min(n)
     }
     pub fn pick_step(&self, by: isize) {
+        // The list is complete before you walk through it.
+        crate::seek::hurry(self.seeker(0), std::time::Duration::from_millis(100));
         let n = self.picks.borrow().len() as isize;
         if n > 0 {
             let i = self.picked.get().or(self.lead()).map_or(0, |i| (i as isize + by).rem_euclid(n)) as usize;
@@ -1777,6 +1825,8 @@ impl Win {
         }
     }
     pub fn end_picks(&self) {
+        crate::seek::forget(self.seeker(0));
+        self.past[0].take();
         self.picks.borrow_mut().clear();
         self.picked.set(None);
         self.listing.set(false);

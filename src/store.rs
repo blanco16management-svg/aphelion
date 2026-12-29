@@ -290,7 +290,8 @@ impl Store {
             "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
              CREATE TABLE IF NOT EXISTS visits(url TEXT PRIMARY KEY, title TEXT NOT NULL, host TEXT NOT NULL, count INTEGER NOT NULL, last INTEGER NOT NULL);
              CREATE INDEX IF NOT EXISTS visits_last ON visits(last);
-             CREATE INDEX IF NOT EXISTS visits_host ON visits(host);
+             CREATE INDEX IF NOT EXISTS visits_site ON visits(host,count,last);
+             DROP INDEX IF EXISTS visits_host;
              CREATE INDEX IF NOT EXISTS visits_top ON visits(host,count,last) WHERE substr(url,1,6)='https:';
              CREATE TABLE IF NOT EXISTS bookmarks(url TEXT PRIMARY KEY, title TEXT NOT NULL, added INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS learned(host TEXT PRIMARY KEY, name TEXT NOT NULL);
@@ -316,16 +317,24 @@ impl Store {
         db.execute(r#"UPDATE settings SET v=replace(v,'"u":"hush://','"u":"aphelion://') WHERE k='session'"#, [])?;
         #[cfg(feature = "drive")]
         crate::drive::count(&mut db);
+        let s = Self::with(db)?;
+        crate::net::rules_changed(&s);
+        Ok(s)
+    }
+    fn with(db: Connection) -> rusqlite::Result<Self> {
         // SQLite's own lower() and LIKE only know A to Z: "Återvinning" was never found with "återvinning".
         // The word has such a letter and is already small, so a text of only A to Z can't have it in it.
         db.create_scalar_function("has", 2, rusqlite::functions::FunctionFlags::SQLITE_UTF8 | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC, |c| {
             let (text, word) = (c.get_raw(0).as_str().unwrap_or(""), c.get_raw(1).as_str().unwrap_or(""));
             Ok(!text.is_ascii() && text.to_lowercase().contains(word))
         })?;
-        let s = Self { db, answers: RefCell::default() };
-        crate::net::rules_changed(&s);
-        Ok(s)
+        Ok(Self { db, answers: RefCell::default() })
     }
+    /// A second connection to the same file, for seek.rs. It can only read. What it remembers doesn't notice what the first one writes, so
+    /// it has to forget that before every question.
+    pub fn reader(path: &Path) -> rusqlite::Result<Self> { Self::with(Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX)?) }
+    /// Nothing when it is only in memory.
+    pub fn path(&self) -> Option<PathBuf> { self.db.path().filter(|p| !p.is_empty()).map(PathBuf::from) }
 
     /// Asks only when something was written since the last time. Every write counts, whatever it was about, so an answer is never old.
     fn known<T: Clone + 'static>(&self, what: &'static str, of: &str, ask: impl FnOnce() -> T) -> T {
@@ -395,8 +404,9 @@ impl Store {
         let t = t.strip_prefix("www.").unwrap_or(t);
         if t.is_empty() || !t.starts_with(char::is_alphanumeric) || !t.chars().all(|c| c.is_alphanumeric() || c == '.' || c == '-') { return None }
         // Its address, what it is worth, its name if you gave it one.
-        let mut all: Vec<(String, f64, Option<String>)> = self.db.prepare_cached("SELECT host, sum(count * 1.0 / (1 + max(0, ?2 - last) / 604800.0)), sum(count) FROM visits WHERE host LIKE ?1 GROUP BY host").ok()?
-            .query_map(params![format!("{t}%"), now()], |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?, r.get::<_, i64>(2)?))).ok()?.flatten().filter(|h| h.2 > 1).map(|h| (h.0, h.1, None)).collect();
+        // This happens before the letter shows, so it only reads the sites that begin like that, and all of it from the index visits_site.
+        let mut all: Vec<(String, f64, Option<String>)> = self.db.prepare_cached("SELECT host, sum(count * 1.0 / (1 + max(0, ?3 - last) / 604800.0)), sum(count) FROM visits WHERE host>=?1 AND host<?2 GROUP BY host").ok()?
+            .query_map(params![t, format!("{t}\u{10FFFF}"), now()], |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?, r.get::<_, i64>(2)?))).ok()?.flatten().filter(|h| h.2 > 1).map(|h| (h.0, h.1, None)).collect();
         let favorites = self.chosen();
         let marks: Vec<String> = self.db.prepare_cached("SELECT url FROM bookmarks WHERE url LIKE ?1").ok()?.query_map([format!("%{t}%")], |r| r.get(0)).ok()?.flatten().collect();
         for (url, name, worth) in favorites.iter().map(|f| (&f.0, Some(&f.1), 2.0)).chain(marks.iter().map(|u| (u, None, 1.0))) {
@@ -405,7 +415,8 @@ impl Store {
             match all.iter_mut().find(|h| h.0 == host) { Some(h) => { h.1 += worth; if h.2.is_none() { h.2 = name.cloned() } } None => all.push((host, worth, name.cloned())) }
         }
         let (host, _, name) = all.into_iter().max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.len().cmp(&a.0.len())).then(b.0.cmp(&a.0)))?;
-        let been: Option<String> = self.db.query_row("SELECT url FROM visits WHERE host=?1 ORDER BY (url LIKE 'https:%') DESC, count DESC LIMIT 1", [&host], |r| r.get(0)).ok();
+        let most = |q: &str| self.db.prepare_cached(q).ok()?.query_row([&host], |r| r.get::<_, String>(0)).ok();
+        let been = most("SELECT url FROM visits WHERE host=?1 AND substr(url,1,6)='https:' ORDER BY count DESC LIMIT 1").or_else(|| most("SELECT url FROM visits WHERE host=?1 ORDER BY count DESC LIMIT 1"));
         let url = been.or_else(|| favorites.iter().map(|f| &f.0).chain(&marks).find(|u| host_of(u) == host).cloned())?;
         let front = format!("{}/", url::Url::parse(&url).ok()?.origin().ascii_serialization());
         let title = name.or_else(|| self.db.query_row("SELECT title FROM visits WHERE url=?1 AND title<>'' AND length(title)<40", [&front], |r| r.get(0)).ok()).unwrap_or_else(|| site_name(&host));
