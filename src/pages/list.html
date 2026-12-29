@@ -11,11 +11,17 @@
 /* While you search, the words you typed stand out. */
 .finding .row b{color:var(--dim)}.row em{font-style:normal;color:var(--text)}
 /* Rows come in one after the other, and only when the page opens. */
+/* Files: a picture of what is in it, or a sheet in the color of its kind. The same ones as in the panel (files.rs). */
+.row.file{height:64px;gap:16px;padding-left:12px;border-radius:12px;align-items:center}.file .doc{flex:none;display:grid;place-items:center;width:46px;height:46px;transition:transform .42s var(--spring)}.file:hover .doc{transform:scale(1.05)}.file:active .doc{transform:scale(.95);transition-duration:.07s}.doc svg{width:37px;height:46px;overflow:visible}.doc canvas{width:46px;height:46px;border-radius:8px;box-shadow:0 0 0 1px #ffffff1a;animation:here .3s var(--calm)}@keyframes here{from{opacity:0;transform:scale(.9)}}.doc text{font:600 10px Aphelion,sans-serif;fill:#08090acc;text-anchor:middle}.doc .p{fill:var(--h)}.doc .f{fill:#ffffff6b}.gone .doc .p{fill:#ffffff17}.gone .doc .f{fill:#ffffff1f}.gone .doc text{fill:#ffffff66}.doc .e{fill:#ffffff17}.doc .up{transition:transform .5s var(--calm)}
+.file .say{flex:1;min-width:0;display:block;max-width:none;opacity:1;text-align:left}.file .say b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:21px}.file .say b.two{display:flex}.file .say span{display:block!important;max-width:none;font-size:13px;line-height:19px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.file .part{all:unset;font-size:14px;font-weight:510;color:var(--mid);font-variant-numeric:tabular-nums}.file.live .do{position:static;opacity:1;padding:0;background:none}
+/* Which kind you want to see. */
+#kinds{display:flex;gap:4px;flex-wrap:wrap;padding:2px 0 4px;margin-left:-12px}#kinds[hidden]{display:none}#kinds button{height:30px;border-radius:15px;padding:0 12px;background:none;color:var(--dim);font-size:13px;font-weight:400}#kinds button:hover{color:var(--text)}#kinds [aria-pressed=true]{background:var(--card2);color:var(--text)}#kinds small{font-size:12px;color:var(--dim);margin-left:6px;font-variant-numeric:tabular-nums}
+.none svg{display:block;margin:0 auto 16px;width:34px;height:34px;color:#565b63}
 .fresh .row{animation:rise .46s var(--calm) var(--at) backwards}@keyframes rise{from{opacity:0;transform:translateY(10px)}}
 #undo{position:fixed;left:50%;bottom:26px;z-index:4;display:flex;align-items:center;gap:14px;height:40px;padding:0 6px 0 18px;border-radius:20px;background:var(--card2);box-shadow:0 12px 40px #0009;translate:-50% 0;transition:opacity .16s,transform .42s var(--spring),visibility 0s}#undo:not(.on){opacity:0;visibility:hidden;transform:translateY(14px);transition:opacity .14s,transform .2s,visibility 0s .14s}#undo button{background:#2f3136}#undo button:hover{background:#3a3c42}
 .none{padding-top:20vh}@media(max-width:720px){.page{padding:0 22px 96px}.head{flex-wrap:wrap}.where{flex-basis:100%}.head label{flex:1}.head input{width:100%}.part>div:first-child{position:static}.row span{display:none}.row b{flex:1}}
 </style>
-<div class=page><div class=head><div class=where id=w></div><label>{{icon:search 14}}<input id=q aria-label=Search autocomplete=off spellcheck=false></label><button id=c class=quiet hidden></button></div><div id=l></div></div><div id=undo role=status><span id=u></span><button id=b>Undo</button></div>
+<div class=page><div class=head><div class=where id=w></div><label>{{icon:search 14}}<input id=q aria-label=Search autocomplete=off spellcheck=false></label><button id=c class=quiet hidden></button></div><div id=kinds role=group aria-label=Kinds hidden></div><div id=now></div><div id=l></div></div><div id=undo role=status><span id=u></span><button id=b>Undo</button></div>
 <script>/*BRANDS*/</script>
 <script>
 const $=i=>document.getElementById(i),K=D.kind,el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
@@ -26,8 +32,6 @@ bookmarks:['Bookmarks','No bookmarks yet','Click the star in the address field t
 downloads:['Downloads','No downloads yet','Files you save show up here.','Search downloads','undownload','undownloads','Clear list','Clear list? Files are kept.']},my=W[K];
 document.title=my[0];$('q').placeholder=my[3];
 for(const k in W){if(k===K){$('w').append(el('h1','',W[k][0]));continue}const b=el('button','',W[k][0]);b.onclick=()=>send('list',k);$('w').append(b)}
-const ICONS={picture:'{{icon:picture 18}}',play:'{{icon:play 18}}',note:'{{icon:note 18}}',code:'{{icon:code 18}}',folder:'{{icon:folder 18}}',file:'{{icon:file 18}}'},KINDS=[['picture','png jpg jpeg gif webp svg heic avif bmp tiff psd'],['play','mp4 mov mkv webm avi m4v'],['note','mp3 wav flac m4a aac ogg aiff'],['code','html css js ts json rs py toml sh c h cpp java go swift xml yml yaml'],['folder','zip rar 7z tar gz xz dmg iso']];
-const kind=n=>{const e=n.split('.').pop().toLowerCase();return(KINDS.find(k=>k[1].split(' ').includes(e))||['file'])[0]};
 const host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch{return''}},time=d=>d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',hour12:false});
 const now=new Date(),same=(a,b)=>a.toDateString()===b.toDateString(),day=d=>same(d,now)?'Today':same(d,new Date(now-864e5))?'Yesterday':d.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long',year:d.getFullYear()===now.getFullYear()?undefined:'numeric'});
 const btn=(t,f,l)=>{const b=el('button','quiet',t);if(l){b.title=l;b.setAttribute('aria-label',l)}b.onclick=e=>{e.preventDefault();e.stopPropagation();f()};return b};
@@ -36,19 +40,30 @@ const words=(b,t,f)=>{if(!f)return b.textContent=t;const low=t.toLowerCase();let
 const FULL=K==='history'&&D.rows.length>=D.most;let room=250,far=null,asked=0;
 window.found=(q,rows,icons)=>{if(q!==find())return;Object.assign(D.icons,icons);far=[q,rows];show()};
 const find=()=>$('q').value.trim().toLowerCase();
+// ── what a file looks like ──
+const HUES={Archive:'#f2b354',App:'#8c99ff',Picture:'#5ccca8',Video:'#ed739e',Sound:'#c78cfa',PDF:'#f56e66',Document:'#61abff',File:'#99a1b0'},SHEET='M5 0H24.4L37 14.6V41a5 5 0 0 1-5 5H5a5 5 0 0 1-5-5V5a5 5 0 0 1 5-5Z',FOLD='M24.4 0V11a3.6 3.6 0 0 0 3.6 3.6H37Z';let sheets=0;
+const paper=(name,kind,part)=>{const e=(name.match(/\.([a-z0-9]{1,4})$/i)||[])[1],i=el('i','doc'),n='s'+sheets++;i.style.setProperty('--h',HUES[kind]||HUES.File);i.innerHTML=part==null?`<svg viewBox="0 0 37 46"><path class=p d="${SHEET}"/><path class=f d="${FOLD}"/><text x=18.5 y=36></text></svg>`:`<svg viewBox="0 0 37 46"><clipPath id=${n}><path d="${SHEET}"/></clipPath><path class=e d="${SHEET}"/><g clip-path="url(#${n})"><rect class="p up" width=37 height=46 /></g><path class=f d="${FOLD}"/></svg>`;if(part==null)i.querySelector('text').textContent=(e||'').toUpperCase();else i.querySelector('.up').style.transform=`translateY(${46*(1-part)}px)`;return i};
+// Small pictures come when a file is on the screen, and stay as long as the page.
+const PICS=new Map,put=(i,c)=>{const n=document.createElement('canvas');n.width=c.width;n.height=c.height;n.getContext('2d').putImageData(c,0,0);i.replaceChildren(n)},look=new IntersectionObserver(a=>{for(const e of a)if(e.isIntersecting){look.unobserve(e.target);send('thumb',e.target.path)}});
+window.thumb=(path,side,data)=>{const b=Uint8ClampedArray.from(atob(data),c=>c.charCodeAt(0));for(let i=0;i<b.length;i+=4){const a=b[i+3];if(a&&a<255)for(let k=0;k<3;k++)b[i+k]=b[i+k]*255/a}const p=new ImageData(b,side,side);PICS.set(path,p);for(const i of document.querySelectorAll('.doc'))if(i.path===path)put(i,p)};
+// What is on its way stands at the top, and moves without the list below being made again.
+const LIVE=new Map;window.live=all=>{const N=$('now');for(const[id,a]of LIVE)if(!all.some(d=>d.id===id)){a.remove();LIVE.delete(id)}for(const d of all){let a=LIVE.get(d.id);if(!a){a=el('div','row file live');const s=el('div','say');s.append(el('b','',d.name),el('span'));const act=el('div','do'),x=btn('',()=>send('stopload',String(d.id)),'Stop');x.innerHTML='{{icon:x 16}}';act.append(x);a.append(paper(d.name,d.kind,d.part),s,el('div','part'),act);LIVE.set(d.id,a);N.prepend(a)}a.querySelector('.up').style.transform=`translateY(${46*(1-d.part)}px)`;a.querySelector('.say span').textContent=d.line;a.querySelector('.part').textContent=d.part?Math.min(99,Math.floor(d.part*100))+'%':''}show()};
+// ── which kinds there are ──
+let only='';const MANY={Archive:'Archives',App:'Apps',Picture:'Pictures',Video:'Videos',Sound:'Sound',PDF:'PDFs',Document:'Documents',File:'Other'};
+function kinds(){const B=$('kinds'),n={};if(K!=='downloads')return;for(const r of D.rows)n[r.kind]=(n[r.kind]||0)+1;const all=Object.keys(MANY).filter(k=>n[k]);if(only&&!n[only])only='';B.hidden=all.length<2||D.rows.length<6;B.replaceChildren(...['',...all].map(k=>{const b=el('button','',k?MANY[k]:'All');b.setAttribute('aria-pressed',k===only);if(k)b.append(el('small','',n[k]));b.onclick=()=>{only=k;show();scrollTo(0,0)};return b}))}
 function line(r,f){const file=K==='downloads',gone=file&&r.size==null,h=host(r.url),d=new Date(r.last*1000),a=el(file&&gone?'div':'a','row'+(file?' file':'')+(gone?' gone':'')),i=el('i'),b=el('b'),act=el('div','do');
-if(file)i.innerHTML=ICONS[kind(r.name)];else if(D.icons[h]){const m=el('img');plate(m,i);m.src=D.icons[h];m.alt='';i.append(m)}else if(siteBrand(r.url))i.append(brand(siteBrand(r.url),18));else i.textContent=(h[0]||'·').toUpperCase();
+if(file);else if(D.icons[h]){const m=el('img');plate(m,i);m.src=D.icons[h];m.alt='';i.append(m)}else if(siteBrand(r.url))i.append(brand(siteBrand(r.url),18));else i.textContent=(h[0]||'·').toUpperCase();
 const long=file&&!f&&!/[\u0590-\u08ff]/.test(r.name)?[...r.name]:[];
 if(long.length>40){b.className='two';b.append(el('bdi','',long.slice(0,-14).join('')),el('bdi','',long.slice(-14).join('')))}else words(b,(file?r.name:r.title)||r.url,f);
 if(file){if(gone){if(/^https?:/.test(r.url))act.append(btn('Download again',()=>send('redownload',r.path)))}else{a.href='#';a.onclick=e=>{e.preventDefault();send('openfile',r.path)};act.append(btn('Show in folder',()=>send('reveal',r.path)))}if(gone)a.tabIndex=0}else a.href=r.url;
 act.append(btn('Remove',()=>remove(r,a),file?'Remove from this list. The file is kept.':''));
-a.append(i,b,el('span','',file?[gone?'Moved or deleted':r.size,h].filter(Boolean).join(' · '):h),el('time','',K==='bookmarks'?'':time(d)),act);a.r=r;return a}
-function show(){const f=find(),L=$('l'),here=new Set(D.rows.map(r=>r.url)),all=f&&FULL&&far?.[0]===f?[...D.rows,...far[1].filter(r=>!here.has(r.url))]:D.rows;L.replaceChildren();document.body.classList.toggle('finding',!!f);let was='',n=0,box=null;
-for(const r of all){if(f&&!((r.title??r.name)+r.url).toLowerCase().includes(f))continue;
+if(file){const s=el('div','say'),pic=paper(r.name,r.kind);pic.path=r.path;if(!gone&&r.kind==='Picture'){const c=PICS.get(r.path);c?put(pic,c):look.observe(pic)}s.append(b,el('span','',[gone?'Moved or deleted':r.size,h].filter(Boolean).join(' · ')));a.append(pic,s,el('time','',time(d)),act)}else a.append(i,b,el('span','',h),el('time','',K==='bookmarks'?'':time(d)),act);a.r=r;return a}
+function show(){const f=find(),L=$('l'),here=new Set(D.rows.map(r=>r.url)),all=f&&FULL&&far?.[0]===f?[...D.rows,...far[1].filter(r=>!here.has(r.url))]:D.rows;L.replaceChildren();document.body.classList.toggle('finding',!!f);kinds();let was='',n=0,box=null;
+for(const r of all){if(only&&r.kind!==only)continue;if(f&&!((r.title??r.name)+r.url).toLowerCase().includes(f))continue;
 if(n++>=room){const b=el('button','quiet','Show more');b.style.cssText='margin:16px auto;display:flex';b.onclick=()=>{room+=500;show()};L.append(b);break}
 const s=K==='bookmarks'?'-':day(new Date(r.last*1000));if(s!==was){was=s;const p=el('div','part'),d=el('div');if(s!=='-'){d.append(el('h3','',s));p.append(d)}box=el('div');p.append(box);L.append(p)}
 const a=line(r,f);a.style.setProperty('--at',Math.min(n,22)*16+'ms');box.append(a)}
-if(!n){const p=el('div','none');p.append(el('b','',f?'No results':my[1]),f?'Try another word.':my[2]);L.append(p)}
+if(!n&&!LIVE.size){const p=el('div','none');if(K==='downloads'&&!f)p.innerHTML='{{icon:download 34}}';p.append(el('b','',f?'No results':my[1]),f?'Try another word.':my[2]);L.append(p)}
 if(my[5])$('c').hidden=!D.rows.length}
 // ── removing, and taking that back ──
 let last=null,hide=0;
@@ -66,6 +81,6 @@ if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const n=at+(e.key=
 else if((e.key==='Delete'||e.key==='Backspace')&&at>=0&&on===rows[at]){e.preventDefault();remove(on.r,on)}
 else if(e.key==='Escape'&&on===q&&q.value){q.value='';q.oninput()}
 else if(e.key.length===1&&e.key!==' '&&on!==q)q.focus()});
-lamp($('l'),'.row');$('l').classList.add('fresh');show();setTimeout(()=>$('l').classList.remove('fresh'),1000);
+lamp($('l'),'.row');$('l').classList.add('fresh');show();if(D.live)live(D.live);setTimeout(()=>$('l').classList.remove('fresh'),1000);
 </script>
 <style>.row{scroll-margin:150px 0 40px}</style>

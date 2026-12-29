@@ -41,6 +41,7 @@ mod profile;
 mod socks;
 mod seek;
 mod sound;
+mod files;
 mod fresh;
 mod spaces;
 mod store;

@@ -338,15 +338,16 @@ impl Shell {
         let Some(w) = self.win() else { return };
         let ((full, tall), (part, slid, down)) = (client(self.hwnd), w.side_now());
         if full == 0 || tall == 0 { return }
-        let (only, beside, wide) = (self.is_full(), w.beside(), self.px(self.wide()));
+        // The introduction has all of it below the buttons of the window.
+        let (only, beside, wide, solo) = (self.is_full(), w.beside(), self.px(self.wide()), w.look_alone());
         let out = part.max(slid);
         let x = ((out - 1.0) * wide as f64).round() as i32;
-        let (from, high) = if only { (0, 0) } else { (((part * wide as f64).round() as i32).max(0), self.px(STRIP + (BAR - STRIP) * down)) };
+        let (from, high) = if only { (0, 0) } else { (((part * wide as f64).round() as i32).max(0), self.px(if solo { 36.0 } else { STRIP + (BAR - STRIP) * down })) };
         let gone = if beside { only || out < 0.004 } else { false };
         let put = |h: HWND, after: Option<HWND>, x: i32, y: i32, w: i32, t: i32| unsafe { let _ = SetWindowPos(h, after, x, y, w, t, SWP_NOACTIVATE | if after.is_none() { SWP_NOZORDER } else { SET_WINDOW_POS_FLAGS(0) }); };
         let show = |h: HWND, on: bool| unsafe { if IsWindowVisible(h).as_bool() != on || GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_VISIBLE.0 != on as u32 * WS_VISIBLE.0 { let _ = ShowWindow(h, if on { SW_SHOWNA } else { SW_HIDE }); } };
         let was = self.lies(self.stage);
-        if beside { put(self.bar, None, x, 0, wide, tall) } else { put(self.bar, None, 0, if only { 0 } else { high - self.px(BAR) }, full, if only { 0 } else { self.px(BAR) }) }
+        if beside { put(self.bar, None, x, 0, wide, tall) } else { put(self.bar, None, 0, if only || solo { 0 } else { high - self.px(BAR) }, full, if only { 0 } else if solo { high } else { self.px(BAR) }) }
         put(self.strip, Some(self.bar), from, 0, full - from, self.px(STRIP));
         put(self.stage, Some(self.strip), from, high, full - from, tall - high);
         show(self.bar, !gone);

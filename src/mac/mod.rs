@@ -14,7 +14,8 @@ pub mod voice;
 mod web;
 pub mod widgets;
 
-pub use draw::Icon;
+pub use agents::on_main;
+pub use draw::{Icon, small_picture};
 pub use shell::{Shell, Small};
 pub use ways::{changed as route_changed, drop_profile};
 pub use web::{Saved, View};

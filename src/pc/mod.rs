@@ -13,7 +13,7 @@ mod ways;
 pub mod voice;
 pub mod web;
 
-pub use draw::Icon;
+pub use draw::{Icon, small_picture};
 pub use shell::{Shell, Small};
 pub use ways::{changed as route_changed, drop_profile, wipe};
 pub use web::{Saved, View};

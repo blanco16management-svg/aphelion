@@ -210,8 +210,10 @@ impl Shell {
         let set = |v: &NSView, to: NSRect| if v.frame() != to { v.setFrame(to) };
         let grows = if beside { NSAutoresizingMaskOptions::ViewHeightSizable } else { NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin };
         if self.bar.autoresizingMask() != grows { self.bar.setAutoresizingMask(grows) }
-        let (from, high) = ((part * wide).round().max(0.0), (down * BAR).round().max(0.0));
-        set(&self.bar, if beside { rect(x, 0.0, wide, tall) } else { rect(0.0, tall - high, full, BAR) });
+        // The introduction reaches up to the edge. Over it lies a strip you can't see, to move the window by.
+        let solo = w.look_alone();
+        let (from, high) = ((part * wide).round().max(0.0), if solo { 0.0 } else { (down * BAR).round().max(0.0) });
+        set(&self.bar, if solo { rect(0.0, tall - 36.0, full, 36.0) } else if beside { rect(x, 0.0, wide, tall) } else { rect(0.0, tall - high, full, BAR) });
         set(&self.stage, rect(from, 0.0, full - from, tall - high));
         let gone = if beside { out < 0.004 } else { down < 0.004 };
         if self.bar.isHidden() != gone { self.bar.setHidden(gone) }
@@ -737,6 +739,7 @@ define_class!(
             if let Some(w) = self.win() {
                 w.shell.place_address();
                 let b = self.bounds().size;
+                if w.look_alone() { return }
                 let look = w.paint(&Brush, b.width, b.height);
                 if !look.beside && !look.alone && !w.shell.typing() { ui::top::address_words(&Brush, &look, b.width) }
             }

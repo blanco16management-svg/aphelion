@@ -27,7 +27,7 @@ impl R {
         let (a, b) = (self.x.max(o.x), (self.x + self.w).min(o.x + o.w));
         r(a.min(o.x + o.w), self.y, b - a, self.h)
     }
-    fn mid(&self, w: f64, h: f64) -> R { r(self.x + (self.w - w) / 2.0, self.y + (self.h - h) / 2.0, w, h) }
+    pub fn mid(&self, w: f64, h: f64) -> R { r(self.x + (self.w - w) / 2.0, self.y + (self.h - h) / 2.0, w, h) }
 }
 pub type Rgb = (f64, f64, f64);
 /// Red, green, blue, opacity.
@@ -772,7 +772,8 @@ struct Felt { lit: f64, press: (f64, f64), seen: bool }
 struct Runner { at: R, to: R, a: (f64, f64), b: (f64, f64), k: f64 }
 /// Everything that moves on one panel. What stands somewhere is known by its place.
 #[derive(Default)]
-pub struct Touch { felt: HashMap<(i32, i32), Felt>, run: [Option<Runner>; 2], last: Option<Instant>, dt: f64, moving: bool, /// How high the panel is right now, when that isn't what it is going to be.
+pub struct Touch { felt: HashMap<(i32, i32), Felt>, run: [Option<Runner>; 2], /// By download: how full its sheet is, and how much is left of its big moment.
+    fills: HashMap<u32, (f64, f64)>, last: Option<Instant>, dt: f64, moving: bool, /// How high the panel is right now, when that isn't what it is going to be.
     pub tall: Option<f64> }
 // The one of the panel that is being drawn right now. Without one everything changes at once.
 thread_local! { static TOUCH: RefCell<Option<Touch>> = const { RefCell::new(None) }; }
@@ -1501,10 +1502,11 @@ pub fn vpn(p: &dyn Paint, ball: &Swirl, how: Gather, says: (&str, &str), places:
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum State { Running, Done, Stopped, Failed, Gone }
-pub struct File { pub name: String, pub line: String, pub part: f64, pub state: State }
+/// `id`: which download it is, so that what moves on its row goes along when the rows change places.
+pub struct File { pub id: u32, pub name: String, pub line: String, pub part: f64, pub state: State, pub small: Option<crate::plat::Icon> }
 pub const SHELF: f64 = 384.0;
-const FILE: f64 = 52.0;
-pub fn shelf_height(n: usize) -> f64 { if n == 0 { 74.0 } else { 50.0 + n as f64 * FILE + 46.0 } }
+const FILE: f64 = 60.0;
+pub fn shelf_height(n: usize) -> f64 { if n == 0 { 168.0 } else { 50.0 + n as f64 * FILE + 48.0 } }
 /// A long file name is cut in the middle: its end says what it is, and which of several.
 pub fn middle(s: &str, room: f64, wide: impl Fn(&str) -> f64) -> String {
     let all: Vec<char> = s.chars().collect();
@@ -1516,7 +1518,19 @@ pub fn middle(s: &str, room: f64, wide: impl Fn(&str) -> f64) -> String {
     while not - fits > 1 { let n = (fits + not) / 2; if wide(&cut(n)) <= room { fits = n } else { not = n } }
     cut(fits)
 }
-pub fn shelf(p: &dyn Paint, files: &[File], accent: Rgb, over: At) -> Vec<Spot> {
+/// How full the sheet of a file is on its way to `to`, and how much is left of the moment it was complete.
+fn filling(id: u32, to: f64, done: bool) -> (f64, f64) {
+    TOUCH.with_borrow_mut(|t| {
+        let Some(t) = t else { return (to, 0.0) };
+        let q = t.fills.entry(id).or_insert((to, if done { 0.0 } else { -1.0 }));
+        q.0 += (to - q.0) * (1.0 - (-t.dt * 7.0).exp());
+        if (q.0 - to).abs() < 0.002 { q.0 = to } else { t.moving = true }
+        // Below zero: it isn't complete yet.
+        if !done { q.1 = -1.0 } else if q.1 < 0.0 { q.1 = 1.0; t.moving = true } else if q.1 > 0.0 { q.1 = (q.1 - t.dt / 0.55).max(0.0); t.moving = true }
+        (q.0, q.1.max(0.0))
+    })
+}
+pub fn shelf(p: &dyn Paint, files: &[File], over: At) -> Vec<Spot> {
     let (w, h) = (SHELF, shelf_height(files.len()));
     sheet(p, r(0.0, 0.0, w, h));
     let mut hits = vec![];
@@ -1526,35 +1540,46 @@ pub fn shelf(p: &dyn Paint, files: &[File], accent: Rgb, over: At) -> Vec<Spot> 
         p.text("Clear", r(at.x, at.y, at.w - 4.0, at.h), 13.0, Regular, blend(GREY, INK, glow(over, &at)), Right);
         hits.push((at, 0, "clear"));
     }
-    if files.is_empty() { p.text("No downloads yet", r(18.0, 38.0, w - 36.0, 22.0), 13.0, Regular, GREY, Left) }
-    let row = |i: usize| r(8.0, 50.0 + i as f64 * FILE, w - 16.0, FILE);
-    run(p, 0, files.iter().enumerate().filter(|f| f.1.state == State::Done).map(|f| row(f.0)).find(|at| on(over, at)), 6.0, 0.045);
+    if files.is_empty() {
+        p.sign("download", r(0.0, 58.0, w, 30.0), 24.0, white(0.3));
+        p.text("Nothing here yet", r(0.0, 94.0, w, 20.0), 13.0, Medium, INK, Center);
+        p.text("Files you download show up here.", r(0.0, 114.0, w, 20.0), 13.0, Regular, GREY, Center);
+    }
+    let row = |i: usize| r(8.0, 48.0 + i as f64 * FILE, w - 16.0, FILE);
+    run(p, 0, files.iter().enumerate().filter(|f| f.1.state == State::Done).map(|f| row(f.0)).find(|at| on(over, at)), 10.0, 0.05);
     for (i, f) in files.iter().enumerate() {
         let at = row(i);
         let done = f.state == State::Done;
         if done { hits.push((at, i, "open")) }
-        let ext = f.name.rsplit_once('.').map(|e| e.1.to_uppercase()).filter(|e| e.len() < 5);
-        match ext { Some(e) => p.text(&e, r(18.0, at.y, 40.0, FILE), 12.0, Regular, GREY, Left), None => p.sign("file", r(16.0, at.y, 20.0, FILE), 17.0, GREY) }
-        let keys: &[(&str, &'static str)] = match f.state { State::Running => &[("x", "stop")], State::Done => &[("folder", "show")], State::Stopped | State::Failed => &[("x", "drop"), ("reload", "retry")], State::Gone => &[("x", "drop")] };
-        let mut right = w - 10.0;
+        let (full, pop) = filling(f.id, if done { 1.0 } else { f.part.clamp(0.0, 1.0) }, done);
+        let k = if done { felt(over, &at) } else { (0.0, 0.0) };
+        // It comes a little towards you under the mouse, and gives way under a press.
+        let size = 42.0 + 2.0 * k.0.min(1.0) - 3.0 * k.1;
+        crate::files::draw(p, r(16.0, at.y, 44.0, FILE).mid(size, size), &f.name, if f.state == State::Done && full < 0.995 { State::Running } else { f.state }, full, pop, f.small.as_ref());
+        // What you can do with it comes with the mouse. What needs you is always there.
+        let near = on(over, &at);
+        let keys: &[(&str, &'static str)] = match f.state { State::Running => &[("x", "stop")], State::Done if near => &[("folder", "show")], State::Done => &[], State::Stopped | State::Failed => &[("x", "drop"), ("reload", "retry")], State::Gone => &[("x", "drop")] };
+        let mut right = w - 12.0;
         for (sign, what) in keys {
-            let b = r(right - 32.0, at.y + 10.0, 32.0, 32.0);
+            let b = r(right - 32.0, at.y + (FILE - 32.0) / 2.0, 32.0, 32.0);
             small_button(p, sign, b, over, GREY);
             hits.push((b, i, what));
             right -= 34.0;
         }
-        let tw = right - 62.0 - 6.0;
+        let (x, tw) = (72.0, right - 72.0 - 6.0);
         let run = f.state == State::Running;
-        p.text(&middle(&f.name, tw, |s| p.width(s, 13.0, Medium)), r(62.0, at.y + if run { 4.0 } else { 7.0 }, tw, 20.0), 13.0, Medium, if f.state == State::Gone { GREY } else { INK }, Left);
-        p.text(&f.line, r(62.0, at.y + if run { 22.0 } else { 26.0 }, tw, 18.0), 12.0, Regular, if f.state == State::Failed { AMBER } else { GREY }, Left);
-        if run {
-            let b = r(62.0, at.y + 44.0, tw, 2.0);
-            p.fill(b, 1.0, white(0.1));
-            p.fill(r(b.x, b.y, (b.w * f.part.clamp(0.0, 1.0)).max(2.0), b.h), 1.0, tone(accent, 1.0));
+        // How far it is, large enough to see from the corner of your eye.
+        let mut nw = tw;
+        if run && f.part > 0.0 {
+            let n = format!("{}%", (f.part * 100.0).min(99.0).floor());
+            nw -= 42.0;
+            p.text(&n, r(x + tw - 40.0, at.y + 11.0, 40.0, 20.0), 13.0, Medium, SOFT, Right);
         }
+        p.text(&middle(&f.name, nw, |s| p.width(s, 13.0, Medium)), r(x, at.y + 11.0, nw, 20.0), 13.0, Medium, if f.state == State::Gone { GREY } else { INK }, Left);
+        p.text(&f.line, r(x, at.y + 30.0, tw, 18.0), 12.0, Regular, if f.state == State::Failed { AMBER } else { GREY }, Left);
     }
     if files.is_empty() { return hits }
-    let all = r(8.0, h - 42.0, w - 16.0, 34.0);
+    let all = r(8.0, h - 44.0, w - 16.0, 36.0);
     p.text("Show all downloads", r(18.0, all.y, all.w, all.h), 13.0, Regular, blend(GREY, INK, glow(over, &all)), Left);
     hits.push((all, 0, "all"));
     hits

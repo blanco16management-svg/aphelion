@@ -181,6 +181,12 @@ impl Icon {
         })
     }
     pub fn dark(&self) -> bool { self.0.dark }
+    /// From points: red, green, blue and how solid, row by row, `side` in a row and as many rows.
+    pub fn points(p: &[u8], side: u32) -> Option<Icon> {
+        if p.len() < (side * side * 4) as usize { return None }
+        let data = p.chunks_exact(4).flat_map(|c| [c[2], c[1], c[0], c[3]]).collect();
+        Some(Icon(Rc::new(Pix { w: side, h: side, data, dark: false, sized: RefCell::default() })))
+    }
     fn at(&self, w: u32, h: u32) -> Option<()> {
         if (w, h) == (self.0.w, self.0.h) || self.0.sized.borrow().contains_key(&(w, h)) { return Some(()) }
         kit(|k| unsafe {
@@ -192,6 +198,29 @@ impl Icon {
             self.0.sized.borrow_mut().insert((w, h), out);
             Some(())
         })
+    }
+}
+
+/// A square out of the middle of a picture in a file, `side` points wide: red, green, blue and how solid. Not on the main thread, a large one takes a while.
+pub fn small_picture(path: &str, side: u32) -> Option<Vec<u8>> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let d = wic.CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand).ok()?;
+        let f = d.GetFrame(0).ok()?;
+        let (mut w, mut h) = (0, 0);
+        f.GetSize(&mut w, &mut h).ok()?;
+        if w == 0 || h == 0 || w > 20000 || h > 20000 { return None }
+        let k = side as f64 / w.min(h) as f64;
+        let (nw, nh) = (((w as f64 * k).round() as u32).clamp(side, 8192), ((h as f64 * k).round() as u32).clamp(side, 8192));
+        let s = wic.CreateBitmapScaler().ok()?;
+        s.Initialize(&f, nw, nh, WICBitmapInterpolationModeFant).ok()?;
+        let c = wic.CreateBitmapClipper().ok()?;
+        c.Initialize(&s, &WICRect { X: ((nw - side) / 2) as i32, Y: ((nh - side) / 2) as i32, Width: side as i32, Height: side as i32 }).ok()?;
+        let src = WICConvertBitmapSource(&GUID_WICPixelFormat32bppPRGBA, &c).ok()?;
+        let mut out = vec![0; (side * side * 4) as usize];
+        src.CopyPixels(std::ptr::null(), side * 4, &mut out).ok()?;
+        Some(out)
     }
 }
 

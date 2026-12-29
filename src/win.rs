@@ -1023,7 +1023,7 @@ impl Win {
         self.shell.stand();
         let (w, full) = self.shell.stage();
         // A page that fills the screen has nothing around it.
-        let (edge, round) = if self.shell.bare() { (0.0, 0.0) } else { (GAP, ui::ROUND) };
+        let (edge, round) = if self.shell.bare() || self.look_alone() { (0.0, 0.0) } else { (GAP, ui::ROUND) };
         let active = self.current();
         let split = self.split.get().and_then(|id| self.tab(id));
         if let Some(t) = &split { self.wake(t) }
@@ -1080,7 +1080,7 @@ impl Win {
         }
         cards.extend(tools.into_iter().chain(talk).map(|t| (t, false)));
         // What lies behind the pages takes longer to draw than anything else in here, and mostly nothing of it changed.
-        let cards = if self.shell.bare() { vec![] } else { cards };
+        let cards = if self.shell.bare() || self.look_alone() { vec![] } else { cards };
         let dots: Vec<u32> = self.waiting().iter().map(|t| t.id).collect();
         let same = *self.cards.borrow() == cards && *self.dotted.borrow() == dots;
         *self.cards.borrow_mut() = cards;
@@ -2199,7 +2199,7 @@ impl Win {
                 ui::drop(p, &rows, self.picked.get().or(self.lead()).and_then(|i| i.checked_sub(on.start)), w, over, head.as_deref(), (on.start > 0, on.end < picks.len()))
             }
             Float::Find => ui::finder(p, self.found.get(), over),
-            Float::Shelf => ui::shelf(p, &app::shelf(self.private).iter().map(|d| d.look()).collect::<Vec<_>>(), app::accent(), over),
+            Float::Shelf => ui::shelf(p, &app::shelf(self.private).iter().map(|d| d.look()).collect::<Vec<_>>(), over),
             Float::Player => app::now_playing(self.private).map(|(_, t)| {
                 let m = t.media.borrow().clone().unwrap_or_default();
                 let art = t.art.borrow().as_ref().and_then(|a| plat::Icon::new(&a.1));

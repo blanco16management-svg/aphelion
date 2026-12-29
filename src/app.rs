@@ -560,7 +560,8 @@ impl Download {
             State::Stopped => "Stopped".into(),
             _ => self.why.clone(),
         };
-        ui::File { name: self.name().into(), line, part: if self.all > 0.0 { self.got / self.all } else { 0.0 }, state: if gone { State::Gone } else { self.state } }
+        let small = if self.state == State::Done && !gone { crate::files::small(&self.path) } else { None };
+        ui::File { id: self.id, small, name: self.name().into(), line, part: if self.all > 0.0 { self.got / self.all } else { 0.0 }, state: if gone { State::Gone } else { self.state } }
     }
 }
 pub fn download_started(private: bool, path: &str, url: &str) -> u32 {
@@ -622,10 +623,19 @@ fn forget_downloads(ids: &[u32]) {
 fn files_changed() {
     for w in windows() { for t in w.tabs.borrow().iter().filter(|t| *t.url.borrow() == "aphelion://downloads") { if let Some(v) = t.view.borrow().clone() { v.reload() } } }
 }
+/// Whether a file is still on its way.
+pub fn is_coming(path: &str) -> bool { with(|a| a.downloads.borrow().iter().any(|d| d.state == State::Running && d.path == path)) }
+/// What is on its way, for the Downloads page. Nothing of private windows.
+pub fn live_downloads() -> Value {
+    with(|a| a.downloads.borrow().iter().filter(|d| d.state == State::Running && !d.private).map(|d| { let f = d.look(); json!({"id": d.id, "name": f.name, "line": f.line, "part": f.part, "kind": ui::file_kind(&f.name)}) }).collect())
+}
+/// A small picture of a file is there now.
+pub fn shelves_changed() { for w in windows() { if w.shelf.get() { w.show(crate::win::Float::Shelf) } } }
 fn downloads_changed(private: bool) {
     for w in windows().into_iter().filter(|w| w.private == private) {
         w.shell.redraw();
         if w.shelf.get() { w.show(crate::win::Float::Shelf) }
+        if !private { for t in w.tabs.borrow().iter().filter(|t| *t.url.borrow() == "aphelion://downloads") { if let Some(v) = t.view.borrow().clone() { v.run(&format!("globalThis.live?.({})", live_downloads()), false) } } }
     }
 }
 /// What the panel lists: the newest few, and only this kind of window's own.
@@ -874,6 +884,12 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         "putsite" => if let Ok((h, id)) = serde_json::from_str::<(String, Option<u32>)>(v) { if h.contains('.') && h.len() < 254 { profile::put(&h, id) } },
         "unlearn" => { st(&|s| drop(s.unlearn())); for w in windows() { for t in w.tabs.borrow().iter() { t.fixed.take(); t.rests.take(); } w.regroup() } }
         // Only files Aphelion downloaded.
+        "stopload" => if let Ok(id) = v.parse() { plat::stop_download(id) },
+        // The Downloads page shows this file now, and asks for its picture. Only for what is on the list.
+        "thumb" => if with(|a| a.store.borrow().downloads()).unwrap_or_default().into_iter().any(|d| d.title == v) {
+            let (view, path) = (view.clone(), v.to_string());
+            crate::files::points(v, move |p| { use base64::Engine as _; view.run(&format!("thumb({},{},'{}')", json!(path), crate::files::SIDE, base64::prelude::BASE64_STANDARD.encode(p)), false) });
+        },
         "reveal" | "openfile" | "undownload" | "redownload" => if let Some(d) = with(|a| a.store.borrow().downloads()).unwrap_or_default().into_iter().find(|d| d.title == v) {
             match a {
                 "reveal" => plat::reveal(v),
