@@ -167,7 +167,7 @@ const tex=(n,kind,how,filter=g.LINEAR,wrap=g.CLAMP_TO_EDGE)=>{const t=g.createTe
 const frame=g.createFramebuffer(),none=g.createVertexArray(),U=new Float32Array(76);let all,map,lump,glow,small,sw=0,sh=0,count=0,dead=false,up=false;
 const use=(o)=>{g.useProgram(o.p);if(o.at.U)g.uniform4fv(o.at.U,U)};
 function wait(){if(dead)return;for(const k in P)if(par&&!g.getProgramParameter(P[k].p,par.COMPLETION_STATUS_KHR))return setTimeout(wait,16);
-for(const k in P){const o=P[k];if(!g.getProgramParameter(o.p,g.LINK_STATUS)){console.error('galaxy',k,g.getProgramInfoLog(o.p),...g.getAttachedShaders(o.p).map(s=>g.getShaderInfoLog(s)));return}for(const n of['U',...o.names])o.at[n]=g.getUniformLocation(o.p,n)}
+for(const k in P){const o=P[k];if(!g.getProgramParameter(o.p,g.LINK_STATUS)){if(!g.isContextLost())console.error('galaxy',k,g.getProgramInfoLog(o.p),...g.getAttachedShaders(o.p).map(s=>g.getShaderInfoLog(s)));return}for(const n of['U',...o.names])o.at[n]=g.getUniformLocation(o.p,n)}
 g.bindVertexArray(none);g.bindFramebuffer(g.FRAMEBUFFER,frame);g.disable(g.BLEND);
 map=tex(0,T,()=>g.texStorage2D(T,Math.log2(fine)+1,g.RGBA16F,fine,fine),g.LINEAR_MIPMAP_LINEAR);g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,T,map,0);if(g.checkFramebufferStatus(g.FRAMEBUFFER)!==g.FRAMEBUFFER_COMPLETE)return;
 g.viewport(0,0,fine,fine);use(P.map);g.uniform1f(P.map.at.W,fine);g.uniform4f(P.map.at.K,shape.arms,shape.wind,...shape.at);g.drawArrays(g.TRIANGLES,0,3);g.activeTexture(g.TEXTURE0);g.generateMipmap(T);
