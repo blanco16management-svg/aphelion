@@ -6,6 +6,7 @@ on:
       name: { description: "Package/Identity/Name", required: false, type: string }
       publisher: { description: "Package/Identity/Publisher (starts with CN=)", required: false, type: string }
       publisher_name: { description: "Package/Properties/PublisherDisplayName", required: false, type: string }
+      app_name: { description: "The name you reserved, if it is not Aphelion", required: false, type: string }
 permissions: { contents: read }
 jobs:
   package:
@@ -19,7 +20,7 @@ jobs:
       - name: Pack
         id: pack
         shell: pwsh
-        env: { STORE_NAME: "${{ inputs.name }}", STORE_PUBLISHER: "${{ inputs.publisher }}", STORE_PUBLISHER_NAME: "${{ inputs.publisher_name }}" }
+        env: { STORE_NAME: "${{ inputs.name }}", STORE_PUBLISHER: "${{ inputs.publisher }}", STORE_PUBLISHER_NAME: "${{ inputs.publisher_name }}", STORE_APP_NAME: "${{ inputs.app_name }}" }
         run: ./microsoft-store/package/pack.ps1 -Exe target\release\aphelion.exe -Out dist
       - uses: actions/upload-artifact@v5
         with: { name: microsoft-store-package, path: dist, retention-days: 30 }
