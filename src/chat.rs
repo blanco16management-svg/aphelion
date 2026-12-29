@@ -222,8 +222,7 @@ fn line(v: &Value) -> String {
 fn pace() -> Option<f64> {
     let quiet = desk(|d| d.talks.values().filter(|t| t.made && t.over.is_none()).map(|t| if t.typing { 0 } else { now() - t.moved }).min())?;
     let (open, idle) = (app::windows().iter().any(|w| w.chat.borrow().is_some()), plat::idle());
-    // A test's window isn't always the one in front.
-    let front = open && (cfg!(feature = "drive") || plat::front_win().is_some_and(|w| w.chat.borrow().is_some()));
+    let front = open && plat::front_win().is_some_and(|w| w.chat.borrow().is_some());
     let secs = if idle > 600.0 { 300.0 } else if front && idle < 120.0 { (quiet as f64 / 20.0).clamp(1.5, if desk(|d| d.status == "on") { 6.0 } else { 20.0 }) } else if open { 20.0 } else if quiet < 3600 { 45.0 } else { 240.0 };
     Some(if cfg!(feature = "drive") { 0.6 } else { secs })
 }
