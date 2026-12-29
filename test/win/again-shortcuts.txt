@@ -1,5 +1,6 @@
 size 1280 860
 wait 6
+wait 1.2
 say 1 they are still there
 wins
 press ctrl+shift+o
@@ -8,6 +9,7 @@ wins
 go aphelion://settings#keys
 wait 4
 js window.b=t=>[...document.querySelectorAll('#s-keys .set')].find(x=>x.querySelector('b').textContent===t).querySelector('.keyed');b('Back').textContent+' '+b('Mute Tab').textContent+' '+b('Reload').textContent
+wait 1.2
 say 2 and all of them back
 js {const x=[...document.querySelectorAll('#s-keys .danger')][0];x.click();x.click()};1
 wait 1
@@ -15,4 +17,5 @@ js document.querySelectorAll('.keyed.own').length+' yours, '+(b('Reload').textCo
 press ctrl+t
 wait 2.5
 wins
+wait 1
 quit

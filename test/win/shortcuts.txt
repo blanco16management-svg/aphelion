@@ -8,6 +8,7 @@ js b('New Tab').click();1
 wait 0.4
 js is('New Tab')
 shot keys-1-asks.png
+wait 1.2
 say 1 other keys, and they work
 press ctrl+shift+o
 wait 1
@@ -16,12 +17,14 @@ wins
 press ctrl+shift+o
 wait 2.5
 wins
+wait 1.2
 say 2 the old ones do nothing any more
 press ctrl+t
 wait 2
 wins
 cmd 5
 wait 1.5
+wait 1.2
 say 3 keys that something else has
 js b('Print').click();1
 wait 0.4
@@ -32,6 +35,7 @@ shot keys-3-taken.png
 press ctrl+shift+m
 wait 1
 js b('Mute Tab').textContent+', '+b('Print').className
+wait 1.2
 say 4 keys that stay what they are
 js b('Back').click();1
 wait 0.4
@@ -47,10 +51,12 @@ js document.querySelectorAll('.asks').length+' waits'
 press esc
 wait 0.8
 js document.querySelectorAll('.asks').length+' waits'
+wait 1.2
 say 5 none at all
 js b('Reload').click();[...r('Reload').querySelectorAll('button')].find(x=>x.textContent==='Remove').click();1
 wait 1
 js b('Reload').textContent
 shot keys-5-yours.png
 menus
+wait 1
 quit

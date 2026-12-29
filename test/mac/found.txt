@@ -3,15 +3,18 @@ mute
 wait 6
 new http://127.0.0.1:8931/article
 wait 2
+wait 1.2
 say 1 the first one
 find room
 wait 1
 own (h=>h?[...h].map(r=>String(r)+' in '+r.startContainer.parentElement.tagName).join():'none')(CSS.highlights.get('aphelion-now'))
+wait 1.2
 say 2 the next one
 find room
 wait 1
 own (h=>h?[...h].map(r=>String(r)+' in '+r.startContainer.parentElement.tagName).join():'none')(CSS.highlights.get('aphelion-now'))
 own 'marked '+CSS.highlights.size+' '+document.adoptedStyleSheets.length
+wait 1.2
 say 3 nothing found
 find room
 wait 1
@@ -19,6 +22,7 @@ own 'marked '+CSS.highlights.size
 find xyzzy
 wait 1
 own 'marked '+CSS.highlights.size+' '+document.adoptedStyleSheets.length
+wait 1.2
 say 4 the field closes
 find room
 wait 1
@@ -26,4 +30,5 @@ own 'marked '+CSS.highlights.size
 key 53
 wait 1
 own 'marked '+CSS.highlights.size+' '+document.adoptedStyleSheets.length
+wait 1
 quit
