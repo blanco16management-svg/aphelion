@@ -64,6 +64,8 @@ fn follow(path: String, mut at: usize) {
 pub fn start() {
     if let Ok(path) = std::env::var("APHELION_LIVE") { return later(0.1, move || follow(path, 0)) }
     let Ok(text) = std::env::var("APHELION_DRIVE").and_then(|p| std::fs::read_to_string(p).map_err(|_| std::env::VarError::NotPresent)) else { return };
+    // APHELION_READY: a slow computer first gets its block lists ready. Otherwise the waits in a script would measure that.
+    if std::env::var_os("APHELION_READY").is_some() && !app::is_ready() { return later(0.2, start) }
     let mut at = 0.5;
     for line in text.lines().map(String::from).filter(|l| !l.is_empty()) {
         if let Some(s) = line.strip_prefix("wait ") { at += s.parse::<f64>().unwrap() } else {

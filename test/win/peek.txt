@@ -26,7 +26,7 @@ small
 dump
 shot peek-l-2.png
 cmd 5
-wait 1
+wait 3
 say 4 a press on the page behind it closes it
 shiftclick 160 122
 wait 2.5

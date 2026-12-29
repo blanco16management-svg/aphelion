@@ -205,6 +205,8 @@ pub fn when_ready(url: &str, f: impl FnOnce() + 'static) {
     if !url.starts_with("http") || with(|a| a.ready.get()) { return f() }
     with(|a| a.waiting.borrow_mut().push(Box::new(f)));
 }
+#[cfg(feature = "drive")]
+pub fn is_ready() -> bool { with(|a| a.ready.get()) }
 pub fn ready() {
     with(|a| a.ready.set(true));
     for f in with(|a| a.waiting.take()) { f() }
