@@ -291,6 +291,7 @@ impl Store {
              CREATE TABLE IF NOT EXISTS visits(url TEXT PRIMARY KEY, title TEXT NOT NULL, host TEXT NOT NULL, count INTEGER NOT NULL, last INTEGER NOT NULL);
              CREATE INDEX IF NOT EXISTS visits_last ON visits(last);
              CREATE INDEX IF NOT EXISTS visits_host ON visits(host);
+             CREATE INDEX IF NOT EXISTS visits_top ON visits(host,count,last) WHERE substr(url,1,6)='https:';
              CREATE TABLE IF NOT EXISTS bookmarks(url TEXT PRIMARY KEY, title TEXT NOT NULL, added INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS learned(host TEXT PRIMARY KEY, name TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS taught(host TEXT NOT NULL, words TEXT NOT NULL, name TEXT NOT NULL, at INTEGER NOT NULL);
@@ -315,6 +316,8 @@ impl Store {
         db.execute(r#"UPDATE settings SET v=replace(v,'"u":"hush://','"u":"aphelion://') WHERE k='session'"#, [])?;
         #[cfg(feature = "drive")]
         crate::drive::count(&mut db);
+        // SQLite's own lower() and LIKE only know A to Z: "Återvinning" was never found with "återvinning".
+        db.create_scalar_function("low", 1, rusqlite::functions::FunctionFlags::SQLITE_UTF8 | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC, |c| Ok(c.get::<String>(0)?.to_lowercase()))?;
         let s = Self { db, answers: RefCell::default() };
         crate::net::rules_changed(&s);
         Ok(s)
@@ -357,9 +360,9 @@ impl Store {
         let words: Vec<&str> = typed.split_whitespace().take(8).collect();
         let Some(first) = words.first() else { return Ok(vec![]) };
         let like = |w: &str| w.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
-        let all = (0..words.len()).map(|i| format!("(title LIKE ?{0} ESCAPE '\\' OR url LIKE ?{0} ESCAPE '\\')", i + 3)).collect::<Vec<_>>().join(" AND ");
+        let all = words.iter().enumerate().map(|(i, w)| if w.is_ascii() { format!("(title LIKE ?{0} ESCAPE '\\' OR url LIKE ?{0} ESCAPE '\\')", i + 3) } else { format!("instr(low(title||' '||url), ?{})>0", i + 3) }).collect::<Vec<_>>().join(" AND ");
         let mut args: Vec<rusqlite::types::Value> = vec![now().into(), format!("{}%", like(first)).into()];
-        args.extend(words.iter().map(|w| format!("%{}%", like(w)).into()));
+        args.extend(words.iter().map(|w| if w.is_ascii() { format!("%{}%", like(w)) } else { w.to_string() }.into()));
         let mut q = self.db.prepare_cached(&format!("SELECT url,title,last,count * 1.0 / (1 + max(0, ?1 - last) / 604800.0) AS worth FROM visits WHERE {all} ORDER BY (host LIKE ?2 ESCAPE '\\') DESC, worth DESC LIMIT 60"))?;
         let mut found: Vec<(Page, f64)> = q.query_map(rusqlite::params_from_iter(&args), |r| Ok((Page { url: r.get(0)?, title: r.get(1)?, last: r.get(2)? }, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
         // One page has one row, with www. or without.
@@ -422,16 +425,15 @@ impl Store {
         for (i, f) in ["Cargo.toml", "Cargo.lock", "README.md", "gone/telescope-manual.pdf", "gone/moon.png"].iter().enumerate() { self.add_download(f, "https://files.example.org/x").unwrap(); self.db.execute("UPDATE downloads SET added=?2 WHERE path=?1", params![f, now() - 50000 * i as i64]).unwrap(); }
     }
     pub fn history(&self, find: &str, limit: usize) -> rusqlite::Result<Vec<Page>> {
-        self.pages(
-            "SELECT url,title,last FROM visits WHERE instr(lower(title||' '||url), lower(?1))>0 ORDER BY last DESC LIMIT ?2",
-            params![find, limit as i64],
-        )
+        let find = find.to_lowercase();
+        let low = if find.is_ascii() { "lower" } else { "low" };
+        self.pages(&format!("SELECT url,title,last FROM visits WHERE instr({low}(title||' '||url), ?1)>0 ORDER BY last DESC LIMIT ?2"), params![find, limit as i64])
     }
 
-    /// One entry per site: its front door, ranked by all visits to it.
+    /// One entry per site: its front door, ranked by all visits to it. Every new tab asks, so it has an index with all it needs: visits_top.
     pub fn top_sites(&self, limit: usize) -> rusqlite::Result<Vec<Page>> {
         let mut rows = self.pages(
-            "SELECT 'https://'||host||'/', host, max(last) FROM visits WHERE host<>'' AND url LIKE 'https:%' GROUP BY host ORDER BY sum(count) DESC LIMIT ?1",
+            "SELECT 'https://'||host||'/', host, max(last) FROM visits WHERE host<>'' AND substr(url,1,6)='https:' GROUP BY host ORDER BY sum(count) DESC LIMIT ?1",
             params![limit as i64],
         )?;
         for p in &mut rows {
@@ -1041,6 +1043,16 @@ mod tests {
         assert_eq!(of("old"), is(".example", "http://old.example/", "OLD"));
         // Nothing for what can't be the start of an address.
         for t in ["", "www.", "https://", "you tube", "youtube.com/", "%", "_ou", ".com", "-", "zzz"] { assert_eq!(of(t), None, "{t}") }
+    }
+    #[test]
+    fn capital_letters_of_every_language_are_found() {
+        let s = Store::open(Path::new(":memory:")).unwrap();
+        s.visit("https://avfall.example/a", "Återvinning i Örebro").unwrap();
+        s.visit("https://shop.example/b", "ЧАСЫ and Ελλάδα").unwrap();
+        for (typed, at) in [("återvinning", "a"), ("Återvinning", "a"), ("ÅTER", "a"), ("örebro åter", "a"), ("i örebro", "a"), ("часы", "b"), ("ελλάδα shop", "b"), ("ÅTERVINNING Q", "")] {
+            assert_eq!(s.suggest(typed, 9).unwrap().iter().map(|p| p.url.rsplit('/').next().unwrap()).collect::<Vec<_>>().join(""), at, "{typed}");
+        }
+        for (typed, n) in [("återvinning", 1), ("ÖREBRO", 1), ("avfall", 1), ("Часы", 1), ("ä", 0), ("", 2)] { assert_eq!(s.history(typed, 9).unwrap().len(), n, "{typed}"); }
     }
     #[test]
     fn suggestions_prefer_site_start() {
