@@ -29,7 +29,7 @@ const rank=(P,M)=>{let X=L;for(let i=0;i<=T;i++){for(const[p,c]of[[P,TINT],[M,'#
 const CW=1260,CH=1764,L=94,facts=()=>[[Y.blocked,'Ads and trackers stopped'],[Y.music>=7200?Math.round(Y.music/3600):0,'Hours of music'],[Y.sites,'Different sites'],[Y.row[0]>4?Y.row[0]:0,'Days in a row']].filter(f=>f[0]>0).slice(0,3);
 let rear=null;
 function card(){const ink=el(CW,CH),mask=el(CW,CH),P=pen(ink),M=pen(mask),m=M.x;m.fillStyle='#000';m.fillRect(0,0,CW,CH);
-let g=m.createLinearGradient(0,CH*.49,0,CH*.63);g.addColorStop(0,'#000000');g.addColorStop(1,'#0000ff');m.fillStyle=g;m.fillRect(0,CH*.49,CW,CH*.51);g=m.createLinearGradient(0,CH*.16,0,CH*.29);g.addColorStop(0,'#0000d8');g.addColorStop(1,'#000000');m.fillStyle=g;m.fillRect(0,0,CW,CH*.29);
+let g=m.createLinearGradient(0,CH*.52,0,CH*.645);g.addColorStop(0,'#000000');g.addColorStop(1,'#0000ff');m.fillStyle=g;m.fillRect(0,CH*.52,CW,CH*.48);g=m.createLinearGradient(0,CH*.165,0,CH*.27);g.addColorStop(0,'#0000f0');g.addColorStop(1,'#000000');m.fillStyle=g;m.fillRect(0,0,CW,CH*.27);
 m.globalCompositeOperation='lighter';const edge=frame();m.fillStyle='#ff0000';m.fill(edge,'evenodd');for(const w of[9,16,26])M.sign(sign,CW/2,CH*.408,620,'#0000ff',w,true);M.sign(sign,CW/2,CH*.408,620,'#00ff00');
 rank(P,M);P.text('Pages',CW-L,146,40,{weight:510,color:'#d0d6e0',align:'right'});const wide=P.text(num(Y.pages),CW-L,268,104,{align:'right'});P.text(name(),L-6,268,122,{most:CW-2*L-wide-44});M.text(name(),L-6,268,122,{most:CW-2*L-wide-44,color:'#ff0000'});
 let y=1166;for(const[n,t]of facts()){P.text(t,L,y,48,{weight:450,color:'#d0d6e0'});P.text(num(n),CW-L,y+5,76,{align:'right'});y+=100}
