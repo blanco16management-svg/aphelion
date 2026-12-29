@@ -1860,6 +1860,17 @@ pub struct File { pub name: String, pub line: String, pub part: f64, pub state: 
 pub const SHELF: f64 = 384.0;
 const FILE: f64 = 52.0;
 pub fn shelf_height(n: usize) -> f64 { if n == 0 { 74.0 } else { 50.0 + n as f64 * FILE + 46.0 } }
+/// A long file name is cut in the middle: its end says what it is, and which of several.
+pub fn middle(s: &str, room: f64, wide: impl Fn(&str) -> f64) -> String {
+    let all: Vec<char> = s.chars().collect();
+    // From right to left the two halves would change places.
+    if all.len() < 24 || wide(s) <= room || all.iter().any(|c| ('\u{590}'..='\u{8ff}').contains(c)) { return s.into() }
+    let end: String = all[all.len() - 12..].iter().collect();
+    let cut = |n: usize| format!("{}…{}", all[..n].iter().collect::<String>().trim_end(), end.trim_start());
+    let (mut fits, mut not) = (0, all.len() - 12);
+    while not - fits > 1 { let n = (fits + not) / 2; if wide(&cut(n)) <= room { fits = n } else { not = n } }
+    cut(fits)
+}
 pub fn shelf(p: &dyn Paint, files: &[File], accent: Rgb, over: At) -> Vec<Spot> {
     let (w, h) = (SHELF, shelf_height(files.len()));
     sheet(p, r(0.0, 0.0, w, h));
@@ -1889,7 +1900,7 @@ pub fn shelf(p: &dyn Paint, files: &[File], accent: Rgb, over: At) -> Vec<Spot> 
         }
         let tw = right - 62.0 - 6.0;
         let run = f.state == State::Running;
-        p.text(&f.name, r(62.0, at.y + if run { 4.0 } else { 7.0 }, tw, 20.0), 13.0, Medium, if f.state == State::Gone { GREY } else { INK }, Left);
+        p.text(&middle(&f.name, tw, |s| p.width(s, 13.0, Medium)), r(62.0, at.y + if run { 4.0 } else { 7.0 }, tw, 20.0), 13.0, Medium, if f.state == State::Gone { GREY } else { INK }, Left);
         p.text(&f.line, r(62.0, at.y + if run { 22.0 } else { 26.0 }, tw, 18.0), 12.0, Regular, if f.state == State::Failed { AMBER } else { GREY }, Left);
         if run {
             let b = r(62.0, at.y + 44.0, tw, 2.0);
