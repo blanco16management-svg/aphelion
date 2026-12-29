@@ -7,6 +7,13 @@ use std::rc::Rc;
 /// How long parts of Aphelion took, and every message Windows had for it: that long the window couldn't do anything else.
 pub struct Took(&'static str, std::time::Instant);
 thread_local!(static SPENT: std::cell::RefCell<Vec<(&'static str, f64)>> = std::cell::RefCell::default());
+/// A question to a page that has no answer yet. It counts until the answer is printed, or the page is gone.
+struct Asked;
+thread_local!(static OPEN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
+impl Asked { fn new() -> Self { OPEN.set(OPEN.get() + 1); Asked } }
+impl Drop for Asked { fn drop(&mut self) { OPEN.try_with(|o| o.set(o.get().saturating_sub(1))).ok(); } }
+/// A slow computer may still owe the last answers. Three seconds are enough, some pages never answer.
+fn quit(tries: u32) { if OPEN.get() > 0 && tries < 30 { later(0.1, move || quit(tries + 1)) } else { hands::quit() } }
 /// Every question the database got.
 static ASKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(vec![]);
 pub fn count(db: &mut rusqlite::Connection) {
@@ -85,7 +92,7 @@ fn stalls(from: std::time::Instant, was: std::time::Instant, over: f64) {
 fn run(line: &str) {
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
     match cmd {
-        "quit" => return hands::quit(),
+        "quit" => return quit(0),
         "menus" => return hands::menus(),
         "menu" => return hands::menu(arg),
         // panel Leave: the question in front, and which button.
@@ -127,7 +134,7 @@ fn run(line: &str) {
     }
     let Some(w) = key_win() else { return println!("no window") };
     let v = w.web();
-    let say = |tag: &'static str| move |r: Result<serde_json::Value, String>| println!("{tag} {}", match r { Ok(v) => v.to_string(), Err(e) => format!("error {e}") });
+    let say = |tag: &'static str| { let asked = Asked::new(); move |r: Result<serde_json::Value, String>| { println!("{tag} {}", match r { Ok(v) => v.to_string(), Err(e) => format!("error {e}") }); drop(asked) } };
     match cmd {
         "new" => drop(w.new_tab(arg, true)),
         "bg" => drop(w.new_tab(arg, false)),
