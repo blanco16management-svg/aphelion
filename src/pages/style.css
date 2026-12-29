@@ -43,4 +43,5 @@ html:has(.page){overflow-y:scroll;scrollbar-gutter:stable both-edges}.none{paddi
 .come{position:relative;height:2px;border-radius:1px;background:#ffffff17}.come i{display:block;height:2px;border-radius:1px;width:var(--at,0%);background:linear-gradient(90deg,#ffffff24,#ffffffeb);transition:width .45s linear}.come:after{content:"";position:absolute;top:50%;left:var(--at,0%);width:5px;height:5px;margin:-2.5px;border-radius:50%;background:#fff;box-shadow:0 0 7px 1px #ffffff59;transition:left .45s linear}
 /* One digit under the other on a wheel, seen through a slot. */
 .dial{display:inline-flex;justify-content:center;height:1.16em;line-height:1.16;overflow:hidden;font-variant-numeric:tabular-nums;-webkit-mask:linear-gradient(#0000,#000 14%,#000 86%,#0000);mask:linear-gradient(#0000,#000 14%,#000 86%,#0000)}.dial>span{position:relative;display:block;overflow:hidden;height:1.16em}.dial i{position:absolute;left:0;top:0;display:block;font-style:normal;will-change:transform}.dial i b{display:block;font-weight:inherit;height:1.16em}
-@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+/* The parts that only CSS draws, like the knob of a switch, have to be named: * leaves them out. */
+@media(prefers-reduced-motion:reduce){*,:before,:after,::backdrop{transition:none!important;animation:none!important}}

@@ -37,7 +37,7 @@ if [[ ! -f $made.appex || app/widgets/Widgets.swift -nt $made.appex || app/widge
   lipo -create $work/r-${^chips} -output $made.dylib; lipo -create $work/w-${^chips} -output $made.appex
 fi
 cp $made.appex "$w/Contents/MacOS/AphelionWidgets"; cp $made.dylib "$app/Contents/Frameworks/libAphelionReload.dylib"
-cp app/widgets/icons/*.svg src/pages/galaxy.webp "$w/Contents/Resources/"; cp fonts/InterVariable.ttf "$w/Contents/Resources/Aphelion.ttf"; cp app/widgets/Info.plist "$w/Contents/Info.plist"
+cp app/widgets/icons/*.svg app/widgets/galaxy.webp "$w/Contents/Resources/"; cp fonts/InterVariable.ttf "$w/Contents/Resources/Aphelion.ttf"; cp app/widgets/Info.plist "$w/Contents/Info.plist"
 for k in CFBundleShortVersionString CFBundleVersion; do plutil -replace $k -string "$(plutil -extract $k raw "$app/Contents/Info.plist")" "$w/Contents/Info.plist"; done
 plutil -replace CFBundleIdentifier -string $id.widgets "$w/Contents/Info.plist"; plutil -replace AphelionGroup -string $group "$w/Contents/Info.plist"
 [[ "${1:-}" == test ]] && plutil -replace NSAppTransportSecurity -json '{"NSAllowsLocalNetworking":true}' "$w/Contents/Info.plist"

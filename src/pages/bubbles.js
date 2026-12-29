@@ -96,8 +96,9 @@ function talk(box, { fill, under = () => null, menu = () => [], icon = () => '',
   }
   /// It grows out of its tail.
   const pop = it => { if (calm) return; const s = it.is === 'line' ? .8 : .28; it.bub.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 130, easing: 'ease-out' }); play(it.bub, [{ transform: `scale(${s})` }, { transform: 'scale(1)' }], POP) };
-  /// The dots turn into what was being written: it opens from their size to its own.
-  const grow = (it, w, h) => { if (calm || it.is !== 'bubble') return pop(it); const c = getComputedStyle(it.bub).color, r = '19px'; play(it.bub, [{ clipPath: `inset(calc(100% - ${h}px) calc(100% - ${w}px) -1px -8px round ${r})` }, { clipPath: `inset(-1px -1px -1px -8px round ${r})` }], curve(.4, .06)); it.bub.animate([{ color: 'transparent' }, { color: 'transparent', offset: .25 }, { color: c }], { duration: 300, easing: 'ease-out' }) };
+  /// The dots turn into what was being written: it opens from their size to its own. Its words come out from under a cover in the color of the bubble:
+  /// if they were see-through themselves for a moment, WebKit would leave every emoji in them see-through.
+  const grow = (it, w, h) => { if (calm || it.is !== 'bubble') return pop(it); const r = '19px'; play(it.bub, [{ clipPath: `inset(calc(100% - ${h}px) calc(100% - ${w}px) -1px -8px round ${r})` }, { clipPath: `inset(-1px -1px -1px -8px round ${r})` }], curve(.4, .06)); it.bub.classList.add('opens'); it.bub.animate([{ opacity: 1 }, { opacity: 1, offset: .25 }, { opacity: 0 }], { duration: 300, easing: 'ease-out', fill: 'forwards', pseudoElement: '::before' }).onfinish = e => { it.bub.classList.remove('opens'); e.target.cancel() } };
   const T = {
     box, down: glide, low, change, get size() { return all.size }, has: mid => all.has(mid),
     /// The list as it is now. first: it was not there a moment ago, so nothing in it is new.

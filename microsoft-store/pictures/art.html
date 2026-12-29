@@ -27,7 +27,7 @@ const shot=k==='shot'||k==='page';if(k==='page'||k==='banner'||k==='button'){doc
 if(k==='icon')o.style.display='block';
 else if(k==='button'){c.remove();const l=q.get('light');b.style.background=l?'#e6e6e6':'#17181a';d.style.cssText='display:flex;color:'+(l?'#08090a':'#f7f8f8');d.textContent=q.get('text')}
 else{
-const G=galaxy(c,{part:shot?.9:.3,fine:2048,gasAt:2,keep:true,ready:()=>{G.at(4);G.sit(SEAT_OF[k]);G.draw();document.title='ready'}});
+const G=galaxy(c,{part:shot?.9:.3,fine:2048,gasAt:2,keep:true,black:/still|quiet/.test(k)&&!q.get('page'),ready:()=>{G.at(4);G.sit(SEAT_OF[k]);G.draw();document.title='ready'}});
 G.still=true;G.small=k==='still'||k==='quiet'?1:shot?.55:.62;G.light=shot?.62:1;G.size(W,H,devicePixelRatio);
 if(k==='page')f.style.display='block';if(k==='banner')h.style.display='flex';if(shot){w.src=q.get('src');w.style.display='block'}
 if(k==='poster'||k==='box'){t.style.display='block';const s=k==='poster'?W*.125:W*.105;t.style.top=(k==='poster'?.765:.735)*H+'px';t.style.fontSize=s+'px';t.textContent='Aphelion'}

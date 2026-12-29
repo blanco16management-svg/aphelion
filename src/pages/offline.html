@@ -1,12 +1,12 @@
 <!doctype html><html lang=en><meta charset=utf-8><meta http-equiv=Content-Security-Policy content="%CSP%"><title>You’re offline</title><style>%FONT%%CSS%:root{--ac:%ACCENT%}
 html,body{overflow:hidden;height:100%}#g{position:fixed;inset:0;width:100%;height:100%;touch-action:none}.play #g{cursor:crosshair}
-main{position:fixed;left:24px;right:24px;top:64vh;display:flex;flex-direction:column;align-items:center;text-align:center;transition:opacity .35s ease-out,transform .5s cubic-bezier(.22,.8,.2,1)}
+main{position:fixed;left:24px;right:24px;top:64vh;display:flex;flex-direction:column;align-items:center;text-align:center;transition:opacity .35s ease-out,transform .5s var(--calm)}
 .plain main{top:34vh}.play main{opacity:0;transform:translateY(12px);pointer-events:none}
 h1{font-size:clamp(30px,3.8vw,46px);font-weight:590;letter-spacing:-.03em;line-height:1.12}main p{font-size:15px;line-height:1.6;color:var(--mid);margin-top:10px;max-width:520px;text-wrap:balance}main p b{font-weight:510;color:var(--text);overflow-wrap:anywhere}main p.why{color:var(--dim);margin-top:2px}
 main div{display:flex;align-items:center;gap:10px;margin-top:24px}main button,main a{height:40px;margin:0;border-radius:20px;padding:0 24px;font-size:14px}main a.quiet{background:none;color:var(--dim)}main a.quiet:hover{color:var(--text)}
-#score{position:fixed;left:0;right:0;top:24px;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;opacity:0;transform:translateY(-10px);transition:opacity .4s,transform .7s cubic-bezier(.22,.8,.2,1)}.play #score,.over #score{opacity:1;transform:none}
+#score{position:fixed;left:0;right:0;top:24px;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;opacity:0;transform:translateY(-10px);transition:opacity .4s,transform .7s var(--calm)}.play #score,.over #score{opacity:1;transform:none}
 #n{font-size:52px;font-weight:590;line-height:1;letter-spacing:-.03em}#score p{font-size:13px;color:var(--mid);height:18px}
-#open{display:flex;gap:8px;height:6px;transition:opacity .3s}.over #open{opacity:0}#open i{width:6px;height:6px;border-radius:3px;background:#ffffff2b;transition:background .2s,transform .5s cubic-bezier(.22,.8,.2,1)}#open i.on{background:#fff;transform:scale(1.35)}
+#open{display:flex;gap:8px;height:6px;transition:opacity .3s}.over #open{opacity:0}#open i{width:6px;height:6px;border-radius:3px;background:#ffffff2b;transition:background .2s,transform .5s var(--calm)}#open i.on{background:#fff;transform:scale(1.35)}
 #hint{position:fixed;left:24px;right:24px;bottom:74px;text-align:center;font-size:14px;color:var(--mid);opacity:0;transition:opacity .5s;pointer-events:none}#hint.on{opacity:1}
 @media(max-height:560px){main{top:52vh}main p.why{display:none}main div{margin-top:14px}}
 </style>

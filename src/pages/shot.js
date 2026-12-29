@@ -6,11 +6,14 @@ ask=async(how,f)=>{try{const d=await open();return await new Promise((yes,no)=>{
 return{get:()=>ask('readonly',s=>s.get('home')),keep:v=>ask('readwrite',s=>s.put(v,'home'))}})();
 function shot(box,{shape=SHAPE,ready=()=>{},none=()=>{}}={}){
 // It lies there the way the real one begins, so one can take the place of the other. Another LOOK draws all of them again. MOST: so many points at most, which is a little more than a large laptop has.
-const LOOK=1,MOST=9.5e6,name=k=>JSON.stringify([LOOK,shade(),k]),mk=(t,to)=>{const e=document.createElement(t);to.append(e);return e},pan=mk('div',box),lit=mk('div',pan),veil=mk('canvas',pan);
+const LOOK=2,MOST=9.5e6,name=k=>JSON.stringify([LOOK,shade(),k]),mk=(t,to)=>{const e=document.createElement(t);to.append(e);return e},pan=mk('div',box),lit=mk('div',pan),veil=mk('canvas',pan);
 let W=1,H=1,K=1,at=null,base=null,now=null,made=null,Q=null,qk='',qc=null,bye=0,soon=0,dead=false,jobs=Promise.resolve();
 for(const e of[pan,lit])e.style.cssText='position:absolute;inset:0';
+// The picture and the soft spot are on pure black, and lie over the color of the page like light, the way the stars do in the real one. A JPEG can't
+// hold that color, it comes out bluer than the bar above, and see-through it turns into rings around the words. Black stays black.
+box.style.background='#08090a';pan.style.mixBlendMode='screen';
 // Behind the words it is darker, the same way the real one does it. Drawn once and small: it is only a soft spot.
-{const n=96,x=veil.getContext('2d');veil.width=veil.height=n;const d=x.createImageData(n,n);for(let i=0;i<n*n;i++){const a=((i%n+.5)/n*2-1)*1.4,b=((i/n|0)+.5)/n*2.8-1.4,t=Math.min(1,Math.max(0,(Math.hypot(a*a,b*b)-.25)/1.65));d.data.set([8,9,10,255*(1-t*t*(3-2*t))],i*4)}x.putImageData(d,0,0);veil.style.position='absolute'}
+{const n=96,x=veil.getContext('2d');veil.width=veil.height=n;const d=x.createImageData(n,n);for(let i=0;i<n*n;i++){const a=((i%n+.5)/n*2-1)*1.4,b=((i/n|0)+.5)/n*2.8-1.4,t=Math.min(1,Math.max(0,(Math.hypot(a*a,b*b)-.25)/1.65));d.data.set([0,0,0,255*(1-t*t*(3-2*t))],i*4)}x.putImageData(d,0,0);veil.style.position='absolute'}
 // Where a picture has to lie, to be seen from this seat.
 const pose=(p,s,how)=>{const f=s.zoom/p.zoom,r=v=>Math.round(v*K)/K;p.img.style.transition=how?`transform ${how}s var(--calm)`:'none';p.img.style.transform=`translate(${r(s.sx-p.cx*f)}px,${r(s.sy-p.cy*f)}px) scale(${f})`};
 const settle=how=>{if(!at)return;if(now)pose(now,at,how);pan.style.transition=how?`opacity ${how*.6}s ease-out`:'none';pan.style.opacity=.03+.97*Math.min(1,at.stars);const a=at.ww*.7,b=at.wh*.7;veil.style.cssText+=`;left:${at.wx-a}px;top:${at.wy-b}px;width:${a*2}px;height:${b*2}px;opacity:${hush(at.calm)}`};
@@ -18,7 +21,7 @@ const settle=how=>{if(!at)return;if(now)pose(now,at,how);pan.style.transition=ho
 const fits=(p,s)=>{const f=s.zoom/p.zoom;return p.cx*f>s.sx-1&&p.cy*f>s.sy-1&&(p.w-p.cx)*f>W-s.sx-1&&(p.h-p.cy)*f>H-s.sy-1&&(p.most||p.k/f>=K*.85)};
 // The real one, for as long as somebody still changes something.
 const engine=k=>new Promise(yes=>{clearTimeout(bye);const key=name(k);if(Q&&qk===key)return yes(Q);if(Q)return Q.next(k,()=>{Q.swap();qk=key;yes(Q)},true);if(!chip())return yes(null);qk=key;qc=document.createElement('canvas');
-Q=galaxy(qc,{shape:k,part:.3,fine:1024,gasAt:2,keep:true,least:0,key:'',ready(){setTimeout(()=>yes(Q))}});if(!Q)return yes(null);Q.still=true;Q.motes=.2;setTimeout(()=>yes(null),12000)});
+Q=galaxy(qc,{shape:k,part:.3,fine:1024,gasAt:2,keep:true,black:true,least:0,key:'',ready(){setTimeout(()=>yes(Q))}});if(!Q)return yes(null);Q.still=true;Q.motes=.2;setTimeout(()=>yes(null),12000)});
 const draw=async(k,s,old)=>{const q=await engine(k);if(!q||dead)return null;let l=s.sx*1.02,t=s.sy*1.02,r=(W-s.sx)*1.02,b=(H-s.sy)*1.02;
 // What another window needed stays in it, so two windows of different sizes don't take turns.
 if(old){const f=s.zoom/old.zoom,o=[Math.max(l,old.cx*f),Math.max(t,old.cy*f),Math.max(r,(old.w-old.cx)*f),Math.max(b,(old.h-old.cy)*f)];if((o[0]+o[2])*(o[1]+o[3])*K*K<MOST)[l,t,r,b]=o}

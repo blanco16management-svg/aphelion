@@ -2,6 +2,7 @@
 // graphics chip. Each line of sight walks through it for the soft part, and sharp single stars lie on top. Nothing is downloaded.
 //   const G=galaxy(canvas,{ready,part})   gives nothing back when it can't be drawn. ready() is called with the first picture
 //   test: true tries out how fast this computer is before the first picture. G.slow: it has to save, so others on the page should too. Nothing as long as that isn't known
+//   black: true draws it on pure black instead of the color of the pages
 //   G.go(seat,speed)   glides there. G.sit(seat) is there at once
 //   G.pour(seat,slow)  begins as the logo, which opens and pours out into the arms
 //   G.build={core,all,spots:[[x,z,how much]]}   lights only a part of it. Null lights all
@@ -69,7 +70,8 @@ void main(){vec2 p=(gl_FragCoord.xy/W*2.-1.)*REACH;float r=length(p)+1e-4;vec2 q
 vec2 bend=vec2(cloud(q*.045+3.1+S,1,5),cloud(q*.045+27.7+S,9,5))-.5;q+=bend*(3.+r*.42);
 float th=atan(q.y,q.x),u=log(max(r,1.))*3.2+bend.x*.7,v=th/6.2831853,a4=cos(K.x*th),big=mod(K.x,2.)>.5?.8:.62+.38*cos(K.x*.5*th),arm=exp((a4-1.)*1.7),core=exp((a4-1.)*5.);
 float lump=cloud(q*.11+S,21,6),fine=cloud(q*.42+9.+S,33,5),hair=strand(vec2(u*1.6+S.x,v*14.),41,14,6),hair2=strand(vec2(u*2.6+v*20.+S.y,v*22.),61,22,5);
-float edge=1.-smoothstep(78.,122.,r+bend.y*40.),inner=smoothstep(5.,17.,r);
+// The bends push some of it past 122, where the gas ends. It has to be gone before that, or there is a line.
+float edge=(1.-smoothstep(78.,122.,r+bend.y*40.))*(1.-smoothstep(98.,121.,r)),inner=smoothstep(5.,17.,r);
 float young=big*(arm*(.06+3.1*pow(lump,2.6))*(.22+1.7*hair*hair+.35*hair)+.035*hair2*lump)*exp(-r/62.)*inner*edge;
 float old=exp(-r/19.)*(.42+.75*arm)*(.60+.80*lump)*edge;
 float spot=smoothstep(.56,.80,fine)*smoothstep(.38,.62,lump),pink=big*core*spot*(.4+hair)*1.9*exp(-r/70.)*inner*edge;
@@ -136,7 +138,7 @@ for(let i=0;i<128;i++){const t=i/128*2*Math.PI-Math.PI*0+u,c=Math.cos(t),s=Math.
 return{edges:out,hole:[-85*Math.cos(u)/W,85*Math.sin(u)/W]}})();
 return{HEAD,FULL,MAP,LUMP,GAS,SHOW,SUNS,SUN,FAR,DUST,SPECK,RING}})();
 // Without a graphics chip the processor would have to draw it, seconds of work for every new tab. There a ready-made picture
-// takes its place, with the same controls. pictures/make.mjs in microsoft-store makes the two.
+// takes its place, with the same controls. pictures/make.mjs in microsoft-store makes the two, on black, so nobody sees where they end.
 const STILL={galaxy:['{{still}}',3.3,331,720],quiet:['{{quiet}}',5.2,150,300]};
 // Many screens on Windows show dark tones a good deal lighter than a Mac does. There the galaxy is darker, and next to black behind words.
 const shade=()=>/Windows/.test(navigator.userAgent),hush=c=>shade()?1-(1-c)*.3:c;
@@ -144,7 +146,7 @@ let chip_;const chip=()=>chip_??=able();
 function able(){const g=document.createElement('canvas').getContext('webgl2');if(!g)return false;const e=g.getExtension('WEBGL_debug_renderer_info'),name=String(g.getParameter(e?e.UNMASKED_RENDERER_WEBGL:g.RENDERER)),ok=(g.getExtension('EXT_color_buffer_float')||g.getExtension('EXT_color_buffer_half_float'))&&!/swiftshader|basic render|llvmpipe|software/i.test(name);g.getExtension('WEBGL_lose_context')?.loseContext();return!!ok}
 function picture(canvas,ready){const x=canvas.getContext('2d'),I={},no=()=>{};let W=1,H=1,k=1,s=null,said=false;
 const draw=()=>{if(!s)return;const n=s.color<.5?'quiet':'galaxy',[url,zoom,mid,high]=STILL[n];if(!I[n]){I[n]=new Image();I[n].onload=draw;I[n].src=url}if(!I[n].naturalWidth)return;
-const f=s.zoom/zoom,b=me.build,a=s.wy-s.wh/2,z=s.wy+s.wh/2,t=Math.max(1,z-a+140);x.setTransform(k,0,0,k,0,0);x.fillStyle='#08090a';x.fillRect(0,0,W,H);x.globalAlpha=(shade()?.7:1)*Math.min(1,me.light*s.stars*(n==='quiet'?2:1)*(b?.12+.88*Math.max(b.all,b.core*.5+Math.min(.4,(b.spots||[]).length*.05)):1));x.drawImage(I[n],s.sx-600*f,s.sy-mid*f,1200*f,high*f);x.globalAlpha=1;
+const f=s.zoom/zoom,b=me.build,a=s.wy-s.wh/2,z=s.wy+s.wh/2,t=Math.max(1,z-a+140);x.setTransform(k,0,0,k,0,0);x.fillStyle='#08090a';x.fillRect(0,0,W,H);x.globalAlpha=(shade()?.7:1)*Math.min(1,me.light*s.stars*(n==='quiet'?2:1)*(b?.12+.88*Math.max(b.all,b.core*.5+Math.min(.4,(b.spots||[]).length*.05)):1));x.globalCompositeOperation='screen';x.drawImage(I[n],s.sx-600*f,s.sy-mid*f,1200*f,high*f);x.globalCompositeOperation='source-over';x.globalAlpha=1;
 const g=x.createLinearGradient(0,a-70,0,z+70);for(const[p,o]of[[0,0],[100/t,hush(s.calm)],[1-100/t,hush(s.calm)],[1,0]])g.addColorStop(Math.min(1,Math.max(0,p)),`rgba(8,9,10,${o})`);x.fillStyle=g;x.fillRect(0,a-70,W,t);if(!said){said=true;ready()}};
 const sit=o=>{s=o;draw()},me={energy:0,light:1,spin:0,build:null,still:true,small:1,draw,wake:draw,sit,place:sit,go:sit,pour:sit,size(w,h,r){W=w;H=h;k=r;canvas.width=Math.max(1,Math.round(w*r));canvas.height=Math.max(1,Math.round(h*r));draw()},spot:p=>[s.sx+p[0]*s.zoom,s.sy+p[1]*s.zoom*Math.sin(s.above)],ring:no,lean:no,turn:no,at:no,touch:no,release:no,step:no,stop(){s=null}};return me}
 // Another galaxy: how many arms, how tightly they wind, where in the noise it lies, and the colors of its arms, its middle and its clouds.
@@ -157,7 +159,7 @@ function mineOf(kept){let k={};try{k=JSON.parse(kept)||{}}catch{}const n=(v,a,b,
 const shapeOf=m=>({arms:m.arms,wind:m.wind,at:m.at,ink:m.ink==='home'?null:INKS[m.ink]});
 function inks(k){const i=k.ink;if(!i)return{gas:[.16,.38,1,1,.66,.34,1,.13,.30,.42,.58,1,1,.72,.46,1,.36,.46,1,.62,.29],young:[[118,164,255],[214,228,255]],hot:[[255,128,92],[255,176,120]],old:[[255,190,128],[255,232,204]],pink:[[255,84,120],[255,160,176]],core:[[255,168,92],[255,226,184]],far:[[255,200,150],[230,236,255]]};
 const pale=(c,v)=>c.map(x=>x+(1-x)*v),dot=(c,v)=>{const t=Math.max(...c);return pale(c.map(x=>(x/t)**.45),v).map(x=>x*255)},[a,b,c]=i;return{gas:[...a,...b,...c,...pale(a,.3),...pale(b,.18),...pale(c,.26),...b],young:[dot(a,0),dot(a,.65)],hot:[dot(c,.1),dot(b,.2)],old:[dot(b,0),dot(b,.55)],pink:[dot(c,0),dot(c,.45)],core:[dot(b,0),dot(b,.5)],far:[dot(b,.3),[230,236,255]]}}
-function galaxy(canvas,{ready=()=>{},part=.07,fine=1024,gasAt=4,keep=false,shape=SHAPE,least=3,key='galaxy',test=false}={}){if(!chip())return picture(canvas,ready);
+function galaxy(canvas,{ready=()=>{},part=.07,fine=1024,gasAt=4,keep=false,shape=SHAPE,least=3,key='galaxy',test=false,black=false}={}){if(!chip())return picture(canvas,ready);
 const g=canvas.getContext('webgl2',{antialias:false,alpha:false,depth:false,powerPreference:'low-power',preserveDrawingBuffer:keep});if(!g||!g.getExtension('EXT_color_buffer_float')&&!g.getExtension('EXT_color_buffer_half_float'))return null;
 const deep=shade()?.48:1,calm=matchMedia('(prefers-reduced-motion:reduce)').matches,par=g.getExtension('KHR_parallel_shader_compile'),T=g.TEXTURE_2D,seat=n=>SEATS.map(k=>k==='far'||k==='zoom'?Math.log(n[k]):n[k]),open=v=>Object.fromEntries(SEATS.map((k,i)=>[k,k==='far'||k==='zoom'?Math.exp(v[i]):v[i]]));
 // ── the parts, compiled beside the page so nothing waits for them ──
@@ -237,7 +239,7 @@ put(10,s.blur,s.far,strong*Math.exp(-wave*1.1),me.small);put(11,...drift);put(12
 function draw(){if(!up||dead||g.isContextLost())return;const w=canvas.width,h=canvas.height,q=gasAt*(level>1?1.5:1),a=Math.max(1,Math.round(w/q)),b=Math.max(1,Math.round(h/q));g.bindVertexArray(none);
 if(a!==sw||b!==sh){sw=a;sh=b;g.deleteTexture(small);small=tex(3,T,()=>g.texStorage2D(T,1,g.RGBA16F,a,b))}
 const s=sky(a,b,scale*a/w);if(s.gas>.002){g.bindFramebuffer(g.FRAMEBUFFER,frame);g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,T,small,0);g.viewport(0,0,a,b);g.disable(g.BLEND);use(P.gas);g.drawArrays(g.TRIANGLES,0,3)}
-g.bindFramebuffer(g.FRAMEBUFFER,null);g.viewport(0,0,w,h);g.clearColor(8/255,9/255,10/255,1);g.clear(g.COLOR_BUFFER_BIT);g.enable(g.BLEND);g.blendFunc(g.ONE,g.ONE_MINUS_SRC_COLOR);sky(w,h,scale);
+g.bindFramebuffer(g.FRAMEBUFFER,null);g.viewport(0,0,w,h);black?g.clearColor(0,0,0,1):g.clearColor(8/255,9/255,10/255,1);g.clear(g.COLOR_BUFFER_BIT);g.enable(g.BLEND);g.blendFunc(g.ONE,g.ONE_MINUS_SRC_COLOR);sky(w,h,scale);
 if(s.gas>.002){use(P.show);g.drawArrays(g.TRIANGLES,0,3)}g.bindVertexArray(all);use(P.suns);g.drawArrays(g.POINTS,0,Math.round(count*[1,.75,.5,.35,.22,.14][level]));g.bindVertexArray(none);
 if(s.sky>.002){use(P.far);g.drawArrays(g.POINTS,0,2600)}if(me.over){me.over(U);g.bindVertexArray(none)}if(rush>.01||me.motes&&level<2){use(P.dust);g.drawArraysInstanced(g.TRIANGLE_STRIP,0,4,1400)}}
 function loop(t){raf=0;if(dead||document.hidden||!up||me.still||weak)return;const quiet=resting();
