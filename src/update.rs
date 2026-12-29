@@ -85,7 +85,7 @@ pub fn started() {
 fn checked() -> i64 { app::with(|a| a.store.borrow().get("update_at")).and_then(|t| t.parse().ok()).unwrap_or(0) }
 
 /// Whether you chose to get new versions first.
-fn beta() -> bool { app::pref("channel") == "beta" }
+pub fn beta() -> bool { app::pref("channel") == "beta" }
 /// You changed the channel: what waits or is on its way may be from the other one, so the search begins again.
 /// Whoever leaves Beta keeps the version they have until a newer stable one is out. An older one couldn't read everything.
 pub fn channel_changed() {
@@ -109,13 +109,13 @@ pub fn asked(what: &str) {
 }
 /// For the Settings page.
 pub fn look() -> Value {
-    if plat::update::elsewhere() { return json!({"is": "store"}) }
+    if plat::update::elsewhere() { return json!({"is": "store", "early": false}) }
     let (is, version, why) = match NOW.with_borrow(Clone::clone) {
         Now::Idle => ("idle", String::new(), String::new()), Now::Checking => ("checking", String::new(), String::new()), Now::Fresh => ("fresh", String::new(), String::new()),
         Now::Loading(v, _) => ("loading", v, String::new()), Now::Ready(v) => ("ready", v, String::new()), Now::Told(v, w) => ("told", v, w), Now::Failed(w) => ("failed", String::new(), w),
     };
     let part = NOW.with_borrow(|n| if let Now::Loading(_, p) = n { *p } else { 0.0 });
-    json!({"is": is, "version": words(&version), "why": why, "at": checked(), "part": part, "from": by_hand(&version), "beta": is_beta(pages::VERSION)})
+    json!({"is": is, "version": words(&version), "why": why, "at": checked(), "part": part, "from": by_hand(&version), "beta": is_beta(pages::VERSION), "early": beta()})
 }
 pub fn is_beta(v: &str) -> bool { v.contains('-') }
 /// 2.3.0-beta.1, the way people say it.

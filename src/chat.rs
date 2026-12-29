@@ -602,7 +602,12 @@ pub fn act(w: &Rc<Win>, v: &str) {
                 if is == "ok" { say(way, m, json!({"k": "did", "did": "yes", "to": to}), None) }
             });
         }
-        "beta" => { app::set_pref("channel", "beta"); say(way, named(), json!({"k": "did", "did": "yes", "to": word("to", 16)}), None) }
+        // The owner hears yes only when it is really switched. Whoever is in Beta already keeps what is on its way.
+        "beta" => {
+            let ok = !plat::update::elsewhere() && { if !update::beta() { app::set_pref("channel", "beta") } update::beta() };
+            run(way, &format!("switched({ok})"));
+            if ok { say(way, named(), json!({"k": "did", "did": "yes", "to": word("to", 16)}), None) }
+        }
         "shield" => {
             let on = v["on"] == true;
             if site(w).is_empty() || bare(w) != on { return }
