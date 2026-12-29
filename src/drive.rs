@@ -153,6 +153,8 @@ fn run(line: &str) {
         #[cfg(target_os = "macos")]
         "swipe" => { let (x, n) = arg.split_once(' ').unwrap(); hands::swipe(&w, x.parse().unwrap(), n.parse().unwrap()) }
         "sleep" => w.sleep_old(-1),
+        // write hello: real letters into the field of the page that is in focus.
+        "write" => if let Some(v) = &v { for c in arg.chars() { v.type_in(&c.to_string()) } },
         // nonet https://example.com/: the page you get there without internet.
         "nonet" => if let Some(v) = &v { v.stand_in(arg, &crate::pages::offline(arg, "This computer isn’t connected to Wi-Fi or a cable right now.", 412, "")) },
         "invite" => crate::me::invited(arg),

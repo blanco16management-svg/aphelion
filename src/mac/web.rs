@@ -36,6 +36,7 @@ pub fn store_for(private: bool, mtm: MainThreadMarker) -> Retained<WKWebsiteData
     if private { ways::fresh_private(mtm) } else { unsafe { WKWebsiteDataStore::defaultDataStore(mtm) } }
 }
 
+const AGAIN: &str = "Send the form again?";
 /// A sleeping page: its history and scroll position.
 pub struct Saved(Retained<AnyObject>);
 #[derive(Default)]
@@ -58,6 +59,13 @@ struct Info {
     heading: std::cell::RefCell<String>,
     /// The page that says Focus keeps this site closed is on its way.
     shut: Cell<bool>,
+    /// The page on its way, and the one that is open, is the answer to a form. Loading it again would send that again: an order would be placed twice.
+    sending: Cell<bool>,
+    sent: Cell<bool>,
+    /// You said that it may be sent again.
+    again: Cell<bool>,
+    /// There is a page. Not in a tab that wakes up, nor when the engine under it has stopped.
+    there: Cell<bool>,
     /// How many alerts this page has put up, and whether you had enough of them.
     says: Cell<(u32, bool)>,
     /// On its way to full screen, and full screen that broke off on the way.
@@ -408,6 +416,23 @@ impl View {
         if !self.web.respondsToSelector(sel!(_webProcessIdentifier)) { return self.reload() }
         // SAFETY: a private WebKit call, checked first. The process is WebKit's helper for this page only.
         unsafe { let pid: i32 = msg_send![&*self.web, _webProcessIdentifier]; if pid > 1 { kill(pid, 9); } else { self.reload() } }
+    }
+    /// The page is the answer to a form you sent, and can't be had again without sending that again.
+    pub fn sent(&self) -> bool { self.info.sent.get() }
+    fn ask_again(&self, url: &str) {
+        let Some((w, tab)) = app::windows().into_iter().find_map(|w| w.tab_of(self).map(|t| (w, t.id))) else { return };
+        let (v, url) = (self.clone(), url.to_string());
+        w.unask(|a| a.tab == Some(tab) && a.title == AGAIN);
+        w.ask(crate::win::Ask { bar: None, title: AGAIN.into(), sub: "You could order something twice.".into(), tab: Some(tab), skip: None, acts: vec![
+            ("Don’t send", Box::new(|_| ())),
+            ("Send again", Box::new(move |_| unsafe {
+                v.info.again.set(true);
+                // You were on your way back to it, or it is the page you see.
+                let l = v.web.backForwardList();
+                let near = if v.url() == url { None } else { [l.backItem(), l.forwardItem()].into_iter().flatten().find(|i| i.URL().absoluteString().is_some_and(|u| u.to_string() == url)) };
+                match near { Some(i) => { v.web.goToBackForwardListItem(&i); } None => v.reload() }
+            })),
+        ] });
     }
     pub fn rest(&self) -> Option<Saved> { unsafe { self.web.interactionState() }.map(Saved) }
     /// The same, for a page that goes on until it is closed.
@@ -842,6 +867,8 @@ define_class!(
             super::passkeys::at(&me.url());
             me.info.asked.set(false);
             me.info.shut.set(false);
+            me.info.sent.set(me.info.sending.get());
+            me.info.there.set(true);
             me.info.says.set((0, false));
             me.info.plain.take();
             // What the page before asked for doesn't belong to this one.
@@ -925,6 +952,7 @@ define_class!(
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
         unsafe fn died(&self, v: &WKWebView) {
             let (v, w) = (self.view(v), self.win());
+            v.info.there.set(false);
             // Not from inside this call: the page may go away with it.
             super::later(0.0, move || if let Some(w) = w { w.on_died(&v) });
         }
@@ -1265,6 +1293,15 @@ impl Delegate {
             super::ext::SCHEME => P::Allow,
             "http" | "https" => {
                 if unsafe { a.shouldPerformDownload() } { return P::Download }
+                if main {
+                    let me = self.view(v);
+                    me.info.sending.set(unsafe { a.request() }.HTTPMethod().is_some_and(|m| m.to_string() != "GET"));
+                    // Reload, or a page in a tab that wakes up, that you closed, or whose engine stopped.
+                    if kind == WKNavigationType::FormResubmitted && !me.info.again.take() {
+                        super::later(0.0, move || if me.info.there.get() { me.ask_again(&text) } else { me.stand_in(&text, &pages::sent(&text)) });
+                        return P::Cancel;
+                    }
+                }
                 let flags = unsafe { a.modifierFlags() };
                 let middle = unsafe { a.buttonNumber() } == 2 || flags.contains(NSEventModifierFlags::Command);
                 // The tools' own pane never turns into a website.

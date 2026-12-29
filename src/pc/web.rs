@@ -632,6 +632,8 @@ impl View {
         })
     }
     pub fn restore(&self, _saved: Saved, url: &str) { self.load(url) }
+    /// Only matters where a page is loaded again after sleeping. Here it rests in place.
+    pub fn sent(&self) -> bool { false }
     /// The engine puts the hidden page to sleep in place. It wakes by itself when shown.
     pub fn rest(&self) -> Option<Saved> {
         self.when(|l| unsafe {
