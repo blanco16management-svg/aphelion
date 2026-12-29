@@ -888,8 +888,13 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
             match crate::bring::read(&p) { Ok((all, left)) => crate::bring::keep(all, left, p, say), Err(e) => say(crate::bring::Done { wrong: Some(e), ..Default::default() }) }
         }
         // New keys for a command: Settings waits for them, and then says which.
-        "keying" => crate::keys::listen(if v == "1" { w.tab_of(view).map_or(0, |t| t.id) } else { 0 }),
-        "key" => { crate::keys::set(v); view.run(&format!("keysnow({})", crate::keys::json()), false) }
+        "keying" => if let Some(t) = w.tab_of(view) { crate::keys::listen(t.id, v == "1") },
+        "key" => {
+            crate::keys::set(v);
+            // Settings can be open more than once.
+            let js = format!("window.keysnow?.({})", crate::keys::json());
+            for w in windows() { for t in w.tabs.borrow().iter().filter(|t| t.url.borrow().starts_with("aphelion://settings")) { if let Some(v) = t.view.borrow().clone() { v.run(&js, false) } } }
+        }
         "erase" => view.run(&format!("erased({})", crate::bring::erase()), false),
         "logins" => view.run(&format!("logins({})", json!(with(|a| a.store.borrow().all_accounts()).unwrap_or_default())), false),
         // The introduction for new people.

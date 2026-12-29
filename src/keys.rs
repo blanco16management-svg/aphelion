@@ -54,16 +54,23 @@ impl Keys {
 const ON_WINDOWS: &[(i32, u8, &str)] = &[(20, ALT, "left"), (21, ALT, "right"), (22, MAIN, "h"), (24, 0, "f9"), (40, MAIN, "tab"), (41, MAIN | SHIFT, "tab"), (80, MAIN | SHIFT, "del")];
 /// Second ones, for people who come from other browsers. They stay until you give them to something else.
 #[cfg(target_os = "macos")]
-const ALSO: &[(i32, u8, &str)] = &[(70, 0, "f12")];
+const ALSO: &[(i32, u8, &str)] = &[(70, 0, "f12"), (14, MAIN | SHIFT, "=")];
 #[cfg(not(target_os = "macos"))]
-const ALSO: &[(i32, u8, &str)] = &[(10, 0, "f5"), (10, MAIN, "f5"), (10, MAIN | SHIFT, "r"), (70, 0, "f12"), (11, 0, "f3"), (13, SHIFT, "f3"), (4, ALT, "d"), (4, 0, "f6"), (5, MAIN, "f4"), (40, MAIN, "pagedown"), (41, MAIN, "pageup")];
+const ALSO: &[(i32, u8, &str)] = &[(10, 0, "f5"), (10, MAIN, "f5"), (10, MAIN | SHIFT, "r"), (70, 0, "f12"), (11, 0, "f3"), (13, SHIFT, "f3"), (4, ALT, "d"), (4, 0, "f6"), (5, MAIN, "f4"), (40, MAIN, "pagedown"), (41, MAIN, "pageup"), (14, MAIN | SHIFT, "+")];
 const SETTINGS: i32 = 60;
 /// The first tab, the second… These stay together.
 fn fixed(tag: i32) -> bool { (51..=58).contains(&tag) }
 fn all() -> impl Iterator<Item = (&'static str, i32)> { MENUS.iter().flat_map(|m| m.1).map(|i| (i.0, i.3)).chain([("Settings", SETTINGS)]) }
 
-/// The keys a command has when nobody changed anything.
+/// The keys a command has when nobody changed anything, on this keyboard: ⌘[ is ⌘Ö on a Swedish one, where [ takes three keys.
 pub fn usual(tag: i32) -> Option<Keys> {
+    let k = plain(tag)?;
+    Some(match HERE.with_borrow(|h| h.get(&k.key).cloned()) { Some(key) => Keys { how: k.how, key }, None => k })
+}
+/// What the menu bar gets. A Mac moves it to the right key by itself, also when you switch to another keyboard.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn in_menu(tag: i32) -> Option<Keys> { let k = now(tag); if k == usual(tag) { plain(tag) } else { k } }
+fn plain(tag: i32) -> Option<Keys> {
     if !MAC && let Some(k) = ON_WINDOWS.iter().find(|k| k.0 == tag) { return Some(Keys::new(k.1, k.2)) }
     if tag == SETTINGS { return Some(Keys::new(MAIN, ",")) }
     let i = MENUS.iter().flat_map(|m| m.1).find(|i| i.3 == tag && !i.1.is_empty())?;
@@ -71,12 +78,19 @@ pub fn usual(tag: i32) -> Option<Keys> {
 }
 
 thread_local! {
-    /// What you changed. Nothing in it: the command has no keys any more.
+    /// Signs that are on another key here, and what that one writes. Asked at the start and for Settings.
+    static HERE: RefCell<HashMap<String, String>> = RefCell::default();
+    /// What you changed. Nothing in it: you took the keys away. A command whose usual ones you gave to another isn't in here, so it has them again
+    /// as soon as they are free.
     static CHOSEN: RefCell<HashMap<i32, Option<Keys>>> = RefCell::default();
     /// The tab with the settings in which you are about to press new ones.
     static LISTENS: Cell<u32> = const { Cell::new(0) };
 }
+/// The menu bar moves a sign to its key a moment after it got it, so not right after a change.
+fn look() { let l = plat::signs_here(); HERE.with_borrow_mut(|h| h.extend(l)) }
 pub fn start() {
+    // Before your own ones are in the menu bar: afterwards it can't tell any more.
+    look();
     let kept = app::with(|a| a.store.borrow().get("keys")).and_then(|t| serde_json::from_str::<HashMap<i32, String>>(&t).ok()).unwrap_or_default();
     if kept.is_empty() { return }
     CHOSEN.set(kept.into_iter().filter(|k| changeable(k.0)).filter_map(|(tag, k)| if k.is_empty() { Some((tag, None)) } else { Keys::read(&k).map(|k| (tag, Some(k))) }).collect());
@@ -85,7 +99,7 @@ pub fn start() {
 fn changeable(tag: i32) -> bool { !fixed(tag) && all().any(|a| a.1 == tag) }
 pub fn changed(tag: i32) -> bool { CHOSEN.with_borrow(|c| c.contains_key(&tag)) }
 /// The keys a command has now.
-pub fn now(tag: i32) -> Option<Keys> { CHOSEN.with_borrow(|c| c.get(&tag).cloned()).unwrap_or_else(|| usual(tag)) }
+pub fn now(tag: i32) -> Option<Keys> { CHOSEN.with_borrow(|c| c.get(&tag).cloned()).unwrap_or_else(|| usual(tag).filter(|k| yours(k).is_none())) }
 /// The command you gave these keys to.
 pub fn yours(k: &Keys) -> Option<i32> { CHOSEN.with_borrow(|c| c.iter().find(|c| c.1.as_ref() == Some(k)).map(|c| *c.0)) }
 /// The command that has them, whoever gave them to it.
@@ -114,14 +128,14 @@ fn refused(k: &Keys) -> Option<&'static str> {
 /// The command that has these at first.
 fn usual_of(k: &Keys) -> Option<i32> { all().map(|a| a.1).find(|t| usual(*t).as_ref() == Some(k)) }
 
-/// New keys for a command, none, or its usual ones again. Whatever had them until now has none.
+/// New keys for a command, none, or its usual ones again. Whatever you had given them to goes back to its usual ones.
 fn give(tag: i32, to: Option<Option<Keys>>) -> bool {
     if !changeable(tag) || to.as_ref().and_then(|k| k.as_ref()).is_some_and(|k| refused(k).is_some()) { return false }
     let next = match &to { Some(k) => k.clone(), None => usual(tag) };
-    let others: Vec<i32> = if next.is_none() { vec![] } else { all().map(|a| a.1).filter(|t| *t != tag && now(*t) == next).collect() };
+    let first = usual(tag);
     CHOSEN.with_borrow_mut(|c| {
-        for t in others { c.insert(t, None); }
-        match to { Some(k) if k != usual(tag) => { c.insert(tag, k); } _ => { c.remove(&tag); } }
+        c.retain(|_, k| k.is_none() || *k != next);
+        match to { Some(k) if k != first => { c.insert(tag, k); } _ => { c.remove(&tag); } }
     });
     true
 }
@@ -137,16 +151,20 @@ pub fn set(v: &str) {
     app::with(|a| a.store.borrow().set("keys", &Value::from(kept).to_string()).ok());
     plat::keys_changed();
 }
+pub fn opening() -> Value { look(); json() }
 /// For Settings: what every command has now, and whether that is yours.
 pub fn json() -> Value { Value::Object(all().map(|(_, t)| (t.to_string(), json!({"now": now(t).map(|k| k.signs()), "mine": changed(t)}))).collect()) }
 
 // ── pressing new ones ──
 
-pub fn listen(tab: u32) { LISTENS.set(tab) }
+/// `on`: this tab waits. Otherwise it doesn't any more, which says nothing about another one.
+pub fn listen(tab: u32, on: bool) { if on { LISTENS.set(tab) } else if LISTENS.get() == tab { LISTENS.set(0) } }
 pub fn listening() -> bool { LISTENS.get() != 0 }
-/// Keys were pressed while Settings waits for new ones: they only go there. False when nobody waits any more.
-pub fn hear(w: &Win, k: Option<Keys>) -> bool {
-    let Some(v) = w.current().filter(|t| t.id == LISTENS.get()).and_then(|t| t.view.borrow().clone()).filter(|v| v.url().starts_with("aphelion://settings")) else { listen(0); return false };
+/// Keys were pressed while Settings waits for new ones: they only go there. False when nobody waits any more. `again`: they are still held down,
+/// which is not the second time that takes them from another command.
+pub fn hear(w: &Win, k: Option<Keys>, again: bool) -> bool {
+    let Some(v) = w.current().filter(|t| t.id == LISTENS.get()).and_then(|t| t.view.borrow().clone()).filter(|v| v.url().starts_with("aphelion://settings")) else { LISTENS.set(0); return false };
+    if again { return true }
     let Some(k) = k else { v.run(r#"keyed({"key":"","no":"This key can’t be used."})"#, false); return true };
     let had = holder(&k).or_else(|| ALSO.iter().find(|a| (a.1, a.2) == (k.how, &*k.key)).map(|a| a.0));
     v.run(&format!("keyed({})", json!({"key": k.write(), "say": k.signs(), "no": refused(&k), "of": had, "name": had.and_then(|t| all().find(|a| a.1 == t)).map(|a| a.0)})), false);
@@ -179,9 +197,22 @@ mod tests {
         // Those are free for others, also for one that never had any.
         assert!(give(43, Some(Some(k("1:t")))));
         assert_eq!(yours(&k("1:t")), Some(43));
-        // Back to the usual ones: it takes them again.
+        // Back to the usual ones: it takes them again, and what it had goes back to where it was.
         assert!(give(1, None));
-        assert_eq!((now(1), now(43), changed(1), changed(43)), (Some(k("1:t")), None, false, true));
+        assert_eq!((now(1), now(43), changed(1), changed(43)), (Some(k("1:t")), None, false, false));
+        assert_eq!((now(19), changed(19)), (Some(k("3:m")), false));
+        // What you had given those keys to gets its own back, and not none.
+        assert!(give(8, Some(Some(k("3:m")))) && give(30, Some(Some(k("3:m")))));
+        assert_eq!((now(8), now(30), now(19), changed(8)), (usual(8), Some(k("3:m")), None, false));
+        // Two that change places, and one of them back.
+        fresh();
+        assert!(give(1, usual(2).map(Some)) && give(2, usual(1).map(Some)));
+        assert_eq!((now(1), now(2)), (usual(2), Some(k("1:t"))));
+        assert!(give(1, None));
+        assert_eq!((now(1), now(2), changed(2)), (usual(1), usual(2), false));
+        // What you took away yourself stays away.
+        assert!(give(19, Some(None)) && give(1, Some(Some(k("3:m")))) && give(1, None));
+        assert_eq!((now(19), changed(19)), (None, true));
         // None at all.
         assert!(give(1, Some(None)));
         assert_eq!((now(1), holder(&k("1:t"))), (None, None));

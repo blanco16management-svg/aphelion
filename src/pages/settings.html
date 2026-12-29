@@ -88,7 +88,7 @@ r.keyed=k=>{if(k.key==='0:back'||k.key==='0:del')return D.keys[tag].now?put(''):
 keyRows.set(tag,r);r.show();return r};
 window.keyed=k=>asks?.keyed(k);
 const usualRow=()=>{const n=Object.values(D.keys).filter(k=>k.mine).length;usualAll.replaceChildren(...n?[part('Your changes','',row(n===1?'You changed one shortcut':`You changed ${n} shortcuts`,'',sure('Change them back','All of them?',()=>send('key','null'),'Changed back')))]:[])};
-window.keysnow=k=>{D.keys=k;keyRows.forEach(r=>r!==asks&&r.show());usualRow()};
+const toolKeys=el('kbd');window.keysnow=k=>{D.keys=k;toolKeys.textContent=say_(k[70].now||['No shortcut']);keyRows.forEach(r=>r!==asks&&r.show());usualRow()};
 // A plain letter comes here on Windows. Nothing else on the page may answer to it.
 addEventListener('keydown',e=>{if(!asks)return;e.preventDefault();e.stopPropagation();const k=e.key;if(k==='Escape')enough();else if(!['Shift','Control','Alt','AltGraph','Meta'].includes(k))asks.keyed(k==='Backspace'||k==='Delete'?{key:'0:back'}:{no:k==='Dead'?'This key can’t be used.':D.mac?'Hold ⌘ as well.':'Hold Ctrl or Alt as well.'})},true);
 addEventListener('mousedown',e=>{if(asks&&!asks.contains(e.target))enough()},true);for(const w of['blur','pagehide','hashchange'])addEventListener(w,enough);
@@ -229,7 +229,7 @@ const S=[
  ...D.update.is==='store'?[]:[part('Channel','Stable is tested for longer. Beta gets new things first, and something in it may not work yet.',channel)],
  part('What’s new','',row('A short walkthrough','See the newest things, one after the other.',btn('Show',()=>send('open','tour'))))]],
 ['dev','Developer','{{icon:code 16}}','',()=>[
- part('Developer tools','Look at the code, network, storage and speed of a page.',row('Open developer tools','',el('kbd','',say_(D.keys[70].now||['No shortcut']))),pick('dock','Position','',[['bottom','Below the page'],['right','Next to the page']]))]],
+ part('Developer tools','Look at the code, network, storage and speed of a page.',row('Open developer tools','',(toolKeys.textContent=say_(D.keys[70].now||['No shortcut']),toolKeys)),pick('dock','Position','',[['bottom','Below the page'],['right','Next to the page']]))]],
 ['about','About','{{icon:info 16}}','Version '+D.version+(D.mac?' for Mac':' for Windows'),()=>[
  part('Something on your mind?','',row('Chat with the person who makes Aphelion','Something is broken, or you miss something. End-to-end encrypted, and no name or mail address needed.',btn('Open chat',()=>send('chat',JSON.stringify({do:'beside'}))))),
  part('Introduction','',row('Show the introduction again','The steps from the first time you opened Aphelion.',btn('Show',()=>send('open','welcome')))),
