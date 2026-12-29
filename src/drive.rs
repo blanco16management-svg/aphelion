@@ -85,14 +85,14 @@ pub fn start() {
     }
     step(steps.into(), 0, std::time::Instant::now(), 0.0, 0);
 }
-/// Every line at its time. Before a heading, a slow computer first gives the answers it still owes, and everything after it is that much later.
+/// Every line at its time. Before a heading, and before what is printed at once, a slow computer first gives the answers it still owes, and everything after it is that much later.
 /// `held`: how often this heading waited. After four seconds it goes on: some pages never answer, and nothing waits for those again.
 fn step(all: Rc<[(f64, String)]>, i: usize, began: std::time::Instant, late: f64, held: u32) {
     thread_local!(static LOST: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
     let Some((at, line)) = all.get(i) else { return };
     let due = at + late - began.elapsed().as_secs_f64();
     if due > 0.0 { let all = all.clone(); return later(due, move || step(all, i, began, late, held)) }
-    if line.starts_with("say ") {
+    if line.starts_with("say ") || ["windows", "dump", "ask", "menus"].contains(&line.as_str()) {
         LOST.set(LOST.get().min(OPEN.get()));
         if OPEN.get() > LOST.get() && held < 40 { let (all, late) = (all.clone(), began.elapsed().as_secs_f64() + 0.1 - at); return later(0.1, move || step(all, i, began, late, held + 1)) }
         if held >= 40 { LOST.set(OPEN.get()) }

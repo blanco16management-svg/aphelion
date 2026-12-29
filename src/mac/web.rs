@@ -37,8 +37,8 @@ pub fn store_for(private: bool, mtm: MainThreadMarker) -> Retained<WKWebsiteData
 }
 
 const AGAIN: &str = "Send the form again?";
-/// A sleeping page: its history and scroll position.
-pub struct Saved(Retained<AnyObject>);
+/// A sleeping page: its history and scroll position, and whether it was the answer to a form.
+pub struct Saved(Retained<AnyObject>, bool);
 #[derive(Default)]
 struct Info {
     private: bool,
@@ -64,6 +64,9 @@ struct Info {
     sent: Cell<bool>,
     /// You said that it may be sent again.
     again: Cell<bool>,
+    /// The next page would be that answer once more, in a tab that wakes up or whose engine stopped. On macOS 15 WebKit asks for it like
+    /// for any other page then, and sends the form again.
+    woken: Cell<bool>,
     /// There is a page. Not in a tab that wakes up, nor when the engine under it has stopped.
     there: Cell<bool>,
     /// How many alerts this page has put up, and whether you had enough of them.
@@ -386,13 +389,14 @@ impl View {
     /// A page of Aphelion in the place of the one at this address, which couldn't be opened.
     pub fn stand_in(&self, url: &str, html: &str) {
         if let Some(t) = app::windows().into_iter().find_map(|w| w.tab_of(self)) { t.failed.set(true) }
+        self.info.woken.set(false);
         unsafe { self.web.loadHTMLString_baseURL(&s(html), NSURL::URLWithString(&s(url)).as_deref()); }
     }
     /// Dark behind Aphelion's own pages, so nothing flashes before they have drawn. White is what websites expect.
     pub fn behind(&self, url: &str) { if self.web.respondsToSelector(sel!(_setDrawsBackground:)) { let _: () = unsafe { msg_send![&self.web, _setDrawsBackground: !url.starts_with("aphelion:")] }; } }
     /// Aphelion's own pages never wait.
     fn calm(&self, url: &str, f: impl FnOnce() + 'static) { if url.starts_with("aphelion:") { f() } else { ways::when_calm(self.tor(), f) } }
-    pub fn restore(&self, saved: Saved, url: &str) { let web = self.web.clone(); self.calm(url, move || unsafe { web.setInteractionState(Some(&saved.0)) }) }
+    pub fn restore(&self, saved: Saved, url: &str) { let web = self.web.clone(); self.info.woken.set(saved.1); self.calm(url, move || unsafe { web.setInteractionState(Some(&saved.0)) }) }
     /// Words of Aphelion in the place of the page at this address, whose engine is gone.
     pub fn instead(&self, url: &str, html: &str) { self.stand_in(url, html) }
     /// How much memory the page's own engine uses, in bytes. None: this WebKit doesn't say which one that is.
@@ -443,7 +447,7 @@ impl View {
             })),
         ] });
     }
-    pub fn rest(&self) -> Option<Saved> { unsafe { self.web.interactionState() }.map(Saved) }
+    pub fn rest(&self) -> Option<Saved> { unsafe { self.web.interactionState() }.map(|s| Saved(s, self.sent())) }
     /// The same, for a page that goes on until it is closed.
     pub fn keep(&self) -> Option<Saved> { self.rest() }
     pub fn reload(&self) { unsafe { self.web.reload() }; }
@@ -962,6 +966,7 @@ define_class!(
         unsafe fn died(&self, v: &WKWebView) {
             let (v, w) = (self.view(v), self.win());
             v.info.there.set(false);
+            v.info.woken.set(v.sent());
             // Not from inside this call: the page may go away with it.
             super::later(0.0, move || if let Some(w) = w { w.on_died(&v) });
         }
@@ -1306,7 +1311,8 @@ impl Delegate {
                     let me = self.view(v);
                     me.info.sending.set(unsafe { a.request() }.HTTPMethod().is_some_and(|m| m.to_string() != "GET"));
                     // Reload, or a page in a tab that wakes up, that you closed, or whose engine stopped.
-                    if kind == WKNavigationType::FormResubmitted && !me.info.again.take() {
+                    let woken = me.info.woken.take();
+                    if (woken || kind == WKNavigationType::FormResubmitted) && !me.info.again.take() {
                         super::later(0.0, move || if me.info.there.get() { me.ask_again(&text) } else { me.stand_in(&text, &pages::sent(&text)) });
                         return P::Cancel;
                     }
