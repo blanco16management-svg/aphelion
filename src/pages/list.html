@@ -29,9 +29,10 @@ const $=i=>document.getElementById(i),K=D.kind,el=(t,c,x)=>{const e=document.cre
 const W={
 history:['History','No history yet','Pages you visit show up here.','Search history','forget','clear','Delete all','Delete all history?'],
 bookmarks:['Bookmarks','No bookmarks yet','Click the star in the address field to save a page.','Search bookmarks','unbookmark'],
+devices:['Devices','Nothing is open there','The tabs of your phone and other computers show up here.','Search their tabs'],
 downloads:['Downloads','No downloads yet','Files you save show up here.','Search downloads','undownload','undownloads','Clear list','Clear list? Files are kept.']},my=W[K];
 document.title=my[0];$('q').placeholder=my[3];
-for(const k in W){if(k===K){$('w').append(el('h1','',W[k][0]));continue}const b=el('button','',W[k][0]);b.onclick=()=>send('list',k);$('w').append(b)}
+for(const k in W){if(k==='devices'&&!D.far)continue;if(k===K){$('w').append(el('h1','',W[k][0]));continue}const b=el('button','',W[k][0]);b.onclick=()=>send('list',k);$('w').append(b)}
 const host=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch{return''}},time=d=>d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',hour12:false});
 const now=new Date(),same=(a,b)=>a.toDateString()===b.toDateString(),day=d=>same(d,now)?'Today':same(d,new Date(now-864e5))?'Yesterday':d.toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long',year:d.getFullYear()===now.getFullYear()?undefined:'numeric'});
 const btn=(t,f,l)=>{const b=el('button','quiet',t);if(l){b.title=l;b.setAttribute('aria-label',l)}b.onclick=e=>{e.preventDefault();e.stopPropagation();f()};return b};
@@ -56,12 +57,12 @@ if(file);else if(D.icons[h]){const m=el('img');plate(m,i);m.src=D.icons[h];m.alt
 const long=file&&!f&&!/[\u0590-\u08ff]/.test(r.name)?[...r.name]:[];
 if(long.length>40){b.className='two';b.append(el('bdi','',long.slice(0,-14).join('')),el('bdi','',long.slice(-14).join('')))}else words(b,(file?r.name:r.title)||r.url,f);
 if(file){if(gone){if(/^https?:/.test(r.url))act.append(btn('Download again',()=>send('redownload',r.path)))}else{a.href='#';a.onclick=e=>{e.preventDefault();send('openfile',r.path)};act.append(btn('Show in folder',()=>send('reveal',r.path)))}if(gone)a.tabIndex=0}else a.href=r.url;
-act.append(btn('Remove',()=>remove(r,a),file?'Remove from this list. The file is kept.':''));
-if(file){const s=el('div','say'),pic=paper(r.name,r.kind);pic.path=r.path;if(!gone&&r.kind==='Picture'){const c=PICS.get(r.path);c?put(pic,c):look.observe(pic)}s.append(b,el('span','',[gone?'Moved or deleted':r.size,h].filter(Boolean).join(' · ')));a.append(pic,s,el('time','',time(d)),act)}else a.append(i,b,el('span','',h),el('time','',K==='bookmarks'?'':time(d)),act);a.r=r;return a}
+if(K!=='devices')act.append(btn('Remove',()=>remove(r,a),file?'Remove from this list. The file is kept.':''));
+if(file){const s=el('div','say'),pic=paper(r.name,r.kind);pic.path=r.path;if(!gone&&r.kind==='Picture'){const c=PICS.get(r.path);c?put(pic,c):look.observe(pic)}s.append(b,el('span','',[gone?'Moved or deleted':r.size,h].filter(Boolean).join(' · ')));a.append(pic,s,el('time','',time(d)),act)}else a.append(i,b,el('span','',h),el('time','',K==='bookmarks'||!r.last?'':K==='devices'&&!same(d,now)?day(d):time(d)),act);a.r=r;return a}
 function show(){const f=find(),L=$('l'),here=new Set(D.rows.map(r=>r.url)),all=f&&FULL&&far?.[0]===f?[...D.rows,...far[1].filter(r=>!here.has(r.url))]:D.rows;L.replaceChildren();document.body.classList.toggle('finding',!!f);kinds();let was='',n=0,box=null;
 for(const r of all){if(only&&r.kind!==only)continue;if(f&&!((r.title??r.name)+r.url).toLowerCase().includes(f))continue;
 if(n++>=room){const b=el('button','quiet','Show more');b.style.cssText='margin:16px auto;display:flex';b.onclick=()=>{room+=500;show()};L.append(b);break}
-const s=K==='bookmarks'?'-':day(new Date(r.last*1000));if(s!==was){was=s;const p=el('div','part'),d=el('div');if(s!=='-'){d.append(el('h3','',s));p.append(d)}box=el('div');p.append(box);L.append(p)}
+const s=K==='bookmarks'?'-':K==='devices'?r.far:day(new Date(r.last*1000));if(s!==was){was=s;const p=el('div','part'),d=el('div');if(s!=='-'){d.append(el('h3','',s));p.append(d)}box=el('div');p.append(box);L.append(p)}
 const a=line(r,f);a.style.setProperty('--at',Math.min(n,22)*16+'ms');box.append(a)}
 if(!n&&!LIVE.size){const p=el('div','none');if(K==='downloads'&&!f)p.innerHTML='{{icon:download 34}}';p.append(el('b','',f?'No results':my[1]),f?'Try another word.':my[2]);L.append(p)}
 if(my[5])$('c').hidden=!D.rows.length}

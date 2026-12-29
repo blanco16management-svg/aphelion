@@ -307,6 +307,7 @@ impl Store {
              CREATE TABLE IF NOT EXISTS profile_sites(host TEXT PRIMARY KEY, profile INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS fixes(host TEXT PRIMARY KEY, level INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS extensions(id TEXT PRIMARY KEY, version TEXT NOT NULL, live INTEGER NOT NULL, private INTEGER NOT NULL, web INTEGER NOT NULL, added INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS sync_items(id TEXT PRIMARY KEY, v TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
         )?;
         db.execute_batch(crate::wrapped::TABLE)?;
@@ -519,6 +520,23 @@ impl Store {
         Ok(true)
     }
 
+    /// As another device has it. Nothing: it was deleted there.
+    pub fn set_bookmark(&self, url: &str, is: Option<(&str, i64)>) -> rusqlite::Result<()> {
+        match is {
+            Some((title, added)) => self.db.execute("INSERT OR REPLACE INTO bookmarks VALUES(?1,?2,?3)", params![url, title, added]),
+            None => self.db.execute("DELETE FROM bookmarks WHERE url=?1", [url]),
+        }?;
+        self.forget_answers();
+        Ok(())
+    }
+    // ── what sync saw last ──
+    pub fn sync_rows(&self) -> Vec<(String, String)> { self.db.prepare("SELECT id,v FROM sync_items").and_then(|mut q| q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()).unwrap_or_default() }
+    pub fn sync_put(&self, rows: &[(String, String)]) -> rusqlite::Result<()> {
+        let t = self.db.unchecked_transaction()?;
+        for (id, v) in rows { t.execute("INSERT OR REPLACE INTO sync_items VALUES(?1,?2)", [id, v])?; }
+        t.commit()
+    }
+    pub fn sync_forget(&self) -> rusqlite::Result<()> { self.db.execute("DELETE FROM sync_items", []).map(|_| ()) }
     pub fn bookmarks(&self) -> rusqlite::Result<Vec<Page>> {
         self.pages("SELECT url,title,added FROM bookmarks ORDER BY added DESC, rowid DESC", [])
     }

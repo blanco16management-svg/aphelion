@@ -1507,7 +1507,9 @@ impl Win {
         if self.private { all.extend([Item::Line, c("Delete Everything", 80), c("Lock Private Windows", 81)]) }
         let shut = self.shut_menu();
         if !shut.is_empty() { all.extend([Item::Line, c("Reopen Closed Tab", 7), Item::Sub("Recently Closed".into(), shut)]) }
-        all.extend([Item::Line, c("History", 22), c("Bookmarks", 31), c("Downloads", 23), Item::Line,
+        all.extend([Item::Line, c("History", 22), c("Bookmarks", 31), c("Downloads", 23)]);
+        if crate::sync::on() && !self.private { all.push(Item::act("Your Devices", "page:0:devices")) }
+        all.extend([Item::Line,
             c("Find on Page", 11)]);
         if net::vpn::offered() && !self.private { all.push(c("VPN", 26)) }
         if let Some(on) = t.as_ref().and_then(|t| t.reader.get()) { all.push(c(if on { "Close Reader" } else { "Open in Reader" }, 24)) }
@@ -1621,6 +1623,7 @@ impl Win {
         let Some(t) = self.tab(id) else { return };
         let act = |t: &str, c: &str| Item::act(t, &format!("{c}:{id}"));
         let mut names: Vec<String> = self.order().iter().filter_map(|t| t.group.borrow().clone()).collect();
+        if !self.private { names.extend(crate::groups::others()) }
         names.extend(["Music", "Code", "School", "AI", "Social", "Watch", "Games", "Shopping", "Money"].map(String::from));
         let mut seen: Vec<String> = vec![];
         names.retain(|n| { let new = !seen.contains(n); seen.push(n.clone()); new });
@@ -1634,6 +1637,13 @@ impl Win {
         items.extend([act(if t.muted.get() { "Unmute Tab" } else { "Mute Tab" }, "mute"), act("Mute All Other Tabs", "muteothers"), Item::Line, act("Open Side by Side", "split"), act("Duplicate", "copy")]);
         if !self.private && self.tabs.borrow().len() > 1 { items.push(act("Move to Own Window", "out")) }
         if t.web() && !t.pinned.get() { if t.group.borrow().is_some() { sub.push(Item::Line); sub.push(Item::act("No Group", &format!("group:{id}:"))) } items.push(Item::Sub("Move to Group".into(), sub)) }
+        // To another device of yours.
+        let far = if self.private || !t.web() { vec![] } else { crate::sync::others() };
+        match &far[..] {
+            [] => {}
+            [one] => items.push(Item::act(&format!("Send to {}", one.1), &format!("sendto:{id}:{}", one.0))),
+            l => items.push(Item::Sub("Send to".into(), l.iter().map(|d| Item::act(&d.1, &format!("sendto:{id}:{}", d.0))).collect())),
+        }
         let all = if self.private { vec![] } else { profile::all() };
         if all.len() > 1 {
             let home = profile::of(&t.host());
@@ -1681,6 +1691,8 @@ impl Win {
             "link" => { let p = self.current().map(|t| t.profile.get()); self.new_tab_in(more, false, p); }
             "peek" => if let Some(v) = self.small_front().or_else(|| self.current()).and_then(|t| t.view.borrow().clone()) { self.peek(more, &v, None) },
             "linkin" => drop(self.new_tab_in(more, false, Some(id))),
+            "page" => self.page(more),
+            "sendto" => if let Some(t) = self.tab(id) { let (u, n) = (t.url.borrow().clone(), t.name()); crate::sync::send_page(&self.rc(), more, &u, &n) },
             "linkprivate" => app::open_private(more),
             "seek" => { let p = self.current().map(|t| t.profile.get()); self.new_tab_in(&crate::store::search(more, &self.engine()), true, p); }
             "others" => {

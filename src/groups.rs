@@ -39,6 +39,44 @@ pub fn look(key: &str, private: bool) -> GroupLook {
     let mine = if private { LOOSE.with(|l| l.borrow().get(key).cloned()) } else { None }.or_else(|| looks(|l| l.get(key).cloned())).unwrap_or_default();
     GroupLook { name: mine.0.unwrap_or_else(|| if key == "Watch" { "Videos" } else { key }.into()), color: mine.1.and_then(|i| ui::COLORS.get(i).copied()).or_else(|| AUTO.with(|a| a.borrow().get(key).copied())).unwrap_or_else(|| ui::group_color(key)), key: key.into(), open: false }
 }
+// ── the same groups on your other devices ──
+
+/// Which one is which there. Here a group goes by its name, there by a number.
+fn known() -> BTreeMap<String, String> { app::with(|a| a.store.borrow().get("sync_groups")).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default() }
+fn know(all: &BTreeMap<String, String>) { app::with(|a| a.store.borrow().set("sync_groups", &serde_json::to_string(all).unwrap_or_default()).ok()); }
+pub fn far(key: &str) -> Option<String> { known().get(key).cloned() }
+/// Groups you made or gave a name: their number, name and color. The ones Aphelion makes by itself it also makes there.
+pub fn named() -> Vec<(String, String, usize)> {
+    let mut keys: std::collections::BTreeSet<String> = looks(|l| l.iter().filter(|e| e.1.0.is_some()).map(|e| e.0.clone()).collect());
+    for w in app::windows().iter().filter(|w| !w.private) { keys.extend(w.tabs.borrow().iter().filter_map(|t| t.fixed.borrow().clone()).filter(|f| !f.is_empty())) }
+    let (mut all, before) = (known(), known().len());
+    let out = keys.into_iter().map(|k| { let l = look(&k, false); let id = all.entry(k).or_insert_with(|| crate::sync::lock::hex(&crate::sync::lock::random::<8>())).clone(); (id, l.name, ui::COLORS.iter().position(|c| *c == l.color).unwrap_or(0)) }).collect();
+    if all.len() != before { know(&all) }
+    out
+}
+/// The first time together: a group that is called the same is the same. Name and number of each.
+pub fn meet(there: &[(String, String)]) {
+    named();
+    let mut all = known();
+    for (k, id) in &mut all { let n = look(k, false).name; if let Some(t) = there.iter().find(|t| t.0 == n) { *id = t.1.clone() } }
+    know(&all);
+}
+/// Number, name and color of the groups there are now.
+pub fn from_far(l: &[(String, String, Option<usize>)]) {
+    let mut all = known();
+    let mut any = false;
+    for (id, name, color) in l {
+        let key = all.iter().find(|e| e.1 == id).map(|e| e.0.clone());
+        let key = key.unwrap_or_else(|| { any = true; all.insert(name.clone(), id.clone()); name.clone() });
+        let is = look(&key, false);
+        let new = (is.name != *name, color.and_then(|c| ui::COLORS.get(c)).is_some_and(|c| *c != is.color));
+        if new.0 || new.1 { change(&key, false, |m| { if new.0 { m.0 = Some(name.clone()) } if new.1 { m.1 = *color } }) }
+    }
+    if any { know(&all) }
+}
+/// The names of groups that are on another device as well, to put a tab in.
+pub fn others() -> Vec<String> { if crate::sync::on() { known().into_keys().collect() } else { vec![] } }
+
 fn change(key: &str, private: bool, f: impl FnOnce(&mut (Option<String>, Option<usize>))) {
     if private {
         let was = looks(|l| l.get(key).cloned()).unwrap_or_default();

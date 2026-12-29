@@ -60,6 +60,8 @@ thread_local!(static APP: OnceCell<App> = const { OnceCell::new() });
 pub fn with<R>(f: impl FnOnce(&App) -> R) -> R {
     APP.with(|a| f(a.get().expect("app started")))
 }
+/// Tests of the pages have none.
+pub fn there() -> bool { APP.with(|a| a.get().is_some()) }
 pub fn next_id() -> u32 {
     static N: AtomicU32 = AtomicU32::new(1);
     N.fetch_add(1, Ordering::Relaxed)
@@ -122,6 +124,7 @@ pub fn started() {
     plat::later(0.8, || plat::beside(block::hosts, |h| with(|a| { a.hosts.set(h).ok(); })));
     crate::update::started();
     crate::chat::started();
+    crate::sync::started();
     minute();
     kit::wait();
     watch_idle();
@@ -140,6 +143,7 @@ fn tidy() { with(|a| { let s = a.store.borrow(); if let Some(d) = keeps(&s) { s.
 fn minute() {
     plat::later(60.0, || {
         tidy();
+        crate::sync::nudge();
         // Focus shows how much is left.
         if kit::left().is_some() { for w in windows() { if w.kit.get() { w.show(crate::win::Float::Kit) } } }
         let m = pref("sleep").parse().unwrap_or(10);
@@ -309,6 +313,7 @@ pub fn set_fix(private: bool, host: &str, level: u8) {
 // ── session ──
 
 pub fn save_soon() {
+    crate::sync::nudge();
     if with(|a| a.saving.replace(true)) { return }
     plat::later(1.0, || { with(|a| a.saving.set(false)); save() });
 }
@@ -330,6 +335,7 @@ pub fn save() {
 /// Aphelion is about to end.
 pub fn leaving() {
     crate::crash::ended();
+    crate::sync::leaving();
     // Questions nobody answered are over now, while everything they need is still there.
     for w in windows() { w.drop_asks() }
     save();
@@ -624,9 +630,10 @@ fn files_changed() {
     for w in windows() { for t in w.tabs.borrow().iter().filter(|t| *t.url.borrow() == "aphelion://downloads") { if let Some(v) = t.view.borrow().clone() { v.reload() } } }
 }
 /// Whether a file is still on its way.
-pub fn is_coming(path: &str) -> bool { with(|a| a.downloads.borrow().iter().any(|d| d.state == State::Running && d.path == path)) }
+pub fn is_coming(path: &str) -> bool { there() && with(|a| a.downloads.borrow().iter().any(|d| d.state == State::Running && d.path == path)) }
 /// What is on its way, for the Downloads page. Nothing of private windows.
 pub fn live_downloads() -> Value {
+    if !there() { return Value::Null }
     with(|a| a.downloads.borrow().iter().filter(|d| d.state == State::Running && !d.private).map(|d| { let f = d.look(); json!({"id": d.id, "name": f.name, "line": f.line, "part": f.part, "kind": ui::file_kind(&f.name)}) }).collect())
 }
 /// A small picture of a file is there now.
@@ -717,6 +724,12 @@ pub fn bookmark(w: &Win) {
 }
 
 pub fn set_pref(k: &str, v: &str) {
+    if k == "blocking" { with(|a| a.store.borrow().set("blocking_hand", v).ok()); }
+    set_pref_quietly(k, v);
+    crate::sync::setting(k);
+}
+/// The same when it comes from another device: that isn't you changing it here.
+pub fn set_pref_quietly(k: &str, v: &str) {
     if !crate::store::PREFS.iter().any(|p| p.0 == k) || v.len() > 1000 { return }
     with(|a| a.store.borrow().set(k, v).ok());
     match k {
@@ -797,6 +810,23 @@ fn chosen(w: &Win, kinds: &[&str]) -> Option<String> {
     w.shell.pick_file(kinds)
 }
 
+/// Where the mobile app is.
+pub const GET_APP: &str = "https://apps.apple.com/app/id6850816559";
+/// What the introduction shows of the phone, once phones can connect.
+pub fn phone_json() -> Value { if there() && crate::sync::open() && !crate::sync::on() { json!({"app": crate::sync::pair::picture(GET_APP)}) } else { Value::Null } }
+/// Other favorites came from another device.
+pub fn favorites_changed() {
+    for w in windows() { for t in w.tabs.borrow().iter().filter(|t| *t.url.borrow() == HOME) { if let Some(v) = t.view.borrow().clone() { v.run(&format!("globalThis.favored?.({})", with(|a| json!(a.store.borrow().favorites()))), false) } } }
+}
+/// Bookmarks came or went on another device.
+pub fn bookmarks_changed() { reload_list("aphelion://bookmarks"); for w in windows() { w.shell.redraw() } }
+/// What is open on another device is something else now.
+pub fn far_changed() { reload_list("aphelion://devices") }
+/// Not while somebody looks at it: it would jump under the mouse.
+fn reload_list(url: &str) {
+    for w in windows() { for t in w.tabs.borrow().iter().filter(|t| *t.url.borrow() == url && t.id != w.active.get()) { if let Some(v) = t.view.borrow().clone() { v.reload() } } }
+}
+
 /// Buttons on Aphelion's own pages.
 pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
     let st = |f: &dyn Fn(&Store)| with(|a| f(&a.store.borrow()));
@@ -809,7 +839,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         "do" => if let Some(n) = v.parse().ok().filter(|n| crate::does::known(*n)) { let w = w.clone(); plat::later(0.0, move || command(n, Some(w))) },
         "totab" => if let Some(t) = v.parse().ok().and_then(|id| w.tab(id)) { w.select(t.id) },
         "nums" => view.run(&format!("nums({})", with(|a| pages::nums(&a.store.borrow()))), false),
-        "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads" | "welcome" | "speed" | "new" | "tour" | "profile" | "handle" | "wrapped" | "cards") => w.page(v),
+        "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads" | "devices" | "welcome" | "speed" | "new" | "tour" | "profile" | "handle" | "wrapped" | "cards") => w.page(v),
         // The wheels of your @handle, each of which clicks into place.
         "click" => sound::hit(v.parse().unwrap_or(1.0)),
         // Another one of several is chosen: nothing to hear, but on a Mac's trackpad you feel it.
@@ -830,6 +860,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         _ if w.private => {}
         "favs" => if serde_json::from_str::<Vec<(String, String)>>(v).is_ok_and(|f| f.len() <= 12 && f.iter().all(|f| f.0.starts_with("http"))) {
             st(&|s| drop(s.set("favs", v)));
+            crate::sync::nudge();
             favorite_icons(w, view);
         },
         "journey" => match v { "open" => w.journey(false), "ready" => w.fill_screen(true), "leave" => { let w = w.clone(); plat::later(0.0, move || w.end_journey()) } "awake" | "rest" => plat::awake(v == "awake"), _ => {} },
@@ -839,13 +870,19 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
             view.run(&format!("pictured({})", kept.unwrap_or(Value::Null)), false);
         }
         "me" => crate::me::act(v),
+        "sync" => crate::sync::act(v),
+        "pair" => { let view = view.clone(); crate::sync::pair::start(Rc::new(move |m| view.run(&format!("globalThis.paired?.({m})"), false))) }
+        "pairyes" => crate::sync::pair::yes(),
+        "unpair" => crate::sync::pair::stop(true),
+        "getapp" => drop(w.new_tab(GET_APP, true)),
+        "phone" => { let view = view.clone(); crate::sync::ask_open(true, move |y| if y { view.run(&format!("globalThis.phoneopen?.({})", phone_json()), false) }) }
         "wrapped" => crate::wrapped::act(w, view, v),
         "weather" => crate::weather::look(),
         "cities" => view.run(&format!("cities({},{})", Value::from(v), Value::from(crate::weather::cities(v))), false),
         "hearing" => { plat::hear::allow(); crate::listen::again() }
         "faviconless" => favorite_icons(w, view),
         // From one list to the next, in the same tab.
-        "list" if matches!(v, "history" | "bookmarks" | "downloads") => w.go(&format!("aphelion://{v}")),
+        "list" if matches!(v, "history" | "bookmarks" | "downloads" | "devices") => w.go(&format!("aphelion://{v}")),
         "find" => if let Some((rows, icons)) = with(|a| pages::found(&a.store.borrow(), v)) { view.run(&format!("found({},{rows},{icons})", Value::from(v)), false) },
         "putback" => if let Ok([kind, url, name, last]) = serde_json::from_str::<[String; 4]>(v) { st(&|s| drop(s.put_back(&kind, &url, &name, last.parse().unwrap_or_else(|_| now())))) },
         "forget" => { st(&|s| drop(s.forget(v))); with(|a| { let mut l = a.shut.borrow_mut(); l.iter_mut().for_each(|s| s.tabs.retain(|t| t.url != v)); l.retain(|s| !s.tabs.is_empty()) }); history_gone() }

@@ -1,0 +1,65 @@
+{
+ "about": "Fixed values for PROTOCOL.md. Bytes are hex here, only boxes, locks and rings are base64url as they are sent.",
+ "space": "1f262d343b424950575e656c737a8188",
+ "device": "3e454c535a61686f",
+ "idKey": "5d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f36",
+ "K1": "7c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e55",
+ "K2": "9ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d74",
+ "nonce": "bac1c8cfd6dde4ebf2f90007",
+ "token": "d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2",
+ "tokenHash": "3994fb9d0c7894d1d65a46dc7384982f221b257fca61ec2a4faeb8da1a37ed54",
+ "item": {
+  "what": {
+   "k": "favorite",
+   "t": 1798600000000,
+   "d": "3e454c535a61686f",
+   "v": {
+    "url": "https://räksmörgås.example/å?q=1",
+    "title": "Smörgås 🥪",
+    "order": "m"
+   }
+  },
+  "plain": "{\"k\":\"favorite\",\"t\":1798600000000,\"d\":\"3e454c535a61686f\",\"v\":{\"url\":\"https://räksmörgås.example/å?q=1\",\"title\":\"Smörgås 🥪\",\"order\":\"m\"}}                                                                                                               ",
+  "id": "97ac3f605ea9ba401a0f8d1beb4062b5",
+  "box": "AQAAAAG6wcjP1t3k6_L5AAf40TFD0HDMadWIslzugUk1jjK0_zbYaEAmmZI6nzM8B_5_OdR723F6sEfKk24ZsFTNsVksmB66KGugo_4fLYVodKHDTJDmrl7433CdPxuu8BuKPhzRE46modO4VdBYeVnX5xb6nD5vRnE6mlRzpM_36G8tF4412PE4CbaR2YtZMRljViaQjuLzVNLj_LGLEq0knOgPITVDK9XXUbdz9vdFSARnfkPfOGD4OpmdlhcjrPqcDgyPnKtyoxbvJPwmsz_BKgTstWTgjFJXHX9E3zsYI03EmtxF11o7Wa1k0NiPj6wAJ7fCBbaHtWfQY-G_Mk1jcc40DkljJshL-qLtrTz2wSRTNhhlSUZGwdok3ESLxA"
+ },
+ "pair": {
+  "id": "f8ff060d141b222930373e454c535a61",
+  "computer": "171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0",
+  "computerPub": "f0c598791fadf1337568bd13316c2391a020a555688c34ba091dd9f2d0bacc23",
+  "phone": "363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f",
+  "phonePub": "f408adb0a3ad9b658549666e1c22505ed8718cb29ab452bdc84d170566aead70",
+  "secret": "555c636a71787f868d949ba2a9b0b7be",
+  "qr": "https://aphelionbrowser.com/pair#Afj_Bg0UGyIpMDc-RUxTWmHwxZh5H63xM3VovRMxbCORoCClVWiMNLoJHdny0LrMI1VcY2pxeH-GjZSboqmwt74",
+  "key": "46fc4bd662db1c9745c4ad3b1c7d7ce01eba5a2321f0f8aca2413544e5e2ba76",
+  "number": "004943",
+  "hello": {
+   "do": "hello",
+   "n": 0
+  },
+  "box": "usHIz9bd5Ovy-QAHqtuhT7JSrtU27EQHgJwDQvyUsThBX9s5DW9MRFP07hpn8AXR"
+ },
+ "lock": {
+  "mine": "939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c",
+  "pub": "b581212de1db954ddb11ad97d2f3f7255644971db23e091494f140bced3c5f1c",
+  "once": "747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d",
+  "epoch": 2,
+  "ring": {
+   "space": "1f262d343b424950575e656c737a8188",
+   "idKey": "XWRrcnmAh46VnKOqsbi_xs3U2-Lp8Pf-BQwTGiEoLzY",
+   "keys": {
+    "1": "fIOKkZifpq20u8LJ0Nfe5ezz-gEIDxYdJCsyOUBHTlU",
+    "2": "m6KpsLe-xczT2uHo7_b9BAsSGSAnLjU8Q0pRWF9mbXQ"
+   }
+  },
+  "lock": "CA60-xTkOi2kWMUtJmYsew7jxiOMYoYKM4ZyG-C6ogC6wcjP1t3k6_L5AAdBpWYyYAurutB3dzZf5-dJ1eO__5bICuPBupY4ijH9GnpMVJ_shNsHWjtnfcYIbj15Uj2z9Fw-YCMJa3riiViaa92qAVLBy3kwxG2qFtY5ouyRv5_B8ultfkEKvpCGVXxaf6cu65vRCWaq2ldo1FZovO-68XxLDwbatXjclNq7g80olvNHF0C3fhN9hsgILlcvxD3s9nIKgAuQ0EJSKk-LbpKNimQyA7p-ZeMeZK70-HkC6ajfXdXk3_f5xQ4nm_sAOTrRGSUY-WD9L2VkBVHHp6_Yh46QyPIEIkzci2AI"
+ },
+ "recover": {
+  "code": "0123456789ABCDEFGHJKMNPQR",
+  "id": "e7f34175ceedc3084dbbc59df2d67bfe",
+  "token": "c1512a345b0800ae3f034902610a72e68b21b902272104cad00527f323d622ed",
+  "key": "2ccd5f342c589bca982d49a729505fe9148d2db9d9f6e97fda7ca57f02bd56d7",
+  "pub": "e0033c1b01fd20fd146aa9dae96c6e6bc58c535042681e938b8308dd5accd468",
+  "auth": "0cea260fada5585a9afbf9803eb866cdc60896faba50831ee9e8dda5e27a5c39"
+ }
+}

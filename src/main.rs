@@ -42,6 +42,7 @@ mod socks;
 mod seek;
 mod sound;
 mod files;
+mod sync;
 mod fresh;
 mod spaces;
 mod store;

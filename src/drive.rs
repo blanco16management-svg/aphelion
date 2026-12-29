@@ -261,6 +261,7 @@ fn run(line: &str) {
         "heard" => println!("heard {}", crate::listen::heard()),
         "playing" => println!("playing {}", { let mut j = app::playing_json(w.private); if j["art"].is_string() { j["art"] = "picture".into() } j }),
         "player" => { w.player.set(arg != "off"); w.show(Float::Player) }
+        "sync" => crate::sync::drive(arg),
         "shelf" => w.show_shelf(arg != "off"),
         "tabs" => { w.list_tabs(arg); println!("picks {:?}", w.picks.borrow().iter().map(|p| (&p.to, &p.row.title)).collect::<Vec<_>>()) }
         "pin" => w.pin(w.active.get(), arg != "off"),

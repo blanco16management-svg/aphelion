@@ -51,4 +51,4 @@ pub fn add(name: &str, color: &str, route: Route) -> Profile {
     save(&p);
     p
 }
-pub fn save(p: &Profile) { app::with(|a| a.store.borrow().save_profile(p).ok()); }
+pub fn save(p: &Profile) { app::with(|a| a.store.borrow().save_profile(p).ok()); crate::sync::nudge() }

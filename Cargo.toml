@@ -24,6 +24,8 @@ psl = "2"
 miniz_oxide = "0.9"
 percent-encoding = "2"
 ureq = { version = "3", default-features = false, features = ["rustls", "socks-proxy"] }
+x25519-dalek = { version = "3", features = ["static_secrets"] }
+qrcodegen = "1.8.0"
 
 [dev-dependencies]
 regex = "1"

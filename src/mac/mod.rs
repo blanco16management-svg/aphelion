@@ -1001,3 +1001,9 @@ mod classes {
     #[test]
     fn the_system_knows_every_method() { <super::Beat as objc2::ClassType>::class(); <super::AppDelegate as objc2::ClassType>::class(); }
 }
+
+/// What you called this computer.
+#[allow(deprecated)]
+pub fn called() -> String { objc2_foundation::NSHost::currentHost().localizedName().map_or(String::new(), |n| n.to_string()) }
+/// How Everyday reaches the internet, for a connection of Aphelion's own.
+pub fn road() -> crate::sync::wire::Road { ways::road() }

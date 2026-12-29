@@ -311,6 +311,10 @@ pub fn send(method: &'static str, url: &str, key: Option<&str>, kind: &str, body
         Some((status, r.into_body().with_config().limit(most).read_to_vec().ok()?))
     }, done)
 }
+/// What this computer is called.
+pub fn called() -> String { std::env::var("COMPUTERNAME").unwrap_or_default() }
+/// How Everyday reaches the internet, for a connection of Aphelion's own.
+pub fn road() -> crate::sync::wire::Road { ways::env(0).port().map_or(crate::sync::wire::Road::Straight, |port| crate::sync::wire::Road::Door { port, who: None }) }
 /// Windows 11, as everyone with it has.
 pub fn system() -> String {
     let (mut b, mut n) = ([0u16; 32], 64);
