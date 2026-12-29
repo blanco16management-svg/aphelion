@@ -1,92 +1,92 @@
 size 1000 700
 mute
-wait 6
+wait 4.8
 say 1 what somebody wrote, chose or attached keeps a tab awake
 new http://127.0.0.1:8931/draft?react
-wait 1.5
+wait 2.2
 js f.focus()
-wait .2
+wait 0.3
 write moon
-wait .6
+wait 0.9
 new http://127.0.0.1:8931/draft?shadow
-wait 1.5
+wait 2.2
 js f.focus()
-wait .2
+wait 0.3
 write moon
-wait .6
+wait 0.9
 new http://127.0.0.1:8931/draft?closed
-wait 1.5
+wait 2.2
 js f.focus()
-wait .2
+wait 0.3
 write moon
-wait .6
+wait 0.9
 new http://127.0.0.1:8931/draft?rich
-wait 1.5
+wait 2.2
 js f.focus()
-wait .2
+wait 0.3
 write moon
-wait .6
+wait 0.9
 new http://127.0.0.1:8931/draft?frame
-wait 1.5
+wait 2.2
 js f.contentWindow.postMessage('write','*')
-wait .8
+wait 1.1
 new http://127.0.0.1:8931/draft?inner
-wait 1.5
+wait 2.2
 js f.focus()
-wait .2
+wait 0.3
 write moon
-wait .6
+wait 0.9
 new http://127.0.0.1:8931/draft?box
-wait 1.5
+wait 2.2
 js f.focus()
 write  
-wait .5
+wait 0.7
 new http://127.0.0.1:8931/draft?file
-wait 1.5
+wait 2.2
 js (()=>{const t=new DataTransfer;t.items.add(new File(['a'],'a.txt'));f.files=t.files})()
-wait .3
+wait 0.5
 say 2 what is sent, searched for or untouched does not
 new http://127.0.0.1:8931/draft?sent
-wait 1.5
+wait 2.2
 js f.focus()
 write moon
-wait .8
+wait 1.1
 new http://127.0.0.1:8931/draft?search&moon
-wait 1.5
+wait 2.2
 js f.focus()
 write moon
-wait .8
+wait 1.1
 new http://127.0.0.1:8931/draft?none
-wait 1.5
-wait 6
+wait 2.2
+wait 6.4
 hit #1
-wait 1
+wait 1.4
 sleep
-wait 2
+wait 2.9
 dump
 say 3 and it is still there
 hit #2
-wait 1
+wait 1.4
 js f.value.toLowerCase()
 hit #3
-wait 1
+wait 1.4
 js f.shadowRoot.querySelector("textarea").value.toLowerCase()
 hit #5
-wait 1
+wait 1.4
 js f.innerText.toLowerCase()
 hit #8
-wait 1
+wait 1.4
 js f.checked
 new http://127.0.0.1:8931/draft?frame&sent
-wait 1.5
+wait 2.2
 js f.contentWindow.postMessage('write','*')
-wait .8
+wait 1.1
 js f.contentWindow.postMessage('send','*')
-wait 6
+wait 6.4
 hit #1
-wait 1
+wait 1.4
 sleep
-wait 2
+wait 2.9
 say 4 a frame that sent it
 dump
 quit

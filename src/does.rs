@@ -1,5 +1,4 @@
 //! What you can do by typing it in the address bar: "mute", "dark", "incognito".
-use crate::app::MENUS;
 
 /// One of them: its number in `app::command`, its name, other words people have for it, and its icon.
 /// `page`: only when there is a website to do it with.
@@ -64,13 +63,7 @@ pub fn find(typed: &str, site: bool, private: bool) -> Vec<(bool, &'static Do)> 
     l.into_iter().map(|(n, d)| (n == 0, d)).collect()
 }
 /// The keys for it, so that you need this list only once. Empty when it has none.
-pub fn keys(tag: i32) -> String {
-    let mac = cfg!(target_os = "macos");
-    if !mac { match tag { 22 => return "Ctrl+H".into(), 24 => return "F9".into(), 80 => return "Ctrl+Shift+Del".into(), _ => {} } }
-    let (key, more) = if tag == 60 { (",", 0) } else { match MENUS.iter().flat_map(|m| m.1).find(|i| i.3 == tag && !i.1.is_empty()) { Some(i) => (i.1, i.2), None => return String::new() } };
-    let key = if key == "\u{8}" { "⌫".into() } else { key.to_uppercase() };
-    match (mac, more) { (true, 0) => format!("⌘{key}"), (true, 1) => format!("⇧⌘{key}"), (true, _) => format!("⌥⌘{key}"), (_, 0) => format!("Ctrl+{key}"), _ => format!("Ctrl+Shift+{key}") }
-}
+pub fn keys(tag: i32) -> String { crate::keys::now(tag).map(|k| k.text()).unwrap_or_default() }
 
 #[cfg(test)]
 mod tests {

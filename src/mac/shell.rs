@@ -527,9 +527,9 @@ pub(super) fn build(items: &[Item], target: &Bar) -> Retained<NSMenu> {
             }
             Item::Act { title, cmd, on, check } => {
                 // The same shortcut the menu bar shows.
-                let key = cmd.strip_prefix("run:").and_then(|t| t.parse::<i32>().ok()).and_then(|t| app::MENUS.iter().flat_map(|m| m.1).find(|i| i.3 == t));
-                let i = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &s(title), Some(sel!(pick:)), &s(key.map_or("", |k| k.1))) };
-                if let Some(k) = key { i.setKeyEquivalentModifierMask(super::mods(k.2)) }
+                let key = cmd.strip_prefix("run:").and_then(|t| t.parse::<i32>().ok()).and_then(crate::keys::now);
+                let i = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &s(title), Some(sel!(pick:)), ns_string!("")) };
+                super::put_keys(&i, key);
                 unsafe {
                     i.setTarget(Some(target));
                     i.setRepresentedObject(Some(&s(cmd)));

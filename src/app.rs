@@ -99,6 +99,7 @@ fn say_found() {
 /// The first windows, and the timers that run as long as Aphelion does.
 pub fn started() {
     ext::start();
+    crate::keys::start();
     if windows().is_empty() {
         // After an update the tabs come back, whatever the setting says. The same when Aphelion didn't get to end.
         let again = with(|a| { let s = a.store.borrow(); let y = s.get("resume").is_some_and(|r| r == "1"); if y { s.set("resume", "0").ok(); } y }) || crate::crash::bad();
@@ -886,6 +887,9 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
             let say = move |d: crate::bring::Done| if to.url().starts_with("aphelion://") { to.run(&format!("brought({})", json!({"added": d.added.len(), "had": d.had, "left": d.left, "wrong": d.wrong, "file": name})), false) };
             match crate::bring::read(&p) { Ok((all, left)) => crate::bring::keep(all, left, p, say), Err(e) => say(crate::bring::Done { wrong: Some(e), ..Default::default() }) }
         }
+        // New keys for a command: Settings waits for them, and then says which.
+        "keying" => crate::keys::listen(if v == "1" { w.tab_of(view).map_or(0, |t| t.id) } else { 0 }),
+        "key" => { crate::keys::set(v); view.run(&format!("keysnow({})", crate::keys::json()), false) }
         "erase" => view.run(&format!("erased({})", crate::bring::erase()), false),
         "logins" => view.run(&format!("logins({})", json!(with(|a| a.store.borrow().all_accounts()).unwrap_or_default())), false),
         // The introduction for new people.

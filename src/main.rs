@@ -21,6 +21,7 @@ mod group;
 mod groups;
 mod hand;
 mod icons;
+mod keys;
 mod kit;
 mod faster;
 mod meter;

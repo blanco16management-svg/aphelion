@@ -20,6 +20,7 @@ pub use ways::{changed as route_changed, drop_profile};
 pub use web::{Saved, View};
 
 use crate::app::{self, MENUS, with};
+use crate::keys::{self, Keys};
 use crate::win::{Key, Win};
 use crate::{block, net, tor as onion, webkit};
 use block2::{DynBlock, RcBlock};
@@ -771,6 +772,8 @@ fn start() {
     let keys = RcBlock::new(move |e: NonNull<NSEvent>| -> *mut NSEvent {
         let ev = unsafe { e.as_ref() };
         let flags = ev.modifierFlags();
+        // Settings waits for new keys. Esc is for the page: you would rather not.
+        if crate::keys::listening() && let Some(w) = find(ev) && ev.keyCode() != 53 && crate::keys::hear(&w, typed(ev)) { return std::ptr::null_mut() }
         if ev.keyCode() == 48 && flags.contains(NSEventModifierFlags::Control) {
             app::command(if flags.contains(NSEventModifierFlags::Shift) { 41 } else { 40 }, find(ev));
             return std::ptr::null_mut();
@@ -781,6 +784,11 @@ fn start() {
             let only = flags.contains(NSEventModifierFlags::Command) && !flags.intersects(NSEventModifierFlags::Option | NSEventModifierFlags::Control | NSEventModifierFlags::Shift);
             if ev.keyCode() == 53 && bare { later(0.0, move || w.end_peek()); return std::ptr::null_mut() }
             if only && ev.charactersIgnoringModifiers().is_some_and(|c| c.to_string() == "o") { later(0.0, move || w.keep_peek()); return std::ptr::null_mut() }
+        }
+        // The ones you chose go before everything else, also before the page. Holding them repeats zooming and stepping, never closing or opening.
+        if let Some(w) = find(ev) && let Some(tag) = typed(ev).and_then(|k| crate::keys::yours(&k)) {
+            if !ev.isARepeat() || matches!(tag, 12..=15 | 40 | 41) { later(0.0, move || app::command(tag, Some(w))) }
+            return std::ptr::null_mut();
         }
         if ext::key(ev) { return std::ptr::null_mut() }
         // F12 opens the tools, as in other browsers.
@@ -820,6 +828,36 @@ fn start() {
     { if !quiet { NSApplication::sharedApplication(mtm()).activateIgnoringOtherApps(true) } crate::drive::start() }
 }
 
+/// The keys of an event, for keys.rs.
+fn typed(ev: &NSEvent) -> Option<Keys> {
+    let f = ev.modifierFlags();
+    let how = [(NSEventModifierFlags::Command, keys::MAIN), (NSEventModifierFlags::Shift, keys::SHIFT), (NSEventModifierFlags::Option, keys::ALT), (NSEventModifierFlags::Control, keys::CTRL)].iter().filter(|m| f.contains(m.0)).fold(0, |a, m| a | m.1);
+    Some(Keys::new(how, match ev.keyCode() {
+        48 => "tab", 51 => "back", 117 => "del", 123 => "left", 124 => "right", 125 => "down", 126 => "up", 115 => "home", 119 => "end", 116 => "pageup", 121 => "pagedown", 49 => "space", 36 | 76 => "enter", 53 => return None,
+        122 => "f1", 120 => "f2", 99 => "f3", 118 => "f4", 96 => "f5", 97 => "f6", 98 => "f7", 100 => "f8", 101 => "f9", 109 => "f10", 103 => "f11", 111 => "f12",
+        // Without Shift, so it is the same key on every keyboard. One that waits for the next letter, like ´, has none.
+        _ => return ev.charactersByApplyingModifiers(NSEventModifierFlags::empty()).map(|c| c.to_string().to_lowercase()).filter(|c| c.chars().count() == 1 && !c.chars().any(char::is_control)).map(|c| Keys::new(how, &c)),
+    }))
+}
+/// Shows a command's keys in a menu, and lets the menu listen for them.
+fn put_keys(i: &NSMenuItem, k: Option<Keys>) {
+    let Some(k) = k else { return i.setKeyEquivalent(ns_string!("")) };
+    let key: String = match k.key() {
+        "tab" => "\t".into(), "back" => "\u{8}".into(), "del" => "\u{f728}".into(), "space" => " ".into(), "enter" => "\r".into(), "up" => "\u{f700}".into(), "down" => "\u{f701}".into(), "left" => "\u{f702}".into(), "right" => "\u{f703}".into(),
+        "home" => "\u{f729}".into(), "end" => "\u{f72b}".into(), "pageup" => "\u{f72c}".into(), "pagedown" => "\u{f72d}".into(),
+        f if f.len() > 1 && f.starts_with('f') => char::from_u32(0xf703 + f[1..].parse::<u32>().unwrap_or(1)).unwrap_or(' ').to_string(),
+        c => c.into(),
+    };
+    i.setKeyEquivalent(&s(&key));
+    i.setKeyEquivalentModifierMask([(NSEventModifierFlags::Command, keys::MAIN), (NSEventModifierFlags::Shift, keys::SHIFT), (NSEventModifierFlags::Option, keys::ALT), (NSEventModifierFlags::Control, keys::CTRL)].iter().filter(|m| k.how() & m.1 != 0).fold(NSEventModifierFlags::empty(), |a, m| a | m.0));
+}
+/// Other keys were chosen: the menu bar shows them from now on. Menus in a window are made anew every time.
+pub fn keys_changed() {
+    let Some(bar) = NSApplication::sharedApplication(mtm()).mainMenu() else { return };
+    for m in bar.itemArray().iter().filter_map(|i| i.submenu()) {
+        for i in m.itemArray().iter().filter(|i| i.action() == Some(sel!(run:))) { put_keys(&i, keys::now(i.tag() as i32)) }
+    }
+}
 fn mods(m: u8) -> NSEventModifierFlags {
     NSEventModifierFlags::Command | match m { 1 => NSEventModifierFlags::Shift, 2 => NSEventModifierFlags::Option, _ => NSEventModifierFlags::empty() }
 }

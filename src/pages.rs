@@ -111,7 +111,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
             "prefs": PREFS.iter().map(|p| (p.0.to_string(), Value::from(store.pref(p.0)))).collect::<serde_json::Map<_, _>>(),
             "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "accents": ui::ACCENTS.iter().map(|a| json!([a.0, hex(a.1)])).collect::<Vec<_>>(),
             "profiles": store.profiles().iter().map(|p| profile_json(store, p)).collect::<Vec<_>>(), "fixes": store.fixes().ok()?,
-            "logins": store.all_accounts().ok()?, "allowed": store.all_allowed().ok()?, "open": store.open_sites().ok()?, "menus": app::MENUS,
+            "logins": store.all_accounts().ok()?, "allowed": store.all_allowed().ok()?, "open": store.open_sites().ok()?, "menus": app::MENUS, "keys": crate::keys::json(),
             "browsers": crate::store::browsers().iter().map(|o| json!([o.0, o.1])).collect::<Vec<_>>(), "version": crate::update::words(VERSION), "home": SOURCE, "mac": cfg!(target_os = "macos"), "locks": plat::locks(), "vault": plat::VAULT, "passkeys": passkeys(), "update": crate::update::look(), "default": plat::is_default(), "show": plat::SHOW_FILE,
         })),
         "wrapped" => ("Wrapped", include_str!("pages/wrapped.html"), json!({"year": store.year(), "you": crate::me::look(store), "galaxy": store.pref("home_galaxy"), "h24": store.pref("clock") != "12"})),
@@ -386,7 +386,7 @@ mod tests {
         let prefs: serde_json::Map<_, _> = super::PREFS.iter().map(|p| (p.0.to_string(), store.pref(p.0).into())).collect();
         let d = serde_json::json!({"you": {"me": null}, "year": null, "counted": false, "cards": [], "type": null, "picture": false, "more": true, "except": [[], []], "exts": [], "extable": null, "extprivate": false, "prefs": prefs, "engines": super::ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(),
             "accents": crate::ui::ACCENTS.iter().map(|a| serde_json::json!([a.0, super::hex(a.1)])).collect::<Vec<_>>(), "profiles": store.profiles().iter().map(|p| super::profile_json(&store, p)).collect::<Vec<_>>(), "fixes": [], "logins": [], "allowed": [["example.org", "camera", true]], "open": [],
-            "menus": crate::app::MENUS, "browsers": [], "version": super::VERSION, "home": "", "mac": false, "locks": true, "vault": "the vault", "passkeys": null, "default": false, "update": {"is": "fresh", "at": 0, "beta": false}, "agents": "aphelion"});
+            "menus": crate::app::MENUS, "keys": crate::keys::json(), "browsers": [], "version": super::VERSION, "home": "", "mac": false, "locks": true, "vault": "the vault", "passkeys": null, "default": false, "update": {"is": "fresh", "at": 0, "beta": false}, "agents": "aphelion"});
         let p = super::shell("Settings", include_str!("pages/settings.html"), &d, "#0a84ff");
         assert!(!p.contains("{{") && !p.contains("/*ROWS*/"));
         if let Ok(to) = std::env::var("PAGES_DIR") { std::fs::write(format!("{to}/settings.html"), p).unwrap() }

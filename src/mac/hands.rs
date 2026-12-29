@@ -33,8 +33,8 @@ pub fn rules() -> usize { crate::app::with(|a| a.plat.rules.borrow().len()) }
 pub fn press(keys: &str) {
     let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
     let (mut flags, mut key) = (NSEventModifierFlags::empty(), None);
-    for k in keys.split('+') { match k { "ctrl" => flags |= NSEventModifierFlags::Command, "shift" => flags |= NSEventModifierFlags::Shift, "alt" => flags |= NSEventModifierFlags::Option, "esc" => key = Some((53, "\u{1b}")), "down" => key = Some((125, "\u{f701}")), "enter" => key = Some((36, "\r")), "o" => key = Some((31, "o")), "w" => key = Some((13, "w")), _ => return println!("press: {k} only on Windows") } }
-    let (Some((code, c)), Some(at)) = (key, app.keyWindow()) else { return println!("press: nothing to press it in") };
+    for k in keys.split('+') { match k { "ctrl" => flags |= NSEventModifierFlags::Command, "shift" => flags |= NSEventModifierFlags::Shift, "alt" => flags |= NSEventModifierFlags::Option, "esc" => key = Some((53, "\u{1b}")), "down" => key = Some((125, "\u{f701}")), "enter" => key = Some((36, "\r")), "o" => key = Some((31, "o")), "w" => key = Some((13, "w")), "t" => key = Some((17, "t")), "k" => key = Some((40, "k")), "m" => key = Some((46, "m")), "n" => key = Some((45, "n")), "c" => key = Some((8, "c")), "f7" => key = Some((98, "\u{f70a}")), "f12" => key = Some((111, "\u{f70f}")), _ => return println!("press: {k} only on Windows") } }
+    let (Some((code, c)), Some(at)) = (key, app.keyWindow().or_else(|| super::key_win().filter(|_| super::unseen()).map(|w| w.shell.window.clone()))) else { return println!("press: nothing to press it in") };
     for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
         let e = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(kind, NSPoint::ZERO, flags, NSProcessInfo::processInfo().systemUptime(), at.windowNumber(), None, &NSString::from_str(c), &NSString::from_str(c), false, code);
         if let Some(e) = e { app.postEvent_atStart(&e, false) }

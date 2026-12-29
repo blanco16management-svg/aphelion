@@ -23,6 +23,7 @@ pub use web::{Saved, View};
 pub const PROFILES: bool = true;
 
 use crate::app::{self, MENUS, with};
+use crate::keys::{self, Keys};
 use crate::win::{Key, Win};
 use crate::{block, pages};
 use adblock::Engine;
@@ -668,13 +669,30 @@ pub fn blocking_changed() {}
 
 // ── shortcuts ──
 
-/// Ones that Windows people expect in another place than on a Mac.
-const OWN_KEYS: &[(i32, &str)] = &[(20, "Alt+Left"), (21, "Alt+Right"), (22, "Ctrl+H"), (24, "F9"), (40, "Ctrl+Tab"), (41, "Ctrl+Shift+Tab"), (60, "Ctrl+,"), (80, "Ctrl+Shift+Del")];
-fn shortcut_text(tag: i32) -> String {
-    if let Some(k) = OWN_KEYS.iter().find(|k| k.0 == tag) { return k.1.into() }
-    MENUS.iter().flat_map(|m| m.1).find(|i| i.3 == tag && !i.1.is_empty()).map(|i| format!("Ctrl+{}{}", if i.2 > 0 { "Shift+" } else { "" }, i.1.to_uppercase())).unwrap_or_default()
+/// Nothing here has to know: keys are looked up when they are pressed, and menus are made anew every time.
+pub fn keys_changed() {}
+fn shortcut_text(tag: i32) -> String { crate::does::keys(tag) }
+/// The keys that are down, for keys.rs.
+fn typed(k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt: bool) -> Option<Keys> {
+    let how = [(ctrl, keys::MAIN), (shift, keys::SHIFT), (alt, keys::ALT)].iter().filter(|m| m.0).fold(0, |a, m| a | m.1);
+    Some(Keys::new(how, match k {
+        VK_TAB => "tab", VK_BACK => "back", VK_DELETE => "del", VK_LEFT => "left", VK_RIGHT => "right", VK_UP => "up", VK_DOWN => "down", VK_HOME => "home", VK_END => "end", VK_PRIOR => "pageup", VK_NEXT => "pagedown", VK_SPACE => "space", VK_RETURN => "enter",
+        VK_ESCAPE | VK_SHIFT | VK_CONTROL | VK_MENU => return None,
+        // This key is + on every keyboard, with Shift on some.
+        VK_OEM_PLUS => "+",
+        k if (VK_F1.0..=VK_F12.0).contains(&k.0) => return Some(Keys::new(how, &format!("f{}", k.0 - VK_F1.0 + 1))),
+        // What it writes without Shift. The highest bit: it waits for the next letter, like ´.
+        k => { let c = unsafe { MapVirtualKeyW(k.0 as u32, MAPVK_VK_TO_CHAR) }; return char::from_u32(c).filter(|c| !c.is_control()).map(|c| Keys::new(how, &c.to_lowercase().to_string())) }
+    }))
 }
 fn command_for(w: Option<&Rc<Win>>, k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt: bool) -> Option<i32> {
+    let is = typed(k, ctrl, shift, alt);
+    // The ones you chose go first. A command with other keys doesn't answer to its usual ones any more.
+    if let Some(tag) = is.as_ref().and_then(keys::yours) { return Some(tag) }
+    first_for(w, k, ctrl, shift, alt).filter(|t| !(keys::changed(*t) && is == keys::usual(*t)))
+}
+/// What a key does as long as nobody changed anything. Several have a second one, like F5.
+fn first_for(w: Option<&Rc<Win>>, k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt: bool) -> Option<i32> {
     Some(match k {
         VK_F12 => 70,
         VK_F5 | VK_BROWSER_REFRESH => 10,
@@ -709,6 +727,8 @@ fn command_for(w: Option<&Rc<Win>>, k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt
 fn pressed(w: Option<Rc<Win>>, key: u32, again: bool) -> bool {
     let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
     let k = VIRTUAL_KEY(key as u16);
+    // Settings waits for new keys. Esc is for the page: you would rather not.
+    if keys::listening() && let Some(w) = &w && k != VK_ESCAPE && let Some(is) = typed(k, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU)) && keys::hear(w, Some(is)) { return true }
     if menu::is_open() && menu::key(k) { return true }
     // Esc three times within a second, in a private window only.
     if let Some(w) = w.as_ref().filter(|w| w.private) {

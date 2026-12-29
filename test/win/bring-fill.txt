@@ -1,7 +1,7 @@
 size 1280 800
 wait 2.5
 go aphelion://settings#passwords
-wait 1.6
+wait 4
 file Passwords.csv name,url,username,password,note\nHere,http://127.0.0.1:8931/,demo,"å ""p""; 1,\ß",\n
 js [...document.querySelectorAll('#s-passwords button')].find(b=>b.textContent==='Choose file').click()
 wait 2.5
@@ -13,7 +13,7 @@ wait 1
 js document.getElementById('u').value+'|'+document.getElementById('p').value
 say 2 four hundred at once
 go aphelion://settings#passwords
-wait 1.6
+wait 4
 file many.csv *400
 js window.took=0;[...document.querySelectorAll('#s-passwords button')].find(b=>b.textContent==='Choose file').click();const t0=performance.now(),was=window.brought;window.brought=r=>{window.took=Math.round(performance.now()-t0);was(r)};1
 wait 20

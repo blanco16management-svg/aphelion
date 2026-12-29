@@ -1,7 +1,7 @@
 size 1280 860
 wait 2.5
 go aphelion://settings#passwords
-wait 1.6
+wait 5
 shot bring-1.png
 say 1 no file chosen that is any good
 file notes.csv hello

@@ -66,7 +66,7 @@ P['/film']="<!doctype html><title>Film</title><video id=v src=/v.mp4 width=640 h
 # Keeps you signed in only in this tab, as some sites do. The first thing it does is look.
 P['/tabonly']="<!doctype html><title>x</title><script>document.title=sessionStorage.who?'Signed in as '+sessionStorage.who:'Signed out'</script>"
 # An order that must never be placed twice by itself.
-P['/form']="<!doctype html><title>Form</title><form method=post action=/order><button id=b>Order</button></form>"
+P['/cart']="<!doctype html><title>Form</title><form method=post action=/order><button id=b>Order</button></form>"
 P['/order']="<!doctype html><title>Nothing sent</title><p>Nothing was ordered"
 ORDERS=[]
 P['/white']="<!doctype html><title>White</title><body style='margin:0;font:18px/1.6 Georgia;background:#fff;color:#111'><div style='padding:40px'><h1>A white page</h1><p>Some words to read. <a href=/dark>A link</a></p><img src=/i.png width=96 height=96><div id=bg style='width:200px;height:90px;margin-top:20px;background:url(/i.png)'></div><p style='background:#ffe9a8;padding:12px'>A yellow box</p><iframe src=/dark width=300 height=120></iframe></div>"
