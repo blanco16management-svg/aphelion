@@ -23,7 +23,7 @@ wait 3
 js [...document.querySelectorAll('section')].map(s=>s.id).join()
 shot twosoft-wrapped.png
 js window.goes=id=>{const s=document.getElementById(id);if(!s)return'WRONG: no '+id;scrollTo(0,s.dataset.at*innerHeight*1.15);return id};goes('blocked')
-wait 3
+wait 7
 js document.querySelector('section.on')?.id==='blocked'?'blocked':'WRONG: at '+document.querySelector('section.on')?.id
 shot twosoft-blocked.png
 js goes('clock')
