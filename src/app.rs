@@ -749,11 +749,14 @@ fn drop_profile(id: u32) {
     save_soon();
 }
 
+/// Pages were erased from your history. Private windows never show any of it.
+fn history_gone() { for w in windows().into_iter().filter(|w| !w.private) { w.history_gone() } }
+
 /// Buttons on Aphelion's own pages.
 pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
     let st = |f: &dyn Fn(&Store)| with(|a| f(&a.store.borrow()));
     match a {
-        "go" => w.go_typed(v),
+        "go" => { w.forget_past(1); w.go_typed(v) }
         #[cfg(feature = "drive")]
         "oops" => println!("js error by itself: {v} | {}", view.url()),
         // While someone types on the home screen, and what they then choose.
@@ -800,9 +803,9 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         "list" if matches!(v, "history" | "bookmarks" | "downloads") => w.go(&format!("aphelion://{v}")),
         "find" => if let Some((rows, icons)) = with(|a| pages::found(&a.store.borrow(), v)) { view.run(&format!("found({},{rows},{icons})", Value::from(v)), false) },
         "putback" => if let Ok([kind, url, name, last]) = serde_json::from_str::<[String; 4]>(v) { st(&|s| drop(s.put_back(&kind, &url, &name, last.parse().unwrap_or_else(|_| now())))) },
-        "forget" => { st(&|s| drop(s.forget(v))); with(|a| { let mut l = a.shut.borrow_mut(); l.iter_mut().for_each(|s| s.tabs.retain(|t| t.url != v)); l.retain(|s| !s.tabs.is_empty()) }) }
-        "unbookmark" => st(&|s| if s.is_bookmarked(v) { s.toggle_bookmark(v, "").ok(); }),
-        "clear" => { st(&|s| drop(match v.parse() { Ok(secs) if secs > 0 => s.clear_since(secs), _ => s.clear_history() })); with(|a| a.shut.borrow_mut().clear()) }
+        "forget" => { st(&|s| drop(s.forget(v))); with(|a| { let mut l = a.shut.borrow_mut(); l.iter_mut().for_each(|s| s.tabs.retain(|t| t.url != v)); l.retain(|s| !s.tabs.is_empty()) }); history_gone() }
+        "unbookmark" => { st(&|s| if s.is_bookmarked(v) { s.toggle_bookmark(v, "").ok(); }); history_gone() }
+        "clear" => { st(&|s| drop(match v.parse() { Ok(secs) if secs > 0 => s.clear_since(secs), _ => s.clear_history() })); with(|a| a.shut.borrow_mut().clear()); history_gone() }
         "set" => if let Ok([k, v]) = serde_json::from_str::<[String; 2]>(v) {
             set_pref(&k, &v);
             // A new sound is there to hear: down, and up again.

@@ -695,7 +695,7 @@ impl Win {
     pub fn select(&self, id: u32) {
         took!("select");
         let Some(tab) = self.tab(id) else { return };
-        if id != self.active.get() { self.end_trip(); self.end_field(); self.show_site(false); self.show_kit(false); self.beside_peek(None) }
+        if id != self.active.get() { self.forget_past(1); self.end_trip(); self.end_field(); self.show_site(false); self.show_kit(false); self.beside_peek(None) }
         crate::plat::later(0.2, crate::listen::look);
         if id != self.active.get() { self.came.set((0, 0)) }
         let before = self.current().map(|t| t.id).filter(|o| *o != id && self.split.get().is_none());
@@ -1734,6 +1734,20 @@ impl Win {
             }
         }
     }
+    /// Nothing from your history is kept for this field any more, and an answer that is still on its way won't be shown.
+    pub fn forget_past(&self, field: usize) {
+        crate::seek::forget(self.seeker(field));
+        self.past[field].take();
+    }
+    /// Something was erased from your history, so no list may show it again, not for a moment either.
+    pub fn history_gone(&self) {
+        for f in [0, 1] { self.forget_past(f) }
+        self.faces.borrow_mut().clear();
+        if !self.listing.get() && !self.picks.borrow().is_empty() { self.end_picks() }
+        // A home screen with a word in its field looks again.
+        let views: Vec<View> = self.tabs.borrow().iter().filter_map(|t| t.view.borrow().clone()).collect();
+        for v in views.iter().filter(|v| v.url() == HOME) { v.run("window.anew?.()", false) }
+    }
     /// Tests see the whole list, however slow the computer is.
     #[cfg(feature = "drive")]
     pub fn all_found(&self) { took!("rest"); crate::seek::hurry(self.seeker(0), std::time::Duration::from_secs(5)) }
@@ -1825,8 +1839,7 @@ impl Win {
         }
     }
     pub fn end_picks(&self) {
-        crate::seek::forget(self.seeker(0));
-        self.past[0].take();
+        self.forget_past(0);
         self.picks.borrow_mut().clear();
         self.picked.set(None);
         self.listing.set(false);
