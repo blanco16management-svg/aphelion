@@ -154,11 +154,15 @@ pub fn key(_w: &Win, code: u16, chars: &str) {
 }
 /// "ctrl+shift+i"
 pub fn press(keys: &str) {
-    send(&keys.split('+').map(|k| match k {
+    // again+ctrl+m: held down until it comes a second time.
+    let (again, keys) = keys.strip_prefix("again+").map_or((false, keys), |k| (true, k));
+    let mut all = keys.split('+').map(|k| match k {
         "ctrl" => VK_CONTROL, "shift" => VK_SHIFT, "alt" => VK_MENU, "tab" => VK_TAB, "left" => VK_LEFT, "right" => VK_RIGHT, "up" => VK_UP, "down" => VK_DOWN, "esc" => VK_ESCAPE, "enter" => VK_RETURN, "back" => VK_BACK, "plus" => VK_OEM_PLUS, "comma" => VK_OEM_COMMA,
         k if k.len() > 1 && k.starts_with('f') => VIRTUAL_KEY(VK_F1.0 + k[1..].parse::<u16>().unwrap() - 1),
         k => VIRTUAL_KEY(k.to_ascii_uppercase().as_bytes()[0] as u16),
-    }).collect::<Vec<_>>());
+    }).collect::<Vec<_>>();
+    if again { all.extend(all.last().copied()) }
+    send(&all);
 }
 /// What the open menu says, and a real click on one of its lines.
 pub fn menus() { println!("open {}", super::menu::told()) }

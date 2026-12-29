@@ -527,7 +527,7 @@ pub(super) fn build(items: &[Item], target: &Bar) -> Retained<NSMenu> {
             }
             Item::Act { title, cmd, on, check } => {
                 // The same shortcut the menu bar shows.
-                let key = cmd.strip_prefix("run:").and_then(|t| t.parse::<i32>().ok()).and_then(crate::keys::now);
+                let key = cmd.strip_prefix("run:").and_then(|t| t.parse::<i32>().ok()).and_then(crate::keys::in_menu);
                 let i = unsafe { NSMenuItem::initWithTitle_action_keyEquivalent(NSMenuItem::alloc(mtm), &s(title), Some(sel!(pick:)), ns_string!("")) };
                 super::put_keys(&i, key);
                 unsafe {

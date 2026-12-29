@@ -671,6 +671,8 @@ pub fn blocking_changed() {}
 
 /// Nothing here has to know: keys are looked up when they are pressed, and menus are made anew every time.
 pub fn keys_changed() {}
+/// Here a shortcut belongs to a key, not to a sign.
+pub fn signs_here() -> std::collections::HashMap<String, String> { Default::default() }
 fn shortcut_text(tag: i32) -> String { crate::does::keys(tag) }
 /// The keys that are down, for keys.rs.
 fn typed(k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt: bool) -> Option<Keys> {
@@ -728,7 +730,7 @@ fn pressed(w: Option<Rc<Win>>, key: u32, again: bool) -> bool {
     let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
     let k = VIRTUAL_KEY(key as u16);
     // Settings waits for new keys. Esc is for the page: you would rather not.
-    if keys::listening() && let Some(w) = &w && k != VK_ESCAPE && let Some(is) = typed(k, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU)) && keys::hear(w, Some(is)) { return true }
+    if keys::listening() && let Some(w) = &w && k != VK_ESCAPE && let Some(is) = typed(k, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU)) && keys::hear(w, Some(is), again) { return true }
     if menu::is_open() && menu::key(k) { return true }
     // Esc three times within a second, in a private window only.
     if let Some(w) = w.as_ref().filter(|w| w.private) {

@@ -53,4 +53,37 @@ wait 1
 js b('Reload').textContent
 shot keys-5-yours.png
 menus
+say 6 what another command took comes back
+js send('key','null');1
+wait 0.6
+js window.was=t=>b(t).textContent;window.print0=was('Print');window.mute0=was('Mute Tab');b('Print').click();1
+wait 0.4
+press ctrl+shift+m
+wait 0.4
+press ctrl+shift+m
+wait 0.7
+js 'taken '+(was('Print')===mute0)+' '+was('Mute Tab')
+js b('Print').click();[...r('Print').querySelectorAll('button')].find(x=>x.textContent==='Reset').click();1
+wait 0.7
+js 'back '+(was('Print')===print0)+' '+(was('Mute Tab')===mute0)
+say 7 held down is not pressed again
+js b('Print').click();1
+wait 0.4
+press again+ctrl+shift+m
+wait 0.7
+js 'asks '+/Press it again/.test(is('Print'))+' '+(was('Mute Tab')===mute0)
+press esc
+wait 0.4
+say 8 a second page with the settings
+js window.name='first';send('key','null');1
+wait 0.5
+new aphelion://settings#keys
+wait 2.5
+js send('key',JSON.stringify([8,'3:k']));1
+wait 0.6
+hit #1
+wait 0.8
+js window.name+' knows '+(was('Print')!==print0)
+js send('key','null');1
+wait 0.5
 quit
