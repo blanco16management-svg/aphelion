@@ -752,6 +752,16 @@ fn drop_profile(id: u32) {
 /// Pages were erased from your history. Private windows never show any of it.
 fn history_gone() { for w in windows().into_iter().filter(|w| !w.private) { w.history_gone() } }
 
+#[cfg(feature = "drive")]
+fn said_before() -> Option<String> { crate::drive::CHOSEN.take() }
+#[cfg(not(feature = "drive"))]
+fn said_before() -> Option<String> { None }
+/// A file you choose. Nobody can click in the system's own window for a test, so there it is said before which one it will be.
+fn chosen(w: &Win, kinds: &[&str]) -> Option<String> {
+    if cfg!(feature = "drive") { return said_before() }
+    w.shell.pick_file(kinds)
+}
+
 /// Buttons on Aphelion's own pages.
 pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
     let st = |f: &dyn Fn(&Store)| with(|a| f(&a.store.borrow()));
@@ -862,12 +872,22 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
             view.run(&format!("imported(...{})", json!([say, v, marks, visits, with(|a| a.store.borrow().amounts())])), false);
         }
         "importfile" => {
-            let (say, marks) = match w.shell.pick_file("html") {
+            let (say, marks) = match chosen(w, &["html", "htm", "zip"]) {
                 None => (String::new(), 0),
                 Some(p) => match with(|a| a.store.borrow_mut().import_file(std::path::Path::new(&p))) { Ok(n) => (format!("{n} bookmark{}", if n == 1 { "" } else { "s" }), n), Err(e) => (e, 0) },
             };
             view.run(&format!("imported(...{})", json!([say, "file", marks, 0, with(|a| a.store.borrow().amounts())])), false);
         }
+        // Passwords from another browser, out of the file it saved.
+        "bring" => {
+            let Some(p) = chosen(w, &["csv", "zip"]).map(std::path::PathBuf::from) else { return view.run("brought(null)", false) };
+            let (name, to) = (p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), view.clone());
+            // Only numbers, and only while Aphelion's own page is still there: this can take a few seconds.
+            let say = move |d: crate::bring::Done| if to.url().starts_with("aphelion://") { to.run(&format!("brought({})", json!({"added": d.added.len(), "had": d.had, "left": d.left, "wrong": d.wrong, "file": name})), false) };
+            match crate::bring::read(&p) { Ok((all, left)) => crate::bring::keep(all, left, p, say), Err(e) => say(crate::bring::Done { wrong: Some(e), ..Default::default() }) }
+        }
+        "erase" => view.run(&format!("erased({})", crate::bring::erase()), false),
+        "logins" => view.run(&format!("logins({})", json!(with(|a| a.store.borrow().all_accounts()).unwrap_or_default())), false),
         // The introduction for new people.
         "bank" => if !profile::all().iter().any(|p| p.name == "Bank") {
             let p = profile::add("Bank", "Green", Route::Normal);

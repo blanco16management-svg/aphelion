@@ -1,0 +1,49 @@
+size 1280 860
+wait 2.5
+go aphelion://settings#passwords
+wait 1.6
+shot bring-1.png
+say 1 no file chosen that is any good
+file notes.csv hello
+js [...document.querySelectorAll('#s-passwords button')].find(b=>b.textContent==='Choose file').click()
+wait 1
+js document.querySelector('#s-passwords [role=status]').textContent
+say 2 a file with everything in it
+file Passwords.csv name,url,username,password,note\nA,https://a.example/login,nova,"p,""1",\nOld,http://old.example/,nova,two,\nApp,android://x@com.app/,nova,three,\nHere,http://127.0.0.1:8931/,demo,pass-1,\nA again,https://a.example/other,nova,four,\n
+js [...document.querySelectorAll('#s-passwords button')].find(b=>b.textContent==='Choose file').click()
+wait 1.5
+js document.querySelector('#s-passwords [role=status]').closest('.set').innerText
+js document.querySelector('#s-passwords [role=status]').textContent.includes('1 couldn’t be used')
+js [...[...document.querySelectorAll('#s-passwords .part')].at(-1).querySelectorAll('.set b')].map(b=>b.textContent)+''
+shot bring-2.png
+say 3 the file goes when you want it to
+files
+js [...document.querySelectorAll('#s-passwords button')].find(b=>b.textContent==='Delete the file').click()
+wait 0.6
+js document.querySelector('#s-passwords [role=status]').textContent
+files
+say 4 the same once more: nothing changes
+file Passwords.csv url,username,password\nhttps://a.example/login,nova,other\n
+js [...document.querySelectorAll('#s-passwords button')].find(b=>b.textContent==='Choose file').click()
+wait 1.2
+js document.querySelector('#s-passwords [role=status]').closest('.set').innerText
+say 5 the introduction
+go aphelion://welcome
+wait 5
+js show(STEPS.indexOf('pass'));STEPS.includes('pass')
+wait 1.6
+js document.getElementById('way').innerText
+shot bring-3.png
+js [...document.querySelectorAll('#whose button')].at(-1).click();document.getElementById('way').innerText
+file Logins.csv "url","username","password","httpRealm"\n"https://b.example","nova","five",""\n"https://c.example","","six",""\n
+js document.getElementById('open').click()
+wait 1.6
+js document.querySelector('#pass h1').textContent+' | '+document.querySelector('#pass p').textContent
+js [...document.querySelectorAll('#pass .act button')].filter(b=>!b.hidden).map(b=>b.textContent)+''
+shot bring-4.png
+js document.getElementById('open').click()
+wait 1.4
+js document.querySelector('#pass h1').textContent
+shot bring-5.png
+wait .8
+quit

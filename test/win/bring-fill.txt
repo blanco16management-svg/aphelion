@@ -1,0 +1,15 @@
+size 1280 800
+wait 2.5
+go aphelion://settings#passwords
+wait 1.6
+file Passwords.csv name,url,username,password,note\nHere,http://127.0.0.1:8931/,demo,"å ""p""; 1,\ß",\n
+js [...document.querySelectorAll('#s-passwords button')].find(b=>b.textContent==='Choose file').click()
+wait 2.5
+js document.querySelector('#s-passwords [role=status]').closest('.set').innerText
+go http://127.0.0.1:8931/
+wait 2.5
+fill
+wait 1
+js document.getElementById('u').value+'|'+document.getElementById('p').value
+wait .5
+quit

@@ -677,10 +677,10 @@ impl Shell {
     pub fn ask(&self, title: &str, text: &str, yes: &str) -> bool { self.dialog(title, text, Some(yes)) }
     pub fn tell(&self, title: &str, text: &str) { self.dialog(title, text, None); }
     /// A file that ends in `kind`. None when nothing was chosen.
-    pub fn pick_file(&self, kind: &str) -> Option<String> {
+    pub fn pick_file(&self, kinds: &[&str]) -> Option<String> {
         unsafe {
             let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-            let (name, ends) = (HSTRING::from(format!(".{kind}")), HSTRING::from(format!("*.{kind};*.htm;*.zip")));
+            let (name, ends) = (HSTRING::from(format!(".{}", kinds[0])), HSTRING::from(kinds.iter().map(|k| format!("*.{k}")).collect::<Vec<_>>().join(";")));
             d.SetFileTypes(&[windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: PCWSTR(ends.as_ptr()) }]).ok()?;
             d.SetOptions(FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST).ok()?;
             d.Show(Some(self.hwnd)).ok()?;

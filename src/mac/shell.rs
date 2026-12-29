@@ -404,12 +404,12 @@ impl Shell {
     }
     pub fn tell(&self, title: &str, text: &str) { alert(self.mtm(), title, text).runModal(); }
     /// A file that ends in `kind`. None when nothing was chosen.
-    pub fn pick_file(&self, kind: &str) -> Option<String> {
+    pub fn pick_file(&self, kinds: &[&str]) -> Option<String> {
         let p = NSOpenPanel::openPanel(self.mtm());
         p.setCanChooseFiles(true);
         p.setCanChooseDirectories(false);
         #[allow(deprecated)]
-        p.setAllowedFileTypes(Some(&objc2_foundation::NSArray::from_retained_slice(&[s(kind), s("htm"), s("zip")])));
+        p.setAllowedFileTypes(Some(&objc2_foundation::NSArray::from_retained_slice(&kinds.iter().map(|k| s(k)).collect::<Vec<_>>())));
         (p.runModal() == NSModalResponseOK).then(|| p.URLs().firstObject().and_then(|u| u.path()).map(|p| p.to_string())).flatten()
     }
     pub fn pick_folder(&self) -> Option<String> {

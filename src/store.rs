@@ -599,6 +599,12 @@ impl Store {
         self.db.execute("INSERT OR IGNORE INTO accounts VALUES(?1,?2)", [origin, user])?;
         Ok(())
     }
+    /// Many at once: all of them or none.
+    pub fn add_accounts(&self, all: &[(String, String)]) -> rusqlite::Result<()> {
+        let tx = self.db.unchecked_transaction()?;
+        for (origin, user) in all { self.add_account(origin, user)? }
+        tx.commit()
+    }
     pub fn remove_account(&self, origin: &str, user: &str) -> rusqlite::Result<()> {
         self.db.execute("DELETE FROM accounts WHERE origin=?1 AND user=?2", [origin, user])?;
         Ok(())

@@ -14,6 +14,7 @@ impl Asked { fn new() -> Self { OPEN.set(OPEN.get() + 1); Asked } }
 impl Drop for Asked { fn drop(&mut self) { OPEN.try_with(|o| o.set(o.get().saturating_sub(1))).ok(); } }
 /// A slow computer may still owe the last answers. Three seconds are enough, some pages never answer.
 fn quit(tries: u32) { if OPEN.get() > 0 && tries < 30 { later(0.1, move || quit(tries + 1)) } else { hands::quit() } }
+thread_local!(pub static CHOSEN: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) });
 /// Every question the database got.
 static ASKED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(vec![]);
 pub fn count(db: &mut rusqlite::Connection) {
@@ -324,6 +325,9 @@ fn run(line: &str) {
         "drag" => { let p = spots(&w, arg); hands::mouse(&w, &(0..=8).map(|i| { let k = i as f64 / 8.0; (p[0] + (p[2] - p[0]) * k, p[1] + (p[3] - p[1]) * k) }).collect::<Vec<_>>()) }
         "key" => { let (code, chars) = arg.split_once(' ').unwrap_or((arg, "")); hands::key(&w, code.parse().unwrap(), chars) }
         "press" => hands::press(arg),
+        // file passwords.csv url,username,password\n…: writes that file, and it is the next one you choose.
+        "file" => { let (name, text) = arg.split_once(' ').unwrap_or((arg, "")); let p = std::env::temp_dir().join(format!("{}-{name}", std::process::id())); std::fs::write(&p, text.replace("\\n", "\n")).unwrap(); CHOSEN.set(Some(p.to_string_lossy().into())) }
+        "files" => println!("files {}", std::fs::read_dir(std::env::temp_dir()).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().starts_with(&format!("{}-", std::process::id()))).count()),
         "blocked" => println!("blocked {} rules {}", app::with(|a| a.store.borrow().blocked(crate::pages::today())), hands::rules()),
         "js" => if let Some(v) = v { v.js(arg, false, say("js")) },
         "own" => if let Some(v) = v { v.js(arg, true, say("own")) },
