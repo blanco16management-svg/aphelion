@@ -181,7 +181,7 @@ pub fn may_sign_in(url: &str, by: &str) -> bool {
 }
 /// The same for scripts: the page around everything, or this frame itself, is one of them.
 pub fn door_js() -> String {
-    format!("(()=>{{const l={},is=h=>!!l[h]||/^accounts\\.google\\.[a-z]{{2,3}}(\\.[a-z]{{2}})?$/.test(h),a=location.ancestorOrigins;let t='';try{{t=a&&a.length?new URL(a[a.length-1]).hostname:''}}catch{{}}return is(location.hostname)||is(t)}})()", crate::pages::sites(&DOORS.iter().map(|d| d.to_string()).collect::<Vec<_>>()))
+    format!("(()=>{{const l={},is=h=>!!l[h]||/^accounts\\.google\\.[a-z]{{2,3}}(\\.[a-z]{{2}})?$/.test(h),a=location.ancestorOrigins;let t='';try{{t=a&&a.length?new URL(a[a.length-1]).hostname:''}}catch{{}}return is(location.hostname)||is(t)}})()", crate::pages::sites(&DOORS.iter().copied().chain(cfg!(feature = "drive").then_some("login.localhost")).map(String::from).collect::<Vec<_>>()))
 }
 
 // ── links that open another app ──
