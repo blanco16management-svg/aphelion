@@ -56,6 +56,8 @@ pub struct Tab {
     pub strayed: Cell<bool>,
     pub used: Cell<i64>,
     pub saved: RefCell<Option<plat::Saved>>,
+    /// Where you were on the page, and for which address that is. place.js goes back there.
+    place: RefCell<Option<(String, Value)>>,
     /// Frames of other sites in this page in which you wrote something that isn't sent. left.js tells.
     left: RefCell<HashSet<String>>,
     pub asleep: Cell<bool>,
@@ -370,7 +372,7 @@ impl Win {
         let tab = Tab {
             id: app::next_id(), view: RefCell::default(), url: RefCell::new(url.into()), title: RefCell::new(title.into()), unnamed: RefCell::default(),
             about: RefCell::default(), fixed: RefCell::default(), rests: RefCell::default(), group: RefCell::default(), from: cur.as_ref().filter(|t| near && t.web()).map_or(0, |t| t.id), strayed: Cell::new(false),
-            used: Cell::new(now()), saved: RefCell::default(), left: RefCell::default(), asleep: Cell::new(false), tint: Cell::new(None), icon: RefCell::default(), loading: Cell::new(false), progress: Cell::new(0.0), login: RefCell::default(), called: RefCell::default(),
+            used: Cell::new(now()), saved: RefCell::default(), place: RefCell::default(), left: RefCell::default(), asleep: Cell::new(false), tint: Cell::new(None), icon: RefCell::default(), loading: Cell::new(false), progress: Cell::new(0.0), login: RefCell::default(), called: RefCell::default(),
             noise: Cell::new(false), muted: Cell::new(false), media: RefCell::default(), art: RefCell::default(), heard: Cell::new(0), pinned: Cell::new(false), reader: Cell::new(None), video: Cell::new(false), empty: Cell::new(true), died: Cell::new(false), falls: Cell::new((0, 0)), patient: Cell::new(0), failed: Cell::new(false), broken: Cell::new(false), plain: RefCell::default(), bare: Cell::new(false), peek: Cell::new(false), dots: RefCell::default(), at: Cell::default(), fixing: Cell::new(false), made: RefCell::default(), tuned: Default::default(), profile: Cell::new(0), report: RefCell::default(), tried: RefCell::default(), wanted: Cell::new(None), dev: RefCell::default(), device: Cell::new(None),
         };
         // Aphelion's own pages belong to no profile, so they start in Everyday.
@@ -676,10 +678,11 @@ impl Win {
             let (me, id) = (self.me.clone(), tab.id);
             v.clone().js(pages::IDLE_JS, true, move |r| {
                 let Some((me, tab)) = me.upgrade().and_then(|m| m.tab(id).map(|t| (m, t))) else { return };
-                if r == Ok(Value::Bool(true)) && rested(&me, &tab) {
+                if let Ok(place @ (Value::Bool(true) | Value::Object(_))) = r && rested(&me, &tab) {
                     tab.asleep.set(true);
                     if let Some(s) = v.rest() {
                         *tab.saved.borrow_mut() = Some(s);
+                        *tab.place.borrow_mut() = Some((v.url(), place)).filter(|p| p.1.is_object());
                         me.detach(&tab);
                     }
                     me.shell.redraw();
@@ -2438,6 +2441,8 @@ impl Win {
             if v.url().starts_with("http") { self.land_in(0.4, t.id) }
         }
         t.left.borrow_mut().clear();
+        // Only right after it wakes up, and only on the same page.
+        if let Some((_, p)) = t.place.take().filter(|p| p.0 == v.url() && !t.failed.get()) { v.run(&format!("typeof __back==='function'&&__back({p})"), true) }
         self.known_icon(&t);
         if t.id == self.active.get() { self.landed() }
         if self.fields.borrow().as_ref().is_some_and(|f| f.tab == t.id) { self.end_field() }

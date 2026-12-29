@@ -225,7 +225,7 @@ pub fn sites(l: &[String]) -> String {
 }
 /// Offers to save a password you type. Part of own_js, and all there is on a page where you sign in.
 pub fn login_js(private: bool) -> String { if private { String::new() } else { fill_in(&crate::vault::page_js()) } }
-const LEFT_JS: &str = if cfg!(target_os = "macos") { concat!(include_str!("pages/hide.js"), "\n;{", include_str!("pages/left.js"), "}") } else { include_str!("pages/hide.js") };
+const LEFT_JS: &str = if cfg!(target_os = "macos") { concat!(include_str!("pages/hide.js"), "\n;{", include_str!("pages/left.js"), "\n;if(TOP){", include_str!("pages/place.js"), "}}") } else { include_str!("pages/hide.js") };
 /// Runs in Aphelion's own isolated world where the system has one: websites can't see it.
 pub fn own_js(private: bool) -> String {
     let perms: serde_json::Map<String, Value> = if private || !app::pref_on("notify") { Default::default() } else {
@@ -276,8 +276,8 @@ pub const ABOUT_JS: &str = r#"(()=>{const one=t=>t.replace(/\s+/g,' ').trim(),m=
 const head=one([...document.querySelectorAll('h1')].slice(0,2).map(e=>e.innerText).join(' ')).slice(0,160);let say=m('description','og:description');
 if(say.length<60){for(const p of[...document.querySelectorAll('article p,main p,#content p')].slice(0,12)){const t=one(p.textContent);if(t.length>80){say+=' '+t.slice(0,400);break}}}
 return head+'\n'+one([m('article:section'),say,m('keywords')].join(' ')).slice(0,640)})()"#;
-/// Whether nothing would be lost if this page went to sleep. left.js knows more, where pages really go: on Windows they rest in place.
-pub const IDLE_JS: &str = "(()=>{if(typeof __left==='function'&&__left())return false;if([...document.querySelectorAll('video,audio')].some(m=>!m.paused&&!m.ended))return false;if(typeof __left==='function')return true;if([...document.querySelectorAll('input,textarea')].some(i=>!['hidden','checkbox','radio','submit','button'].includes(i.type)&&i.value!==i.defaultValue))return false;return ![...document.querySelectorAll('[contenteditable=true],[contenteditable=\"\"]')].some(e=>e.innerText.trim())})()";
+/// Whether nothing would be lost if this page went to sleep. True, or where you are on it: place.js. left.js knows more, where pages really go: on Windows they rest in place.
+pub const IDLE_JS: &str = "(()=>{if(typeof __left==='function'&&__left())return false;if([...document.querySelectorAll('video,audio')].some(m=>!m.paused&&!m.ended))return false;if(typeof __left==='function')return __place();if([...document.querySelectorAll('input,textarea')].some(i=>!['hidden','checkbox','radio','submit','button'].includes(i.type)&&i.value!==i.defaultValue))return false;return ![...document.querySelectorAll('[contenteditable=true],[contenteditable=\"\"]')].some(e=>e.innerText.trim())})()";
 pub const ICON_JS: &str = "(()=>{const l=[...document.querySelectorAll('link[rel~=icon],link[rel=apple-touch-icon]')].filter(l=>!/svg/.test(l.type+l.href));const s=l=>parseInt(l.sizes?.value)||16;l.sort((a,b)=>Math.abs(s(a)-64)-Math.abs(s(b)-64));return l[0]?.href||location.origin+'/favicon.ico'})()";
 
 /// What a search page found, for an AI agent.

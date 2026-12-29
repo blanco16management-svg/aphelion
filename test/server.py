@@ -59,6 +59,10 @@ file:()=>{const b=document.createElement('input');b.type='file';return b},
 sent:()=>{const t=document.createElement('textarea');t.addEventListener('input',()=>{clearTimeout(window.x);x=setTimeout(()=>{t.value=''},300)});return t},
 search:()=>{const t=document.createElement('input');return t},none:()=>document.createElement('textarea')})[k]();
 setTimeout(()=>{window.f=D(k);d.append(f);document.title='Draft '+k;f.focus()},100)</script>"""
+# A page whose text comes late, one that scrolls in a part of its own, and one with a video that starts by itself.
+P['/late']="<!doctype html><title>Late</title><body style='margin:0'><h1>Top</h1><div id=d></div><script>setTimeout(()=>{d.innerHTML='<p>A line of text</p>'.repeat(400)},1500)</script>"
+P['/pane']="<!doctype html><title>Pane</title><body style='margin:0;height:100vh;overflow:hidden'><div id=d style='height:100vh;overflow:auto'></div><script>setTimeout(()=>{d.innerHTML='<p>A line of text</p>'.repeat(400)},800)</script>"
+P['/film']="<!doctype html><title>Film</title><video id=v src=/v.mp4 width=640 height=360 muted autoplay playsinline></video>"
 # An order that must never be placed twice by itself.
 P['/form']="<!doctype html><title>Form</title><form method=post action=/order><button id=b>Order</button></form>"
 P['/order']="<!doctype html><title>Nothing sent</title><p>Nothing was ordered"

@@ -1,0 +1,12 @@
+Late | http://127.0.0.1:8931/late | asleep
+Pane | http://127.0.0.1:8931/pane | asleep
+Film | http://127.0.0.1:8931/film | asleep
+1 text that comes late
+js "at 3000"
+2 a part that scrolls
+js "at 2000"
+3 a video
+js "at 12 stopped true"
+4 and it plays
+js "on true true"
+exit 0

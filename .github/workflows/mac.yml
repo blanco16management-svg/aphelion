@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        names: ${{ fromJSON(inputs.names || '["signin popin peek does", "split two home kit feel panels repair shield locked panic again-panic fault again-fault", "tour again-tour year quick", "card tear glide hide moves chat wrong drafts twice", "you you-boss you-wear you-set"]') }}
+        names: ${{ fromJSON(inputs.names || '["signin popin peek does", "split two home kit feel panels repair shield locked panic again-panic fault again-fault", "tour again-tour year quick", "card tear glide hide moves chat wrong drafts twice place", "you you-boss you-wear you-set"]') }}
     steps:
       - uses: actions/checkout@v5
       # The pretend server keeps its database in memory with node:sqlite.
