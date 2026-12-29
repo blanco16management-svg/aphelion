@@ -189,6 +189,27 @@ else if (process.argv[2] === 'serve') {
     // Another name keeps them.
     m = (await call(e, 'POST', 'me/name', { name: 'q' }, id(1)))[1]; assert.deepEqual([m.face, m.badges], ['hole', ['rare']]);
   });
+  test('OG is for the first 50 member numbers, and only the server says who that is', async () => {
+    const e = make(), on = async n => (await call(e, 'POST', 'me/look', { badges: ['og', 'early'] }, id(n)))[1], seat = n => e.DB.raw.prepare("UPDATE sqlite_sequence SET seq = ? WHERE name = 'people'").run(n - 1);
+    seat(49); await join(e, 'nr_49', 1); await join(e, 'nr_50', 2); await join(e, 'nr_51', 3);
+    assert.deepEqual([await on(1), await on(2), await on(3)].map(m => [m.no, m.badges]), [[49, ['og', 'early']], [50, ['og', 'early']], [51, ['early']]]);
+    // Saying another number, or the badge again and again, changes nothing.
+    assert.deepEqual((await call(e, 'POST', 'me/look', { no: 1, boss: true, badges: ['og'] }, id(3)))[1].badges, undefined);
+    assert.equal((await join(e, 'nr_one', 4, { no: 1, badges: ['og'] }))[1].no, 52); assert.deepEqual((await on(4)).badges, ['early']);
+    // Not even when it stands in the database is it shown to anyone.
+    e.DB.raw.prepare("UPDATE people SET badges = 'og,early' WHERE no = 51").run(); const see = async n => (await (await worker.fetch(new Request('https://aphelionbrowser.com/' + n), e, ctx)).text()).includes('One of the first 50');
+    assert.deepEqual([await see('nr_50'), await see('nr_51')], [true, false]);
+    // Another name keeps it. Whoever deletes theirs takes the number along: nobody moves up.
+    assert.deepEqual((await call(e, 'POST', 'me/name', { name: 'renamed' }, id(2)))[1].badges, ['og', 'early']);
+    assert.equal((await call(e, 'DELETE', 'me', null, id(2)))[0], 200); assert.equal((await join(e, 'nr_50', 5))[1].no, 53); assert.deepEqual((await on(5)).badges, ['early']);
+  });
+  test('however many come at once, never more than 50 are OG', async () => {
+    const e = make(), all = Array.from({ length: 140 }, (_, i) => i + 1); await put(e, OWN, 1);
+    // The owner's number is always 1, also when others were quicker.
+    const made = await Promise.all(all.map(n => join(e, 'many_' + n, n, n === 90 ? { rare: OWN } : {}))); assert.ok(made.every(r => r[0] === 200)); assert.equal(new Set(made.map(r => r[1].no)).size, 140);
+    const worn = await Promise.all(all.map(n => call(e, 'POST', 'me/look', { badges: ['og'] }, id(n)))), og = worn.map(r => r[1]).filter(m => m.badges?.includes('og')).map(m => m.no).sort((a, b) => a - b);
+    assert.deepEqual(og, Array.from({ length: 50 }, (_, i) => i + 1));
+  });
   test('the database from before gets the same columns', () => {
     const now = make().DB.raw, old = new DatabaseSync(':memory:'), schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
     old.exec(schema.replace(/DEFAULT 0,( +-- makes the rare codes[^\n]*\n)[^;]*?\);/, 'DEFAULT 0$1);')); assert.equal(old.prepare('PRAGMA table_info(people)').all().length, 7);
