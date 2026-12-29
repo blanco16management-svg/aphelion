@@ -11,7 +11,7 @@ use crate::sound::{self, Sound};
 use crate::{ext, group, kit, pages, profile, vault};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
 pub const HOME: &str = "aphelion://newtab";
@@ -56,6 +56,8 @@ pub struct Tab {
     pub strayed: Cell<bool>,
     pub used: Cell<i64>,
     pub saved: RefCell<Option<plat::Saved>>,
+    /// Frames of other sites in this page in which you wrote something that isn't sent. left.js tells.
+    left: RefCell<HashSet<String>>,
     pub asleep: Cell<bool>,
     pub tint: Cell<Option<ui::Rgb>>,
     pub icon: RefCell<Option<plat::Icon>>,
@@ -368,7 +370,7 @@ impl Win {
         let tab = Tab {
             id: app::next_id(), view: RefCell::default(), url: RefCell::new(url.into()), title: RefCell::new(title.into()), unnamed: RefCell::default(),
             about: RefCell::default(), fixed: RefCell::default(), rests: RefCell::default(), group: RefCell::default(), from: cur.as_ref().filter(|t| near && t.web()).map_or(0, |t| t.id), strayed: Cell::new(false),
-            used: Cell::new(now()), saved: RefCell::default(), asleep: Cell::new(false), tint: Cell::new(None), icon: RefCell::default(), loading: Cell::new(false), progress: Cell::new(0.0), login: RefCell::default(), called: RefCell::default(),
+            used: Cell::new(now()), saved: RefCell::default(), left: RefCell::default(), asleep: Cell::new(false), tint: Cell::new(None), icon: RefCell::default(), loading: Cell::new(false), progress: Cell::new(0.0), login: RefCell::default(), called: RefCell::default(),
             noise: Cell::new(false), muted: Cell::new(false), media: RefCell::default(), art: RefCell::default(), heard: Cell::new(0), pinned: Cell::new(false), reader: Cell::new(None), video: Cell::new(false), empty: Cell::new(true), died: Cell::new(false), falls: Cell::new((0, 0)), patient: Cell::new(0), failed: Cell::new(false), broken: Cell::new(false), plain: RefCell::default(), bare: Cell::new(false), peek: Cell::new(false), dots: RefCell::default(), at: Cell::default(), fixing: Cell::new(false), made: RefCell::default(), tuned: Default::default(), profile: Cell::new(0), report: RefCell::default(), tried: RefCell::default(), wanted: Cell::new(None), dev: RefCell::default(), device: Cell::new(None),
         };
         // Aphelion's own pages belong to no profile, so they start in Everyday.
@@ -667,7 +669,7 @@ impl Win {
     pub fn sleep_old(&self, minutes: i64) {
         let before = now() - minutes * 60;
         let all = self.tabs.borrow().clone();
-        let rested = move |me: &Win, t: &Tab| !me.small.borrow().iter().any(|s| s.tab.from == t.id) && t.id != me.active.get() && Some(t.id) != me.split.get() && t.used.get() <= before && !t.loading.get() && !t.loud() && t.dev.borrow().is_none();
+        let rested = move |me: &Win, t: &Tab| !me.small.borrow().iter().any(|s| s.tab.from == t.id) && t.id != me.active.get() && Some(t.id) != me.split.get() && t.used.get() <= before && !t.loading.get() && !t.loud() && t.dev.borrow().is_none() && t.left.borrow().is_empty();
         for tab in all {
             let Some(v) = tab.view.borrow().clone() else { continue };
             if tab.asleep.get() || !rested(self, &tab) || v.recording() { continue }
@@ -2435,6 +2437,7 @@ impl Win {
             // Its first page is here, and pages that send you on do that right away.
             if v.url().starts_with("http") { self.land_in(0.4, t.id) }
         }
+        t.left.borrow_mut().clear();
         self.known_icon(&t);
         if t.id == self.active.get() { self.landed() }
         if self.fields.borrow().as_ref().is_some_and(|f| f.tab == t.id) { self.end_field() }
@@ -2535,6 +2538,7 @@ impl Win {
                 "reader" if main => if let Some(t) = self.tab_of(v).filter(|t| t.reader.get() == Some(true)) {
                     if x == "closed" { t.reader.set(Some(false)); self.shell.redraw() } else if !self.private { app::reader_look(x) }
                 },
+                "left" if x.len() < 40 => if let Some(t) = self.tab_of(v) { match x.split_at_checked(1) { Some(("+", id)) if t.left.borrow().len() < 200 => { t.left.borrow_mut().insert(id.into()); } Some(("-", id)) => { t.left.borrow_mut().remove(id); } _ => {} } },
                 "askperm" if main => {
                     let (me, v) = (self.me.clone(), v.clone());
                     self.permission(self.tab_of(&v).map(|t| t.id), host, "notifications", Box::new(move |yes| {

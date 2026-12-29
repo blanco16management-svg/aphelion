@@ -46,6 +46,19 @@ P['/adframe']="<!doctype html><body>"+AD+"<script>setTimeout(()=>parent.postMess
 P['/ad']="<!doctype html><title>Ad</title><body><h1>Some words of the site itself</h1>"+AD+"<iframe src=/adframe width=300 height=120></iframe><script>onmessage=e=>document.title='page '+getComputedStyle(document.querySelector('ins')).display+', frame '+e.data</script>"
 P['/menu']="<!doctype html><title>Menu</title><body style='margin:0;font:20px sans-serif'><p style='margin:40px' id=p>Some words here</p><a id=a href=/links style='position:absolute;left:40px;top:120px'>A link</a><script>window.before=document.cookie+'|'+localStorage.z;document.cookie='x=1;path=/';localStorage.z='1';const r=document.createRange();r.selectNodeContents(p);getSelection().addRange(r)</script>"
 # The extensions: a white page, a dark one, one that stops copying, one to make an account on and one to type in.
+# Fields as sites make them, for tabs that sleep. A hidden window sends no keys into the frame of another site, so that one writes when it is told to: for the engine that is typing. /draft?react keeps the attribute the same as what is typed, as React does.
+P['/draft']="""<!doctype html><meta charset=utf-8><title>Draft</title><div id=d></div><script>const k=location.search.slice(1).split('&')[0],D=k=>({
+react:()=>{const t=document.createElement('textarea');t.addEventListener('input',()=>{t.defaultValue=t.value;if(parent!==window)parent.postMessage(t.value,'*')});onmessage=e=>{t.focus();if(e.data==='write')document.execCommand('insertText',false,'moon');if(e.data==='send')t.value=''};return t},
+shadow:()=>{const h=document.createElement('x-field');h.attachShadow({mode:'open',delegatesFocus:true}).innerHTML='<textarea>';return h},
+closed:()=>{const h=document.createElement('x-field');h.attachShadow({mode:'closed',delegatesFocus:true}).innerHTML='<textarea>';return h},
+rich:()=>{const e=document.createElement('div');e.contentEditable='plaintext-only';e.style.minHeight='20px';return e},
+frame:()=>{const f=document.createElement('iframe');f.src='http://localhost:'+location.port+'/draft?react';onmessage=e=>{if(typeof e.data==='string')document.title='Draft frame says '+e.data};return f},
+inner:()=>{const f=document.createElement('iframe');f.onload=()=>{f.contentDocument.designMode='on'};f.srcdoc='<p>';return f},
+box:()=>{const b=document.createElement('input');b.type='checkbox';return b},
+file:()=>{const b=document.createElement('input');b.type='file';return b},
+sent:()=>{const t=document.createElement('textarea');t.addEventListener('input',()=>{clearTimeout(window.x);x=setTimeout(()=>{t.value=''},300)});return t},
+search:()=>{const t=document.createElement('input');return t},none:()=>document.createElement('textarea')})[k]();
+setTimeout(()=>{window.f=D(k);d.append(f);document.title='Draft '+k;f.focus()},100)</script>"""
 P['/white']="<!doctype html><title>White</title><body style='margin:0;font:18px/1.6 Georgia;background:#fff;color:#111'><div style='padding:40px'><h1>A white page</h1><p>Some words to read. <a href=/dark>A link</a></p><img src=/i.png width=96 height=96><div id=bg style='width:200px;height:90px;margin-top:20px;background:url(/i.png)'></div><p style='background:#ffe9a8;padding:12px'>A yellow box</p><iframe src=/dark width=300 height=120></iframe></div>"
 P['/dark']="<!doctype html><title>Dark</title><body style='margin:0;padding:20px;font:16px sans-serif;background:#15171c;color:#eee'>Dark already"
 P['/nocopy']="<!doctype html><title>No copy</title><style>*{user-select:none;-webkit-user-select:none}</style><body style='margin:40px;font:20px sans-serif'><p id=p>You can not copy this</p><script>window.n=0;for(const e of['copy','contextmenu','selectstart','mousedown'])document.addEventListener(e,x=>{x.preventDefault();n++});document.oncopy=()=>false</script>"
