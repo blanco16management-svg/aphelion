@@ -1,0 +1,16 @@
+pref private_hide 0
+pref lock_idle 0
+cmd 3
+size 1440 810
+wait 2
+tor on
+wait 34
+torstate
+size 1441 811
+wait 1
+size 1440 810
+hover 1100 22
+wait 2
+shot 5-private.png
+wait 0.5
+quit

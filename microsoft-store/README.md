@@ -19,9 +19,9 @@ You need about an hour, a phone with a camera and your passport or ID card. It c
 ## 2. Reserve the name
 
 1. **Apps & games** → **New product** → **MSIX or PWA app**.
-2. Type `Aphelion` → **Check availability** → **Reserve product name**.
+2. Type `Aphelion Web Browser` → **Check availability** → **Reserve product name**. Done on 28 December 2026.
 
-> Is it taken? Use `Aphelion Browser`.
+> The package has to carry the same name. It is written in [`package/identity.txt`](package/identity.txt).
 > You then have 3 months to send the app in.
 
 ## 3. Copy three values
@@ -39,7 +39,7 @@ In your new product: **Product management** → **View app identity details**. K
 GitHub does this for you, on a Windows computer.
 
 1. Open Aphelion on GitHub → **Actions** → **Microsoft Store package** → **Run workflow**.
-2. Paste the three values, exactly as they are. Press the green **Run workflow**.
+2. Paste the three values, exactly as they are. The last field can stay empty. Press the green **Run workflow**.
 3. Wait until it has a green check mark. That can take a while.
 4. Click the run. At the bottom, download **microsoft-store-package** and unzip it.
 5. The file you need ends with **`-for-the-Store.msix`**.
@@ -54,16 +54,16 @@ In Partner Center: your product → **Start your submission**. Go through the pa
 | --- | --- |
 | **Pricing and availability** | All markets. Price: **Free**. Leave the rest |
 | **Properties** | Category: **Utilities & tools**. Does it handle personal information: **Yes**. Paste the privacy policy, website and support links |
-| **Age ratings** | It is an app, not a game. Is it a web browser, or does it open the whole internet: **Yes**. Violence, gambling, purchases and the rest: **No** |
+| **Age ratings** | It is an app, not a game. Is it a web browser, or does it open the whole internet: **Yes**. Can users talk to each other or share things with each other in the app: **No**. The chat only goes to you, and an @handle is only a name. Does it share the user's location with others: **No**. Violence, gambling, purchases and the rest: **No** |
 | **Packages** | Drag in the `.msix` file. Keep only **Windows Desktop** ticked |
-| **Store listings** | Choose **English**. Paste the texts and drag in the pictures (below) |
+| **Store listings** | Run `node microsoft-store/pictures/make.mjs listing ~/Downloads/Aphelion-Store`, then **Import listings** → **Import folder** and choose that folder. It has every text and picture. Or do it by hand: choose **English**, paste the texts and drag in the pictures (below) |
 | **Submission options** | Paste **Notes for certification**, and the reason for **runFullTrust** where it asks |
 
 **The pictures** are in the folder [`pictures`](pictures):
 
 | Where | Which files |
 | --- | --- |
-| Screenshots, Desktop | `1-home.png` to `6-favorites.png`, in that order. Give each its caption |
+| Screenshots, Desktop | `1-home.png` to `6-split.png`, in that order. Give each its caption |
 | 2:3 poster art | `poster.png` |
 | 1:1 box art | `box.png` |
 | 1:1 app tile icon | `icon.png` |
@@ -79,7 +79,7 @@ Microsoft now tests the app and sends you an email. If something is wrong, the e
 
 ## A new version later
 
-1. Raise `version` in [`Cargo.toml`](../Cargo.toml), for example from `1.0.0` to `1.0.1`. The Store refuses a number it already has.
+1. Raise `version` in [`Cargo.toml`](../Cargo.toml), for example from `2.3.3` to `2.3.4`. The Store refuses a number it already has.
 2. Do step 4 again.
 3. In Partner Center: your product → **Update** → **Packages**. Drag in the new file and write what is new.
 4. **Submit for certification**.

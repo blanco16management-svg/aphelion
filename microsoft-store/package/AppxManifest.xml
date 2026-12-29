@@ -9,7 +9,7 @@
   IgnorableNamespaces="uap uap2 uap3 desktop rescap">
   <Identity Name="@NAME@" Publisher="@PUBLISHER@" Version="@VERSION@" ProcessorArchitecture="x64" />
   <Properties>
-    <DisplayName>Aphelion</DisplayName>
+    <DisplayName>@APPNAME@</DisplayName>
     <PublisherDisplayName>@PUBLISHERNAME@</PublisherDisplayName>
     <Description>A fast, quiet browser that blocks ads and trackers.</Description>
     <Logo>logos\StoreLogo.png</Logo>
@@ -20,7 +20,7 @@
   <Capabilities><rescap:Capability Name="runFullTrust" /></Capabilities>
   <Applications>
     <Application Id="Aphelion" Executable="Aphelion.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="Aphelion" Description="A fast, quiet browser that blocks ads and trackers." BackgroundColor="#08090A" Square150x150Logo="logos\Square150x150Logo.png" Square44x44Logo="logos\Square44x44Logo.png">
+      <uap:VisualElements DisplayName="@APPNAME@" Description="A fast, quiet browser that blocks ads and trackers." BackgroundColor="#08090A" Square150x150Logo="logos\Square150x150Logo.png" Square44x44Logo="logos\Square44x44Logo.png">
         <uap:DefaultTile Square71x71Logo="logos\Square71x71Logo.png" Wide310x150Logo="logos\Wide310x150Logo.png" Square310x310Logo="logos\Square310x310Logo.png" />
       </uap:VisualElements>
       <Extensions>
