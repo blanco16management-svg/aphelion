@@ -30,6 +30,12 @@ if ($Names -match 'chat') {
 for ($i = 0; $i -lt 80; $i++) { try { Invoke-WebRequest http://127.0.0.1:8931/white -UseBasicParsing -TimeoutSec 3 | Out-Null; break } catch { Start-Sleep -Milliseconds 500 } }
 "=== the test server answers after $([int]($i / 2)) s"
 Start-Sleep 2
+# The first start of the engine on a new computer took up to 20 seconds. That isn't what the tests are about, so it is started once before them.
+$env:APHELION_DATA = Join-Path $env:RUNNER_TEMP 'data-warm'; $env:APHELION_DRIVE = Join-Path $env:RUNNER_TEMP 'warm.txt'; Set-Content -Encoding ascii $env:APHELION_DRIVE "wait 70`nquit"
+$p = Start-Process $Exe -WorkingDirectory $env:RUNNER_TEMP -RedirectStandardOutput "$env:RUNNER_TEMP\warm.log" -RedirectStandardError "$env:RUNNER_TEMP\warm.err" -PassThru
+for ($i = 0; $i -lt 120 -and -not (Select-String -Quiet -Pattern 'first page after' "$env:RUNNER_TEMP\warm.log"); $i++) { Start-Sleep -Milliseconds 500 }
+"=== first start: $(Select-String -Pattern 'first page after' "$env:RUNNER_TEMP\warm.log" | ForEach-Object Line)"
+$p.Kill(); Start-Sleep 2
 $bad = 0
 foreach ($n in $Names -split ' ') {
   if ($n -eq 'big') { & "$here\scale.ps1" 2; Start-Sleep 2 }

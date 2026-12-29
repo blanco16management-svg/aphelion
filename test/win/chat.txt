@@ -8,6 +8,7 @@ wait 7
 talkjs window.B=t=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t||b.getAttribute('aria-label')===t);window.write=t=>{const b=document.querySelector('textarea');b.focus();b.value=t;b.dispatchEvent(new Event('input'));document.querySelector('.go').click();return 0};window.late=0;let a=performance.now();(function f(){const n=performance.now();if(n-a>50)late++;a=n;requestAnimationFrame(f)})();'start '+[document.querySelector('#is').textContent.trim(),document.querySelector('#safe').textContent.trim(),!!B('Broken site'),document.body.innerText.includes('Videos stop after ten seconds')].join(', ')
 shot chat-1-start.png
 talkjs write('Räksmörgås 🌌 <b>stays as it is</b>')
+say 1 written
 wait 8
 talkjs 'said '+[...document.querySelectorAll('.bub')].map(b=>b.innerText.trim()).join(' | ')
 talkjs 'nothing ran '+document.querySelectorAll('.bub b').length
@@ -21,6 +22,7 @@ shot chat-3-cover.png
 talkjs B('Add it').click();0
 wait .8
 talkjs write('Look')
+say 2 written
 wait 5
 talkjs 'card '+[...document.querySelectorAll('.bub.card')].map(b=>b.innerText.trim().replace(/\n/g,' ')).join(' | ')
 talkjs 'stuck '+(document.body.innerText.match(/try (again|now)/g)||[]).length

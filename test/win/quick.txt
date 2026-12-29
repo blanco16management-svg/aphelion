@@ -9,7 +9,7 @@ quick e
 wait .9
 quick x
 wait .9
-slow 10
+slow 60
 say 3 the first step through the list waits for all of it
 quick <<<<<
 quick tub

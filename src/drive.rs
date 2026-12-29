@@ -12,6 +12,12 @@ struct Asked;
 thread_local!(static OPEN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
 impl Asked { fn new() -> Self { OPEN.set(OPEN.get() + 1); Asked } }
 impl Drop for Asked { fn drop(&mut self) { OPEN.try_with(|o| o.set(o.get().saturating_sub(1))).ok(); } }
+/// What the list says once your history has answered, at the latest after four seconds.
+fn then(w: Rc<Win>, owed: Asked, tries: u32) {
+    if crate::seek::latest(w.seeker(0)).is_some() && tries < 32 { return later(0.1, move || then(w, owed, tries + 1)) }
+    println!("then {:?}", w.picks.borrow().iter().map(|p| p.row.title.clone()).collect::<Vec<_>>());
+    drop(owed)
+}
 /// A slow computer may still owe the last answers. Three seconds are enough, some pages never answer.
 fn quit(tries: u32) { if OPEN.get() > 0 && tries < 30 { later(0.1, move || quit(tries + 1)) } else { hands::quit() } }
 thread_local!(pub static CHOSEN: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) });
@@ -92,7 +98,7 @@ fn step(all: Rc<[(f64, String)]>, i: usize, began: std::time::Instant, late: f64
     let Some((at, line)) = all.get(i) else { return };
     let due = at + late - began.elapsed().as_secs_f64();
     if due > 0.0 { let all = all.clone(); return later(due, move || step(all, i, began, late, held)) }
-    if line.starts_with("say ") || ["windows", "dump", "ask", "menus"].contains(&line.as_str()) {
+    if line.starts_with("say ") || ["windows", "dump", "ask", "menus", "leave"].contains(&line.as_str()) || line.starts_with("quick ") {
         LOST.set(LOST.get().min(OPEN.get()));
         if OPEN.get() > LOST.get() && held < 40 { let (all, late) = (all.clone(), began.elapsed().as_secs_f64() + 0.1 - at); return later(0.1, move || step(all, i, began, late, held + 1)) }
         if held >= 40 { LOST.set(OPEN.get()) }
@@ -163,7 +169,7 @@ fn run(line: &str) {
         "letters" => { if !w.shell.typing() { w.focus_address() } hands::letters(&w, arg); w.all_found(); println!("field {} picks {:?}", hands::field(&w), w.picks.borrow().iter().map(|p| (&p.to, &p.row.title)).collect::<Vec<_>>()) }
         // slow 60: looking through the history takes that much longer. quick tub: types that and tells the list right away, and again when it is complete.
         "slow" => crate::seek::SLOW.store(arg.parse().unwrap(), std::sync::atomic::Ordering::Relaxed),
-        "quick" => { if !w.shell.typing() { w.focus_address() } hands::letters(&w, arg); let tell = |w: &Win, when: &str| println!("{when} {:?}", w.picks.borrow().iter().map(|p| p.row.title.clone()).collect::<Vec<_>>()); tell(&w, "now"); let (w, owed) = (w.clone(), Asked::new()); later(0.8, move || { tell(&w, "then"); drop(owed) }) }
+        "quick" => { if !w.shell.typing() { w.focus_address() } hands::letters(&w, arg); let tell = |w: &Win, when: &str| println!("{when} {:?}", w.picks.borrow().iter().map(|p| p.row.title.clone()).collect::<Vec<_>>()); tell(&w, "now"); let (w, owed) = (w.clone(), Asked::new()); later(0.8, move || then(w, owed, 0)) }
         "leave" => w.end_typing(),
         "arrow" => { w.pick_step(if arg == "up" { -1 } else { 1 }); println!("arrow {arg} {:?}", w.picked.get().map(|i| w.picks.borrow()[i].row.title.clone())) }
         "field" => println!("field {}", hands::field(&w)),

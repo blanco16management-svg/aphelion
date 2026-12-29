@@ -1706,7 +1706,7 @@ impl Win {
         self.faces.borrow_mut().entry(host.into()).or_insert_with(|| app::with(|a| a.store.borrow().icon(host)).and_then(|d| plat::Icon::new(&d))).clone()
     }
     /// Who asks seek.rs: the address field (0) or the one on the home screen (1) of this window.
-    fn seeker(&self, field: usize) -> usize { self as *const Win as usize + field }
+    pub(crate) fn seeker(&self, field: usize) -> usize { self as *const Win as usize + field }
     /// `site`: what it was completed to. `show` gets the list right away, with all of it that doesn't come from your history. That is there
     /// a moment later when you have been to very many pages, and `show` gets the whole list again, then with `true`.
     fn guesses(&self, field: usize, t: &str, site: Option<&crate::store::Page>, show: impl Fn(&Win, Vec<Pick>, bool) + 'static) {
@@ -1835,7 +1835,7 @@ impl Win {
     }
     pub fn pick_step(&self, by: isize) {
         // The list is complete before you walk through it.
-        crate::seek::hurry(self.seeker(0), std::time::Duration::from_millis(100));
+        crate::seek::hurry(self.seeker(0), std::time::Duration::from_millis(if cfg!(feature = "drive") { 2000 } else { 100 }));
         let n = self.picks.borrow().len() as isize;
         if n > 0 {
             let i = self.picked.get().or(self.lead()).map_or(0, |i| (i as isize + by).rem_euclid(n)) as usize;
