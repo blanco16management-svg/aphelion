@@ -272,6 +272,8 @@ pub struct Win {
     pub chat: RefCell<Option<View>>,
     talks: Cell<f64>,
     coming: Cell<bool>,
+    /// The keys for reload are down, and that press has done what it does.
+    pub reloads: Cell<bool>,
     glowing: Cell<bool>,
     /// The tab in your hand off the row, where the mouse is, and what happens when you let go.
     pub held: Cell<Option<(u32, f64, f64, crate::hand::Drop)>>,
@@ -345,7 +347,7 @@ impl Win {
         Rc::new_cyclic(|me| Win {
             me: me.clone(), shell, private, tor: Cell::new(false), tabs: RefCell::default(), small: RefCell::default(), active: Cell::new(0), split: Cell::new(None), comes: Cell::new(0.0), came: Cell::new((0, 0)), right: Cell::new(false), ratio: Cell::new(0.5), notch: Cell::new(0), travel: Default::default(),
             sorted: Cell::new(0), dotted: RefCell::default(), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), past: Default::default(), wrote: RefCell::default(), adding: Cell::new(false), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), heard: RefCell::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
-            touch: Default::default(), tall: Default::default(), card: Default::default(), chat: RefCell::default(), talks: Cell::new(0.0), coming: Cell::new(false), glowing: Cell::new(false), held: Cell::new(None), asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), fold: RefCell::default(), fields: RefCell::default(), telling: Cell::new(false), space: Cell::new(if private { 0 } else { spaces::first() }), lasts: RefCell::default(), folded: RefCell::default(), titled: Cell::new(false), side: Default::default(), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
+            touch: Default::default(), tall: Default::default(), card: Default::default(), chat: RefCell::default(), talks: Cell::new(0.0), coming: Cell::new(false), glowing: Cell::new(false), reloads: Cell::new(false), held: Cell::new(None), asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), fold: RefCell::default(), fields: RefCell::default(), telling: Cell::new(false), space: Cell::new(if private { 0 } else { spaces::first() }), lasts: RefCell::default(), folded: RefCell::default(), titled: Cell::new(false), side: Default::default(), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
         })
     }
     /// A tab or a group is in your hand.
@@ -1243,7 +1245,7 @@ impl Win {
 
     // ── the bar ──
 
-    fn backdrop(&self) -> ui::Backdrop {
+    pub fn backdrop(&self) -> ui::Backdrop {
         let tint = self.current().and_then(|t| t.tint.get()).filter(|_| app::pref_on("tint"));
         ui::Backdrop { private: self.private, accent: app::accent(), tint }
     }
@@ -1284,7 +1286,7 @@ impl Win {
             web, empty: url.is_empty() || url == HOME, insecure: url.starts_with("http:") && !net::is_onion(&host) && !matches!(host.as_str(), "localhost" | "127.0.0.1"), starred, open_shield,
             login: web && !self.private && !vault::offers(&url).is_empty(),
             reader: t.as_ref().and_then(|t| t.reader.get()), video: web && t.as_ref().is_some_and(|t| t.video.get()),
-            words: self.words(), held: self.site.get(), isle, near,
+            words: self.reload_words().map_or_else(|| self.words(), String::from), held: self.site.get(), isle, near,
             typing: self.shell.typing(), listing: self.listing.get(), tor, vpn,
             music: app::now_playing(self.private).map(|(_, t)| t.loud() && !t.muted.get()), download: app::download_look(self.private), kit: t.as_ref().is_some_and(|t| t.tuned.on()), talk: crate::chat::mark(self), update: crate::update::ready().is_some(),
         }

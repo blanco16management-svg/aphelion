@@ -729,10 +729,17 @@ fn first_for(w: Option<&Rc<Win>>, k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt: 
         _ => MENUS.iter().flat_map(|m| m.1).find(|i| i.1.len() == 1 && i.1 != "y" && i.1.as_bytes()[0].is_ascii_alphanumeric() && i.1.as_bytes()[0].to_ascii_uppercase() as u16 == k.0 && (i.2 > 0) == shift)?.3,
     })
 }
+thread_local!(static KEY: Cell<Option<(VIRTUAL_KEY, bool)>> = const { Cell::new(None) });
+/// The key that was pressed last is still down, together with Ctrl if that was.
+pub fn key_held() -> bool {
+    let down = |k: VIRTUAL_KEY| unsafe { GetAsyncKeyState(k.0 as i32) } < 0;
+    KEY.get().is_some_and(|(k, ctrl)| down(k) && (!ctrl || down(VK_CONTROL)))
+}
 /// A key was pressed in a window or in a page. True when it was Aphelion's.
 fn pressed(w: Option<Rc<Win>>, key: u32, again: bool) -> bool {
     let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
     let k = VIRTUAL_KEY(key as u16);
+    if !again { KEY.set(Some((k, down(VK_CONTROL)))) }
     // Settings waits for new keys. Esc is for the page: you would rather not.
     if keys::listening() && let Some(w) = &w && k != VK_ESCAPE && let Some(is) = typed(k, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU)) && keys::hear(w, Some(is), again) { return true }
     if menu::is_open() && menu::key(k) { return true }

@@ -23,6 +23,10 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, HSTRING, PCWSTR, w};
 
+/// How high the piece with Windows' own buttons is that stays over the page while your tabs are in the sidebar.
+pub const STRIP: f64 = 32.0;
+/// How far the shadow of a sidebar over the page reaches.
+const LEE: f64 = 28.0;
 const DARK: ui::C = (0.031, 0.035, 0.039, 1.0);
 /// Space around a floating panel for its shadow.
 pub(super) const SHADE: f64 = 40.0;
@@ -44,6 +48,17 @@ pub struct Shell {
     pub hwnd: HWND,
     pub bar: HWND,
     pub stage: HWND,
+    /// Over the page, beside the sidebar: minimize, maximize and close, and the rest of it moves the window.
+    strip: HWND,
+    /// What of it can be pressed, and where the mouse is and which one it holds.
+    keys: RefCell<Vec<(R, Hit)>>,
+    on_keys: RefCell<(Option<Hit>, Option<Hit>)>,
+    /// How wide you made the sidebar, and its shadow while it lies over the page.
+    wide: Cell<f64>,
+    lee: HWND,
+    leeward: Cell<Option<(i32, i32)>>,
+    /// When the wheel turned last over the sidebar, to know where one swipe ends.
+    wheeled: Cell<Option<Instant>>,
     pub edit: HWND,
     /// Only holds the text box. The panel around it is a picture, and those can't have anything inside.
     find: HWND,
@@ -75,7 +90,7 @@ pub struct Shell {
     bare: RefCell<Option<Canvas>>,
     /// How large the area around the page was when it was drawn last.
     was: Cell<(i32, i32)>,
-    grips: [Cell<Option<R>>; 3],
+    grips: [Cell<Option<R>>; 4],
     dragging: Cell<Option<Grip>>,
     hot: Cell<Option<Grip>>,
     hint: RefCell<HSTRING>,
@@ -106,6 +121,7 @@ fn class(name: PCWSTR, f: WNDPROC, double: bool) {
 pub fn classes() {
     class(w!("AphelionMain"), Some(main_proc), false);
     class(w!("AphelionBar"), Some(bar_proc), true);
+    class(w!("AphelionStrip"), Some(strip_proc), true);
     class(w!("AphelionStage"), Some(stage_proc), false);
     class(w!("AphelionPanel"), Some(panel_proc), false);
     class(w!("AphelionMenu"), Some(menu::proc), false);
@@ -138,6 +154,7 @@ impl Shell {
         let child = WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
         let none = WINDOW_EX_STYLE(0);
         let stage = window(w!("AphelionStage"), "", child, none, Some(hwnd));
+        let strip = window(w!("AphelionStrip"), "", WS_CHILD | WS_CLIPSIBLINGS, none, Some(hwnd));
         let bar = window(w!("AphelionBar"), "", child, none, Some(hwnd));
         let cover = window(w!("AphelionCover"), "", WS_CHILD | WS_CLIPSIBLINGS, none, Some(hwnd));
         let edit_style = WS_CHILD | WINDOW_STYLE(ES_AUTOHSCROLL as u32);
@@ -146,11 +163,13 @@ impl Shell {
         let find_edit = window(w!("EDIT"), "", edit_style | WS_VISIBLE, none, Some(find));
         // The mouse goes right through it.
         let shade = window(w!("AphelionShade"), "", WS_POPUP, WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, Some(hwnd));
+        let lee = window(w!("AphelionShade"), "", WS_POPUP, WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, Some(hwnd));
         let tips = window(TOOLTIPS_CLASSW, "", WS_POPUP | WINDOW_STYLE(TTS_ALWAYSTIP | TTS_NOPREFIX), WS_EX_TOPMOST, Some(hwnd));
         dwm(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
         dwm(find, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0 as u32);
         let s = Shell {
             trip: RefCell::default(),
+            strip, keys: RefCell::default(), on_keys: RefCell::default(), wide: Cell::new(app::pref("side_width").parse().unwrap_or(ui::WIDE.1)), lee, leeward: Cell::new(None), wheeled: Cell::new(None),
             hwnd, bar, stage, edit, find, find_edit, kept: RefCell::default(), cover, shade, shaded: Cell::default(), tips, floats: FLOATS.map(|f| Panel::new(f, hwnd)), private,
             env: RefCell::new(private.then(|| super::ways::private(false))), win: OnceCell::new(), text: RefCell::default(), typing: Cell::new(false), holding: Cell::new(false), quiet: Cell::new(false),
             pulled: Cell::new(false), placing: Cell::new(false), field: Cell::new(COLORREF(0xffffffff)), brush: Cell::default(), font: Cell::default(), line: Cell::new(19), bare: RefCell::default(), was: Cell::default(), grips: Default::default(), dragging: Cell::new(None), hot: Cell::new(None), hint: RefCell::default(), full: Cell::new(None), zoomed: Cell::new(false), leaving: Cell::new(false),
@@ -168,6 +187,8 @@ impl Shell {
                 let _ = SetWindowSubclass(e, Some(edit_proc), 1, 0);
             }
         }
+        // The bar lies over the strip, and that over the pages.
+        unsafe { let _ = SetWindowPos(bar, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
         s.fonts();
         s.first_place();
         s
@@ -177,7 +198,7 @@ impl Shell {
         for h in self.all() { WINS.with(|m| m.borrow_mut().insert(h.0 as isize, Rc::downgrade(w))); }
         self.layout();
     }
-    fn all(&self) -> Vec<HWND> { [self.hwnd, self.bar, self.stage, self.edit, self.find, self.find_edit, self.cover].into_iter().chain(self.floats.iter().map(|p| p.hwnd)).collect() }
+    fn all(&self) -> Vec<HWND> { [self.hwnd, self.bar, self.strip, self.stage, self.edit, self.find, self.find_edit, self.cover].into_iter().chain(self.floats.iter().map(|p| p.hwnd)).collect() }
     /// What every open panel looks like, and where it is.
     #[cfg(feature = "drive")]
     pub fn panels(&self, mut f: impl FnMut(usize, R, &Canvas)) { for p in self.floats.iter().filter(|p| p.on.get()) { if let Some(c) = &*p.picture.borrow() { f(p.kind as usize, p.at.get(), c) } } }
@@ -269,7 +290,8 @@ impl Shell {
     /// Only this part of the bar has changed.
     pub fn redraw_in(&self, at: R) { unsafe { let _ = InvalidateRect(Some(self.bar), Some(&self.around(at)), false); } }
     fn around(&self, at: R) -> RECT { let k = self.scale(); RECT { left: (at.x * k).floor() as i32, top: (at.y * k).floor() as i32, right: ((at.x + at.w) * k).ceil() as i32, bottom: ((at.y + at.h) * k).ceil() as i32 } }
-    pub fn redraw_stage(&self) { unsafe { let _ = InvalidateRect(Some(self.stage), None, false); } }
+    /// What is behind the pages, and behind the buttons over them.
+    pub fn redraw_stage(&self) { unsafe { let _ = InvalidateRect(Some(self.stage), None, false); let _ = InvalidateRect(Some(self.strip), None, false); } }
     pub fn redraw_stage_in(&self, at: R) {
         let at = RECT { left: self.px(at.x), top: self.px(at.y), right: self.px(at.x + at.w), bottom: self.px(at.y + at.h) };
         unsafe { let _ = InvalidateRect(Some(self.stage), Some(&at), false); }
@@ -284,19 +306,88 @@ impl Shell {
         for p in self.floats.iter().filter(|p| p.on.get()) { p.draw(&w) }
         unsafe { let _ = InvalidateRect(Some(self.hwnd), None, false); let _ = InvalidateRect(Some(self.stage), None, false); }
     }
-    pub fn frame(&self) -> (f64, bool, bool) { (12.0, true, unsafe { IsZoomed(self.hwnd).as_bool() }) }
+    pub fn frame(&self) -> (f64, bool, bool) { (if ui::beside() { 8.0 } else { 12.0 }, true, unsafe { IsZoomed(self.hwnd).as_bool() }) }
     pub fn stage(&self) -> (f64, f64) { let (w, h) = client(self.stage); (w as f64 / self.scale(), h as f64 / self.scale()) }
     fn width(&self) -> f64 { client(self.bar).0 as f64 / self.scale() }
+
+    /// The window, sidebar and all.
+    pub fn whole(&self) -> (f64, f64) { let ((w, h), k) = (client(self.hwnd), self.scale()); (w as f64 / k, h as f64 / k) }
+    /// How wide the sidebar is when it is there. A page always has room beside it.
+    pub fn wide(&self) -> f64 { self.wide.get().min(self.whole().0 - 300.0).clamp(ui::WIDE.0, ui::WIDE.2).round() }
+    pub fn set_wide(&self, w: f64) { self.wide.set(w) }
+    /// Where a window in this one is.
+    fn lies(&self, h: HWND) -> RECT {
+        let (mut at, mut p) = (RECT::default(), POINT::default());
+        unsafe { let _ = GetWindowRect(h, &mut at); let _ = ClientToScreen(self.hwnd, &mut p); }
+        RECT { left: at.left - p.x, top: at.top - p.y, right: at.right - p.x, bottom: at.bottom - p.y }
+    }
+    /// Where the page area begins, from the left and from the top.
+    pub fn side(&self) -> f64 { self.lies(self.stage).left as f64 / self.scale() }
+    pub fn high(&self) -> f64 { self.lies(self.stage).top as f64 / self.scale() }
+    /// How far from the left edge there is sidebar, beside the page or over it.
+    pub fn reach(&self) -> f64 { if unsafe { IsWindowVisible(self.bar) }.as_bool() { (self.lies(self.bar).right as f64 / self.scale()).max(0.0) } else { 0.0 } }
+    pub fn mouse_in_side(&self) -> bool {
+        let (mut p, k) = (POINT::default(), self.scale());
+        unsafe { let _ = GetCursorPos(&mut p); let _ = ScreenToClient(self.hwnd, &mut p); }
+        let (x, y) = (p.x as f64 / k, p.y as f64 / k);
+        // A little beside it still counts, also past the edge of the window.
+        x > -60.0 && x < self.wide() + 16.0 && y > -10.0 && y < self.whole().1 + 10.0
+    }
+    /// Puts the bar and the page area where they belong right now. The sidebar comes in from the left, and the row of tabs from above.
+    pub fn stand(&self) {
+        let Some(w) = self.win() else { return };
+        let ((full, tall), (part, slid, down)) = (client(self.hwnd), w.side_now());
+        if full == 0 || tall == 0 { return }
+        let (only, beside, wide) = (self.is_full(), w.beside(), self.px(self.wide()));
+        let out = part.max(slid);
+        let x = ((out - 1.0) * wide as f64).round() as i32;
+        let (from, high) = if only { (0, 0) } else { (((part * wide as f64).round() as i32).max(0), self.px(STRIP + (BAR - STRIP) * down)) };
+        let gone = if beside { only || out < 0.004 } else { false };
+        let put = |h: HWND, after: Option<HWND>, x: i32, y: i32, w: i32, t: i32| unsafe { let _ = SetWindowPos(h, after, x, y, w, t, SWP_NOACTIVATE | if after.is_none() { SWP_NOZORDER } else { SET_WINDOW_POS_FLAGS(0) }); };
+        let show = |h: HWND, on: bool| unsafe { if IsWindowVisible(h).as_bool() != on || GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_VISIBLE.0 != on as u32 * WS_VISIBLE.0 { let _ = ShowWindow(h, if on { SW_SHOWNA } else { SW_HIDE }); } };
+        let was = self.lies(self.stage);
+        if beside { put(self.bar, None, x, 0, wide, tall) } else { put(self.bar, None, 0, if only { 0 } else { high - self.px(BAR) }, full, if only { 0 } else { self.px(BAR) }) }
+        put(self.strip, Some(self.bar), from, 0, full - from, self.px(STRIP));
+        put(self.stage, Some(self.strip), from, high, full - from, tall - high);
+        show(self.bar, !gone);
+        show(self.strip, beside && !only);
+        self.place_lee((beside && !only && slid > 0.004 && part < 0.5).then_some((x + wide, tall)));
+        // What the engine puts over a page itself, like a list to choose from, has to know.
+        if (was.left, was.top) != (from, high) { for t in w.tabs.borrow().iter() { if let Some(v) = &*t.view.borrow() { v.moved() } } }
+    }
+    /// The shadow beside a sidebar that lies over the page. `at`: where that ends, and how high it is.
+    fn place_lee(&self, at: Option<(i32, i32)>) {
+        let Some((x, tall)) = at else { if self.leeward.take().is_some() { unsafe { let _ = ShowWindow(self.lee, SW_HIDE); } } return };
+        let was = self.leeward.replace(at);
+        let mut p = POINT { x, y: 0 };
+        unsafe { let _ = ClientToScreen(self.hwnd, &mut p); }
+        if was.is_some_and(|w| w.1 == tall) { unsafe { let _ = SetWindowPos(self.lee, None, p.x, p.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); } return }
+        let (k, wide) = (self.scale(), self.px(LEE));
+        let made = Canvas::paint(wide, tall, k, |b| {
+            let h = tall as f64 / k;
+            b.fill(r(0.0, 0.0, 1.0, h), 0.0, (1.0, 1.0, 1.0, 0.08));
+            b.fade(r(1.0, 0.0, 9.0, h), (0.0, 0.0, 0.0, 0.34), (0.0, 0.0, 0.0, 0.14), true);
+            b.fade(r(10.0, 0.0, LEE - 10.0, h), (0.0, 0.0, 0.0, 0.14), (0.0, 0.0, 0.0, 0.0), true);
+        });
+        let Some(c) = made else { return };
+        let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+        unsafe {
+            let _ = UpdateLayeredWindow(self.lee, None, Some(&p), Some(&SIZE { cx: c.w, cy: c.h }), Some(c.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA);
+            // Under every panel.
+            let _ = SetWindowPos(self.lee, Some(self.floats[0].hwnd), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
+    }
+    /// The mouse is on one of Windows' buttons over the page, or on none of them.
+    fn over_keys(&self, at: Option<(f64, f64)>) {
+        let on = at.and_then(|(x, y)| self.keys.borrow().iter().find(|k| k.0.has(x, y)).map(|k| k.1.clone()));
+        if self.on_keys.borrow().0 != on { self.on_keys.borrow_mut().0 = on; unsafe { let _ = InvalidateRect(Some(self.strip), None, false); } }
+    }
 
     pub fn layout(&self) {
         let (w, h) = client(self.hwnd);
         if w == 0 || h == 0 { return }
-        let bar = if self.full.get().is_some() { 0 } else { self.px(BAR) };
-        unsafe {
-            let _ = SetWindowPos(self.bar, None, 0, 0, w, bar, SWP_NOZORDER | SWP_NOACTIVATE);
-            let _ = SetWindowPos(self.stage, None, 0, bar, w, h - bar, SWP_NOZORDER | SWP_NOACTIVATE);
-            let _ = SetWindowPos(self.cover, Some(HWND_TOP), 0, 0, w, h, SWP_NOACTIVATE);
-        }
+        self.stand();
+        unsafe { let _ = SetWindowPos(self.cover, Some(HWND_TOP), 0, 0, w, h, SWP_NOACTIVATE); }
         self.place_edit();
         self.place_shade();
         if let Some(w) = self.win() { for f in FLOATS { if self.at(f).on.get() { w.show(f) } } }
@@ -307,6 +398,7 @@ impl Shell {
         for p in self.floats.iter().filter(|p| p.on.get()) { p.push() }
         self.place_find();
         self.place_shade();
+        self.place_lee(self.leeward.get());
     }
     fn place_shade(&self) {
         if self.shaded.get().0 == 0.0 { return }
@@ -596,9 +688,11 @@ impl Shell {
             if on {
                 for p in &self.floats { let _ = ShowWindow(p.hwnd, SW_HIDE); }
                 let _ = ShowWindow(self.shade, SW_HIDE);
+                self.place_lee(None);
                 let _ = ShowWindow(self.find, SW_HIDE);
                 let _ = SetFocus(Some(self.cover));
             } else {
+                self.stand();
                 for p in self.floats.iter().filter(|p| p.on.get()) { let _ = ShowWindow(p.hwnd, SW_SHOWNOACTIVATE); }
                 if self.shaded.get().1 { let _ = ShowWindow(self.shade, SW_SHOWNOACTIVATE); }
                 if self.at(Float::Find).on.get() || self.at(Float::Group).on.get() { let _ = ShowWindow(self.find, SW_SHOWNOACTIVATE); }
@@ -614,6 +708,13 @@ impl Shell {
         let Some(w) = self.win() else { return };
         let me = Rc::downgrade(&w);
         menu::open(&w, Line::all(items), at.map_or(Place::Mouse, |(x, y)| Place::Under(x, y)), move |what| if let (Some(What::Act(cmd)), Some(w)) = (what, me.upgrade()) { later(0.0, move || w.chose(&cmd)) });
+    }
+    /// The same, but it stands on that point, with its left corner.
+    pub fn menu_up(&self, items: &[Item], at: Option<(f64, f64)>) {
+        let Some((x, y)) = at.filter(|_| !read_aloud()) else { return self.menu(items, None) };
+        let Some(w) = self.win() else { return };
+        let me = Rc::downgrade(&w);
+        menu::open(&w, Line::all(items), Place::Over(x, y), move |what| if let (Some(What::Act(cmd)), Some(w)) = (what, me.upgrade()) { later(0.0, move || w.chose(&cmd)) });
     }
     fn menu_of_windows(&self, items: &[Item], at: Option<(f64, f64)>) {
         fn build(items: &[Item], all: &mut Vec<String>) -> HMENU {
@@ -722,6 +823,22 @@ impl Shell {
         Ok(())
     }
 
+    /// The wheel or two fingers over the sidebar: down the list, or across to another space. Windows doesn't say when fingers are lifted.
+    fn wheel(&self, w: &Rc<Win>, by: (f64, f64)) {
+        const REST: f64 = 0.16;
+        let new = self.wheeled.replace(Some(Instant::now())).is_none_or(|t| t.elapsed().as_secs_f64() > REST);
+        if new { w.side_wheel(0.0, 0.0, true, false, false) }
+        w.side_wheel(-by.0, by.1, false, false, false);
+        if !new { return }
+        fn rest(w: Weak<Win>) {
+            later(REST, move || if let Some(q) = w.upgrade() {
+                if q.shell.wheeled.get().is_some_and(|t| t.elapsed().as_secs_f64() < REST) { return rest(w) }
+                q.shell.wheeled.set(None);
+                q.side_wheel(0.0, 0.0, false, true, false)
+            });
+        }
+        rest(Rc::downgrade(w));
+    }
     /// Nothing but the line of light has moved: it goes over the bar as that was drawn last, and nothing is drawn again. Whether that was enough.
     fn paint_light(&self, w: &Rc<Win>, dc: HDC, dirty: RECT) -> bool {
         let Some(at) = w.motion.lamp.get().map(|at| self.around(at)) else { return false };
@@ -747,16 +864,17 @@ impl Shell {
         // All else stood still the last time, and whatever changed since then has asked for all of it.
         let part = (w.motion.isle.get().is_some() && (dirty.left > 0 || dirty.right < pw) && dirty.right > dirty.left && dirty.bottom > dirty.top).then_some(dirty);
         let (scale, width) = (self.scale(), self.width());
+        let high = ph as f64 / scale;
         let (mut look, mut light) = (ui::BarLook::default(), None);
         let made = Canvas::paint_in(pw, ph, scale, part, |b| {
-            look = w.paint(b, width);
+            look = w.paint(b, width, high);
             light = b.light.take();
             // The island may have grown just now, and the words go along.
             (look.isle, look.near) = w.motion.island();
-            if !self.typing.get() && !look.alone { ui::address_words(b, &look, width) }
+            if !self.typing.get() && !look.alone && !look.beside { ui::top::address_words(b, &look, width) }
         });
         let Some(c) = made else { return };
-        let a = ui::address_box(&look, width);
+        let a = if look.beside { ui::address_text(&look, width) } else { ui::top::address_box(&look, width) };
         // The text box can't be see-through, so it takes the exact color behind it.
         let under = c.pixel(self.px(a.x + a.w / 2.0), self.px(a.y + 4.0));
         if part.is_none() && self.typing.get() && self.field.replace(under) != under {
@@ -859,10 +977,12 @@ impl Panel {
         let Some(c) = &*pic else { return };
         let (at, scale, away) = (self.at.get(), self.scale(), self.away.get().0);
         // Smaller around the point its button is at. A little past its goal it is a little larger, and the shadow leaves room for that.
-        let side = match self.kind { Float::Shelf | Float::Player | Float::Vpn | Float::Kit => 0.92, _ => 0.5 };
-        let small = (away.abs() > 0.002).then(|| c.scaled(1.0 - (1.0 - ui::UNFOLD.1) * away, (SHADE + at.w * side) * scale, SHADE * scale)).flatten();
+        // Beside a sidebar they come out of that, and from the buttons at its foot they go up.
+        let (side, up) = if ui::beside() { (match self.kind { Float::Find => 0.9, Float::Note | Float::Fill | Float::Held => 0.5, Float::Group | Float::Card => 0.0, _ => 0.12 }, self.kind.at_foot()) } else { (match self.kind { Float::Shelf | Float::Player | Float::Vpn | Float::Kit => 0.92, _ => 0.5 }, false) };
+        let (end, way) = if up { (SHADE + at.h, -1.0) } else { (SHADE, 1.0) };
+        let small = (away.abs() > 0.002).then(|| c.scaled(1.0 - (1.0 - ui::UNFOLD.1) * away, (SHADE + at.w * side) * scale, end * scale)).flatten();
         let c = small.as_ref().unwrap_or(c);
-        let mut p = POINT { x: ((at.x - SHADE) * scale).round() as i32, y: ((at.y - SHADE - ui::UNFOLD.2 * away) * scale).round() as i32 };
+        let mut p = POINT { x: ((at.x - SHADE) * scale).round() as i32, y: ((at.y - SHADE - way * ui::UNFOLD.2 * away) * scale).round() as i32 };
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: (t * 255.0) as u8, AlphaFormat: AC_SRC_ALPHA as u8 };
         unsafe {
             let _ = ClientToScreen(self.owner, &mut p);
@@ -964,12 +1084,13 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             WM_NCMOUSEMOVE if max => {
                 let mut p = POINT { x: point(lp).0, y: point(lp).1 };
                 let _ = ScreenToClient(h, &mut p);
-                w.hover(Some((p.x as f64 / s.scale(), p.y as f64 / s.scale())));
+                let (x, y) = (p.x as f64 / s.scale(), p.y as f64 / s.scale());
+                if w.beside() { s.over_keys(Some((x - s.side(), y))) } else { w.hover(Some((x, y))) }
                 let _ = TrackMouseEvent(&mut TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE | TME_NONCLIENT, hwndTrack: h, dwHoverTime: 0 });
                 // Windows shows its window layouts from here.
                 return next();
             }
-            WM_NCMOUSELEAVE => w.hover(None),
+            WM_NCMOUSELEAVE => { s.over_keys(None); w.hover(None) }
             WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK if max => return DONE,
             WM_NCLBUTTONUP if max => { s.zoom(); return DONE }
             WM_PAINT => { paint(h, |dc| { let (a, b) = client(h); flat(dc, a, b, DARK) }); return DONE }
@@ -1033,13 +1154,14 @@ fn zone(w: &Win, x: i32, y: i32) -> u32 {
         return if x < c { HTTOPLEFT } else if x > width - c { HTTOPRIGHT } else { HTTOP };
     }
     let (x, y) = (x as f64 / k, y as f64 / k);
+    if !w.locked.get() && w.beside() { return if s.keys.borrow().iter().any(|c| c.1 == Hit::Maximize && c.0.has(x - s.side(), y)) { HTMAXBUTTON } else { HTCLIENT } }
     let hit = if w.locked.get() { s.caption.borrow().iter().find(|c| c.0.has(x, y)).map(|c| c.1.clone()) } else { w.hit(x, y) };
     if y < BAR && hit == Some(Hit::Maximize) { HTMAXBUTTON } else { HTCLIENT }
 }
 /// The bar and the lock let the window itself handle its edges and the maximize button.
-fn through(h: HWND, w: &Win, lp: LPARAM) -> LRESULT {
+fn through(w: &Win, lp: LPARAM) -> LRESULT {
     let mut p = POINT { x: point(lp).0, y: point(lp).1 };
-    unsafe { let _ = ScreenToClient(h, &mut p); }
+    unsafe { let _ = ScreenToClient(w.shell.hwnd, &mut p); }
     LRESULT(if zone(w, p.x, p.y) == HTCLIENT { HTCLIENT as isize } else { HTTRANSPARENT as isize })
 }
 fn drag_window(w: &Win) {
@@ -1063,7 +1185,7 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         let k = s.scale();
         let (x, y) = (point(lp).0 as f64 / k, point(lp).1 as f64 / k);
         match m {
-            WM_NCHITTEST => return through(h, &w, lp),
+            WM_NCHITTEST => return through(&w, lp),
             WM_ERASEBKGND => return LRESULT(1),
             // Buttons come and go beside the address while you type in it.
             WM_PAINT => { let mut all = true; paint_in(h, |dc, at| all = !s.paint_light(&w, dc, at) && { s.paint_bar(&w, dc, at); true }); if all { s.place_edit() } }
@@ -1084,6 +1206,48 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             WM_LBUTTONUP => { let _ = ReleaseCapture(); w.release(x, y) }
             WM_MBUTTONUP => w.middle(x, y),
             WM_RBUTTONUP => w.context(x, y),
+            WM_MOUSEWHEEL | WM_MOUSEHWHEEL if w.beside() => s.wheel(&w, if m == WM_MOUSEHWHEEL { (turned(wp), 0.0) } else { (0.0, -turned(wp)) }),
+            _ => return DefWindowProcW(h, m, wp, lp),
+        }
+        DONE
+    }
+}
+
+/// Windows' own buttons over the page, beside the sidebar.
+unsafe extern "system" fn strip_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        let Some(w) = win_of(h) else { return DefWindowProcW(h, m, wp, lp) };
+        let s = &w.shell;
+        let k = s.scale();
+        let (x, y) = (point(lp).0 as f64 / k, point(lp).1 as f64 / k);
+        let hit = || s.keys.borrow().iter().find(|c| c.0.has(x, y)).map(|c| c.1.clone());
+        let again = || { let _ = InvalidateRect(Some(h), None, false); };
+        match m {
+            WM_NCHITTEST => return through(&w, lp),
+            WM_ERASEBKGND => return LRESULT(1),
+            WM_PAINT => paint(h, |dc| {
+                let (pw, ph) = client(h);
+                let on = s.on_keys.borrow().clone();
+                let made = Canvas::paint(pw, ph, k, |p| {
+                    let (a, b) = (pw as f64 / k, ph as f64 / k);
+                    ui::bed(p, a, b, &w.backdrop(), &[]);
+                    *s.keys.borrow_mut() = ui::caption(p, a, STRIP, IsZoomed(s.hwnd).as_bool(), on.0.as_ref(), on.1.as_ref());
+                });
+                if let Some(c) = made { c.copy_to(dc) }
+            }),
+            WM_MOUSEMOVE => { watch_leave(h); s.over_keys(Some((x, y))); if x < ui::FRAME { w.side_over(true) } }
+            WM_MOUSELEAVE => s.over_keys(None),
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => match hit() {
+                Some(b) => { SetCapture(h); s.on_keys.borrow_mut().1 = Some(b); again() }
+                None => { s.stop_typing(); if m == WM_LBUTTONDBLCLK { s.zoom() } else { drag_window(&w) } }
+            },
+            WM_LBUTTONUP => {
+                let _ = ReleaseCapture();
+                let held = s.on_keys.borrow_mut().1.take();
+                again();
+                if held.is_some() && held == hit() { match held { Some(Hit::Minimize) => s.minimize(), Some(Hit::Maximize) => s.zoom(), Some(Hit::Exit) => s.close(), _ => {} } }
+            }
+            WM_CAPTURECHANGED => { s.on_keys.borrow_mut().1 = None; again() }
             _ => return DefWindowProcW(h, m, wp, lp),
         }
         DONE
@@ -1095,7 +1259,7 @@ unsafe extern "system" fn stage_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
         let Some(w) = win_of(h) else { return DefWindowProcW(h, m, wp, lp) };
         let s = &w.shell;
         let k = s.scale();
-        let grip = |x: f64, y: f64| [Grip::Split, Grip::Dev, Grip::Chat].into_iter().find(|g| s.grips[*g as usize].get().is_some_and(|r| r.has(x, y)));
+        let grip = |x: f64, y: f64| [Grip::Split, Grip::Dev, Grip::Chat, Grip::Side].into_iter().find(|g| s.grips[*g as usize].get().is_some_and(|r| r.has(x, y)));
         let (x, y) = (point(lp).0 as f64 / k, point(lp).1 as f64 / k);
         match m {
             WM_ERASEBKGND => return LRESULT(1),
@@ -1117,7 +1281,7 @@ unsafe extern "system" fn stage_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                 for part in &parts {
                     c.add(k, Some(*part), |p| {
                         w.paint_stage(p, sw, sh);
-                        for g in [Grip::Split, Grip::Dev, Grip::Chat] { if let Some(at) = s.grips[g as usize].get() { ui::grip(p, at, s.hot.get() == Some(g)) } }
+                        for g in [Grip::Split, Grip::Dev, Grip::Chat, Grip::Side] { if let Some(at) = s.grips[g as usize].get() { ui::grip(p, at, s.hot.get() == Some(g)) } }
                     });
                 }
                 if calm { draw::put(h, c, parts) } else { for p in parts { c.copy_part(dc, p) } }
@@ -1131,6 +1295,8 @@ unsafe extern "system" fn stage_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                 SetCursor(LoadCursorW(None, if wide { IDC_SIZENS } else { IDC_SIZEWE }).ok());
                 return LRESULT(1);
             }
+            // The mouse at the left edge brings a sidebar that is out of the way.
+            WM_MOUSEMOVE if x < ui::FRAME && s.dragging.get().is_none() && s.side() < 1.0 => w.side_over(true),
             WM_LBUTTONDOWN => { s.dragging.set(grip(x, y)); if s.dragging.get().is_some() { SetCapture(h); } }
             WM_MOUSEMOVE => {
                 if let Some(g) = s.dragging.get() { w.dragged_grip(g, x, y) }
@@ -1220,14 +1386,14 @@ unsafe extern "system" fn cover_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
         let (x, y) = (point(lp).0 as f64 / k, point(lp).1 as f64 / k);
         let hit = || s.caption.borrow().iter().find(|c| c.0.has(x, y)).map(|c| c.1.clone());
         match m {
-            WM_NCHITTEST => return through(h, &w, lp),
+            WM_NCHITTEST => return through(&w, lp),
             WM_ERASEBKGND => return LRESULT(1),
             WM_PAINT => paint(h, |dc| {
                 let (pw, ph) = client(h);
                 let made = Canvas::paint(pw, ph, k, |p| {
                     let (a, b) = (pw as f64 / k, ph as f64 / k);
                     ui::locked(p, a, b, "Click to unlock with Windows Hello.");
-                    *s.caption.borrow_mut() = ui::caption(p, a, IsZoomed(s.hwnd).as_bool(), None, None);
+                    *s.caption.borrow_mut() = ui::caption(p, a, 36.0, IsZoomed(s.hwnd).as_bool(), None, None);
                 });
                 if let Some(c) = made { c.copy_to(dc) }
             }),

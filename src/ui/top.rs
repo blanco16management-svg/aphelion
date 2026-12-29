@@ -164,7 +164,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     let lit = |h: &Hit| m.lit(h, over);
     let mut hits = vec![];
     backdrop(p, full, BAR, 0.0, &l.back_drop);
-    if l.alone { return if l.caption { caption(p, full, l.zoomed, over, m.down.borrow().as_ref()) } else { hits } }
+    if l.alone { return if l.caption { caption(p, full, 36.0, l.zoomed, over, m.down.borrow().as_ref()) } else { hits } }
     let blue = tone(l.accent, 1.0);
     m.begin();
     if l.talk != Some(true) { m.news.set(None) }
@@ -422,7 +422,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         let away = (shown[i].x - left - spots[i].0).abs() > 0.5;
         whole(m.capsule(l.active, shown[i], m.drag.get().is_none_or(|d| d.id != l.active) && !(m.landing.get() == Some(l.active) && away) && carried.is_none()))
     });
-    let light_up = |at: R| p.fill(at, PILL.min(at.w / 2.0), white(0.14));
+    let light_up = |at: R| glass(p, at, PILL.min(at.w / 2.0), white(0.115), l.accent, 1.0);
     let (mut seen_pin, mut held_pin): (Option<(&TabLook, R)>, Option<(u32, f64)>) = (None, None);
     let pin_at: Vec<R> = pins.iter().enumerate().map(|(i, t)| match m.drag.get().filter(|d| d.id == t.id) {
         Some(q) => r(q.x - q.fx * PIN, Y, PIN, H),
@@ -529,7 +529,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
 
     // Row 2: buttons and address, each on an island of its own.
     let tools = 3.0 + [l.music.is_some(), l.download.is_some(), l.vpn.is_some(), l.talk.is_some()].iter().filter(|b| **b).count() as f64;
-    for b in [r(8.0, ROW2, TOOL * 3.0 + 4.0, 32.0), r(full - 12.0 - TOOL * tools, ROW2, TOOL * tools + 4.0, 32.0)] { p.fill(b, 16.0, white(0.045)) }
+    for b in [r(8.0, ROW2, TOOL * 3.0 + 4.0, 32.0), r(full - 12.0 - TOOL * tools, ROW2, TOOL * tools + 4.0, 32.0)] { glass(p, b, 16.0, white(0.04), l.accent, 0.6) }
     let dim = |on: bool| if on { GREY } else { FAINT };
     let spot = |i: f64| r(10.0 + TOOL * i, ROW2, TOOL, 32.0);
     button("back", spot(0.0), Hit::Back, 18.0, dim(l.back));
@@ -584,6 +584,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     let most = address_most(l, full);
     let a = most.mid(wide.min(most.w), most.h);
     let body = r(a.x, a.y + 1.0 - rise, a.w, a.h - 2.0 + 2.0 * rise);
+    let filled = m.poured();
     let inside = m.moving.replace(false);
     let runs = l.loading && l.light && !off!("light");
     let (part, bright, flash) = m.loading(l.active, runs, l.progress.clamp(0.0, 1.0), !l.web);
@@ -593,6 +594,8 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     let laid = part > 0.0 && p.lays(&lamp);
     let bow = body.h / 2.0;
     p.fill(body, bow, (0.0, 0.0, 0.0, 1.0));
+    if !l.typing { p.sheen(body, bow, None, white(0.05), white(0.0)) }
+    pour(p, body, bow, filled, l.accent);
     p.line(body.inset(0.5), bow - 0.5, 1.0, white(lamp.edge * if laid { DIMMED } else { 1.0 - (1.0 - DIMMED) * bright * (part > 0.0) as u8 as f64 }));
     if !laid { light(p, &lamp) }
     hits.push((a, Hit::Address));
@@ -627,7 +630,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     m.moving.set(rest || inside || shines);
     // These two reach up to the edge as well. They come after the buttons themselves, so who looks for a button finds that.
     for (x, h) in [(left + plus, Hit::New), (full - end - 30.0, Hit::Tabs)] { hits.push((tall(x, 30.0), h)) }
-    if l.caption { hits.extend(caption(p, full, l.zoomed, over, m.down.borrow().as_ref())) }
+    if l.caption { hits.extend(caption(p, full, 36.0, l.zoomed, over, m.down.borrow().as_ref())) }
     hits
 }
 

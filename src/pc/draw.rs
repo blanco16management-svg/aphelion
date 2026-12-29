@@ -512,6 +512,17 @@ impl Paint for Brush {
             if let Ok(b) = k.target.CreateLinearGradientBrush(&ends, None, &s) { k.target.FillRectangle(&rect(at), &b) }
         })
     }
+    fn sheen(&self, at: R, radius: f64, line: Option<f64>, from: C, to: C) {
+        if self.out(&at, 2.0) { return }
+        kit(|k| unsafe {
+            let see = |c: C| color((c.0, c.1, c.2, c.3 * self.dim.get()));
+            let stops = [D2D1_GRADIENT_STOP { position: 0.0, color: see(from) }, D2D1_GRADIENT_STOP { position: 1.0, color: see(to) }];
+            let Ok(s) = k.target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
+            let ends = D2D1_LINEAR_GRADIENT_BRUSH_PROPERTIES { startPoint: Vector2 { X: at.x as f32, Y: at.y as f32 }, endPoint: Vector2 { X: at.x as f32, Y: (at.y + at.h) as f32 } };
+            let Ok(b) = k.target.CreateLinearGradientBrush(&ends, None, &s) else { return };
+            match line { Some(w) => k.target.DrawRoundedRectangle(&round(at, radius), &b, w as f32, None), None => k.target.FillRoundedRectangle(&round(at, radius), &b) }
+        })
+    }
     fn glow(&self, x: f64, y: f64, size: f64, c: C) {
         kit(|k| unsafe {
             let stop = |at: f32, a: f64| D2D1_GRADIENT_STOP { position: at, color: color((c.0, c.1, c.2, c.3 * a * self.dim.get())) };

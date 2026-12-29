@@ -451,6 +451,23 @@ impl View {
     /// The same, for a page that goes on until it is closed.
     pub fn keep(&self) -> Option<Saved> { self.rest() }
     pub fn reload(&self) { unsafe { self.web.reload() }; }
+    /// All of the site comes from the site again. What was kept to load it faster goes, but not that you are signed in.
+    pub fn start_over(&self, site: &str) {
+        let (web, site) = (self.web.clone(), site.to_string());
+        unsafe {
+            let data = self.web.configuration().websiteDataStore();
+            let kinds = NSSet::from_slice(&[WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeFetchCache, WKWebsiteDataTypeServiceWorkerRegistrations]);
+            let (d, k) = (data.clone(), kinds.clone());
+            let found = RcBlock::new(move |all: NonNull<NSArray<WKWebsiteDataRecord>>| {
+                let its: Vec<_> = all.as_ref().iter().filter(|r| crate::net::site(&r.displayName().to_string()) == site).collect();
+                #[cfg(feature = "drive")]
+                println!("fresh {:?}", its.iter().map(|r| r.displayName().to_string()).collect::<Vec<_>>());
+                let web = web.clone();
+                d.removeDataOfTypes_forDataRecords_completionHandler(&k, &NSArray::from_retained_slice(&its), &RcBlock::new(move || { web.reloadFromOrigin(); }));
+            });
+            data.fetchDataRecordsOfTypes_completionHandler(&kinds, &found);
+        }
+    }
     pub fn stop(&self) { unsafe { self.web.stopLoading() } }
     pub fn back(&self) { unsafe { self.web.goBack() }; }
     pub fn forward(&self) { unsafe { self.web.goForward() }; }

@@ -271,6 +271,8 @@ fn run(line: &str) {
         "newspace" => w.new_space(),
         "clear" => w.clear(),
         "fav" => { let t = w.current().unwrap(); w.favor(t.id, !t.fav.get()) }
+        // held on, held off: as if the last key was still down.
+        "held" => crate::fresh::PRETEND.set(Some(arg == "on")),
         "side" => w.toggle_side(),
         "sideover" => w.side_over(arg != "off"),
         "where" => println!("where {:?} at {} side {:?} {:?}", w.here().iter().map(|t| (t.id, t.space.get(), t.fav.get(), t.pinned.get(), t.group.borrow().clone())).collect::<Vec<_>>(), w.space.get(), w.side_now(), w.shell.stage()),

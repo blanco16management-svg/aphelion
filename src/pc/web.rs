@@ -651,6 +651,22 @@ impl View {
         if !shut.is_empty() { return self.load(&shut) }
         self.when(|l| unsafe { let _ = l.web.Reload(); })
     }
+    /// All of the site comes from the site again. What was kept to load it faster goes, but not that you are signed in.
+    pub fn start_over(&self, _site: &str) {
+        let shut = self.0.shut.borrow().clone();
+        if !shut.is_empty() { return self.load(&shut) }
+        let origin = url::Url::parse(&self.url()).map(|u| u.origin().ascii_serialization()).unwrap_or_default();
+        self.when(move |l| unsafe {
+            let web = l.web.clone();
+            let ask = hstr(&json!({"origin": origin, "storageTypes": "cache_storage,service_workers"}).to_string());
+            let _ = l.web.CallDevToolsProtocolMethod(w!("Storage.clearDataForOrigin"), &ask, &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |_, _| {
+                let plain = web.clone();
+                let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |r, _| { if r.is_err() { let _ = plain.Reload(); } Ok(()) }));
+                if web.CallDevToolsProtocolMethod(w!("Page.reload"), w!("{\"ignoreCache\":true}"), &done).is_err() { let _ = web.Reload(); }
+                Ok(())
+            })));
+        });
+    }
     pub fn stop(&self) { self.when(|l| unsafe { let _ = l.web.Stop(); }) }
     pub fn back(&self) { self.when(|l| unsafe { let _ = l.web.GoBack(); }) }
     pub fn forward(&self) { self.when(|l| unsafe { let _ = l.web.GoForward(); }) }

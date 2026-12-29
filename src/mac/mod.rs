@@ -738,6 +738,14 @@ fn clicked(name: &str) {
     }
 }
 
+thread_local!(static KEY: Cell<Option<(u16, bool)>> = const { Cell::new(None) });
+/// The key that was pressed last is still down, together with the Command key if that was.
+pub fn key_held() -> bool {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" { fn CGEventSourceKeyState(source: i32, key: u16) -> bool; }
+    // SAFETY: it only looks a key up. 0 is what everything plugged in and this session say together.
+    KEY.get().is_some_and(|(key, command)| unsafe { CGEventSourceKeyState(0, key) } && (!command || NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Command)))
+}
 /// APHELION_UNSEEN: a test that shows no window and takes no keys from whoever is using this Mac.
 #[cfg(feature = "drive")]
 pub fn unseen() -> bool { std::env::var_os("APHELION_UNSEEN").is_some() }
@@ -774,6 +782,7 @@ fn start() {
     let keys = RcBlock::new(move |e: NonNull<NSEvent>| -> *mut NSEvent {
         let ev = unsafe { e.as_ref() };
         let flags = ev.modifierFlags();
+        if !ev.isARepeat() { KEY.set(Some((ev.keyCode(), flags.contains(NSEventModifierFlags::Command)))) }
         // Settings waits for new keys. Esc is for the page: you would rather not.
         if crate::keys::listening() && let Some(w) = find(ev) && ev.keyCode() != 53 && crate::keys::hear(&w, typed(ev), ev.isARepeat()) { return std::ptr::null_mut() }
         if ev.keyCode() == 48 && flags.contains(NSEventModifierFlags::Control) {

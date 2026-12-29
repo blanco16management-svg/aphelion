@@ -333,7 +333,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, w: f64, h: f64, over: Option<&Hit>, m: &M
         let runs = (at.y - q.at.y).abs() + (at.h - q.at.h).abs() > 1.0;
         if held != Some(l.active) {
             p.clip(if q.list && !runs { d.list } else { zone });
-            p.fill(at, CORNER + 2.0 * !q.list as u8 as f64, white(0.14));
+            glass(p, at, CORNER + 2.0 * !q.list as u8 as f64, white(0.115), l.accent, 1.0);
             p.unclip();
         }
     } else { m.side.pill.set(None) }
@@ -383,7 +383,8 @@ pub fn bar(p: &dyn Paint, l: &BarLook, w: f64, h: f64, over: Option<&Hit>, m: &M
             room = b.x - at.x - 38.0 - 4.0;
         } else if shuts && hover > 0.0 { room = at.w - 38.0 - 3.0 - 28.0 - 4.0 }
         let quiet = if t.asleep { tone((GREY.0, GREY.1, GREY.2), 0.75) } else { GREY };
-        let name = brief(&t.name).filter(|_| p.width(&t.name, 13.0, Medium) > room).unwrap_or(&t.name);
+        // An open page to start from has another name than the button for a new one, right above it.
+        let name = if t.home && t.name == "New tab" { "Home" } else { brief(&t.name).filter(|_| p.width(&t.name, 13.0, Medium) > room).unwrap_or(&t.name) };
         p.text(name, r(at.x + 38.0, at.y, room, at.h), 13.0, Medium, blend(blend(quiet, SOFT, 0.45 + 0.55 * hover), INK, front.max(lifted)), Left);
         if shuts && hover > 0.0 {
             let (b, a) = (place(1.0), m.act(&Hit::Close(t.id), over));
@@ -565,6 +566,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, w: f64, h: f64, over: Option<&Hit>, m: &M
     let near = l.held || m.burst.get().is_some() || matches!(over, Some(Hit::Address | Hit::Shield | Hit::Star | Hit::Reader | Hit::Pop | Hit::Login));
     let rise = m.ease(&m.lit, &Hit::Address, (near || l.typing || l.loading) as u8 as f64, 0.0, 20.0);
     let a = address_box(w);
+    let filled = m.poured();
     // What moves in the rest of the sidebar, and the light: each of them is asked for alone.
     let rest = m.moving.replace(false);
     let runs = l.loading && l.light && !off!("light");
@@ -574,6 +576,8 @@ pub fn bar(p: &dyn Paint, l: &BarLook, w: f64, h: f64, over: Option<&Hit>, m: &M
     m.fed.set(Some((lamp, l.active, runs, l.progress.clamp(0.0, 1.0), !l.web)));
     let laid = part > 0.0 && p.lays(&lamp);
     p.fill(a, CORNER, (0.0, 0.0, 0.0, 1.0));
+    if !l.typing { p.sheen(a, CORNER, None, white(0.05), white(0.0)) }
+    pour(p, a, CORNER, filled, l.accent);
     p.line(a.inset(0.5), CORNER - 0.5, 1.0, white(lamp.edge * if laid { DIMMED } else { 1.0 - (1.0 - DIMMED) * bright * (part > 0.0) as u8 as f64 }));
     if !laid { light(p, &lamp) }
     m.isle.set(None);

@@ -1010,6 +1010,8 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
     if let Some(t) = &small { match tag { 5 | 6 => { w.shut_small(t.id); return } 8 | 10 | 14..=16 | 18 | 20 | 21 => {} _ => w.shell.front() } }
     let cur = small.or_else(|| w.current());
     let v = cur.as_ref().and_then(|t| t.view.borrow().clone());
+    // Still the same press.
+    if tag == 10 && w.reload_again() { return }
     let zoom = |f: &dyn Fn(f64) -> f64| if let (Some(v), Some(t)) = (v.clone(), cur.clone()) {
         let z = f(v.zoom()).clamp(0.4, 4.0);
         v.set_zoom(z);
@@ -1023,7 +1025,7 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
         6 => w.shell.close(),
         7 => w.reopen_closed(None),
         8 => if let Some(v) = v { v.print(&w.shell) },
-        10 => if let Some(v) = v { v.reload() },
+        10 => if let Some(v) = v { w.reload_pressed(&v) },
         11 => w.find_bar(true),
         12 | 13 => w.find(tag == 13),
         14 => zoom(&|z| z * 1.1),

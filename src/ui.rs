@@ -36,6 +36,8 @@ pub fn white(a: f64) -> C { (1.0, 1.0, 1.0, a) }
 pub fn tone(c: Rgb, a: f64) -> C { (c.0, c.1, c.2, a) }
 /// Near-black, and three strengths of text on it. Color is only for what has a state.
 pub const NIGHT: C = (0.031, 0.035, 0.039, 1.0);
+/// The tint of glass that has no color of its own.
+pub const GLASS: Rgb = (0.72, 0.8, 1.0);
 pub const PANEL: C = (0.09, 0.094, 0.102, 1.0);
 pub const INK: C = (0.969, 0.973, 0.973, 1.0);
 const SOFT: C = (0.816, 0.839, 0.878, 1.0);
@@ -64,6 +66,8 @@ pub trait Paint {
     fn dim(&self, a: f64);
     fn shape(&self, ops: &[Op], stroke: Option<f64>, c: C);
     fn picture(&self, img: &crate::plat::Icon, at: R, radius: f64);
+    /// Runs from one color at its top to another at its foot: all of a round box, or only a line of this width around it.
+    fn sheen(&self, _at: R, _radius: f64, _line: Option<f64>, _from: C, _to: C) {}
     /// Whether it lays the line of light over the finished bar by itself. Then nobody has to draw it here.
     fn lays(&self, _: &Light) -> bool { false }
     /// Light around a point, brightest in the middle.
@@ -121,6 +125,15 @@ impl Op {
 
 // ── the window ──
 
+/// Tinted glass, but solid: nothing shows through. Light falls on it from above, so it is a little brighter there, most of all along its
+/// edge and around its corners. `lit`: how much of that, `tint`: the color that is in the glass.
+pub fn glass(p: &dyn Paint, at: R, round: f64, base: C, tint: Rgb, lit: f64) {
+    if at.w <= 1.0 || at.h <= 1.0 { return }
+    let ray = |k: f64, a: f64| { let q = |v: f64| 1.0 + (v - 1.0) * k; (q(tint.0), q(tint.1), q(tint.2), a * lit) };
+    p.fill(at, round, base);
+    p.sheen(at, round, None, ray(0.35, 0.055), ray(0.35, 0.0));
+    p.sheen(at.inset(0.5), (round - 0.5).max(0.0), Some(1.0), ray(0.3, 0.2), ray(0.6, 0.045));
+}
 /// Behind everything: near-black, with a hint of the site's own color from the top. The bar and the
 /// area under it are two views, so `top` says how far down the window this one begins.
 pub fn backdrop(p: &dyn Paint, w: f64, h: f64, top: f64, look: &Backdrop) {
@@ -138,6 +151,8 @@ pub struct Backdrop { pub private: bool, pub accent: Rgb, pub tint: Option<Rgb> 
 /// The area pages lie in, with a ring around the active half of a split.
 pub fn bed(p: &dyn Paint, w: f64, h: f64, look: &Backdrop, cards: &[(R, bool)]) {
     backdrop(p, w, h, 0.0, look);
+    // Each page lies in the glass, and its corners catch the light.
+    for (c, _) in cards.iter().filter(|c| !c.1) { let a = look.accent; p.sheen(c.inset(-0.5), ROUND + 0.5, Some(1.0), blend(white(0.13), tone(a, 0.13), 0.25), blend(white(0.05), tone(a, 0.05), 0.5)) }
     for (c, _) in cards.iter().filter(|c| c.1) { p.line(c.inset(-1.5), ROUND + 1.5, 1.5, tone(look.accent, 1.0)) }
 }
 
@@ -287,6 +302,10 @@ pub struct Motion {
     pub tapped: RefCell<Option<Hit>>,
     /// How lit each button is right now.
     lit: RefCell<HashMap<Hit, f64>>,
+    /// Since when the keys for reload are held, how full the address is by now, and when it was full and the site started over.
+    pub pressed: Cell<Option<Instant>>,
+    pour: Cell<f64>,
+    pub fresh: Cell<Option<Instant>>,
     acts: RefCell<HashMap<Hit, Act>>,
     /// How long ago you gave a page its star.
     burst: Cell<Option<f64>>,
@@ -319,6 +338,26 @@ impl Motion {
         self.begin();
         let (part, lit, flash) = self.loading(tab, on, to, slow);
         (part > 0.0).then(|| Light { part, lit, flash, spark: self.run.get().spark(), ..l })
+    }
+    /// How full the address is while you hold the keys for reload, and how clearly that shows.
+    fn poured(&self) -> (f64, f64) {
+        if let Some(t) = self.pressed.get() {
+            let x = ((t.elapsed().as_secs_f64() - GRACE) / (FULL - GRACE)).clamp(0.0, 1.0);
+            // It gathers itself first, and then goes on evenly.
+            self.pour.set(0.7 * x + 0.3 * x * x * (3.0 - 2.0 * x));
+            self.moving.set(true);
+            return (self.pour.get(), (x * 12.0).min(1.0));
+        }
+        if let Some(t) = self.fresh.get() {
+            let k = t.elapsed().as_secs_f64() / FRESH;
+            self.moving.set(true);
+            if k < 1.0 { self.pour.set(0.0); return (1.0, (1.0 - k).powi(3) * 1.6) }
+            self.fresh.set(None);
+        }
+        // Let go too early, it runs back out.
+        let x = self.pour.get() * (-self.dt.get() * 11.0).exp();
+        self.pour.set(if x < 0.004 { 0.0 } else { self.moving.set(true); x });
+        (self.pour.get(), 1.0)
     }
     /// How lit a button is: up to 1 under the mouse, brighter while it is pressed. It lights up fast and goes out a little slower.
     fn lit(&self, h: &Hit, over: Option<&Hit>) -> f64 {
@@ -670,6 +709,40 @@ pub fn bar(p: &dyn Paint, l: &BarLook, w: f64, h: f64, over: Option<&Hit>, m: &M
 }
 /// Where the words of the address go while you type.
 pub fn address_text(l: &BarLook, w: f64) -> R { if l.beside { side::address_text(l, w) } else { top::address_text(l, w) } }
+/// How long the keys for reload are held until a site starts over, how long nothing shows before that begins, and how long you see that it did.
+pub const FULL: f64 = 3.0;
+const GRACE: f64 = 0.28;
+pub const FRESH: f64 = 0.9;
+/// The light that fills the address from the left. Its front has no edge: it gets brighter towards it and then runs out.
+fn pour(p: &dyn Paint, body: R, round: f64, (full, clear): (f64, f64), tint: Rgb) {
+    if full <= 0.0 || clear <= 0.0 { return }
+    let deep = tone(tint, 0.2 * clear);
+    let whole = |to: f64| {
+        p.clip(r(body.x, body.y, to, body.h));
+        p.fill(body, round, deep);
+        p.sheen(body, round, None, white(0.07 * clear), white(0.0));
+        p.unclip();
+    };
+    if full >= 1.0 { return whole(body.w) }
+    // The front starts before the left end and arrives past the right one, so it comes in and leaves softly.
+    const SOFT: f64 = 44.0;
+    let end = -SOFT * 0.5 + (body.w + SOFT) * full;
+    // On whole points of the screen, or the seams between them show.
+    let from = ((body.x + end - SOFT * 0.5).max(body.x).ceil() - body.x).clamp(0.0, body.w);
+    whole(from);
+    // Thin slices, each round like the address itself: a gradient alone would stick out of its corners.
+    const STEP: f64 = 2.0;
+    let mut x = from;
+    while x < (end + SOFT * 0.5).min(body.w) {
+        let k = ((end + SOFT * 0.5 - x) / SOFT).clamp(0.0, 1.0);
+        let (crest, rest) = ((4.0 * k * (1.0 - k)).powi(2), k * k * (3.0 - 2.0 * k));
+        p.clip(r(body.x + x, body.y, STEP.min(body.w - x), body.h));
+        p.fill(body, round, blend(tone(tint, 0.2 * clear * rest + 0.13 * clear * crest), white(0.5 * clear), 0.12 * crest));
+        p.sheen(body, round, None, white(0.07 * clear * rest), white(0.0));
+        p.unclip();
+        x += STEP;
+    }
+}
 pub const INVITE: &str = "Search or type a site";
 /// The one color for "somebody is there", and how long an answer keeps asking for your eyes, in seconds.
 const EMERALD: Rgb = (0.23, 0.82, 0.53);
@@ -683,9 +756,9 @@ fn answered(p: &dyn Paint, at: R, m: &Motion) {
     p.fill(r(cx - 3.5, cy - 3.5, 7.0, 7.0), 3.5, tone(EMERALD, 1.0));
 }
 /// Windows' own buttons, which Aphelion draws itself there.
-pub fn caption(p: &dyn Paint, full: f64, zoomed: bool, over: Option<&Hit>, down: Option<&Hit>) -> Vec<(R, Hit)> {
+pub fn caption(p: &dyn Paint, full: f64, high: f64, zoomed: bool, over: Option<&Hit>, down: Option<&Hit>) -> Vec<(R, Hit)> {
     [("minimize", Hit::Minimize), (if zoomed { "restore" } else { "maximize" }, Hit::Maximize), ("x", Hit::Exit)].into_iter().enumerate().map(|(i, (name, h))| {
-        let at = r(full - 138.0 + 46.0 * i as f64, 0.0, 46.0, 36.0);
+        let at = r(full - 138.0 + 46.0 * i as f64, 0.0, 46.0, high);
         let held = down == Some(&h);
         if over == Some(&h) { p.fill(at, 0.0, if h == Hit::Exit { (0.77, 0.17, 0.11, if held { 0.8 } else { 1.0 }) } else { white(if held { 0.06 } else { 0.1 }) }); }
         p.sign(name, at, 15.0, SOFT);
@@ -818,7 +891,7 @@ pub const SHEET: f64 = 10.0;
 /// While the panel grows or shrinks it is as high as it is right now, and what is on it is already all there.
 fn sheet(p: &dyn Paint, b: R) {
     let h = TOUCH.with_borrow(|t| t.as_ref().and_then(|t| t.tall)).unwrap_or(b.h);
-    p.fill(R { h, ..b }, SHEET, PANEL);
+    glass(p, R { h, ..b }, SHEET, PANEL, GLASS, 0.8);
 }
 fn small_button(p: &dyn Paint, name: &str, at: R, over: At, c: C) {
     let (k, press) = felt(over, &at);
