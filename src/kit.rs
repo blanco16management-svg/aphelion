@@ -185,7 +185,7 @@ impl Win {
         })
     }
     /// Of the extensions you added, how many the panel has room for in this window.
-    pub fn kit_fits(&self, all: usize) -> usize { ui::kit_fits(all, self.shell.stage().1 - ui::BAR - 16.0) }
+    pub fn kit_fits(&self, all: usize) -> usize { ui::kit_fits(all, self.shell.whole().1 - if self.beside() { 112.0 } else { ui::BAR + 24.0 }) }
     pub fn kit_press(&self, i: usize, what: &str) {
         match what {
             "use" => if let Some(e) = crate::ext::here(self.private).get(i) { self.use_ext(&e.id) },

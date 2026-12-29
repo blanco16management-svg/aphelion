@@ -429,9 +429,9 @@ define_class!(
         #[unsafe(method(webExtensionController:presentPopupForAction:forExtensionContext:completionHandler:))]
         unsafe fn popup(&self, _a: &WKWebExtensionController, x: &WKWebExtensionAction, _c: &Ctx, done: Said) {
             let (Some(w), Some(p)) = (super::key_win(), unsafe { x.popupPopover() }) else { return no(done) };
-            let at = w.hits.borrow().iter().find(|h| h.1 == Hit::Kit).map_or(r(w.shell.stage().0 - 60.0, 0.0, 30.0, 30.0), |h| h.0);
+            let at = w.hits.borrow().iter().find(|h| h.1 == Hit::Kit).map_or(r(40.0, w.shell.whole().1 - 80.0, 30.0, 30.0), |h| h.0);
             p.setAppearance(NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }).as_deref());
-            p.showRelativeToRect_ofView_preferredEdge(ns(at), &w.shell.bar, NSRectEdge::MaxY);
+            p.showRelativeToRect_ofView_preferredEdge(ns(at), &w.shell.bar, NSRectEdge::MinY);
             with(|a| *a.plat.popup.borrow_mut() = Some(p));
             ok(done)
         }

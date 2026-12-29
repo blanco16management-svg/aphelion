@@ -41,6 +41,7 @@ mod profile;
 mod socks;
 mod seek;
 mod sound;
+mod spaces;
 mod store;
 mod tor;
 mod travel;

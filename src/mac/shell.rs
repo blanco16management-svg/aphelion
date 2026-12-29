@@ -37,7 +37,11 @@ pub struct Shell {
     cover: Retained<Panel>,
     /// Darkens the page while you look at another one over it.
     shade: OnceCell<Retained<CALayer>>,
-    grips: [Retained<GripView>; 3],
+    grips: [Retained<GripView>; 4],
+    /// How wide the sidebar is, its shadow while it lies over the page, and the edge the mouse goes to when it is hidden.
+    wide: Cell<f64>,
+    lee: Retained<Base>,
+    edge: Retained<Edge>,
     pub escapes: Cell<(u8, f64)>,
 }
 
@@ -63,18 +67,28 @@ impl Shell {
         let size = root.bounds().size;
         let wide = NSAutoresizingMaskOptions::ViewWidthSizable;
         let bar = Bar::new(mtm);
-        bar.setFrame(rect(0.0, size.height - BAR, size.width, BAR));
-        bar.setAutoresizingMask(wide | NSAutoresizingMaskOptions::ViewMinYMargin);
+        let tall = NSAutoresizingMaskOptions::ViewHeightSizable;
+        bar.setFrame(rect(0.0, 0.0, ui::WIDE.1, size.height));
+        bar.setAutoresizingMask(tall);
         let panel = |k: Kind| Panel::new(mtm, k);
         let stage = panel(Kind::Stage);
-        stage.setFrame(rect(0.0, 0.0, size.width, size.height - BAR));
+        stage.setFrame(rect(ui::WIDE.1, 0.0, size.width - ui::WIDE.1, size.height));
         stage.setAutoresizingMask(wide | NSAutoresizingMaskOptions::ViewHeightSizable);
         let address = field(mtm, "");
         bar.addSubview(&address);
         let cover = panel(Kind::Cover);
         let floats = FLOATS.map(|f| Floating::new(mtm, f));
         let find = field(mtm, "Find on this page");
+        let lee = Base::new(mtm, true);
+        lee.setHidden(true);
+        lee.setWantsLayer(true);
+        if let Some(l) = lee.layer() { l.setShadowOpacity(0.55); l.setShadowRadius(26.0); l.setShadowOffset(NSSize::new(4.0, 0.0)); }
+        let edge = Edge::new(mtm);
+        edge.setFrame(rect(0.0, 0.0, ui::FRAME, size.height));
+        edge.setAutoresizingMask(tall);
         root.addSubview(&stage);
+        root.addSubview(&edge);
+        root.addSubview(&lee);
         root.addSubview(&bar);
         for f in &floats { root.addSubview(&f.base) }
         let full = |v: &Panel| {
@@ -88,12 +102,13 @@ impl Shell {
             find.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         }
         window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-        let grips = [GripView::new(mtm, Grip::Split), GripView::new(mtm, Grip::Dev), GripView::new(mtm, Grip::Chat)];
-        Shell { trip: RefCell::default(), window, bar, stage, address, find, kept: RefCell::default(), delegate, data: RefCell::new(store_for(private, mtm)), private, floats, cover, shade: OnceCell::new(), grips, escapes: Cell::new((0, 0.0)) }
+        let grips = [GripView::new(mtm, Grip::Split), GripView::new(mtm, Grip::Dev), GripView::new(mtm, Grip::Chat), GripView::new(mtm, Grip::Side)];
+        Shell { trip: RefCell::default(), window, bar, stage, address, find, kept: RefCell::default(), delegate, data: RefCell::new(store_for(private, mtm)), private, floats, cover, shade: OnceCell::new(), grips, wide: Cell::new(app::pref("side_width").parse().unwrap_or(ui::WIDE.1)), lee, edge, escapes: Cell::new((0, 0.0)) }
     }
     pub fn bind(&self, w: &Rc<Win>) {
         let me = || Rc::downgrade(w);
         let _ = self.bar.ivars().win.set(me());
+        let _ = self.edge.ivars().set(me());
         for p in [&self.stage, &self.cover].into_iter().chain(self.floats.iter().map(|f| &f.panel)) { let _ = p.ivars().win.set(me()); }
         for g in &self.grips { let _ = g.ivars().1.set(me()); }
         self.delegate.bind(me());
@@ -167,19 +182,70 @@ impl Shell {
     pub fn frame(&self) -> (f64, bool, bool) {
         // Pictures for the Microsoft Store show the window as it is on Windows.
         #[cfg(feature = "drive")]
-        if std::env::var_os("APHELION_FRAME").is_some() { return (12.0, true, false) }
+        if std::env::var_os("APHELION_FRAME").is_some() { return (8.0, true, false) }
         let whole = self.window.styleMask().contains(NSWindowStyleMask::FullScreen);
-        (if whole { 12.0 } else { 88.0 }, false, whole)
+        (if whole { 8.0 } else { 84.0 } + if ui::beside() { 0.0 } else { 4.0 }, false, whole)
+    }
+    /// The window, sidebar and all.
+    pub fn whole(&self) -> (f64, f64) { let b = self.window.contentView().map_or(NSSize::new(0.0, 0.0), |v| v.bounds().size); (b.width, b.height) }
+    /// How wide the sidebar is when it is there. A page always has room beside it.
+    pub fn wide(&self) -> f64 { self.wide.get().min(self.whole().0 - 300.0).clamp(ui::WIDE.0, ui::WIDE.2).round() }
+    pub fn set_wide(&self, w: f64) { self.wide.set(w) }
+    /// Where the page area begins, and how far from the left edge there is sidebar, beside the page or over it.
+    pub fn side(&self) -> f64 { self.stage.frame().origin.x }
+    /// How far down the page area begins: under the row of tabs, when that is where they are.
+    pub fn high(&self) -> f64 { let f = self.stage.frame(); (self.whole().1 - f.origin.y - f.size.height).max(0.0) }
+    pub fn reach(&self) -> f64 { let f = self.bar.frame(); if self.bar.isHidden() { 0.0 } else { (f.origin.x + f.size.width).max(0.0) } }
+    pub fn mouse_in_side(&self) -> bool {
+        let p = self.window.mouseLocationOutsideOfEventStream();
+        // A little beside it still counts, also past the edge of the screen's side.
+        p.x > -60.0 && p.x < self.wide() + 16.0 && p.y > -10.0 && p.y < self.whole().1 + 10.0
+    }
+    /// Puts the bar and the page area where they belong right now. The sidebar comes in from the left, and the row of tabs from above.
+    pub fn stand(&self) {
+        let Some(w) = self.bar.win() else { return };
+        let ((full, tall), wide, (part, slid, down)) = (self.whole(), self.wide(), w.side_now());
+        let (beside, out) = (w.beside(), part.max(slid));
+        let x = ((out - 1.0) * wide).round();
+        let set = |v: &NSView, to: NSRect| if v.frame() != to { v.setFrame(to) };
+        let grows = if beside { NSAutoresizingMaskOptions::ViewHeightSizable } else { NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin };
+        if self.bar.autoresizingMask() != grows { self.bar.setAutoresizingMask(grows) }
+        let (from, high) = ((part * wide).round().max(0.0), (down * BAR).round().max(0.0));
+        set(&self.bar, if beside { rect(x, 0.0, wide, tall) } else { rect(0.0, tall - high, full, BAR) });
+        set(&self.stage, rect(from, 0.0, full - from, tall - high));
+        let gone = if beside { out < 0.004 } else { down < 0.004 };
+        if self.bar.isHidden() != gone { self.bar.setHidden(gone) }
+        // Over the page it has a shadow and round corners.
+        let over = beside && slid > 0.004 && part < 0.5;
+        if self.lee.isHidden() == over { self.lee.setHidden(!over) }
+        if over {
+            set(&self.lee, rect(x, 0.0, wide, tall));
+            if let Some(l) = self.lee.layer() { l.setShadowPath(Some(&*unsafe { objc2_core_graphics::CGPath::with_rounded_rect(self.lee.bounds(), 12.0, 12.0, std::ptr::null()) })) }
+        }
+        if let Some(l) = self.bar.layer() {
+            l.setMaskedCorners(CACornerMask::LayerMaxXMinYCorner | CACornerMask::LayerMaxXMaxYCorner);
+            l.setCornerRadius(if over { 12.0 } else { 0.0 });
+            l.setMasksToBounds(over);
+        }
+        self.lights(if beside { x } else { 0.0 }, beside && gone);
+    }
+    /// The three buttons of the window go along with the sidebar.
+    fn lights(&self, x: f64, gone: bool) {
+        let whole = self.frame().2;
+        for (i, b) in [NSWindowButton::CloseButton, NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton].into_iter().enumerate() {
+            if let Some(b) = self.window.standardWindowButton(b) {
+                let h = unsafe { b.superview() }.map_or(28.0, |v| v.bounds().size.height);
+                let to = NSPoint::new(16.0 + 20.0 * i as f64 + if whole { 0.0 } else { x }, h - 22.0 - b.frame().size.height / 2.0);
+                if b.frame().origin != to { b.setFrameOrigin(to) }
+                let gone = gone && !whole;
+                if b.isHidden() != gone { b.setHidden(gone) }
+            }
+        }
     }
     pub fn stage(&self) -> (f64, f64) { let b = self.stage.bounds().size; (b.width, b.height) }
 
     pub fn layout(&self) {
-        for (i, b) in [NSWindowButton::CloseButton, NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton].into_iter().enumerate() {
-            if let Some(b) = self.window.standardWindowButton(b) {
-                let h = unsafe { b.superview() }.map_or(28.0, |v| v.bounds().size.height);
-                b.setFrameOrigin(NSPoint::new(16.0 + 20.0 * i as f64, h - 22.0 - b.frame().size.height / 2.0));
-            }
-        }
+        self.stand();
         self.place_address();
         if let Some(w) = self.bar.win() { for f in FLOATS { if self.at(f).on() { w.show(f) } } }
         self.redraw();
@@ -188,10 +254,10 @@ impl Shell {
         let Some(w) = self.bar.win() else { return };
         let look = w.look();
         self.address.setHidden(look.alone);
-        // Until you type, Aphelion writes the words itself, in the middle of the island. The field stays, for VoiceOver.
+        // Until you type, Aphelion writes the words itself, beside the shield. The field stays, for VoiceOver.
         self.address.setAlphaValue(if self.typing() { 1.0 } else { 0.0 });
         let a = ui::address_text(&look, self.bar.bounds().size.width);
-        let f = rect(a.x, a.y + 8.0, a.w, 18.0);
+        let f = rect(a.x, a.y + (a.h - 18.0) / 2.0, a.w, 18.0);
         if self.address.frame() != f { self.address.setFrame(f) }
     }
 
@@ -209,6 +275,7 @@ impl Shell {
         self.place_address();
     }
     pub fn focus_address(&self, t: &str, hint: &str) {
+        if let Some(w) = self.bar.win() { w.side_over(true) }
         invite(&self.address, hint);
         self.address.setHidden(false);
         self.address.setStringValue(&s(t));
@@ -251,14 +318,14 @@ impl Shell {
         let v = self.at(f);
         let Some(w) = self.bar.win().filter(|_| on) else { return v.show(false) };
         let a = w.float_now(f);
-        let h = self.bar.frame().origin.y + self.bar.frame().size.height;
+        let h = self.whole().1;
         v.place(rect(a.x, h - a.y - a.h, a.w, a.h));
         if !v.on() {
             v.panel.ivars().over.set(None);
             v.panel.ivars().held.set(None);
             if let Some(at) = field_in(f) {
                 self.find.setFrame(ns(R { y: at.y + 2.0, ..at }));
-                invite(&self.find, if f == Float::Group { "Name" } else { "Find on this page" });
+                invite(&self.find, if f != Float::Find { "Name" } else { "Find on this page" });
                 v.panel.addSubview(&self.find);
             }
         }
@@ -395,6 +462,12 @@ impl Shell {
         let m = build(items, &self.bar);
         let p = at.map_or_else(|| self.bar.convertPoint_fromView(self.window.mouseLocationOutsideOfEventStream(), None), |(x, y)| NSPoint::new(x - m.size().width, y));
         m.popUpMenuPositioningItem_atLocation_inView(None, p, Some(&self.bar));
+    }
+    /// Opens upwards from this point: a button at the foot of the sidebar.
+    pub fn menu_up(&self, items: &[Item], at: Option<(f64, f64)>) {
+        let Some((x, y)) = at else { return self.menu(items, None) };
+        let m = build(items, &self.bar);
+        m.popUpMenuPositioningItem_atLocation_inView(None, NSPoint::new(x, y - m.size().height), Some(&self.bar));
     }
     pub fn ask(&self, title: &str, text: &str, yes: &str) -> bool {
         let p = alert(self.mtm(), title, text);
@@ -559,8 +632,8 @@ fn glide(w: &Retained<NSWindow>, secs: f64, (a, b, c, d): (f32, f32, f32, f32), 
     NSAnimationContext::runAnimationGroup_completionHandler(&go, Some(&RcBlock::new(done)));
 }
 /// Panels open out of their button and spring into place, and are gone in a blink. One that turns around halfway goes on from there.
-/// Where you press is where it ends up, so nothing has to be waited for. `side`: from its left end, 0, to its right end, 1.
-fn slide(v: &NSView, on: bool, side: f64) -> f64 {
+/// Where you press is where it ends up, so nothing has to be waited for. `side`: from its left end, 0, to its right end, 1. `up`: it stands on its button.
+fn slide(v: &NSView, on: bool, side: f64, up: bool) -> f64 {
     let Some(l) = v.layer() else { return 0.0 };
     let to = on as u8 as f64;
     let from = unsafe { l.animationForKey(&s("opacity")).and_then(|_| l.presentationLayer()) }.map_or(1.0 - to, |p| p.opacity() as f64);
@@ -574,7 +647,7 @@ fn slide(v: &NSView, on: bool, side: f64) -> f64 {
         let (at, less) = (l.anchorPoint(), (1.0 - small) * k);
         let lift = near * k;
         let mut m = CATransform3D::new_scale(1.0 - less, 1.0 - less, 1.0);
-        (m.m41, m.m42) = ((side - at.x) * size.width * less, (if down { 0.0 } else { 1.0 } - at.y) * size.height * less + if down { -lift } else { lift });
+        (m.m41, m.m42) = ((side - at.x) * size.width * less, (if down != up { 0.0 } else { 1.0 } - at.y) * size.height * less + if down != up { -lift } else { lift });
         m
     };
     let now = unsafe { l.animationForKey(&s("unfold")).and_then(|_| l.presentationLayer()) }.map(|p| p.transform());
@@ -663,9 +736,9 @@ define_class!(
         fn draw(&self, _r: NSRect) {
             if let Some(w) = self.win() {
                 w.shell.place_address();
-                let wide = self.bounds().size.width;
-                let look = w.paint(&Brush, wide);
-                if !w.shell.typing() && !look.alone { ui::address_words(&Brush, &look, wide) }
+                let b = self.bounds().size;
+                let look = w.paint(&Brush, b.width, b.height);
+                if !look.beside && !look.alone && !w.shell.typing() { ui::top::address_words(&Brush, &look, b.width) }
             }
         }
         #[unsafe(method(updateTrackingAreas))]
@@ -675,6 +748,14 @@ define_class!(
             let o = NSTrackingAreaOptions::MouseMoved | NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::ActiveInKeyWindow | NSTrackingAreaOptions::InVisibleRect;
             let a = unsafe { NSTrackingArea::initWithRect_options_owner_userInfo(NSTrackingArea::alloc(), NSRect::ZERO, o, Some(self), None) };
             self.addTrackingArea(&a);
+        }
+        #[unsafe(method(scrollWheel:))]
+        fn wheel(&self, e: &NSEvent) {
+            let (fine, phase) = (e.hasPreciseScrollingDeltas(), e.phase());
+            let by = if fine { 1.0 } else { 24.0 };
+            // A wheel has no beginning and no end: every turn is one of its own.
+            let (began, ended) = (!fine || phase.contains(NSEventPhase::Began), phase.intersects(NSEventPhase::Ended | NSEventPhase::Cancelled));
+            if let Some(w) = self.win() { w.side_wheel(e.scrollingDeltaX() * by, e.scrollingDeltaY() * by, began, ended, !e.momentumPhase().is_empty()) }
         }
         #[unsafe(method(mouseMoved:))]
         fn moved(&self, e: &NSEvent) { self.each(e, |w, x, y| w.hover(Some((x, y)))); }
@@ -762,9 +843,11 @@ impl Floating {
         if on { self.base.setHidden(false) }
         // On its way out it stays as it was drawn last, whatever happens to what it was about.
         self.panel.setLayerContentsRedrawPolicy(if on { NSViewLayerContentsRedrawPolicy::DuringViewResize } else { NSViewLayerContentsRedrawPolicy::Never });
-        // The questions, the find field and the list under the address hang in the middle, the others from a button on the right.
-        let side = match self.panel.ivars().kind { Kind::Float(Float::Shelf | Float::Player | Float::Vpn | Float::Kit) => 0.92, _ => 0.5 };
-        let takes = slide(&self.base, on, side);
+        // The questions and what is under a field hang in the middle, the others come out of the sidebar.
+        let f = if let Kind::Float(f) = self.panel.ivars().kind { f } else { Float::Note };
+        let side = match f { Float::Find => 0.9, Float::Note | Float::Fill | Float::Held => 0.5, Float::Group | Float::Card => 0.0, _ => 0.12 };
+        let (side, up) = if ui::beside() { (side, f.at_foot()) } else { (match f { Float::Shelf | Float::Player | Float::Vpn | Float::Kit => 0.92, _ => 0.5 }, false) };
+        let takes = slide(&self.base, on, side, up);
         if on { return }
         let base = self.base.clone();
         super::later(takes, move || if !base.ivars().0.get() { base.setHidden(true) });
@@ -792,6 +875,9 @@ define_class!(
         fn flipped(&self) -> bool { true }
         #[unsafe(method(acceptsFirstMouse:))]
         fn first(&self, _e: Option<&NSEvent>) -> bool { true }
+        /// At the top of the window macOS would take the mouse for itself, to move the window.
+        #[unsafe(method(_opaqueRectForWindowMoveWhenInTitlebar))]
+        fn own(&self) -> NSRect { if self.ivars().kind == Kind::Stage { NSRect::ZERO } else { self.bounds() } }
         #[unsafe(method(acceptsFirstResponder))]
         fn responds(&self) -> bool { self.ivars().kind == Kind::Cover }
         #[unsafe(method(keyDown:))]
@@ -885,6 +971,8 @@ define_class!(
     impl GripView {
         #[unsafe(method(acceptsFirstMouse:))]
         fn first(&self, _e: Option<&NSEvent>) -> bool { true }
+        #[unsafe(method(_opaqueRectForWindowMoveWhenInTitlebar))]
+        fn own(&self) -> NSRect { self.bounds() }
         #[unsafe(method(resetCursorRects))]
         fn cursor(&self) {
             let tall = self.bounds().size.height > self.bounds().size.width;
@@ -921,6 +1009,33 @@ impl GripView {
         let this = Self::alloc(mtm).set_ivars((g, OnceCell::new(), Cell::new(false)));
         unsafe { msg_send![super(this), init] }
     }
+}
+
+define_class!(
+    /// The left edge of the window while the sidebar is hidden. The mouse goes right through it, and it says when it came.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "AphelionEdge"]
+    #[ivars = Link]
+    struct Edge;
+
+    impl Edge {
+        #[unsafe(method_id(hitTest:))]
+        fn under(&self, _p: NSPoint) -> Option<Retained<NSView>> { None }
+        #[unsafe(method(updateTrackingAreas))]
+        fn track(&self) {
+            unsafe { let _: () = msg_send![super(self), updateTrackingAreas]; }
+            for a in self.trackingAreas().iter() { self.removeTrackingArea(&a); }
+            let o = NSTrackingAreaOptions::MouseEnteredAndExited | NSTrackingAreaOptions::ActiveInActiveApp | NSTrackingAreaOptions::InVisibleRect;
+            let a = unsafe { NSTrackingArea::initWithRect_options_owner_userInfo(NSTrackingArea::alloc(), NSRect::ZERO, o, Some(self), None) };
+            self.addTrackingArea(&a);
+        }
+        #[unsafe(method(mouseEntered:))]
+        fn entered(&self, _e: &NSEvent) { if let Some(w) = self.ivars().get().and_then(|w| w.upgrade()) { if !w.locked.get() { w.side_over(true) } } }
+    }
+);
+impl Edge {
+    fn new(mtm: MainThreadMarker) -> Retained<Self> { unsafe { msg_send![super(Self::alloc(mtm).set_ivars(OnceCell::new())), init] } }
 }
 
 /// Runs a block for a completion handler Aphelion doesn't need.

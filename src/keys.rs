@@ -74,7 +74,7 @@ fn plain(tag: i32) -> Option<Keys> {
     if !MAC && let Some(k) = ON_WINDOWS.iter().find(|k| k.0 == tag) { return Some(Keys::new(k.1, k.2)) }
     if tag == SETTINGS { return Some(Keys::new(MAIN, ",")) }
     let i = MENUS.iter().flat_map(|m| m.1).find(|i| i.3 == tag && !i.1.is_empty())?;
-    Some(Keys::new(match i.2 { 0 => MAIN, 2 if MAC => MAIN | ALT, _ => MAIN | SHIFT }, if i.1 == "\u{8}" { "back" } else { i.1 }))
+    Some(Keys::new(match i.2 { 0 => MAIN, 2 if MAC => MAIN | ALT, _ => MAIN | SHIFT }, match i.1 { "\u{8}" => "back", "\u{f702}" => "left", "\u{f703}" => "right", k => k }))
 }
 
 thread_local! {

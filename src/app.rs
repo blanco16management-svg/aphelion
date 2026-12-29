@@ -80,6 +80,7 @@ pub fn begin() {
     if let Err(e) = std::fs::create_dir_all(&dir) { eprintln!("aphelion: data folder: {e}") }
     let (store, found) = Store::start(&dir, crate::crash::begin(&dir));
     FOUND.set(found);
+    ui::set_beside(store.pref("tabs_at") == "side");
     if store.on("quit_clear") { store.clear_history().ok(); }
     if let Some(d) = keeps(&store) { store.tidy(d).ok(); }
     store.year_begins();
@@ -315,8 +316,8 @@ pub fn save() {
     took!("save");
     with(|a| {
         let wins: Vec<Value> = a.wins.borrow().iter().filter(|w| !w.private).map(|w| {
-            let tabs: Vec<Value> = w.tabs.borrow().iter().filter(|t| *t.url.borrow() != JOURNEY).map(|t| json!({"u": *t.url.borrow(), "t": *t.title.borrow(), "g": *t.group.borrow(), "f": *t.fixed.borrow(), "p": t.pinned.get(), "o": t.profile.get()})).collect();
-            json!({"tabs": tabs, "at": w.tabs.borrow().iter().position(|t| t.id == w.active.get())})
+            let tabs: Vec<Value> = w.tabs.borrow().iter().filter(|t| *t.url.borrow() != JOURNEY).map(|t| json!({"u": *t.url.borrow(), "t": *t.title.borrow(), "g": *t.group.borrow(), "f": *t.fixed.borrow(), "p": t.pinned.get(), "o": t.profile.get(), "s": t.space.get(), "v": t.fav.get()})).collect();
+            json!({"tabs": tabs, "space": w.space.get(), "folded": *w.folded.borrow(), "at": w.tabs.borrow().iter().position(|t| t.id == w.active.get())})
         }).collect();
         // Closing the last window keeps its tabs for next time.
         if wins.iter().any(|w| w["tabs"].as_array().is_some_and(|t| !t.is_empty())) {
@@ -344,7 +345,11 @@ fn restore(all: bool) -> bool {
         if !all { tabs.retain(|t| t["p"] == true) }
         if tabs.is_empty() { continue }
         let win = window(false);
-        let ids: Vec<u32> = tabs.iter().map(|t| { let new = win.restore(t["u"].as_str().unwrap_or(HOME), t["t"].as_str().unwrap_or(""), t["g"].as_str().map(String::from)); *new.fixed.borrow_mut() = t["f"].as_str().map(String::from); new.pinned.set(t["p"] == true); new.profile.set(profile::get(t["o"].as_u64().unwrap_or(0) as u32).id); new.id }).collect();
+        // A space that is gone: its tabs are in the first.
+        let space = |v: &Value| v.as_u64().and_then(|s| crate::spaces::get(s as u32)).map_or_else(crate::spaces::first, |s| s.id);
+        win.space.set(space(&w["space"]));
+        *win.folded.borrow_mut() = serde_json::from_value(w["folded"].clone()).unwrap_or_default();
+        let ids: Vec<u32> = tabs.iter().map(|t| { let new = win.restore(t["u"].as_str().unwrap_or(HOME), t["t"].as_str().unwrap_or(""), t["g"].as_str().map(String::from)); *new.fixed.borrow_mut() = t["f"].as_str().map(String::from); new.pinned.set(t["p"] == true); new.fav.set(t["v"] == true); new.space.set(space(&t["s"])); new.profile.set(profile::get(t["o"].as_u64().unwrap_or(0) as u32).id); new.id }).collect();
         win.regroup();
         any = true;
         if !all { win.new_tab(HOME, true); continue }
@@ -358,8 +363,8 @@ fn restore(all: bool) -> bool {
 // ── windows ──
 
 pub fn window(private: bool) -> Rc<Win> { window_at(private, |_| {}) }
-/// As large as `from`, with its first tab under the mouse, which is at `at` in `from` and holds the tab `grab` from its left edge.
-pub fn window_like(from: &Win, at: (f64, f64), grab: f64) -> Rc<Win> { window_at(false, |s| s.land_at(&from.shell, at, (s.frame().0 + grab, 22.0))) }
+/// As large as `from`, with its first tab under the mouse, which is at `at` in `from` and has the part `grab` of the tab before it.
+pub fn window_like(from: &Win, at: (f64, f64), grab: (f64, f64)) -> Rc<Win> { window_at(false, |s| s.land_at(&from.shell, at, if ui::beside() { (8.0 + grab.0 * (s.wide() - 8.0), ui::FIRST) } else { (s.frame().0 + grab.0 * 200.0, 22.0) })) }
 fn window_at(private: bool, place: impl FnOnce(&plat::Shell)) -> Rc<Win> {
     let w = Win::new(plat::Shell::new(private), private);
     place(&w.shell);
@@ -454,6 +459,8 @@ pub fn closed(w: &Rc<Win>) {
             for t in w.tabs.borrow().iter().filter(|t| t.pinned.get() && !o.tabs.borrow().iter().any(|x| x.pinned.get() && x.host() == t.host())) {
                 let new = o.restore(&t.url.borrow(), &t.title.borrow(), None);
                 new.pinned.set(true);
+                new.fav.set(t.fav.get());
+                new.space.set(t.space.get());
                 new.profile.set(t.profile.get());
             }
             o.regroup();
@@ -709,6 +716,7 @@ pub fn set_pref(k: &str, v: &str) {
         "keep" => tidy(),
         "wrapped" => with(|a| drop(a.store.borrow().year_gone())),
         "dock" => for w in windows() { w.place() },
+        "tabs_at" => { ui::set_beside(v == "side"); for w in windows() { w.regroup(); w.place() } }
         "update" => crate::update::started(),
         "channel" => crate::update::channel_changed(),
         "home_beat" => if v == "1" { crate::listen::again() },
@@ -968,10 +976,11 @@ impl Item {
 pub const MENUS: &[(&str, &[(&str, &str, u8, i32)])] = &[
     // modifiers: 0 = Cmd (Ctrl on Windows), 1 = +Shift, 2 = +Option (+Shift on Windows)
     ("File", &[("New Tab", "t", 0, 1), ("New Window", "n", 0, 2), ("New Private Window", "n", 1, 3), ("Open Location", "l", 0, 4), ("Close Tab", "w", 0, 5), ("Close Window", "w", 1, 6), ("Lock Private Windows", "x", 1, 81), ("Reopen Closed Tab", "t", 1, 7), ("Print", "p", 0, 8)]),
-    ("View", &[("Reload", "r", 0, 10), #[cfg(target_os = "macos")] ("About This Site", "i", 0, 27), ("Find on Page", "f", 0, 11), ("Find Next", "g", 0, 12), ("Find Previous", "g", 1, 13), ("Zoom In", "+", 0, 14), ("Zoom Out", "-", 0, 15), ("Actual Size", "0", 0, 16), ("Split View", "s", 1, 17), ("Fill Saved Password", "l", 1, 18), ("Reader", "r", 1, 24), ("Pop Out Video", "p", 2, 25), ("Speed Test", "", 0, 29)]),
+    ("View", &[("Hide or Show Sidebar", "s", 0, 45), ("Reload", "r", 0, 10), #[cfg(target_os = "macos")] ("About This Site", "i", 0, 27), ("Find on Page", "f", 0, 11), ("Find Next", "g", 0, 12), ("Find Previous", "g", 1, 13), ("Zoom In", "+", 0, 14), ("Zoom Out", "-", 0, 15), ("Actual Size", "0", 0, 16), ("Split View", "s", 1, 17), ("Fill Saved Password", "l", 1, 18), ("Reader", "r", 1, 24), ("Pop Out Video", "p", 2, 25), ("Speed Test", "", 0, 29)]),
     ("History", &[("Back", "[", 0, 20), ("Forward", "]", 0, 21), ("Show History", "y", 0, 22), ("Downloads", "j", 0, 23), ("Delete Data", "\u{8}", 1, 80)]),
     ("Bookmarks", &[("Bookmark This Page", "d", 0, 30), ("Show Bookmarks", "b", 1, 31)]),
-    ("Tabs", &[("Search Tabs", "a", 1, 42), ("All Groups", "", 0, 44), ("Pin Tab", "", 0, 43), ("Mute Tab", "m", 1, 19), ("Next Tab", "]", 1, 40), ("Previous Tab", "[", 1, 41), ("Tab 1", "1", 0, 51), ("Tab 2", "2", 0, 52), ("Tab 3", "3", 0, 53), ("Tab 4", "4", 0, 54), ("Tab 5", "5", 0, 55), ("Tab 6", "6", 0, 56), ("Tab 7", "7", 0, 57), ("Tab 8", "8", 0, 58), ("Last Tab", "9", 0, 59)]),
+    ("Tabs", &[("Search Tabs", "a", 1, 42), ("All Groups", "", 0, 44), ("Pin Tab", "", 0, 43), ("Add to Favorites", "", 0, 50), ("Clear Tabs", "", 0, 49), ("Mute Tab", "m", 1, 19), ("Next Tab", "]", 1, 40), ("Previous Tab", "[", 1, 41), ("Tab 1", "1", 0, 51), ("Tab 2", "2", 0, 52), ("Tab 3", "3", 0, 53), ("Tab 4", "4", 0, 54), ("Tab 5", "5", 0, 55), ("Tab 6", "6", 0, 56), ("Tab 7", "7", 0, 57), ("Tab 8", "8", 0, 58), ("Last Tab", "9", 0, 59)]),
+    ("Spaces", &[("Next Space", "\u{f703}", 2, 46), ("Previous Space", "\u{f702}", 2, 47), ("New Space", "", 0, 48)]),
     ("Extensions", &[("Show Extensions", "e", 1, 28), ("Dark", "d", 1, 90), ("Faster Video", ".", 1, 91), ("Slower Video", ",", 1, 92), ("Normal Video Speed", "", 0, 93), ("Read Aloud", "u", 1, 94), ("Write Like a Human", "", 0, 95), ("Get Extensions…", "", 0, 96)]),
     ("Developer", &[("Developer Tools", "i", 2, 70), ("Console", "j", 2, 71), ("Pick an Element", "c", 2, 72), ("Network", "k", 2, 73)]),
 ];
@@ -1039,9 +1048,14 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
         41 => w.step(-1),
         42 => w.list_tabs(""),
         44 => w.page("groups"),
+        45 => w.toggle_side(),
+        46 | 47 => w.step_space(if tag == 46 { 1 } else { -1 }),
+        48 => w.new_space(),
+        49 => w.clear(),
+        50 => if let Some(t) = w.current() { w.favor(t.id, !t.fav.get()) },
         43 => if let Some(t) = w.current() { w.pin(t.id, !t.pinned.get()) },
         51..=59 => {
-            let o = w.order();
+            let o = w.here();
             if let Some(t) = if tag == 59 { o.last() } else { o.get(tag as usize - 51) } { w.select(t.id) }
         }
         // Everything from a private window, or the place to choose what from the normal ones.

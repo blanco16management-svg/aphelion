@@ -68,6 +68,7 @@ pub struct Fold {
 
 /// One thing in the row of tabs, as far as moving another past it is concerned.
 struct Thing { id: Option<u32>, group: Option<String>, name: bool, at: R }
+/// In the sidebar everything here goes along the list: `x` is how far down, `w` how high.
 /// Where something lands that is `w` wide and whose left edge is at `x`: before which of the things, and in what group.
 /// `me`: where it is among them now, `mine`: its group. Without `joins` it only goes between groups.
 fn landing(rest: &[Thing], me: usize, x: f64, w: f64, mine: Option<&str>, joins: bool) -> (usize, Option<String>) {
@@ -91,7 +92,7 @@ impl Win {
     // ── in the bar ──
 
     /// The tab you hold is at `x` now. Whatever it passed makes room.
-    pub fn carry_tab(&self, id: u32, x: f64) {
+    fn carry_along(&self, id: u32, x: f64) {
         let Some(t) = self.tab(id) else { return };
         let mine = t.group.borrow().clone();
         let (pinned, joins) = (t.pinned.get(), t.web() && !t.pinned.get());
@@ -109,6 +110,48 @@ impl Win {
         self.shell.draw_now();
         crate::sound::snap();
     }
+    /// The mouse is at `at` with this tab, and `grab` of its width and height is before it. Whatever it passed makes room. At the top it becomes a favorite,
+    /// between those and the air under the pinned ones it is pinned, and further down it is one of today's.
+    pub fn carry_tab(&self, id: u32, at: (f64, f64), grab: (f64, f64)) {
+        if !self.beside() { let wide = self.motion.places.borrow().iter().find(|q| q.0 == Slot::Tab(id)).map_or(0.0, |q| q.1.w); return self.carry_along(id, at.0 - grab.0 * wide) }
+        let Some(t) = self.tab(id) else { return };
+        let d = self.side_lay();
+        let here = self.space.get();
+        let edge = d.leaves.iter().find(|l| l.space == here).filter(|l| l.pause.1 > 0.0).map_or(d.list.y, |l| d.list.y - self.motion.rolled(here) + (l.pause.0 + l.pause.1) / 2.0);
+        let was = (t.fav.get(), t.pinned.get());
+        let fav = t.web() && !self.private && at.1 < d.zone.y + d.zone.h && (d.hint.is_some() || !d.favs.is_empty());
+        let now = if fav { (true, true) } else { (false, at.1 < edge && (t.web() || was.1)) };
+        let moved = now != was;
+        if moved {
+            t.fav.set(now.0);
+            t.pinned.set(now.1);
+            if !now.0 { t.space.set(here) }
+            self.lay();
+        }
+        let done = || { self.regroup(); self.lay(); self.shell.draw_now(); crate::sound::snap() };
+        if fav {
+            let d = self.side_lay();
+            let far = |a: &R| (a.x + a.w / 2.0 - at.0).hypot(a.y + a.h / 2.0 - at.1);
+            let Some(k) = (0..d.favs.len()).min_by(|a, b| far(&d.favs[*a].1).total_cmp(&far(&d.favs[*b].1))) else { return };
+            let ids: Vec<u32> = d.favs.iter().filter_map(|q| if let Slot::Tab(i) = q.0 { Some(i) } else { None }).collect();
+            if ids.get(k) == Some(&id) { if moved { done() } return }
+            let rest: Vec<u32> = ids.into_iter().filter(|i| *i != id).collect();
+            self.move_tab(id, rest.get(k).copied());
+            return done();
+        }
+        let mine = t.group.borrow().clone().filter(|_| !now.1);
+        let (pinned, joins) = (now.1, t.web() && !now.1);
+        let mut all = self.things(pinned, !joins && !pinned);
+        let Some(me) = all.iter().position(|q| q.id == Some(id) && !q.name && (q.group.is_none() || joins || pinned)) else { return };
+        let w = all.remove(me).at.w;
+        let (k, to) = landing(&all, me, at.1 - grab.1 * ui::ROW, w, mine.as_deref(), joins);
+        if k == me && to == mine { if moved { done() } return }
+        let before = all[k..].iter().find_map(|q| q.id);
+        // First to its place. A group is where the first of its tabs is, so the other way around it would come over here.
+        self.move_tab(id, before.filter(|b| *b != id));
+        if to != mine && !pinned { self.keep_others(id); *t.fixed.borrow_mut() = Some(to.clone().unwrap_or_default()); *t.group.borrow_mut() = to; }
+        done();
+    }
     /// The same for a whole group, held by its name.
     pub fn carry_group(&self, key: &str, x: f64) {
         let mut all = self.things(false, true);
@@ -123,8 +166,13 @@ impl Win {
     }
     /// Where everything will be the next time the bar is drawn. The mouse may be further by then, and counts from there.
     fn lay(&self) {
+        if self.beside() {
+        let all = ui::places(&self.look(), self.shell.wide(), self.shell.whole().1, self.motion.rolled(self.space.get()));
+        *self.motion.places.borrow_mut() = all;
+        return
+        }
         let mut places = self.motion.places.borrow_mut();
-        let gap = self.motion.width.get().2;
+        let gap = self.motion.top.width.get().2;
         for pinned in [true, false] {
             let old: Vec<(Slot, R)> = places.iter().filter(|q| match &q.0 { Slot::Tab(id) => self.tab(*id).is_some_and(|t| t.pinned.get() == pinned), _ => !pinned }).cloned().collect();
             let Some(mut x) = old.iter().map(|q| q.1.x).reduce(f64::min) else { continue };
@@ -135,38 +183,38 @@ impl Win {
                 let new = was.as_ref() != Some(&g);
                 // A little more room around a group than in it.
                 let more = if new && was.is_some() { gap } else { 0.0 };
-                if let Some(g) = g.clone().filter(|_| new) { put(Slot::Group(g), more); put(Slot::Tab(t.id), 0.0) } else { put(Slot::Tab(t.id), more) }
+                if let Some(g) = g.clone().filter(|_| new) { put(Slot::Group(0, g), more); put(Slot::Tab(t.id), 0.0) } else { put(Slot::Tab(t.id), more) }
                 was = Some(g);
             }
         }
-        let gone: Vec<Slot> = places.iter().filter(|q| matches!(&q.0, Slot::Group(g) if !self.tabs.borrow().iter().any(|t| t.group.borrow().as_ref() == Some(g)))).map(|q| q.0.clone()).collect();
+        let gone: Vec<Slot> = places.iter().filter(|q| matches!(&q.0, Slot::Group(_, g) if !self.tabs.borrow().iter().any(|t| t.group.borrow().as_ref() == Some(g)))).map(|q| q.0.clone()).collect();
         places.retain(|q| !gone.contains(&q.0));
     }
-    /// What is in the row, from left to right. `whole`: a group is one thing, with the first of its tabs as its number.
+    /// What is in the list, from top to bottom. `whole`: a group is one thing, with the first of its tabs as its number.
     fn things(&self, pinned: bool, whole: bool) -> Vec<Thing> {
         let mut all: Vec<Thing> = vec![];
-        let mut places = self.motion.places.borrow().clone();
+        let mut places: Vec<(Slot, R)> = self.motion.places.borrow().iter().map(|(s, a)| (s.clone(), if self.beside() { r(a.y, 0.0, a.h, 1.0) } else { *a })).collect();
         places.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
-        let firsts: Vec<(Option<String>, u32)> = self.order().iter().map(|t| (t.group.borrow().clone(), t.id)).collect();
+        let firsts: Vec<(Option<String>, u32)> = self.here().iter().map(|t| (t.group.borrow().clone(), t.id)).collect();
         let first = |g: &str| firsts.iter().find(|f| f.0.as_deref() == Some(g)).map(|f| f.1);
         for (s, at) in places {
             match s {
-                Slot::Group(g) => if !pinned { all.push(Thing { id: first(&g), group: Some(g), name: true, at }) },
+                Slot::Group(_, g) => if !pinned { all.push(Thing { id: first(&g), group: Some(g), name: true, at }) },
                 Slot::Tab(id) => {
-                    let Some(t) = self.tab(id).filter(|t| t.pinned.get() == pinned) else { continue };
-                    let group = t.group.borrow().clone();
+                    let Some(t) = self.tab(id).filter(|t| t.pinned.get() == pinned && (!t.fav.get() || !self.beside())) else { continue };
+                    let group = t.group.borrow().clone().filter(|_| !pinned);
                     match all.iter_mut().find(|q| whole && q.name && q.group == group) {
                         Some(q) => q.at.w = at.x + at.w - q.at.x,
                         None => all.push(Thing { id: Some(id), group, name: false, at }),
                     }
                 }
-                Slot::New => {}
+                Slot::New(_) => {}
             }
         }
         all
     }
     fn move_group(&self, key: &str, before: Option<u32>) {
-        let (mine, mut rest): (Vec<Rc<Tab>>, Vec<Rc<Tab>>) = self.order().into_iter().partition(|t| t.group.borrow().as_deref() == Some(key));
+        let (mine, mut rest): (Vec<Rc<Tab>>, Vec<Rc<Tab>>) = self.order().into_iter().partition(|t| !t.pinned.get() && (!ui::beside() || t.space.get() == self.space.get()) && t.group.borrow().as_deref() == Some(key));
         let at = before.and_then(|b| rest.iter().position(|t| t.id == b)).unwrap_or(rest.len());
         rest.splice(at..at, mine);
         *self.tabs.borrow_mut() = rest;
@@ -177,7 +225,7 @@ impl Win {
 
     // ── what you can do with one ──
 
-    fn members(&self, key: &str) -> Vec<Rc<Tab>> { self.order().into_iter().filter(|t| t.group.borrow().as_deref() == Some(key)).collect() }
+    fn members(&self, key: &str) -> Vec<Rc<Tab>> { self.here().into_iter().filter(|t| !t.pinned.get() && t.group.borrow().as_deref() == Some(key)).collect() }
     /// A group nobody had before, with this tab in it. Its name is yours to choose.
     pub fn new_group(&self, id: u32) -> Option<String> {
         let t = self.tab(id).filter(|t| t.web() && !t.pinned.get())?;
@@ -242,12 +290,18 @@ impl Win {
         let Some(k) = self.group_open() else { return };
         if self.members(&k).is_empty() { self.show_group(None, false) } else { self.show(Float::Group) }
     }
-    fn rows_fit(&self, n: usize) -> usize { (((self.shell.stage().1 - ui::GROUP_TOP - ui::GROUP_END - 24.0) / ui::GROUP_ROW) as usize).clamp(2, 12).min(n) }
+    fn rows_fit(&self, n: usize) -> usize { (((self.shell.whole().1 - ui::GROUP_TOP - ui::GROUP_END - 24.0) / ui::GROUP_ROW) as usize).clamp(2, 12).min(n) }
     pub fn group_at(&self) -> R {
         let Some(k) = self.group_open() else { return r(0.0, 0.0, 1.0, 1.0) };
         let n = self.members(&k).len();
-        let x = self.motion.places.borrow().iter().find(|q| q.0 == Slot::Group(k.clone())).map_or(8.0, |q| q.1.x);
-        r(x.min(self.shell.stage().0 - ui::GROUP - 8.0).max(8.0), ui::ROW1 + 4.0, ui::GROUP, ui::GROUP_TOP + self.rows_fit(n) as f64 * ui::GROUP_ROW + ui::GROUP_END)
+        if !self.beside() {
+            let x = self.motion.places.borrow().iter().find(|q| q.0 == Slot::Group(0, k.clone())).map_or(8.0, |q| q.1.x);
+            return r(x.min(self.shell.whole().0 - ui::GROUP - 8.0).max(8.0), ui::ROW1 + 4.0, ui::GROUP, ui::GROUP_TOP + self.rows_fit(n) as f64 * ui::GROUP_ROW + ui::GROUP_END)
+        }
+        // Beside its name, so the tabs under that stay in sight.
+        let y = self.motion.places.borrow().iter().find(|q| q.0 == Slot::Group(self.space.get(), k.clone())).map_or(ui::UNDER, |q| q.1.y);
+        let high = ui::GROUP_TOP + self.rows_fit(n) as f64 * ui::GROUP_ROW + ui::GROUP_END;
+        r((self.shell.wide() + 6.0).min(self.shell.whole().0 - ui::GROUP - 8.0).max(8.0), y.min(self.shell.whole().1 - high - 12.0).max(8.0).round(), ui::GROUP, high)
     }
     pub fn group_draw(&self, p: &dyn ui::Paint, over: ui::At) -> Vec<ui::Spot> {
         let mut open = self.fold.borrow_mut();

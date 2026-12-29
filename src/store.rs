@@ -173,7 +173,7 @@ pub const PREFS: &[(&str, &str)] = &[
     ("home_nums", "0"), ("home_sizes", "{}"), ("home_day", "0"), ("home_dates", "[]"), ("home_weather", "0"), ("weather_place", ""), ("weather_unit", ""),
     // A Mac asks for permission first, so there it waits until you turn it on.
     ("home_beat", if cfg!(windows) { "1" } else { "" }),
-    ("groups", "1"), ("sleep", "10"), ("shield", "1"), ("blocking", "standard"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
+    ("tabs_at", "top"), ("side_width", "264"), ("side_hidden", "0"), ("groups", "1"), ("sleep", "10"), ("shield", "1"), ("blocking", "standard"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
     ("ask_save", "0"), ("folder", ""), ("quit_clear", "0"), ("dock", "bottom"), ("dock_size", "360"), ("dock_width", "480"), ("chat_width", "384"),
     ("update", "1"),
     // Which new versions it gets. Whoever begins with a beta stays with them.

@@ -266,11 +266,20 @@ fn run(line: &str) {
         "pin" => w.pin(w.active.get(), arg != "off"),
         "find" => { w.find_bar(true); hands::write_find(&w, arg); w.find(false) }
         "group" => match arg.split_once(' ') { Some((k, n)) => { w.show_group(Some(k), true); hands::write_find(&w, n); w.wrote() } None => w.show_group(Some(arg).filter(|a| *a != "off"), false) },
+        // The sidebar: space 2, newspace, clear, fav, side, sideover, wheel dx dy n.
+        "space" => w.go_space(arg.parse().unwrap()),
+        "newspace" => w.new_space(),
+        "clear" => w.clear(),
+        "fav" => { let t = w.current().unwrap(); w.favor(t.id, !t.fav.get()) }
+        "side" => w.toggle_side(),
+        "sideover" => w.side_over(arg != "off"),
+        "where" => println!("where {:?} at {} side {:?} {:?}", w.here().iter().map(|t| (t.id, t.space.get(), t.fav.get(), t.pinned.get(), t.group.borrow().clone())).collect::<Vec<_>>(), w.space.get(), w.side_now(), w.shell.stage()),
+        "wheel" => { let n = nums(arg); w.side_wheel(0.0, 0.0, true, false, false); for _ in 0..n[2] as u32 { w.side_wheel(n[0], n[1], false, false, false) } if n.get(3) != Some(&1.0) { w.side_wheel(0.0, 0.0, false, true, false) } }
         "newgroup" => drop(w.new_group(w.active.get())),
         "groups" => println!("groups {:?}", w.order().iter().map(|t| (t.id, t.group.borrow().as_deref().map(|g| crate::groups::look(g, w.private).name))).collect::<Vec<_>>()),
         // Where the bar says everything is, and whether that is what a drag counted on.
-        "laid" => { let was = w.motion.places.borrow().clone(); w.shell.redraw(); hands::now(&w); let now = w.motion.places.borrow().clone(); let off = was.iter().map(|q| now.iter().find(|n| n.0 == q.0).map_or(999.0, |n| (n.1.x - q.1.x).abs())).fold(0.0, f64::max); println!("laid {} off by {off:.1}", was.len() == now.len()) }
-        "places" => println!("places {:?}", w.motion.places.borrow().iter().map(|(s, r)| format!("{s:?}@{:.0}+{:.0}", r.x, r.w)).collect::<Vec<_>>()),
+        "laid" => { let was = w.motion.places.borrow().clone(); w.shell.redraw(); hands::now(&w); let now = w.motion.places.borrow().clone(); let off = was.iter().map(|q| now.iter().find(|n| n.0 == q.0).map_or(999.0, |n| (n.1.x - q.1.x).abs().max((n.1.y - q.1.y).abs()))).fold(0.0, f64::max); println!("laid {} off by {off:.1}", was.len() == now.len()) }
+        "places" => println!("places {:?}", w.motion.places.borrow().iter().map(|(s, r)| format!("{s:?}@{:.0},{:.0}+{:.0}x{:.0}", r.x, r.y, r.w, r.h)).collect::<Vec<_>>()),
         "read" => w.read(),
         // profile Bank Green tor swedbank.se: a new one, with a site in it.
         "profile" => { let p: Vec<&str> = arg.split(' ').collect(); let new = crate::profile::add(p[0], p[1], crate::profile::Route::from_key(p[2])); for h in &p[3..] { crate::profile::put(h, Some(new.id)) } println!("profile {} {}", new.id, new.name) }
@@ -329,7 +338,7 @@ fn run(line: &str) {
             let (at, z, w) = (t.at.get(), v.zoom(), w.clone());
             v.js(&format!("(()=>{{const r=document.querySelector({}).getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]}})()", serde_json::Value::from(arg)), false, move |r| {
                 let n: Vec<f64> = r.ok().and_then(|r| r.as_array().map(|a| a.iter().filter_map(|n| n.as_f64()).collect())).unwrap_or_default();
-                match n[..] { [x, y] => hands::tap(&w, at.x + x * z, crate::ui::BAR + at.y + y * z), _ => println!("on: nothing there") }
+                match n[..] { [x, y] => hands::tap(&w, w.shell.side() + at.x + x * z, w.shell.high() + at.y + y * z), _ => println!("on: nothing there") }
             });
         }
         // fall panic, fall fault: Aphelion itself stops, in one way or the other.
@@ -380,11 +389,11 @@ fn run(line: &str) {
 }
 
 /// "mid" is the middle of the window, where the divider of a split starts.
-/// mid: halfway. tab2: the middle of the second tab.
+/// mid: halfway. tab2: the middle of the second tab, across and down.
 fn spots(w: &crate::win::Win, s: &str) -> Vec<f64> {
-    let mut s = s.replace("mid", &format!("{:.0}", w.shell.stage().0 / 2.0));
+    let mut s = s.replace("mid", &format!("{:.0}", w.shell.whole().0 / 2.0));
     for (i, t) in w.order().iter().enumerate().rev() {
-        if let Some(q) = w.motion.places.borrow().iter().find(|q| q.0 == crate::ui::Slot::Tab(t.id)) { s = s.replace(&format!("tab{}", i + 1), &format!("{:.0}", q.1.x + q.1.w / 2.0)) }
+        if let Some(q) = w.motion.places.borrow().iter().find(|q| q.0 == crate::ui::Slot::Tab(t.id)) { s = s.replace(&format!("tab{}", i + 1), &format!("{:.0} {:.0}", q.1.x + q.1.w / 2.0, q.1.y + q.1.h / 2.0)) }
     }
     nums(&s)
 }

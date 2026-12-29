@@ -55,11 +55,12 @@ const BADGES={
 og:'M9.5 2.6Q12 -1.1 14.5 2.6Q18.6 .7 18.9 5.1Q23.3 5.4 21.4 9.5Q25.1 12 21.4 14.5Q23.3 18.5 18.9 18.9Q18.6 23.3 14.5 21.4Q12 25.1 9.5 21.4Q5.5 23.3 5.1 18.9Q.7 18.6 2.6 14.5Q-1.1 12 2.6 9.5Q.7 5.4 5.1 5.1Q5.4 .7 9.5 2.6zM12 5.4Q13.3 10.7 18.6 12Q13.3 13.3 12 18.6Q10.7 13.3 5.4 12Q10.7 10.7 12 5.4z',
 early:'M12 7a7.5 7.5 0 0 1 7.5 7.5h-15A7.5 7.5 0 0 1 12 7zM10.6 .6h2.800v4h-2.8zM2.400 5.300 4.400 3.300 7.200 6.100 5.200 8.1zM21.6 5.300 19.6 3.300 16.800 6.100 18.800 8.1zM0 16.6h24v2.700H0zM4.5 21h15v2.700h-15z',
 inviter:'M8 3.2a4.1 4.1 0 1 1 0 8.2 4.1 4.1 0 0 1 0-8.2zM.6 20.8c0-4.9 3-7.9 7.4-7.9s7.4 3 7.4 7.9zM17.4 5.6a3.2 3.2 0 1 1-1.5 6 6 6 0 0 0 .2-5.7q.6-.3 1.3-.3zM17 13.6c3.9-.3 6.6 2.3 6.6 6.4h-6.2c0-2.6-.9-4.8-2.7-6.1q1-.3 2.3-.3z',
+helper:'M12 21.2C5.200 16.300 1.800 12.700 1.800 8.500A5.300 5.300 0 0 1 12 6.300 5.300 5.300 0 0 1 22.200 8.500C22.200 12.700 18.800 16.300 12 21.200z',
 rare:'M6 2.5h3.4L6.7 8.3H1.3zM10.9 2.5h2.2l2.7 5.8H8.2zM14.6 2.5H18l4.7 5.8h-5.4zM1.5 9.8h5.3l3.9 10.8zM8.3 9.8h7.4L12 21.8zM17.2 9.8h5.3l-9.2 10.8z',
 wrapped:'M12 4.2a7.6 7.6 0 0 1 7.5 6.3c2.7.5 4.5 1.5 4.5 2.7 0 2-5.4 3.6-12 3.6S0 15.2 0 13.2c0-1.2 1.8-2.2 4.5-2.7A7.6 7.6 0 0 1 12 4.2zM12 6.3a5.4 5.4 0 0 0-5.4 5.4c0 .5.1 1 .2 1.5q2.3.5 5.2.5t5.2-.5c.1-.5.2-1 .2-1.5A5.4 5.4 0 0 0 12 6.3zM5.5 17.6q3 .8 6.5.8t6.5-.8a7.6 7.6 0 0 1-13 0z'};
 /// The ones somebody has, whether they show them or not: [which, its name, what for]. The server asks this too, with the member number it gave out itself: every number once,
 /// so there are never more than OGS of the first one.
 const OGS=50;
-const badgesOf=m=>[m.no>0&&m.no<=OGS&&['og','OG','One of the first '+OGS],m.no<=1000&&['early','Early member','One of the first '+(m.no<=100?'100':'1,000')],m.invited>0&&['inviter','Inviter',m.invited<5?'Invited a friend':'Invited '+(m.invited<25?5:25)+' friends'],m.rare&&['rare','Rare','Used a rare code'],m.type&&['wrapped',m.type,'Aphelion Wrapped']].filter(Boolean);
+const badgesOf=m=>[m.no>0&&m.no<=OGS&&['og','OG','One of the first '+OGS],m.no<=1000&&['early','Early member','One of the first '+(m.no<=100?'100':'1,000')],m.invited>0&&['inviter','Inviter',m.invited<5?'Invited a friend':'Invited '+(m.invited<25?5:25)+' friends'],m.helped>0&&['helper',m.helped>9?'Hero helper':m.helped>2?'Great helper':'Helper',m.helped===1?'Helped to make Aphelion better':'Helped to make Aphelion better '+m.helped+' times'],m.rare&&['rare','Rare','Used a rare code'],m.type&&['wrapped',m.type,'Aphelion Wrapped']].filter(Boolean);
 /// Whether somebody may wear this picture.
 const mayWear=(m,f)=>f===''||f==='stars'||Object.hasOwn(FACES,f)&&({rocket:m.invited>0,twins:m.invited>4,sun:m.no<=100,hole:!!m.rare}[f]??true);
