@@ -588,7 +588,7 @@ impl View {
             self.web.findString_withConfiguration_completionHandler(&s(text), Some(&c), &done);
         }
     }
-    pub fn end_find(&self) { if self.web.respondsToSelector(sel!(_hideFindUI)) { let _: () = unsafe { msg_send![&self.web, _hideFindUI] }; } }
+    pub fn end_find(&self) { self.run(&pages::now_js(false), true); if self.web.respondsToSelector(sel!(_hideFindUI)) { let _: () = unsafe { msg_send![&self.web, _hideFindUI] }; } }
     /// The page's own video, in the system's small window.
     pub fn pop_out(&self, want: Option<bool>) { self.run(&pages::pop_js(want), false) }
     pub fn print(&self, shell: &Shell) {
@@ -751,9 +751,9 @@ define_class!(
             if let (Some(k), Some(v)) = (key, obj.and_then(|o| o.downcast_ref::<WKWebView>())) { self.changed(&k.to_string(), v); }
         }
         #[unsafe(method(_webView:didFindMatches:forString:withMatchIndex:))]
-        fn found(&self, v: &WKWebView, n: usize, _t: &NSString, _i: isize) { if let Some(w) = self.win() { w.on_found(&self.view(v), None, n) } }
+        fn found(&self, v: &WKWebView, n: usize, _t: &NSString, _i: isize) { self.view(v).run(&pages::now_js(true), true); if let Some(w) = self.win() { w.on_found(&self.view(v), None, n) } }
         #[unsafe(method(_webView:didFailToFindString:))]
-        fn found_none(&self, v: &WKWebView, _t: &NSString) { if let Some(w) = self.win() { w.on_found(&self.view(v), Some(0), 0) } }
+        fn found_none(&self, v: &WKWebView, _t: &NSString) { self.view(v).run(&pages::now_js(false), true); if let Some(w) = self.win() { w.on_found(&self.view(v), Some(0), 0) } }
         #[unsafe(method(_webView:contentRuleListWithIdentifier:performedAction:forURL:))]
         fn acted_(&self, v: &WKWebView, list: &NSString, a: &AnyObject, url: &NSURL) { self.acted(v, &list.to_string(), a, url) }
         /// The page has been busy with itself for so long that it doesn't hear the mouse any more.
