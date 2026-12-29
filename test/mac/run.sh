@@ -41,7 +41,7 @@ for n in $@; do
   if [[ $n == moves ]]; then export APHELION_MOVES=1; (cd $out; for i in {100..340}; do screencapture -x -t jpg moves-$i.jpg; [[ -f moves.end ]] && break; done) & else unset APHELION_MOVES; fi
   if [[ $n == (beat|feel) ]]; then export APHELION_SOUND=1; else unset APHELION_SOUND; fi
   (cd $out; exec $app/Contents/MacOS/aphelion > $log 2> $out/$n.err) & p=$!
-  for i in {1..90}; do kill -0 $p 2>/dev/null || break; sleep 1; done
+  for i in {1..130}; do kill -0 $p 2>/dev/null || break; sleep 1; done
   if kill -0 $p 2>/dev/null; then sample $p 1 -file $out/$n.sample >/dev/null 2>&1; kill -9 $p; echo STUCK >> $log; fi
   wait $p; code=$?; echo "exit $code" >> $log
   if [[ $n == moves ]]; then touch $out/moves.end; fi

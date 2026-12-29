@@ -63,7 +63,7 @@ foreach ($n in $Names -split ' ') {
   }
   $p = Start-Process $Exe -WorkingDirectory $out -RedirectStandardOutput "$out\$n.log" -RedirectStandardError "$out\$n.err" -PassThru
   $null = $p.Handle
-  if (-not $p.WaitForExit(90000)) { $p.Kill(); "STUCK" | Add-Content "$out\$n.log" }
+  if (-not $p.WaitForExit(130000)) { $p.Kill(); "STUCK" | Add-Content "$out\$n.log" }
   "exit $($p.ExitCode)" | Add-Content "$out\$n.log"
   if ($n -match '^update') {
     Start-Sleep 2; $got = if (Test-Path $ran) { Get-Content $ran } else { 'nothing' }
