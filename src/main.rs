@@ -1,6 +1,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 /// Test builds only: how long it takes from here to the end of the block, for `busy` in drive.rs.
 macro_rules! took { ($n:literal) => { #[cfg(feature = "drive")] let _took = crate::drive::Took::new($n); } }
+/// A test can leave out one thing at a time, to see what it costs. A finished Aphelion never does.
+macro_rules! off { ($n:literal) => { { #[cfg(feature = "drive")] { crate::drive::off($n) } #[cfg(not(feature = "drive"))] { false } } } }
 /// How long ago that was, as one of them.
 #[cfg(windows)]
 macro_rules! since { ($n:literal, $t:expr) => { #[cfg(all(feature = "drive", windows))] { crate::drive::since($n, $t) } } }

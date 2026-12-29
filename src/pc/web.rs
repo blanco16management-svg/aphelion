@@ -461,9 +461,9 @@ impl View {
             let w22: ICoreWebView2_22 = web.cast()?;
             w22.AddWebResourceRequestedFilterWithRequestSourceKinds(w!("aphelion://*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)?;
             // The kinds ads and trackers come as. Everything else skips the check and loads at full speed.
-            for k in [COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT] {
+            if !off!("asks") { for k in [COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT] {
                 w22.AddWebResourceRequestedFilterWithRequestSourceKinds(w!("http*"), k, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)?;
-            }
+            } }
             // And every kind of request to your own network. These are only looked at; `requested` decides.
             for p in ["localhost", "*.localhost", "*.local", "*.lan", "*.home", "*.internal", "*.home.arpa", "0.*", "10.*", "127.*", "169.254.*", "172.*", "192.168.*", "100.*", "[*"] {
                 w22.AddWebResourceRequestedFilterWithRequestSourceKinds(&hstr(&format!("http*://{p}{}", if p.ends_with('*') { "" } else { "*" })), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)?;
@@ -656,6 +656,8 @@ impl View {
     pub fn forward(&self) { self.when(|l| unsafe { let _ = l.web.GoForward(); }) }
     /// What the page looks like right now, for the moment it slides away.
     pub fn picture(&self, f: impl FnOnce(Option<Rc<super::draw::Canvas>>) + 'static) { took!("picture"); f(super::draw::Canvas::of(self.0.slot, crate::ui::ROUND * dpi(self.0.slot)).map(Rc::new)) }
+    /// The same, for later. Nothing waits for it, so it may take its time.
+    pub fn picture_beside(&self, f: impl FnOnce(Option<Rc<super::draw::Canvas>>) + 'static) { super::draw::Canvas::of_beside(self.0.slot, crate::ui::ROUND * dpi(self.0.slot), move |c| f(c.map(Rc::new))) }
     /// The same as a file, for you to look at and send.
     pub fn snap(&self, f: impl FnOnce(Option<Vec<u8>>) + 'static) {
         self.when(move |l| unsafe {
@@ -748,15 +750,17 @@ impl View {
     }
     /// The next time it is placed it comes from there. The page you leave lies under it until it has arrived.
     pub fn aside(&self, side: f64) { self.0.aside.set(side) }
-    /// One step of that. Only its window moves: the page itself hears nothing of it.
+    /// One step of that. Only its window moves: the page itself hears nothing of it. And Windows leaves alone what lies in that window:
+    /// the page is drawn apart from it, and copying it along made the whole window wait for the graphics chip.
     fn slip(&self, p: Put, mut x: f64, mut v: f64, last: std::time::Instant) {
         let (me, n) = (Rc::downgrade(&self.0), self.0.glide.get());
         super::frame(0.0, move || {
             let Some(w) = me.upgrade().map(View).filter(|w| w.0.glide.get() == n && !w.0.closed.get() && w.0.told.get() == Some(Some(p))) else { return };
+            took!("slipped");
             let now = std::time::Instant::now();
             ui::swing(&mut x, &mut v, 0.0, ui::GLIDE, (now - last).as_secs_f64().min(0.05));
             if x.abs() < 0.5 { x = 0.0 }
-            unsafe { let _ = SetWindowPos(w.0.slot, None, p.x + x.round() as i32, p.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
+            unsafe { let _ = SetWindowPos(w.0.slot, None, p.x + x.round() as i32, p.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS | SWP_NOREDRAW); }
             if x != 0.0 { w.slip(p, x, v, now) }
         });
     }
@@ -775,8 +779,10 @@ impl View {
         unsafe {
             let Some(p) = now else {
                 took!("  hidden");
-                if let Some(l) = &l { let _ = l.ctl.SetIsVisible(false); }
                 let _ = ShowWindow(slot, SW_HIDE);
+                // The engine takes a while to hear that, and the page that takes its place comes first.
+                let me = Rc::downgrade(&self.0);
+                later(0.15, move || if let Some(v) = me.upgrade().filter(|v| v.at.get().is_none() && !v.closed.get()) { if let Some(l) = &*v.live.borrow() { let _ = l.ctl.SetIsVisible(false); } });
                 // Out of sight for a while: it gives back the memory it can do without.
                 let me = Rc::downgrade(&self.0);
                 later(20.0, move || if let Some(v) = me.upgrade().filter(|v| v.at.get().is_none() && !v.closed.get()) { if let Some(l) = &*v.live.borrow() { if let Ok(w) = l.web.cast::<ICoreWebView2_19>() { let _ = w.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW); } } });

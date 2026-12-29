@@ -1236,12 +1236,19 @@ impl Win {
             let me = self.me.clone();
             plat::later(1.0 / 24.0, move || if let Some(w) = me.upgrade() { w.glowing.set(false); let at = w.hits.borrow().iter().find(|h| h.1 == Hit::Talk).map(|h| h.0); if let Some(at) = at { w.shell.redraw_in(at) } });
         }
+        self.go_on();
+        look
+    }
+    /// The next picture of the line of light, when it is all that moves.
+    #[cfg(windows)]
+    pub fn shine(&self) -> Option<ui::Light> { let l = self.motion.shine()?; self.go_on(); Some(l) }
+    /// Something still moves: the next picture comes in time with the screen.
+    fn go_on(&self) {
         if self.motion.met.take() { let me = self.me.clone(); plat::later(0.0, move || if let Some(w) = me.upgrade() { w.page_there() }) }
         if self.motion.moving.get() && !self.ticking.replace(true) {
             let me = self.me.clone();
-            plat::frame(0.008, move || if let Some(w) = me.upgrade() { w.ticking.set(false); match w.motion.lamp.get() { Some(at) => w.shell.redraw_in(at), None => w.shell.redraw() } });
+            plat::frame(0.008, move || if let Some(w) = me.upgrade() { w.ticking.set(false); match w.motion.lamp.get().or_else(|| w.motion.isle.get().filter(|_| cfg!(windows))) { Some(at) => w.shell.redraw_in(at), None => w.shell.redraw() } });
         }
-        look
     }
     /// The line of light around the address closed. You hear and feel that, if you are there: a page that loads itself again and again
     /// while you are away, or behind another app, has nothing to say.

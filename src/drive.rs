@@ -29,6 +29,11 @@ pub fn count(db: &mut rusqlite::Connection) {
     use rusqlite::trace::{TraceEvent, TraceEventCodes};
     db.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(|e: TraceEvent<'_>| if let TraceEvent::Stmt(_, q) = e { ASKED.lock().unwrap().push(q.into()) })).unwrap();
 }
+/// APHELION_OFF=photo,light: what this run does without.
+pub fn off(what: &str) -> bool {
+    static ALL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| std::env::var("APHELION_OFF").unwrap_or_default()).split(',').any(|w| w == what)
+}
 impl Took { pub fn new(n: &'static str) -> Took { Took(n, std::time::Instant::now()) } }
 impl Drop for Took { fn drop(&mut self) { let ms = self.1.elapsed().as_secs_f64() * 1000.0; SPENT.with_borrow_mut(|s| s.push((self.0, ms))) } }
 #[cfg(windows)]

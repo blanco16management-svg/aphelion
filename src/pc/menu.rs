@@ -4,7 +4,7 @@
 //! goes to what is under it, as you are used to on Windows.
 use super::draw::Canvas;
 use super::later;
-use super::shell::{SHADE, moves, shadow, watch_leave, window};
+use super::shell::{SHADE, moves, watch_leave, window};
 use crate::app::Item;
 use crate::ui::{self, Choice, Hit};
 use crate::win::Win;
@@ -267,9 +267,9 @@ impl Sheet {
         let mut again = false;
         let made = Canvas::paint(side(self.size.0), side(self.size.1), self.scale, |p| {
             p.shift(SHADE, SHADE);
-            shadow(p, self.size.0, self.size.1);
             again = ui::touching(&self.touch, !moves(), || ui::menu(p, &self.looks, self.picked.get(), self.held.get(), self.size, self.top.get())).1;
         });
+        if let Some(c) = &made { c.shade(ui::r(SHADE, SHADE, self.size.0, self.size.1), self.scale) }
         if made.is_some() { *self.picture.borrow_mut() = made }
         self.push();
         if again { self.tick(true) }

@@ -1,5 +1,5 @@
 //! The Windows window around the pages: its bar, floating panels, menus and dialogs.
-use super::draw::{Brush, Canvas, font_name};
+use super::draw::{self, Canvas, font_name};
 use super::menu::{self, Line, Place, What};
 use super::web::{Env, View};
 use super::{hstr, later};
@@ -71,6 +71,10 @@ pub struct Shell {
     font: Cell<HFONT>,
     /// How high a line of it is.
     line: Cell<i32>,
+    /// The bar as it was drawn last, without its line of light.
+    bare: RefCell<Option<Canvas>>,
+    /// How large the area around the page was when it was drawn last.
+    was: Cell<(i32, i32)>,
     grips: [Cell<Option<R>>; 3],
     dragging: Cell<Option<Grip>>,
     hot: Cell<Option<Grip>>,
@@ -149,7 +153,7 @@ impl Shell {
             trip: RefCell::default(),
             hwnd, bar, stage, edit, find, find_edit, kept: RefCell::default(), cover, shade, shaded: Cell::default(), tips, floats: FLOATS.map(|f| Panel::new(f, hwnd)), private,
             env: RefCell::new(private.then(|| super::ways::private(false))), win: OnceCell::new(), text: RefCell::default(), typing: Cell::new(false), holding: Cell::new(false), quiet: Cell::new(false),
-            pulled: Cell::new(false), placing: Cell::new(false), field: Cell::new(COLORREF(0xffffffff)), brush: Cell::default(), font: Cell::default(), line: Cell::new(19), grips: Default::default(), dragging: Cell::new(None), hot: Cell::new(None), hint: RefCell::default(), full: Cell::new(None), zoomed: Cell::new(false), leaving: Cell::new(false),
+            pulled: Cell::new(false), placing: Cell::new(false), field: Cell::new(COLORREF(0xffffffff)), brush: Cell::default(), font: Cell::default(), line: Cell::new(19), bare: RefCell::default(), was: Cell::default(), grips: Default::default(), dragging: Cell::new(None), hot: Cell::new(None), hint: RefCell::default(), full: Cell::new(None), zoomed: Cell::new(false), leaving: Cell::new(false),
             caption: RefCell::default(), escapes: Cell::new((0, None)), middle: Cell::new(None), keeping: Cell::new(false),
         };
         unsafe {
@@ -718,14 +722,35 @@ impl Shell {
         Ok(())
     }
 
+    /// Nothing but the line of light has moved: it goes over the bar as that was drawn last, and nothing is drawn again. Whether that was enough.
+    fn paint_light(&self, w: &Rc<Win>, dc: HDC, dirty: RECT) -> bool {
+        let Some(at) = w.motion.lamp.get().map(|at| self.around(at)) else { return false };
+        if dirty.right <= dirty.left || dirty.left < at.left || dirty.right > at.right || dirty.top < at.top || dirty.bottom > at.bottom { return false }
+        let bare = self.bare.borrow();
+        let Some(b) = bare.as_ref().filter(|b| (b.w, b.h) == client(self.bar)) else { return false };
+        took!("light moved");
+        let Some(l) = w.shine() else { return false };
+        self.lay(b, Some(&l), dc, dirty, true);
+        true
+    }
+    /// The bar with its light, on the screen. `calm`: it had this size before. While a window is being resized the bar has to be there at
+    /// once, or what was there before shows.
+    fn lay(&self, bare: &Canvas, l: Option<&ui::Light>, dc: HDC, part: RECT, calm: bool) {
+        let Some(c) = Canvas::any(bare.w, bare.h) else { return bare.copy_part(dc, part) };
+        bare.copy_part(c.dc, part);
+        if let Some(l) = l { c.shine(l, self.scale(), part) }
+        if calm && !off!("beside") { draw::put(self.bar, c, vec![part]) } else { draw::clear_way(self.bar); c.copy_part(dc, part) }
+    }
     fn paint_bar(&self, w: &Rc<Win>, dc: HDC, dirty: RECT) {
+        took!("bar drawn");
         let (pw, ph) = client(self.bar);
         // All else stood still the last time, and whatever changed since then has asked for all of it.
-        let part = (w.motion.lamp.get().is_some() && (dirty.left > 0 || dirty.right < pw) && dirty.right > dirty.left && dirty.bottom > dirty.top).then_some(dirty);
+        let part = (w.motion.isle.get().is_some() && (dirty.left > 0 || dirty.right < pw) && dirty.right > dirty.left && dirty.bottom > dirty.top).then_some(dirty);
         let (scale, width) = (self.scale(), self.width());
-        let mut look = ui::BarLook::default();
+        let (mut look, mut light) = (ui::BarLook::default(), None);
         let made = Canvas::paint_in(pw, ph, scale, part, |b| {
             look = w.paint(b, width);
+            light = b.light.take();
             // The island may have grown just now, and the words go along.
             (look.isle, look.near) = w.motion.island();
             if !self.typing.get() && !look.alone { ui::address_words(b, &look, width) }
@@ -741,7 +766,12 @@ impl Shell {
                 let _ = InvalidateRect(Some(self.edit), None, true);
             }
         }
-        match part { Some(p) => c.copy_part(dc, p), None => c.copy_to(dc) }
+        let mut bare = self.bare.borrow_mut();
+        let calm = bare.as_ref().is_some_and(|b| (b.w, b.h) == (pw, ph));
+        // Only a part was drawn: the rest is still what it was.
+        match (part, &*bare) { (Some(p), Some(b)) if (b.w, b.h) == (pw, ph) => c.copy_part(b.dc, p), (Some(_), _) => *bare = None, (None, _) => *bare = Some(c) }
+        let on = part.unwrap_or(RECT { left: 0, top: 0, right: pw, bottom: ph });
+        match &*bare { Some(b) => self.lay(b, light.as_ref(), dc, on, calm), None => self.redraw() }
     }
     fn forget(&self) {
         for h in self.all() { WINS.with(|m| m.borrow_mut().remove(&(h.0 as isize))); }
@@ -796,9 +826,9 @@ impl Panel {
         let side = |v: f64| ((v + SHADE * 2.0) * scale).ceil() as i32;
         let made = Canvas::paint(side(at.w), side(at.h), scale, |p| {
             p.shift(SHADE, SHADE);
-            shadow(p, at.w, at.h);
             hits = w.float_paint(self.kind, p, at.w, over);
         });
+        if let Some(c) = &made { c.shade(r(SHADE, SHADE, at.w, at.h), scale) }
         *self.hits.borrow_mut() = hits;
         *self.picture.borrow_mut() = made;
         self.push();
@@ -844,12 +874,6 @@ impl Panel {
         w.float_press(self.kind, &hits, x, y);
     }
 }
-/// Under a panel or a menu. From far out to the edge: each layer adds just what is missing there, so it gets lighter without a line where it ends.
-pub(super) fn shadow(p: &Brush, w: f64, h: f64) {
-    const LAYERS: usize = 20;
-    let dark = |i: usize| 0.3 * (1.0 - i as f64 / LAYERS as f64).powi(2);
-    for i in (0..LAYERS).rev() { let d = i as f64 * 1.5; p.fill(r(-d, 10.0 - d, w + 2.0 * d, h + 2.0 * d), ui::SHEET + d, (0.0, 0.0, 0.0, 1.0 - (1.0 - dark(i)) / (1.0 - dark(i + 1)))) }
-}
 /// Someone has the screen read to them. The menus Windows draws can be read aloud, ours can't.
 pub(super) fn read_aloud() -> bool { let mut on = BOOL(0); unsafe { let _ = SystemParametersInfoW(SPI_GETSCREENREADER, 0, Some((&mut on as *mut BOOL).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)); } on.as_bool() }
 /// Off when Windows is set to show fewer animations.
@@ -872,11 +896,33 @@ fn leave_for_taskbar(h: HWND, at: &mut RECT) {
 pub(super) fn watch_leave(h: HWND) { unsafe { let _ = TrackMouseEvent(&mut TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 }); } }
 /// One page covers nearly the whole area, so only the strips around it are worth painting.
 fn around(cards: &[(R, bool)], w: f64, h: f64) -> Vec<R> {
-    let all = r(0.0, 0.0, w, h);
-    let [(c, _)] = cards else { return vec![all] };
-    let i = c.inset(ui::ROUND);
-    if i.w <= 0.0 || i.h <= 0.0 { return vec![all] }
-    vec![r(0.0, 0.0, w, i.y), r(0.0, i.y + i.h, w, h - i.y - i.h), r(0.0, i.y, i.x, i.h), r(i.x + i.w, i.y, w - i.x - i.w, i.h)].into_iter().filter(|s| s.w > 0.0 && s.h > 0.0).collect()
+    let mut all = vec![r(0.0, 0.0, w, h)];
+    for (c, _) in cards {
+        // Its corners are round, so what lies behind shows there.
+        let i = c.inset(ui::ROUND);
+        if i.w <= 0.0 || i.h <= 0.0 { continue }
+        all = all.into_iter().flat_map(|a| {
+            let (x0, y0, x1, y1) = (i.x.max(a.x), i.y.max(a.y), (i.x + i.w).min(a.x + a.w), (i.y + i.h).min(a.y + a.h));
+            if x1 <= x0 || y1 <= y0 { return vec![a] }
+            vec![r(a.x, a.y, a.w, y0 - a.y), r(a.x, y1, a.w, a.y + a.h - y1), r(a.x, y0, x0 - a.x, y1 - y0), r(x1, y0, a.x + a.w - x1, y1 - y0)]
+        }).filter(|s| s.w > 0.0 && s.h > 0.0).collect();
+    }
+    all
+}
+#[cfg(test)]
+#[test]
+fn only_what_no_page_covers_is_drawn() {
+    let has = |all: &[R], x: f64, y: f64| all.iter().filter(|a| a.has(x, y)).count();
+    let (one, two) = (r(8.0, 0.0, 984.0, 592.0), [(r(8.0, 0.0, 600.0, 592.0), false), (r(616.0, 0.0, 376.0, 592.0), false)]);
+    for cards in [&[][..], &[(one, false)], &two] {
+        let all = around(cards, 1000.0, 600.0);
+        for x in 0..200 { for y in 0..120 {
+            let (x, y) = (x as f64 * 5.0 + 0.5, y as f64 * 5.0 + 0.5);
+            let under = cards.iter().any(|(c, _)| c.inset(ui::ROUND).has(x, y));
+            assert_eq!(has(&all, x, y), !under as usize, "{x} {y}");
+        } }
+    }
+    assert!(around(&two, 1000.0, 600.0).iter().map(|a| a.w * a.h).sum::<f64>() < 1000.0 * 600.0 * 0.12);
 }
 
 // ── what Windows sends ──
@@ -1020,7 +1066,7 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             WM_NCHITTEST => return through(h, &w, lp),
             WM_ERASEBKGND => return LRESULT(1),
             // Buttons come and go beside the address while you type in it.
-            WM_PAINT => { took!("bar drawn"); paint_in(h, |dc, at| s.paint_bar(&w, dc, at)); s.place_edit() }
+            WM_PAINT => { let mut all = true; paint_in(h, |dc, at| all = !s.paint_light(&w, dc, at) && { s.paint_bar(&w, dc, at); true }); if all { s.place_edit() } }
             WM_CTLCOLOREDIT => return text_colors(&w, HDC(wp.0 as _), s.brush.get(), s.field.get()),
             WM_COMMAND if (wp.0 >> 16) as u32 == EN_CHANGE && !s.quiet.get() && s.typing.get() => w.typed(),
             WM_MOUSEMOVE => {
@@ -1061,11 +1107,20 @@ unsafe extern "system" fn stage_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
                 let (sw, sh) = (pw as f64 / k, ph as f64 / k);
                 let parts = if w.waiting().is_empty() { around(&w.cards.borrow(), sw, sh) } else { vec![r(0.0, 0.0, sw, sh)] };
                 // Often it is only the small galaxy of a page that takes long, many times a second. The rest is there already.
-                let made = Canvas::paint_in(pw, ph, k, Some(dirty), |p| {
-                    for at in parts { p.clip(at); w.paint_stage(p, sw, sh); p.unclip() }
-                    for g in [Grip::Split, Grip::Dev, Grip::Chat] { if let Some(at) = s.grips[g as usize].get() { ui::grip(p, at, s.hot.get() == Some(g)) } }
-                });
-                if let Some(c) = made { c.copy_part(dc, dirty) }
+                // And each part on its own: together they are as large as the window, and what lies between them is a page.
+                let calm = s.was.replace((pw, ph)) == (pw, ph) && !off!("beside");
+                if !calm { draw::clear_way(h) }
+                let Some(c) = Canvas::any(pw, ph) else { return };
+                let parts: Vec<RECT> = parts.into_iter().map(|at| s.around(at))
+                    .map(|a| RECT { left: a.left.max(dirty.left), top: a.top.max(dirty.top), right: a.right.min(dirty.right), bottom: a.bottom.min(dirty.bottom) })
+                    .filter(|a| a.right > a.left && a.bottom > a.top).collect();
+                for part in &parts {
+                    c.add(k, Some(*part), |p| {
+                        w.paint_stage(p, sw, sh);
+                        for g in [Grip::Split, Grip::Dev, Grip::Chat] { if let Some(at) = s.grips[g as usize].get() { ui::grip(p, at, s.hot.get() == Some(g)) } }
+                    });
+                }
+                if calm { draw::put(h, c, parts) } else { for p in parts { c.copy_part(dc, p) } }
             }),
             WM_SETCURSOR => {
                 let mut p = POINT::default();
@@ -1281,7 +1336,8 @@ unsafe extern "system" fn slot_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
     unsafe {
         match m {
             WM_ERASEBKGND => LRESULT(1),
-            WM_PAINT => { paint(h, |dc| { let (a, b) = client(h); flat(dc, a, b, DARK) }); DONE }
+            // Only there until the page is.
+            WM_PAINT => { took!("slot drawn"); paint(h, |_| {}); draw::fill(h, rgb(DARK)); DONE }
             _ => DefWindowProcW(h, m, wp, lp),
         }
     }
