@@ -709,7 +709,17 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         seen.borrow_mut().insert(s, c);
         (c.x, c.w)
     };
-    let strip = r(left - 3.0, 0.0, room + 6.0, ROW1);
+    let strip = r(left - 3.0, 0.0, room + 8.0, ROW1);
+    // Springs go a little past their goal. At the end of the row there is no room for that: what comes there gets
+    // softly narrower, so its end stays round instead of being cut off.
+    let whole = |at: R| {
+        let (stop, soft) = (left + room, 2.0);
+        let past = at.x + at.w - stop;
+        if past <= 0.0 { return at }
+        let end = stop + soft * (1.0 - (-past / soft).exp());
+        let x = at.x.min(end);
+        r(x, at.y, end - x, at.h)
+    };
     let slots: Vec<Slot> = row.iter().map(|(name, tab)| match (name, tab) { (Some(i), _) => Slot::Group(names[*i].into()), (_, Some(t)) => Slot::Tab(t.id), _ => Slot::New }).collect();
     // What is in your hand is where your hand is, and lands from there. A group brings its tabs.
     let carried = m.group.borrow().clone();
@@ -734,7 +744,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         // A group grows out of its first tab.
         let new = row[i].0.and_then(|g| l.tabs.iter().find(|t| t.group.as_deref() == Some(names[g]) && was.contains_key(&Slot::Tab(t.id)))).map(|t| (was[&Slot::Tab(t.id)].x, 0.0));
         let (x, w) = glide(s.clone(), *to, new);
-        r(from + x, Y, w, H)
+        whole(r(from + x, Y, w, H))
     }).collect();
     *m.places.borrow_mut() = slots.iter().cloned().zip(spots.iter().map(|s| r(left + s.0, Y, s.1, H))).collect();
     // Tabs that were closed fold up between their neighbors.
@@ -747,8 +757,10 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
             after = order.iter().position(|q| q.0 == s).map_or(0, |i| i + 1);
         } else if let Some(t) = t.filter(|t| !pins.iter().any(|p| p.id == t.id)) {
             let (x, w) = glide(s.clone(), (next, 0.0), None);
-            if w < 1.0 { continue }
-            gone.push((t.clone(), r(from + x, Y, w, H)));
+            let at = whole(r(from + x, Y, w, H));
+            // The last one has nobody behind it who takes its place, so it is gone as soon as there is no room for its picture.
+            if w < 1.0 || at.w < 1.0 { continue }
+            gone.push((t.clone(), at));
             order.insert(after, (s, Some(t)));
             after += 1;
         }
@@ -883,7 +895,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     // The light behind the active one: under every tab, over the trays.
     let ahead = row.iter().position(|q| q.1.is_some_and(|t| t.id == l.active)).map(|i| {
         let away = (shown[i].x - left - spots[i].0).abs() > 0.5;
-        m.pill(l.active, shown[i], m.drag.get().is_none_or(|d| d.0 != l.active) && !(m.landing.get() == Some(l.active) && away) && carried.is_none())
+        whole(m.pill(l.active, shown[i], m.drag.get().is_none_or(|d| d.0 != l.active) && !(m.landing.get() == Some(l.active) && away) && carried.is_none()))
     });
     let light_up = |at: R| p.fill(at, PILL.min(at.w / 2.0), white(0.14));
     let (mut seen_pin, mut held_pin): (Option<(&TabLook, R)>, Option<(u32, f64)>) = (None, None);
@@ -2057,6 +2069,46 @@ mod tests {
         m.drag.set(Some((2, 500.0)));
         pass(&l, None, &m, 0.01);
         assert_eq!(m.pill.get().unwrap().at.x, 500.0);
+    }
+    /// Remembers what was cut off at the right end of the row of tabs, and by how much.
+    #[derive(Default)]
+    struct Edge { clips: RefCell<Vec<R>>, cut: Cell<f64> }
+    impl Paint for Edge {
+        fn fill(&self, at: R, _: f64, _: C) {
+            let Some(c) = self.clips.borrow().first().copied().filter(|c| c.x > 0.0 && c.h == ROW1) else { return };
+            if at.h > 20.0 { self.cut.set(self.cut.get().max(at.x + at.w - c.x - c.w)) }
+        }
+        fn line(&self, _: R, _: f64, _: f64, _: C) {}
+        fn fade(&self, _: R, _: C, _: C, _: bool) {}
+        fn clip(&self, at: R) { self.clips.borrow_mut().push(at) }
+        fn unclip(&self) { self.clips.borrow_mut().pop(); }
+        fn dim(&self, _a: f64) {}
+        fn text(&self, _: &str, _: R, _: f64, _: Weight, _: C, _: Align) {}
+        fn width(&self, s: &str, size: f64, w: Weight) -> f64 { Blank.width(s, size, w) }
+        fn shape(&self, _: &[Op], _: Option<f64>, _: C) {}
+        fn picture(&self, _: &crate::plat::Icon, _: R, _: f64) {}
+    }
+    #[test]
+    fn nothing_is_cut_off_at_the_end_of_the_row() {
+        let mut worst = vec![];
+        for (n, grouped) in [(3, false), (8, false), (28, false), (28, true), (80, false)] {
+            let (m, mut l) = (Motion::default(), look(n, 0, 2));
+            if grouped { for t in l.tabs.iter_mut().skip(n as usize - 6) { t.group = Some("Code".into()) } }
+            pass(&l, None, &m, 1.0);
+            let mut see = |what: &str, l: &BarLook, full: f64| {
+                let p = Edge::default();
+                for _ in 0..120 { m.last.set(Some(Instant::now() - std::time::Duration::from_micros(8333))); m.moving.set(true); bar(&p, l, full, None, &m); }
+                if p.cut.get() > 0.0 { worst.push(format!("{n}{} {what} {:.1}", if grouped { " grouped" } else { "" }, p.cut.get())) }
+            };
+            l.active = n; see("far", &l, 1200.0);
+            l.active = n - 1; see("near", &l, 1200.0);
+            let mut t = l.tabs[0].clone(); (t.id, t.group) = (n + 1, None);
+            l.tabs.push(t); l.active = n + 1; see("new", &l, 1200.0);
+            l.tabs.pop(); l.active = n; see("closed", &l, 1200.0);
+            see("narrower", &l, 1000.0);
+            l.tabs.remove(0); see("first closed", &l, 1000.0);
+        }
+        assert!(worst.is_empty(), "{worst:?}");
     }
     #[test]
     fn everything_that_moves_comes_to_rest() {
