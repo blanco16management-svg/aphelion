@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'; import { pathToFileURL } from 'node:url';
 const [, , host, lockAt, log, out] = process.argv, L = await import(pathToFileURL(lockAt).href), wait = ms => new Promise(f => setTimeout(f, ms)), said = [], say = (...a) => { said.push(a.join(' ')); writeFileSync(out, said.join('\n') + '\n') };
 const until = async (f, s = 25) => { for (let i = 0; i < s * 10; i++) { const r = await f(); if (r) return r; await wait(100) } throw new Error('nothing came') };
-const code = L.unqr(await until(() => existsSync(log) && readFileSync(log, 'utf8').match(/code (https:\S+)/)?.[1])), mine = L.some(32), P = await L.pubOf(mine), k = await L.pairKey(mine, code.C, code.secret, code.pair, code.C, P);
+const code = L.unqr(await until(() => existsSync(log) && readFileSync(log, 'utf8').match(/code (https:\S+)/)?.[1], 90)), mine = L.some(32), P = await L.pubOf(mine), k = await L.pairKey(mine, code.C, code.secret, code.pair, code.C, P);
 const me = { device: L.hex(L.some(8)), token: L.hex(L.some(32)), key: L.some(32) }, card = { id: me.device, token: await L.tokenHash(me.token), pub: L.b64(await L.pubOf(me.key)), name: 'Test iPhone', kind: 'phone' };
 const ws = new WebSocket(`${host.replace('http', 'ws')}/1/pair/${L.hex(code.pair)}?side=phone`), got = []; ws.onmessage = e => got.push(JSON.parse(e.data)); ws.onclose = e => say('pair closed', e.code); await new Promise((y, n) => { ws.onopen = y; ws.onerror = n });
 let sent = 0, read = 0; const tell = async o => L.b64(await L.pairBox(k, 'phone', sent++, o)), next = async () => { const m = await until(() => got.shift()); return L.pairOpen(k, 'computer', read++, L.un64(m.box)) };

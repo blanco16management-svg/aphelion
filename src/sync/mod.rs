@@ -59,7 +59,11 @@ fn kept() -> Option<Keys> {
 }
 /// What this computer is called, without what only networks need.
 fn computer_name() -> String {
-    let n: String = plat::called().replace(".local", "").replace(['-', '_'], " ").chars().filter(|c| !c.is_control()).take(40).collect();
+    let n = plat::called();
+    // Windows makes up a name when you don't choose one, and nobody knows a computer by that.
+    if n.starts_with("DESKTOP-") { return "Windows PC".into() }
+    if n.starts_with("LAPTOP-") { return "Windows laptop".into() }
+    let n: String = n.replace(".local", "").replace(['-', '_'], " ").chars().filter(|c| !c.is_control()).take(40).collect();
     if n.trim().is_empty() { "Computer".into() } else { n.trim().into() }
 }
 
