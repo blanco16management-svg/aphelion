@@ -2,7 +2,7 @@ size 1280 860
 wait 6
 say 1 they are still there
 wins
-press ctrl+shift+k
+press ctrl+shift+o
 wait 2.5
 wins
 go aphelion://settings#keys

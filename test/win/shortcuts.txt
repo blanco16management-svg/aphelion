@@ -9,11 +9,11 @@ wait 0.4
 js is('New Tab')
 shot keys-1-asks.png
 say 1 other keys, and they work
-press ctrl+shift+k
+press ctrl+shift+o
 wait 1
 js b('New Tab').textContent.length>1&&b('New Tab').className
 wins
-press ctrl+shift+k
+press ctrl+shift+o
 wait 2.5
 wins
 say 2 the old ones do nothing any more
