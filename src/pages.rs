@@ -278,6 +278,9 @@ if(say.length<60){for(const p of[...document.querySelectorAll('article p,main p,
 return head+'\n'+one([m('article:section'),say,m('keywords')].join(' ')).slice(0,640)})()"#;
 /// Whether nothing would be lost if this page went to sleep. True, or where you are on it: place.js. left.js knows more, where pages really go: on Windows they rest in place.
 pub const IDLE_JS: &str = "(()=>{if(typeof __left==='function'&&__left())return false;if([...document.querySelectorAll('video,audio')].some(m=>!m.paused&&!m.ended))return false;if(typeof __left==='function')return __place();if([...document.querySelectorAll('input,textarea')].some(i=>!['hidden','checkbox','radio','submit','button'].includes(i.type)&&i.value!==i.defaultValue))return false;return ![...document.querySelectorAll('[contenteditable=true],[contenteditable=\"\"]')].some(e=>e.innerText.trim())})()";
+/// Puts back what a site kept in a tab that slept, before its own code looks for it. `kept`: its origin, and every name with what it says.
+#[cfg(target_os = "macos")]
+pub fn kept_js(kept: &Value) -> String { format!("(([o,l])=>{{try{{if(location.origin===o&&!sessionStorage.length)for(const[k,v]of l)sessionStorage.setItem(k,v)}}catch{{}}}})({kept})") }
 pub const ICON_JS: &str = "(()=>{const l=[...document.querySelectorAll('link[rel~=icon],link[rel=apple-touch-icon]')].filter(l=>!/svg/.test(l.type+l.href));const s=l=>parseInt(l.sizes?.value)||16;l.sort((a,b)=>Math.abs(s(a)-64)-Math.abs(s(b)-64));return l[0]?.href||location.origin+'/favicon.ico'})()";
 
 /// What a search page found, for an AI agent.

@@ -63,6 +63,8 @@ setTimeout(()=>{window.f=D(k);d.append(f);document.title='Draft '+k;f.focus()},1
 P['/late']="<!doctype html><title>Late</title><body style='margin:0'><h1>Top</h1><div id=d></div><script>setTimeout(()=>{d.innerHTML='<p>A line of text</p>'.repeat(400)},1500)</script>"
 P['/pane']="<!doctype html><title>Pane</title><body style='margin:0;height:100vh;overflow:hidden'><div id=d style='height:100vh;overflow:auto'></div><script>setTimeout(()=>{d.innerHTML='<p>A line of text</p>'.repeat(400)},800)</script>"
 P['/film']="<!doctype html><title>Film</title><video id=v src=/v.mp4 width=640 height=360 muted autoplay playsinline></video>"
+# Keeps you signed in only in this tab, as some sites do. The first thing it does is look.
+P['/tabonly']="<!doctype html><title>x</title><script>document.title=sessionStorage.who?'Signed in as '+sessionStorage.who:'Signed out'</script>"
 # An order that must never be placed twice by itself.
 P['/form']="<!doctype html><title>Form</title><form method=post action=/order><button id=b>Order</button></form>"
 P['/order']="<!doctype html><title>Nothing sent</title><p>Nothing was ordered"
