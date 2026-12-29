@@ -81,9 +81,9 @@ js 'found '+tips.map(t=>t.title).join(' | ')
 js send('clear','0')
 wait .8
 js 'erased '+tips.map(t=>t.title).join(' | ')
-js (()=>{$('q').value='moon';typed()})()
-wait .01
-js 'at once '+tips.map(t=>t.title).join(' | ')
+js (()=>{const was=found;window.heard=[];found=()=>{heard.push(tips.map(t=>t.title).join(' | '));was()};$('q').value='moon';typed()})()
+wait .4
+js 'at once '+heard[0]
 wait .8
 js 'later '+tips.map(t=>t.title).join(' | ')
 say 9 a private window never looks
