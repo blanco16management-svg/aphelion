@@ -83,9 +83,9 @@ vec2 t=clamp(v.xy/abs(v.z),-1.4,1.4);vec3 c;
 if(up<0.){p.x=1.-p.x;t.x=-t.x;}float s=dot(p-.5,vec2(.86,.55))*1.25-t.x*1.55-t.y*.95+.06*sin(time*.5),gl=exp(-s*s*9.),thin=exp(-(s-.36)*(s-.36)*150.)+.6*exp(-(s+.44)*(s+.44)*260.);
 if(up>0.){vec4 m=texture(mask,p),f=texture(face,p);vec2 q=p-t*.045;vec3 a=texture(sky,(q-.5)*.93+.5).rgb;a*=a*1.1+.55;float lum=dot(a,vec3(.3,.55,.15));
 vec2 d=(p-mid)*vec2(${CW},${CH});float r=length(d),an=atan(d.y,d.x),arm=an*arms/6.2831853+log(r+.08)*1.55;
-c=a*1.55+(deep(p-t*.10,17.,1.)*.55+deep(p-t*.17,10.,7.)*.8)*(1.-m.b);c*=mix(1.,.15,m.b);
+c=a*1.12+(deep(p-t*.10,17.,1.)*.55+deep(p-t*.17,10.,7.)*.8)*(1.-m.b);c*=mix(1.,.15,m.b);
 vec3 hue=vec3(1.06,.74,1.12)*rainbow(r*.42+dot(t,vec2(1.15,.8))+.12*sin(arm*6.2831853)+p.y*.35);float turn=pow(.5+.5*cos(6.2831853*(arm-t.x*2.2+t.y*1.4)),3.);
-float keep=1.-.80*m.b,crisp=exp(-s*s*34.),rich=tier<.5?.34:tier<1.5?.66:tier<2.5?1.:1.18;if(tier>3.5)hue=mix(hue,rank*1.5,.34);c+=rich*hue*(gl*(.012+1.15*lum)+crisp*(.075+.9*lum)+turn*(.012+.60*lum)*(.35+gl)*(tier>1.5?.5:1.))*keep*1.25;c+=holo(p,t,tier,rank)*(.020+1.05*lum)*(.30+1.25*gl)*keep*.80;
+float keep=1.-.80*m.b,crisp=exp(-s*s*34.),rich=tier<.5?.34:tier<1.5?.66:tier<2.5?1.:1.18;if(tier>3.5)hue=mix(hue,rank*1.5,.34);c+=rich*hue*(gl*(.012+1.15*lum)+crisp*(.075+.9*lum)+turn*(.012+.60*lum)*(.35+gl)*(tier>1.5?.5:1.))*keep*.70;c+=holo(p,t,tier,rank)*(.020+1.05*lum)*(.30+1.25*gl)*keep*.45;
 // Glitter: every grain faces its own way, and catches the light for a moment.
 {vec2 g=p*vec2(210.,294.),i=floor(g),h=hash2(i);float e=hash(i+31.),z=sin(dot(t,(h-.5)*95.)+e*40.+time*.35);vec2 b=g-i-.5;c+=mix(vec3(1),hue,.55)*pow(max(0.,z),34.)*step(.62,e)*exp(-dot(b,b)*9.)*(.30+2.1*gl)*keep*keep*min(1.35,tier*.5);}
 if(tier>2.5){vec3 k_=ice(p,t);float on=mix(1.,.30,m.b);c+=mix(hue,rank*1.4,tier>3.5?.55:.25)*(k_.x*(.075+.85*lum)+k_.y*(.018+.10*k_.x+.30*gl*lum))*on;}
@@ -93,7 +93,7 @@ if(tier>2.5){vec3 k_=ice(p,t);float on=mix(1.,.30,m.b);c+=mix(hue,rank*1.4,tier>
 if(tier>3.5){float w=pow(.5+.5*cos(an*16.+t.x*9.-t.y*6.+time*.22),9.);c+=rank*w*(.030+.42*lum+.16*gl)*smoothstep(.12,.9,r)*mix(1.,.38,m.b);}
 // The drawing of your type floats a little above the galaxy.
 float line=texture(mask,p+t*.012).g;c+=mix(vec3(1),mix(tone,vec3(1),.35),.35)*line*(1.9+2.2*gl);
-c=mix(c,f.rgb,f.a);vec3 metal=mix(vec3(.80,.83,.90),rank,tier<.5?.2:.84)*foil(s*.9+hash(floor(p.yy*900.))*.05)*(1.30+.12*tier)+hue*.30*gl*rich;if(tier>2.5)metal+=mix(rank,vec3(1),.5)*exp(-pow(fract(an/6.2831853+time*.07)-.5,2.)*900.)*(tier-1.6);c=mix(c,metal,m.r);}
+c=mix(c,f.rgb,f.a);vec3 metal=mix(vec3(.80,.83,.90),rank,tier<.5?.2:.84)*mix(foil(s*.9+hash(floor(p.yy*900.))*.05)*(1.30+.12*tier),1.15,.85*m.b)+hue*.30*gl*rich*keep;if(tier>2.5)metal+=mix(rank,vec3(1),.5)*exp(-pow(fract(an/6.2831853+time*.07)-.5,2.)*900.)*(tier-1.6);c=mix(c,metal,m.r);}
 else{vec4 m=texture(rear,p);vec2 d=(p-.5)*vec2(${CW},${CH});float r=length(d);vec3 hue=rainbow(r*.5-dot(t,vec2(1.2,.9))+time*.02);c=vec3(.0085,.0095,.012)+tone*.05*exp(-r*r*.9)+deep(p-t*.12,20.,3.)*.55;c+=hue*m.g*(.10+1.5*gl);c=mix(c,(mix(vec3(.85,.88,.95),rank,tier<.5?.1:.6)*foil(s)+hue*.35*gl)*1.25,m.r);}
 // Clear lacquer over all of it.
 c+=vec3(1.,.985,.96)*(gl*.050+thin*.10);c=c*wake+flash*mix(vec3(1),tone,.25);o=vec4(c,1);}`}));flip.add(card);
@@ -106,7 +106,7 @@ const sparks=new S.Points(sg,ink({...GLOW,uniforms:{px:{value:1}},vertexShader:'
 const rnd=luck(5),spark=(x,y,z,vx,vy,vz)=>{const i=sn++%NS;sp.set([x,y,z],i*3);sv.set([vx,vy,vz],i*3);sl[i]=.55+.45*rnd();busy=1.4};
 const burst=burst_(leak,halo.material.uniforms.age,[500,900,1300,1900,2800][tier]);scene.add(burst);
 // ── moving ──
-const N={x:0,y:0,z:-60,rx:.5,ry:-2.4,rz:.35,s:1,cz:0,cry:Math.PI,crx:0,crz:0,sx:0,sy:0,sz:0,srz:0,srx:0,by:0,bz:0,brx:0,power:0,wake:.55,flash:0,shake:0,tall:4.72,low:0,side:0},GLOWS=[.17,.23,.30,.42,.56][tier];let state='away',mx=0,my=0,tx=0,ty=0,vx=0,vy=0,hand=null,edge=0,goal=0,from=0,beat=0,D=0,dirx=0,vD=0,Dto=null,hot=0,age=-1,px=1,vw=1,vh=1,spinx=0,vsp=0,grab=null,asked=0,auto=null,held=null;
+const N={x:0,y:0,z:-60,rx:.5,ry:-2.4,rz:.35,s:1,cz:0,cry:Math.PI,crx:0,crz:0,sx:0,sy:0,sz:0,srz:0,srx:0,by:0,bz:0,brx:0,power:0,wake:.55,flash:0,shake:0,tall:4.72,low:0,side:0},GLOWS=[.10,.13,.16,.20,.27][tier];let state='away',mx=0,my=0,tx=0,ty=0,vx=0,vy=0,hand=null,edge=0,goal=0,from=0,beat=0,D=0,dirx=0,vD=0,Dto=null,hot=0,age=-1,px=1,vw=1,vh=1,spinx=0,vsp=0,grab=null,asked=0,auto=null,held=null;
 const say=s=>{state=s;tell(s)},line=(o,to,ms,ease='outExpo',delay=0)=>S.animate(o,{...to,duration:ms,ease,delay}),tick=h=>click(h);
 const ray=new S.Raycaster,v2=new S.Vector2,inv=new S.Matrix4,v3=new S.Vector3,v4=new S.Vector3;
 /// Where the hand is on the pack.
@@ -154,7 +154,7 @@ if(rest&&!grab){const to=Math.round((spinx+vsp*7)/Math.PI/2)*Math.PI*2;if(Math.a
 N.shake*=Math.exp(-dt*5.5);const j=N.shake*.05;if(held){root.position.set(held.x,held.y,held.z);root.rotation.set(held.rx,held.ry,held.rz);flip.position.z=0;flip.rotation.set(0,held.spin,0);}else root.position.set(N.x+Math.sin(t*71)*j,N.y+Math.sin(t*.9)*.045+Math.cos(t*83)*j,N.z);if(!held)root.rotation.set(N.rx+tx*(rest?.55:1),N.ry+ty*(rest?.55:1),N.rz+Math.sin(t*.47)*.012);
 strips.position.set(N.sx,N.sy,N.sz);strips.rotation.set(N.srx,0,N.srz);front.position.set(0,N.by,N.bz);front.rotation.x=N.brx;if(!held)flip.position.z=N.cz,flip.rotation.set(N.crx+(rest?tx*.45:0),N.cry+(rest?ty*.45+spinx:0),N.crz);K.flash.value=N.flash;K.wake.value=N.wake;scene.environmentRotation.set(ty*.5,t*.05+tx*.4+ty*.9,0);
 const d=N.tall/2/Math.tan(camera.fov*Math.PI/360),wide=Math.max(1,3.4/(N.tall*camera.aspect));camera.position.set(0,0,d*wide);camera.setViewOffset(vw,vh,N.side*vw,N.low*vh,vw,vh);camera.updateMatrixWorld();root.updateMatrixWorld()},
-look(o={}){return{glow:1,split:.004+N.shake*.030,...o}},list(){return[[scene,camera]]},
+look(o={}){return{glow:.7,split:.004+N.shake*.030,...o}},list(){return[[scene,camera]]},
 again(){const p=print();K.face.value.image=p.ink;K.mask.value.image=p.mask;K.face.value.needsUpdate=K.mask.value.needsUpdate=true},
 /// Tilted a little, so that the foil shines. `lean`: how much of that.
 picture(w,h,high,lean=1){const hidden=[sheets,halo,burst,sparks].map(o=>[o,o.visible]);for(const[o]of hidden)o.visible=false;const keep=[root.position.clone(),root.rotation.clone(),flip.position.clone(),flip.rotation.clone(),K.wake.value,K.flash.value];root.position.set(0,0,0);root.rotation.set(0,0,0);flip.position.set(0,0,0);flip.rotation.set(.10*lean,-.20*lean,.035*lean);K.wake.value=1;K.flash.value=0;const cam=new S.PerspectiveCamera(22,w/h,.5,80);cam.position.z=CH/high/2/Math.tan(11*Math.PI/180);cam.updateMatrixWorld();cam.updateProjectionMatrix();scene.updateMatrixWorld(true);const c=C.photo(w,h,[[scene,cam]],{glow:.8});
