@@ -669,7 +669,7 @@ impl Win {
     pub fn sleep_old(&self, minutes: i64) {
         let before = now() - minutes * 60;
         let all = self.tabs.borrow().clone();
-        let rested = move |me: &Win, t: &Tab| !me.small.borrow().iter().any(|s| s.tab.from == t.id) && t.id != me.active.get() && Some(t.id) != me.split.get() && t.used.get() <= before && !t.loading.get() && !t.loud() && t.dev.borrow().is_none() && t.left.borrow().is_empty();
+        let rested = move |me: &Win, t: &Tab| !me.small.borrow().iter().any(|s| s.tab.from == t.id) && t.id != me.active.get() && Some(t.id) != me.split.get() && t.used.get() <= before && !t.loading.get() && !t.loud() && t.dev.borrow().is_none() && t.left.borrow().is_empty() && !t.view.borrow().as_ref().is_some_and(|v| v.sent());
         for tab in all {
             let Some(v) = tab.view.borrow().clone() else { continue };
             if tab.asleep.get() || !rested(self, &tab) || v.recording() { continue }

@@ -59,6 +59,10 @@ file:()=>{const b=document.createElement('input');b.type='file';return b},
 sent:()=>{const t=document.createElement('textarea');t.addEventListener('input',()=>{clearTimeout(window.x);x=setTimeout(()=>{t.value=''},300)});return t},
 search:()=>{const t=document.createElement('input');return t},none:()=>document.createElement('textarea')})[k]();
 setTimeout(()=>{window.f=D(k);d.append(f);document.title='Draft '+k;f.focus()},100)</script>"""
+# An order that must never be placed twice by itself.
+P['/form']="<!doctype html><title>Form</title><form method=post action=/order><button id=b>Order</button></form>"
+P['/order']="<!doctype html><title>Nothing sent</title><p>Nothing was ordered"
+ORDERS=[]
 P['/white']="<!doctype html><title>White</title><body style='margin:0;font:18px/1.6 Georgia;background:#fff;color:#111'><div style='padding:40px'><h1>A white page</h1><p>Some words to read. <a href=/dark>A link</a></p><img src=/i.png width=96 height=96><div id=bg style='width:200px;height:90px;margin-top:20px;background:url(/i.png)'></div><p style='background:#ffe9a8;padding:12px'>A yellow box</p><iframe src=/dark width=300 height=120></iframe></div>"
 P['/dark']="<!doctype html><title>Dark</title><body style='margin:0;padding:20px;font:16px sans-serif;background:#15171c;color:#eee'>Dark already"
 P['/nocopy']="<!doctype html><title>No copy</title><style>*{user-select:none;-webkit-user-select:none}</style><body style='margin:40px;font:20px sans-serif'><p id=p>You can not copy this</p><script>window.n=0;for(const e of['copy','contextmenu','selectstart','mousedown'])document.addEventListener(e,x=>{x.preventDefault();n++});document.oncopy=()=>false</script>"
@@ -168,6 +172,7 @@ class H(http.server.BaseHTTPRequestHandler):
     do_GET=out
     def do_POST(s):
         b=s.rfile.read(int(s.headers['Content-Length']))
+        if s.path=='/order':ORDERS.append(b);P['/orders']=f'<!doctype html><title>{len(ORDERS)} in all</title>';b=f'<!doctype html><title>Order {len(ORDERS)}</title><p>Thank you'.encode();s.send_response(200);s.send_header('Content-Type','text/html');s.send_header('Content-Length',str(len(b)));s.end_headers();return s.wfile.write(b)
         if s.path!='/sent':return s.out()
         # Says what it got, so a form that arrives empty shows.
         b=b'sent: '+b;s.send_response(200);s.send_header('Content-Type','text/plain');s.send_header('Content-Length',str(len(b)));s.end_headers();s.wfile.write(b)

@@ -1,0 +1,57 @@
+size 1000 700
+mute
+wait 6
+new http://127.0.0.1:8931/form
+wait 1.5
+js b.click()
+wait 1.5
+say 1 it stays awake
+hit #1
+wait 1
+sleep
+wait 1.5
+dump
+say 2 reload asks first
+hit #2
+wait .5
+cmd 10
+wait 1
+ask
+js document.title
+answer 0
+wait 1
+js document.title
+say 3 and sends it when you say so
+cmd 10
+wait 1
+answer 1
+wait 1.5
+js document.title
+ask
+say 4 its engine stops, out of sight and in sight
+hit #1
+wait .5
+die 2
+wait 1.5
+hit #2
+wait 2
+js document.body.innerText.replace(/\s+/g,' ')
+js [...document.querySelectorAll('a')].find(a=>/without/.test(a.textContent)).click()
+wait 1.5
+js document.title
+say 5 closed and opened again
+new http://127.0.0.1:8931/form
+wait 1.5
+js b.click()
+wait 1.5
+js document.title
+cmd 5
+wait 1
+cmd 7
+wait 2
+js document.body.innerText.replace(/\s+/g,' ')
+say 6 nothing was sent that nobody sent
+new http://127.0.0.1:8931/orders
+wait 1.5
+js document.title
+quit

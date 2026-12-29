@@ -183,6 +183,9 @@ pub fn onion(url: &str) -> String { said("This site needs Tor", url, "It can onl
 pub fn shut(url: &str, left: i64) -> String { said("Closed for now", url, &format!("Focus is on for {} more.", crate::kit::minutes(left)), "Try again", "btn", "") }
 /// A page that stopped several times in a row.
 pub fn stopped(url: &str) -> String { said("This page keeps stopping", url, "It stopped several times in a row. It may need more memory than this computer has free.", "Try again", "btn primary", HELP) }
+/// The page here was the answer to a form, and is gone. The button is a link to the same address, which sends nothing.
+#[cfg(target_os = "macos")]
+pub fn sent(url: &str) -> String { said("This page came after a form", url, "Aphelion doesn’t send the form again by itself, because you could order something twice.", "Open without sending", "btn", "") }
 /// An address of Aphelion's own that leads nowhere. Never for a picture that isn't there.
 pub fn nowhere(name: &str) -> Option<String> { (name != "picture" && name != "font").then(|| said("There is no page here", &format!("aphelion://{name}"), "Aphelion has no page at this address.", "Try again", "btn", "")) }
 /// `look`: Aphelion is finding out where the problem is, and says so here in a moment.
