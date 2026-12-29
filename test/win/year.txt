@@ -1,0 +1,39 @@
+size 1280 820
+wait 6
+wrapped full
+new aphelion://wrapped
+wait 5
+js window.at=()=>(document.querySelector('#m .on')?.innerText||'nothing').trim().split('\n')[0];window.K=k=>document.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true}));0
+js K('ArrowRight');0
+wait 1.6
+js K('ArrowRight');0
+wait 1.6
+js K('ArrowRight');0
+wait 1.6
+js K('ArrowRight');0
+wait 1.6
+js 'step 4 '+at()+', '+document.querySelectorAll('#m .logo svg').length+' logos'
+js K('ArrowRight');0
+wait 1.6
+js K('ArrowRight');0
+wait 1.6
+js K('ArrowRight');0
+wait 1.6
+js K('ArrowRight');0
+wait 1.6
+js 'step 8 '+at()+', '+document.querySelectorAll('#m .logo svg').length+' logos'
+js K('ArrowRight');0
+wait 1.6
+js K('ArrowRight');0
+wait 1.6
+js K('ArrowRight');0
+wait 1.6
+js K('ArrowRight');0
+wait 1.6
+js K('ArrowRight');0
+wait 1.6
+js 'step 13 '+at()+', '+document.querySelectorAll('#m .logo svg').length+' logos'
+js K('ArrowLeft');0
+wait 1.6
+js 'back '+at()
+quit

@@ -93,10 +93,11 @@ if(tier>2.5){vec3 k_=ice(p,t);float on=mix(1.,.30,m.b);c+=mix(hue,rank*1.4,tier>
 if(tier>3.5){float w=pow(.5+.5*cos(an*16.+t.x*9.-t.y*6.+time*.22),9.);c+=rank*w*(.030+.42*lum+.16*gl)*smoothstep(.12,.9,r)*mix(1.,.38,m.b);}
 // The drawing of your type floats a little above the galaxy.
 float line=texture(mask,p+t*.012).g;c+=mix(vec3(1),mix(tone,vec3(1),.35),.35)*line*(1.9+2.2*gl);
-c=mix(c,f.rgb,f.a);vec3 metal=mix(vec3(.80,.83,.90),rank,tier<.5?.2:.84)*foil(s*.9+hash(floor(p.yy*900.))*.05)*(1.30+.12*tier)+hue*.30*gl*rich;if(tier>2.5)metal+=mix(rank,vec3(1),.5)*exp(-pow(fract(an/6.2831853+time*.07)-.5,2.)*900.)*(tier-1.6);c=mix(c,metal,m.r);}
+// Words in metal never go dark: the light only makes them a little brighter.
+float shine=foil(s*.9+hash(floor(p.yy*900.))*.05);c=mix(c,f.rgb,f.a);vec3 metal=mix(mix(vec3(.80,.83,.90),rank,tier<.5?.2:.84)*shine*(1.30+.12*tier),mix(vec3(.97,.97,.98),rank,tier<.5?.1:.30)*(1.02+.22*shine),f.a)+hue*.30*gl*rich;if(tier>2.5)metal+=mix(rank,vec3(1),.5)*exp(-pow(fract(an/6.2831853+time*.07)-.5,2.)*900.)*(tier-1.6);c=mix(c,metal,m.r);}
 else{vec4 m=texture(rear,p);vec2 d=(p-.5)*vec2(${CW},${CH});float r=length(d);vec3 hue=rainbow(r*.5-dot(t,vec2(1.2,.9))+time*.02);c=vec3(.0085,.0095,.012)+tone*.05*exp(-r*r*.9)+deep(p-t*.12,20.,3.)*.55;c+=hue*m.g*(.10+1.5*gl);c=mix(c,(mix(vec3(.85,.88,.95),rank,tier<.5?.1:.6)*foil(s)+hue*.35*gl)*1.25,m.r);}
 // Clear lacquer over all of it.
-c+=vec3(1.,.985,.96)*(gl*.050+thin*.10);c=c*wake+flash*mix(vec3(1),tone,.25);o=vec4(c,1);}`}));flip.add(card);
+c+=vec3(1.,.985,.96)*(gl*.050+thin*.10)*(up>0.?1.-.75*texture(mask,p).b:1.);c=c*wake+flash*mix(vec3(1),tone,.25);o=vec4(c,1);}`}));flip.add(card);
 // ── light: out of the open pack, behind the card, sparks and the burst ──
 const beam=sheetOf(7,4.6,`uniform float lit,time;uniform vec3 tone,bend;void main(){vec2 q=vec2((p.x-.5)*7.,p.y*4.6);if(q.y<=0.)discard;float a=(q.x)/(q.y*.55+${W}*.92),k=noise(vec2(a*5.+3.,time*.35))*.6+noise(vec2(a*13.-time*.2,7.))*.5;float w=1.-smoothstep(.55,1.05,abs(a));float x=q.x/(1.+q.y*.42),open_=bend.x<0.?smoothstep(-.1,.35,bend.y-x):smoothstep(-.1,.35,x-bend.y);
 vec3 c=mix(vec3(1.,.95,.86),mix(tone,vec3(1),.08),smoothstep(0.,${tier?.9:2.6},q.y));o=vec4(c*w*k*k*exp(-q.y*1.05)*smoothstep(0.,.06,q.y)*open_*lit*${[1.2,1.4,1.6,2,2.6][tier].toFixed(1)},0.);}`,{lit:u.lit,time:u.time,tone:leak,bend:u.bend},.02);beam.position.y=CUT+2.24;if(paper)sheets.add(beam);

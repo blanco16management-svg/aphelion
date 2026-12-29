@@ -9,6 +9,7 @@ html,body{height:100%;overflow:hidden}body{display:flex;flex-direction:column;fo
 .safe{gap:6px;height:28px;margin-top:8px;padding:0 12px 0 10px;border-radius:14px;background:var(--on);color:var(--mid);font-size:12px;font-weight:500}.safe svg{width:14px;height:14px;color:var(--dim);transition:color .16s}.safe:hover svg{color:var(--text)}
 /* Once you talk, it makes room. */
 .talks .top{padding:10px 12px 4px}.talks .face{width:40px;height:40px}.talks .face svg{width:21px;height:21px}.talks .who h1{margin-top:5px;font-size:14.5px}.talks .is{height:18px}.talks .safe{height:26px;margin-top:6px}
+@media(max-height:540px){.top{padding:8px 12px 4px}.face{width:36px;height:36px}.face svg{width:19px;height:19px}.who h1{margin-top:4px;font-size:14.5px}.is{height:17px}.safe{height:24px;margin-top:5px}.start{padding:4px 22px 8px}.start h2{font-size:21px}.start>p{margin-top:5px;font-size:13px;line-height:1.4}.chips{margin-top:12px;gap:6px}.chips button{height:34px;padding:0 12px 0 10px;font-size:13px}}@media(max-height:420px){.safe,.start>p{display:none}}
 .msgs{mask-image:linear-gradient(transparent,#000 26px)}.flow{padding-top:28px}
 /* what you see before you have written */
 .stage{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}.start,.over{position:absolute;inset:0;overflow:hidden auto;scrollbar-width:none;display:flex;flex-direction:column;align-items:center;text-align:center;padding:8px 26px 14px}.start::-webkit-scrollbar{display:none}.start:before,.start:after,.over:before,.over:after{content:"";flex:1}
