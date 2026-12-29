@@ -35,5 +35,6 @@ wait 1.6
 js 'step 13 '+at()+', '+document.querySelectorAll('#m .logo svg').length+' logos'
 js K('ArrowLeft');0
 wait 1.6
-js 'back '+at()
+say how many searches it has depends on the day and the hour
+js 'back to '+(/^\d,\d{3}$/.test(at())?'the numbers':at())
 quit
