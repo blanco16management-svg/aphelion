@@ -11,6 +11,11 @@ new http://127.0.0.1:8931/film
 wait 2
 js v.pause(),v.currentTime=12
 wait 1
+new http://127.0.0.1:8931/tabonly
+wait 1.5
+js sessionStorage.who='Zoë "Z" </script>\u2028',location.reload()
+wait 1.5
+js document.title.length
 hit #1
 wait 1
 sleep
@@ -33,4 +38,15 @@ wait 2
 js v.muted=true,v.play().then(()=>1)
 wait 3
 js 'on '+(v.currentTime>13)+' '+!v.paused
+say 5 signed in only in this tab
+hit #5
+wait 2.5
+js document.title
+js sessionStorage.who='Ada'
+js location.reload()
+wait 1.5
+js document.title
+new http://127.0.0.1:8931/tabonly
+wait 1.5
+js document.title
 quit

@@ -417,6 +417,15 @@ impl View {
         // SAFETY: a private WebKit call, checked first. The process is WebKit's helper for this page only.
         unsafe { let pid: i32 = msg_send![&*self.web, _webProcessIdentifier]; if pid > 1 { kill(pid, 9); } else { self.reload() } }
     }
+    /// Runs once, before anything of the next page does. It goes with the next `scripts`.
+    pub fn first(&self, js: &str) {
+        let mtm = self.web.mtm();
+        unsafe {
+            let u = WKUserScript::initWithSource_injectionTime_forMainFrameOnly_inContentWorld(WKUserScript::alloc(mtm), &s(js), WKUserScriptInjectionTime::AtDocumentStart, true, &WKContentWorld::worldWithName(&s("aphelion"), mtm));
+            self.control().addUserScript(&u);
+            self.info.mine.borrow_mut().push(u);
+        }
+    }
     /// The page is the answer to a form you sent, and can't be had again without sending that again.
     pub fn sent(&self) -> bool { self.info.sent.get() }
     fn ask_again(&self, url: &str) {

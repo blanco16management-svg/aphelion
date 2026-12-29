@@ -614,6 +614,8 @@ impl Win {
                 }
             });
         }
+        #[cfg(target_os = "macos")]
+        if let Some(s) = tab.place.borrow().as_ref().map(|p| p.1["s"].clone()).filter(Value::is_array) { v.first(&pages::kept_js(&s)) }
         // The engine reports the new address while these run, so nothing may stay borrowed.
         let (saved, url) = (tab.saved.take(), tab.url.borrow().clone());
         app::when_ready(&url.clone(), move || match saved.filter(|_| !ext::is_page(&url)) {
@@ -2442,7 +2444,11 @@ impl Win {
         }
         t.left.borrow_mut().clear();
         // Only right after it wakes up, and only on the same page.
-        if let Some((_, p)) = t.place.take().filter(|p| p.0 == v.url() && !t.failed.get()) { v.run(&format!("typeof __back==='function'&&__back({p})"), true) }
+        if let Some((at, mut p)) = t.place.take() && !t.failed.get() {
+            // It is back where it was, and nobody else needs to know it.
+            if p.as_object_mut().and_then(|p| p.remove("s")).is_some_and(|s| s.is_array()) { v.scripts() }
+            if at == v.url() { v.run(&format!("typeof __back==='function'&&__back({p})"), true) }
+        }
         self.known_icon(&t);
         if t.id == self.active.get() { self.landed() }
         if self.fields.borrow().as_ref().is_some_and(|f| f.tab == t.id) { self.end_field() }
