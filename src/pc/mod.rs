@@ -318,6 +318,10 @@ pub fn system() -> String {
     let build = read.ok().and_then(|()| String::from_utf16_lossy(&b[..(n as usize / 2).min(32)]).trim_end_matches('\0').parse::<u32>().ok());
     match build { Some(b) if b >= 22000 => "Windows 11", Some(_) => "Windows 10", None => "Windows" }.into()
 }
+thread_local! { static ENGINE_VERSION: RefCell<String> = RefCell::default(); }
+/// The engine that runs now. A newer one that Windows has put in already only counts after a restart.
+pub fn engine_version() -> String { ENGINE_VERSION.with_borrow(|v| if v.is_empty() { String::new() } else { format!("WebView2 {v}") }) }
+pub fn engine_is(v: String) { ENGINE_VERSION.set(v) }
 /// The number Windows gave this computer when it was installed.
 pub fn computer() -> Option<String> {
     let (mut b, mut n) = ([0u16; 64], 128);

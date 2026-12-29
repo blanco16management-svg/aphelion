@@ -8,8 +8,11 @@ use std::rc::Rc;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
+use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_WARP;
+use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
+use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::*;
@@ -17,11 +20,53 @@ use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
 use windows::core::{HSTRING, Interface, Result, w};
 use windows_numerics::{Matrix3x2, Vector2};
 
+/// What everything is painted on.
+enum Ground { /// A surface of our own, that the processor paints with a single thread. The finished picture is copied out of it.
+    /// One like it is kept for every size that was drawn lately, with the one it is read from.
+    Own(ID2D1DeviceContext, RefCell<Vec<(i32, i32, ID2D1Bitmap1, ID2D1Bitmap1)>>), /// Straight into a picture of Windows. That takes more than twice as long, but it is always there.
+    Plain(ID2D1DCRenderTarget) }
+impl Ground {
+    fn own(d2d: &ID2D1Factory) -> Result<Ground> {
+        let mut d = None;
+        // Small pictures: the processor is quicker than a round trip to the graphics card. And with many threads they only wake each other up.
+        let how = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_SINGLETHREADED | D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS;
+        unsafe {
+            D3D11CreateDevice(None, D3D_DRIVER_TYPE_WARP, HMODULE::default(), how, None, D3D11_SDK_VERSION, Some(&mut d), None, None)?;
+            let d = d.ok_or(E_FAIL)?.cast::<IDXGIDevice>()?;
+            Ok(Ground::Own(d2d.cast::<ID2D1Factory1>()?.CreateDevice(&d)?.CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?, RefCell::default()))
+        }
+    }
+    fn plain(d2d: &ID2D1Factory) -> Result<Ground> {
+        unsafe {
+            Ok(Ground::Plain(d2d.CreateDCRenderTarget(&D2D1_RENDER_TARGET_PROPERTIES {
+                r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+                pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+                ..Default::default()
+            })?))
+        }
+    }
+    fn target(&self) -> Result<ID2D1RenderTarget> { match self { Ground::Own(c, _) => c.cast(), Ground::Plain(t) => t.cast() } }
+}
+/// The surface to paint on in this size, and the one to read it from.
+fn sheets(c: &ID2D1DeviceContext, all: &RefCell<Vec<(i32, i32, ID2D1Bitmap1, ID2D1Bitmap1)>>, w: i32, h: i32) -> Result<(ID2D1Bitmap1, ID2D1Bitmap1)> {
+    let mut all = all.borrow_mut();
+    let it = if let Some(i) = all.iter().position(|p| (p.0, p.1) == (w, h)) { all.remove(i) } else {
+        let new = |o| unsafe { c.CreateBitmap(D2D_SIZE_U { width: w as u32, height: h as u32 }, None, 0, &D2D1_BITMAP_PROPERTIES1 { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0, bitmapOptions: o, ..Default::default() }) };
+        (w, h, new(D2D1_BITMAP_OPTIONS_TARGET)?, new(D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW)?)
+    };
+    let two = (it.2.clone(), it.3.clone());
+    // One as large as the whole window is seldom drawn, and would only take up memory until then.
+    if w as i64 * h as i64 <= 1_000_000 { all.push(it) }
+    // The bar, its island, the edges around the page and a panel or two. While a window is being resized there are new ones with every picture.
+    if all.len() > 9 { all.remove(0); }
+    Ok(two)
+}
 struct Kit {
     d2d: ID2D1Factory,
     write: IDWriteFactory,
     wic: IWICImagingFactory,
-    target: ID2D1DCRenderTarget,
+    target: ID2D1RenderTarget,
+    ground: Ground,
     round: ID2D1StrokeStyle,
     font: HSTRING,
     /// Aphelion's own font. None before Windows 10 1903, which gets the system's.
@@ -40,15 +85,11 @@ impl Kit {
             #[cfg(test)]
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-            // Small pictures: the processor is quicker than a round trip to the graphics card.
-            let target = d2d.CreateDCRenderTarget(&D2D1_RENDER_TARGET_PROPERTIES {
-                r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
-                pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
-                ..Default::default()
-            })?;
+            let ground = if off!("own") { Ground::plain(&d2d)? } else { Ground::own(&d2d).or_else(|_| Ground::plain(&d2d))? };
+            let target = ground.target()?;
             target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let round = d2d.CreateStrokeStyle(&D2D1_STROKE_STYLE_PROPERTIES { startCap: D2D1_CAP_STYLE_ROUND, endCap: D2D1_CAP_STYLE_ROUND, dashCap: D2D1_CAP_STYLE_ROUND, lineJoin: D2D1_LINE_JOIN_ROUND, miterLimit: 10.0, ..Default::default() }, None)?;
-            Ok(Kit { font: HSTRING::from(family(&write)), own: own_font(&write), d2d, write, wic, target, round, fonts: RefCell::default(), laid: RefCell::default(), brush: RefCell::default() })
+            Ok(Kit { font: HSTRING::from(family(&write)), own: own_font(&write), d2d, write, wic, target, ground, round, fonts: RefCell::default(), laid: RefCell::default(), brush: RefCell::default() })
         }
     }
 }
@@ -78,7 +119,11 @@ fn family(write: &IDWriteFactory) -> &'static str {
     }
     "Segoe UI"
 }
-thread_local!(static KIT: Kit = Kit::new().expect("Direct2D"));
+thread_local!(static KIT: RefCell<Option<Rc<Kit>>> = RefCell::default());
+fn kit<T>(f: impl FnOnce(&Kit) -> T) -> T {
+    let k = KIT.with(|k| k.borrow_mut().get_or_insert_with(|| Rc::new(Kit::new().expect("Direct2D"))).clone());
+    f(&k)
+}
 /// For the address field, which only knows fonts by name.
 pub fn font_name() -> HSTRING {
     // Once: it stays until Aphelion quits.
@@ -86,7 +131,7 @@ pub fn font_name() -> HSTRING {
     let mut n = 0;
     let there = *THERE.get_or_init(|| !unsafe { AddFontMemResourceEx(ui::FONT.as_ptr().cast(), ui::FONT.len() as u32, None, &mut n) }.is_invalid());
     // Here it goes by the name of its cut for small sizes. Under the other one Windows hands out Arial without a word.
-    if there { HSTRING::from("Inter Variable Text") } else { KIT.with(|k| k.font.clone()) }
+    if there { HSTRING::from("Inter Variable Text") } else { kit(|k| k.font.clone()) }
 }
 
 pub fn color(c: C) -> D2D1_COLOR_F { D2D1_COLOR_F { r: c.0 as f32, g: c.1 as f32, b: c.2 as f32, a: c.3 as f32 } }
@@ -107,7 +152,7 @@ pub struct Pix {
 pub struct Icon(Rc<Pix>);
 impl Icon {
     pub fn new(data: &[u8]) -> Option<Icon> {
-        KIT.with(|k| unsafe {
+        kit(|k| unsafe {
             let s = k.wic.CreateStream().ok()?;
             s.InitializeFromMemory(data).ok()?;
             let d = k.wic.CreateDecoderFromStream(&s, std::ptr::null(), WICDecodeMetadataCacheOnDemand).ok()?;
@@ -138,7 +183,7 @@ impl Icon {
     pub fn dark(&self) -> bool { self.0.dark }
     fn at(&self, w: u32, h: u32) -> Option<()> {
         if (w, h) == (self.0.w, self.0.h) || self.0.sized.borrow().contains_key(&(w, h)) { return Some(()) }
-        KIT.with(|k| unsafe {
+        kit(|k| unsafe {
             let b = k.wic.CreateBitmapFromMemory(self.0.w, self.0.h, &GUID_WICPixelFormat32bppPBGRA, self.0.w * 4, &self.0.data).ok()?;
             let s = k.wic.CreateBitmapScaler().ok()?;
             s.Initialize(&b, w, h, WICBitmapInterpolationModeFant).ok()?;
@@ -152,46 +197,123 @@ impl Icon {
 
 // ── painting ──
 
+/// How far the shadow of a panel reaches.
+const SOFT: f64 = 30.0;
 /// A finished picture, in real pixels.
 pub struct Canvas { pub w: i32, pub h: i32, pub dc: HDC, bmp: HBITMAP, old: HGDIOBJ, bits: *const u32 }
 impl Canvas {
     pub fn paint(w: i32, h: i32, scale: f64, f: impl FnOnce(&Brush)) -> Option<Canvas> { Canvas::paint_in(w, h, scale, None, f) }
     /// Only a part of it, in real pixels. What is outside stays whatever it was.
     pub fn paint_in(w: i32, h: i32, scale: f64, part: Option<RECT>, f: impl FnOnce(&Brush)) -> Option<Canvas> {
+        let made = Canvas::any(w, h)?;
+        made.add(scale, part, f).then_some(made)
+    }
+    /// Draws this part of it anew. Whether that worked.
+    pub fn add(&self, scale: f64, part: Option<RECT>, f: impl FnOnce(&Brush)) -> bool {
+        let (made, w, h, dc) = (self, self.w, self.h, self.dc);
+        unsafe {
+            let done = kit(|k| {
+                let t = &k.target;
+                let on = part.map_or(RECT { left: 0, top: 0, right: w, bottom: h }, |p| RECT { left: p.left.clamp(0, w), top: p.top.clamp(0, h), right: p.right.clamp(0, w), bottom: p.bottom.clamp(0, h) });
+                if on.right <= on.left || on.bottom <= on.top { return Ok(()) }
+                let sheet = match &k.ground {
+                    // A little larger, so that something that grows doesn't need a new one with every picture.
+                    Ground::Own(c, all) => { let up = |n: i32| (n + 31) / 32 * 32; let two = sheets(c, all, up(on.right - on.left), up(on.bottom - on.top))?; c.SetTarget(&two.0); Some((c, two)) }
+                    Ground::Plain(t) => { t.BindDC(dc, &on)?; None }
+                };
+                t.SetDpi((96.0 * scale) as f32, (96.0 * scale) as f32);
+                t.BeginDraw();
+                let only = part.map(|p| R { x: p.left as f64 / scale, y: p.top as f64 / scale, w: (p.right - p.left) as f64 / scale, h: (p.bottom - p.top) as f64 / scale });
+                // The surface begins where the part does.
+                t.SetTransform(&Matrix3x2::translation((-on.left as f64 / scale) as f32, (-on.top as f64 / scale) as f32));
+                t.Clear(Some(&color((0.0, 0.0, 0.0, 0.0))));
+                f(&Brush { scale, dim: Cell::new(1.0), only, light: Cell::new(None) });
+                t.EndDraw(None, None)?;
+                let Some((c, (from, to))) = sheet else { return Ok(()) };
+                c.SetTarget(None);
+                let (wide, high) = ((on.right - on.left) as usize, (on.bottom - on.top) as usize);
+                to.CopyFromBitmap(None, &from, Some(&D2D_RECT_U { left: 0, top: 0, right: wide as u32, bottom: high as u32 }))?;
+                let m = { took!("  painted"); to.Map(D2D1_MAP_OPTIONS_READ)? };
+                let _ = GdiFlush();
+                // SAFETY: the surface is at least as large as `on`, which lies inside of w times h.
+                for y in 0..high {
+                    std::ptr::copy_nonoverlapping(m.bits.add(y * m.pitch as usize).cast::<u32>(), (made.bits as *mut u32).add((y + on.top as usize) * w as usize + on.left as usize), wide)
+                }
+                to.Unmap()
+            });
+            // Windows has taken the surface away. The next picture begins with new tools.
+            if done.is_err() { KIT.with(|k| k.take()); }
+            done.is_ok()
+        }
+    }
+    /// One of the same size that is no longer needed, with whatever is on it. Asking Windows for new memory takes longer than drawing.
+    pub fn any(w: i32, h: i32) -> Option<Canvas> { kept(w, h).or_else(|| Canvas::blank(w, h)) }
+    fn blank(w: i32, h: i32) -> Option<Canvas> {
         if w <= 0 || h <= 0 { return None }
         unsafe {
-            // One of the same size that is no longer needed. Asking Windows for new memory takes longer than drawing.
-            let kept = POOL.with(|p| { let mut p = p.borrow_mut(); p.iter().position(|c| c.w == w && c.h == h).map(|i| ManuallyDrop::into_inner(p.remove(i))) });
-            let made = if let Some(k) = kept { k } else {
             let dc = CreateCompatibleDC(None);
             let info = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
             let mut bits = std::ptr::null_mut();
             let Ok(bmp) = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) else { let _ = DeleteDC(dc); return None };
             let old = SelectObject(dc, bmp.into());
-            Canvas { w, h, dc, bmp, old, bits: bits as *const u32 }
-            };
-            let dc = made.dc;
-            KIT.with(|k| {
-                let t = &k.target;
-                let on = part.unwrap_or(RECT { left: 0, top: 0, right: w, bottom: h });
-                t.BindDC(dc, &on)?;
-                t.SetDpi((96.0 * scale) as f32, (96.0 * scale) as f32);
-                t.BeginDraw();
-                t.SetTransform(&Matrix3x2::translation((-on.left as f64 / scale) as f32, (-on.top as f64 / scale) as f32));
-                t.Clear(Some(&color((0.0, 0.0, 0.0, 0.0))));
-                let only = part.map(|p| R { x: p.left as f64 / scale, y: p.top as f64 / scale, w: (p.right - p.left) as f64 / scale, h: (p.bottom - p.top) as f64 / scale });
-                f(&Brush { scale, dim: Cell::new(1.0), only });
-                t.EndDraw(None, None)
-            }).ok()?;
-            Some(made)
+            Some(Canvas { w, h, dc, bmp, old, bits: bits as *const u32 })
         }
+    }
+    /// Lays the line of light over this part of it.
+    pub fn shine(&self, l: &ui::Light, scale: f64, on: RECT) {
+        // SAFETY: the picture is w times h points, this thread is the only one that has it, and Windows is done with it.
+        let all = unsafe { let _ = GdiFlush(); std::slice::from_raw_parts_mut(self.bits as *mut u32, (self.w * self.h) as usize) };
+        l.over(all, self.w as usize, scale, [on.left, on.top, on.right, on.bottom].map(|v| v.max(0) as usize));
+    }
+    /// The soft shadow of a panel that lies at `at` in it, under everything that is there already. By hand, because drawn it is twenty
+    /// layers as large as the panel, and that was most of the work for every letter you type.
+    pub fn shade(&self, at: R, scale: f64) {
+        // SAFETY: as in `shine`.
+        let all = unsafe { let _ = GdiFlush(); std::slice::from_raw_parts_mut(self.bits as *mut u32, (self.w * self.h) as usize) };
+        let (px, wide) = (1.0 / scale, self.w as usize);
+        // Of the rounded shape, a bit lower than the panel.
+        let q = ui::SHEET.min(at.w / 2.0).min(at.h / 2.0);
+        let (cx, cy, hw, hh) = (at.x + at.w / 2.0, at.y + at.h / 2.0 + 10.0, at.w / 2.0 - q, at.h / 2.0 - q);
+        for (iy, row) in all.chunks_exact_mut(wide).enumerate() {
+            let dy = (((iy as f64 + 0.5) * px - cy).abs() - hh).max(0.0);
+            if dy - q >= SOFT { continue }
+            for (ix, p) in row.iter_mut().enumerate() {
+                let a = *p >> 24;
+                if a == 255 { continue }
+                let dx = (((ix as f64 + 0.5) * px - cx).abs() - hw).max(0.0);
+                let d = if dx == 0.0 { dy } else if dy == 0.0 { dx } else { (dx * dx + dy * dy).sqrt() } - q;
+                let d = if d <= 0.0 { 0.0 } else { (d + 0.75) / SOFT };
+                if d >= 1.0 { continue }
+                let dark = 0.3 * (1.0 - d) * (1.0 - d);
+                // Black below what is there: only how much shows through changes.
+                *p = *p & 0xff_ffff | (a + ((255 - a) as f64 * dark + 0.5) as u32) << 24;
+            }
+        }
+    }
+    /// The same as `of`, on a thread of its own: Windows takes up to a tenth of a second for it, and the whole window would stand still.
+    pub fn of_beside(h: HWND, round: f64, f: impl FnOnce(Option<Canvas>) + 'static) {
+        type Then = Box<dyn FnOnce(Option<Canvas>)>;
+        thread_local!(static THEN: RefCell<HashMap<u64, Then>> = RefCell::default());
+        static TAKES: std::sync::OnceLock<std::sync::mpsc::Sender<(isize, f64, u64)>> = std::sync::OnceLock::new();
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        THEN.with(|t| t.borrow_mut().insert(n, Box::new(f)));
+        let to = TAKES.get_or_init(|| {
+            let (to, from) = std::sync::mpsc::channel::<(isize, f64, u64)>();
+            std::thread::spawn(move || for (h, round, n) in from {
+                let got = Canvas::of(HWND(h as _), round);
+                super::on_main(move || if let Some(f) = THEN.with(|t| t.borrow_mut().remove(&n)) { f(got) });
+            });
+            to
+        });
+        to.send((h.0 as isize, round, n)).ok();
     }
     /// What a window shows right now, with round corners. Nothing when Windows only has black to give.
     pub fn of(h: HWND, round: f64) -> Option<Canvas> {
         use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
         let mut r = RECT::default();
         unsafe { GetClientRect(h, &mut r).ok()? };
-        let c = Canvas::paint(r.right, r.bottom, 1.0, |_| {})?;
+        let c = Canvas::blank(r.right, r.bottom)?;
         // 1: without a frame. 2: also what the graphics card has drawn.
         if !unsafe { PrintWindow(h, c.dc, PRINT_WINDOW_FLAGS(3)) }.as_bool() { return None }
         // SAFETY: the picture is w times h points, and nobody else has it.
@@ -215,7 +337,7 @@ impl Canvas {
         // SAFETY: the picture is w times h points of four bytes, and stays as long as `self` does.
         let bits = unsafe { std::slice::from_raw_parts(self.bits as *const u8, (self.w * self.h * 4) as usize) };
         // Painted at scale 1, so a point is a pixel.
-        Canvas::paint(self.w, self.h, 1.0, |_| KIT.with(|kit| unsafe {
+        Canvas::paint(self.w, self.h, 1.0, |_| kit(|kit| unsafe {
             let t = &kit.target;
             let how = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
             let Ok(b) = t.CreateBitmap(D2D_SIZE_U { width: self.w as u32, height: self.h as u32 }, Some(bits.as_ptr().cast()), (self.w * 4) as u32, &how) else { return };
@@ -232,16 +354,84 @@ impl Canvas {
     #[cfg(feature = "drive")]
     pub fn size(&self) -> (i32, i32) { (self.w, self.h) }
     pub fn copy_to(&self, dc: HDC) { self.copy_part(dc, RECT { left: 0, top: 0, right: self.w, bottom: self.h }) }
-    pub fn copy_part(&self, dc: HDC, p: RECT) { unsafe { let _ = BitBlt(dc, p.left, p.top, p.right - p.left, p.bottom - p.top, Some(self.dc), p.left, p.top, SRCCOPY); } }
+    pub fn copy_part(&self, dc: HDC, p: RECT) { took!("  copied"); unsafe { let _ = BitBlt(dc, p.left, p.top, p.right - p.left, p.bottom - p.top, Some(self.dc), p.left, p.top, SRCCOPY); } }
 }
-thread_local!(static POOL: RefCell<Vec<ManuallyDrop<Canvas>>> = RefCell::default());
+// SAFETY: whoever has it is the only one, and these are pictures in memory: Windows doesn't mind which thread uses them, one at a time.
+unsafe impl Send for Canvas {}
+/// The last few are kept for the next picture.
+static POOL: std::sync::Mutex<Vec<ManuallyDrop<Canvas>>> = std::sync::Mutex::new(vec![]);
+fn kept(w: i32, h: i32) -> Option<Canvas> {
+    let mut p = POOL.lock().unwrap();
+    p.iter().position(|c| (c.w, c.h) == (w, h)).map(|i| ManuallyDrop::into_inner(p.remove(i)))
+}
 impl Drop for Canvas {
     fn drop(&mut self) {
-        // The last few are kept for the next picture.
-        let mine = || ManuallyDrop::new(Canvas { w: self.w, h: self.h, dc: self.dc, bmp: self.bmp, old: self.old, bits: self.bits });
-        let gone = POOL.try_with(|p| { let mut p = p.borrow_mut(); p.push(mine()); if p.len() > 4 { Some(p.remove(0)) } else { None } });
-        match gone { Ok(None) => {} Ok(Some(c)) => c.free(), Err(_) => self.free() }
+        let gone = {
+            let mut p = POOL.lock().unwrap();
+            p.push(ManuallyDrop::new(Canvas { w: self.w, h: self.h, dc: self.dc, bmp: self.bmp, old: self.old, bits: self.bits }));
+            if p.len() > 6 { Some(p.remove(0)) } else { None }
+        };
+        if let Some(c) = gone { c.free() }
     }
+}
+// Copying a picture to the screen takes nothing, except while the graphics chip is busy with a page: then Windows lets it wait, up to a
+// tenth of a second. So that happens on a thread of its own, and the window goes on.
+enum What { Picture(Vec<RECT>, Canvas), /// The same color everywhere.
+    Plain(COLORREF) }
+struct Bound(isize, What);
+#[derive(Default)]
+struct Way { waits: Vec<Bound>, /// The window it is copying to right now.
+    now: isize }
+static WAY: std::sync::Mutex<Way> = std::sync::Mutex::new(Way { waits: vec![], now: 0 });
+static TURN: std::sync::Condvar = std::sync::Condvar::new();
+/// Puts these parts of a finished picture on a window. Never waits for it. A newer one takes the place of one that didn't get there yet.
+pub fn put(h: HWND, c: Canvas, parts: Vec<RECT>) { send(h, What::Picture(parts, c)) }
+pub fn fill(h: HWND, c: COLORREF) { send(h, What::Plain(c)) }
+fn send(h: HWND, what: What) {
+    static ON: std::sync::Once = std::sync::Once::new();
+    ON.call_once(|| { std::thread::spawn(|| loop {
+        let Bound(h, what) = {
+            let mut w = TURN.wait_while(WAY.lock().unwrap(), |w| w.waits.is_empty()).unwrap();
+            let next = w.waits.remove(0);
+            w.now = next.0;
+            next
+        };
+        // The window may be gone by now.
+        unsafe {
+            let to = HWND(h as _);
+            let dc = GetDC(Some(to));
+            if !dc.is_invalid() {
+                match &what {
+                    What::Picture(parts, c) => for p in parts { c.copy_part(dc, *p) },
+                    What::Plain(c) => { let (b, mut all) = (CreateSolidBrush(*c), RECT::default()); let _ = GetClientRect(to, &mut all); FillRect(dc, &all, b); let _ = DeleteObject(b.into()); }
+                }
+                let _ = GdiFlush();
+                ReleaseDC(Some(to), dc);
+            }
+        }
+        drop(what);
+        WAY.lock().unwrap().now = 0;
+        TURN.notify_all();
+    }); });
+    let mut w = WAY.lock().unwrap();
+    let old = w.waits.extract_if(.., |b| b.0 == h.0 as isize && match (&b.1, &what) {
+        (What::Picture(old, _), What::Picture(new, _)) => old.iter().all(|o| new.iter().any(|n| o.left >= n.left && o.top >= n.top && o.right <= n.right && o.bottom <= n.bottom)),
+        (_, What::Plain(_)) => true,
+        _ => false,
+    }).collect::<Vec<_>>();
+    w.waits.push(Bound(h.0 as isize, what));
+    drop(w);
+    drop(old);
+    TURN.notify_all();
+}
+/// Nothing older comes to this window any more. For when it is drawn right away, as while it is being resized.
+pub fn clear_way(h: HWND) {
+    let h = h.0 as isize;
+    let mut w = WAY.lock().unwrap();
+    let old = w.waits.extract_if(.., |b| b.0 == h).collect::<Vec<_>>();
+    let w = TURN.wait_while(w, |w| w.now == h).unwrap();
+    drop(w);
+    drop(old);
 }
 impl Canvas {
     fn free(&self) {
@@ -254,23 +444,24 @@ impl Canvas {
 }
 
 /// How wide words are, also while nothing is being drawn.
-pub fn wide(s: &str, size: f64, w: Weight) -> f64 { Brush { scale: 1.0, dim: Cell::new(1.0), only: None }.width(s, size, w) }
+pub fn wide(s: &str, size: f64, w: Weight) -> f64 { Brush { scale: 1.0, dim: Cell::new(1.0), only: None, light: Cell::new(None) }.width(s, size, w) }
 /// Only valid inside `Canvas::paint`.
 pub struct Brush { scale: f64, dim: Cell<f64>, /// Nothing outside of this shows, so it needn't be drawn.
-    only: Option<R> }
+    only: Option<R>, /// The line of light, for whoever lays it over the finished picture.
+    pub light: Cell<Option<ui::Light>> }
 impl Brush {
     fn out(&self, at: &R, more: f64) -> bool { self.only.is_some_and(|o| at.x - more >= o.x + o.w || at.x + at.w + more <= o.x || at.y - more >= o.y + o.h || at.y + at.h + more <= o.y) }
     /// Moves everything painted from here on.
-    pub fn shift(&self, x: f64, y: f64) { KIT.with(|k| unsafe { k.target.SetTransform(&Matrix3x2::translation(x as f32, y as f32)) }) }
+    pub fn shift(&self, x: f64, y: f64) { kit(|k| unsafe { k.target.SetTransform(&Matrix3x2::translation(x as f32, y as f32)) }) }
     fn with(&self, c: C, f: impl FnOnce(&Kit, &ID2D1SolidColorBrush)) {
-        KIT.with(|k| unsafe {
+        kit(|k| unsafe {
             let c = color((c.0, c.1, c.2, c.3 * self.dim.get()));
             let b = k.brush.take().or_else(|| k.target.CreateSolidColorBrush(&c, None).ok());
             if let Some(b) = b { b.SetColor(&c); f(k, &b); *k.brush.borrow_mut() = Some(b) }
         })
     }
     fn layout(&self, s: &str, w: f64, h: f64, size: f64, weight: Weight, a: Align) -> Option<IDWriteTextLayout> {
-        KIT.with(|k| unsafe {
+        kit(|k| unsafe {
             let weight = weight.number() as i32;
             let words = (s.to_string(), (w * 8.0).round() as i32, (h * 8.0).round() as i32, (size * 8.0) as u32, weight, a as i32);
             if let Some(l) = k.laid.borrow().get(&words) { return Some(l.clone()) }
@@ -302,6 +493,7 @@ impl Brush {
     }
 }
 impl Paint for Brush {
+    fn lays(&self, l: &ui::Light) -> bool { self.light.set(Some(*l)); true }
     fn fill(&self, at: R, radius: f64, c: C) {
         if self.out(&at, 1.0) { return }
         self.with(c, |k, b| unsafe { if radius > 0.0 { k.target.FillRoundedRectangle(&round(at, radius), b) } else { k.target.FillRectangle(&rect(at), b) } })
@@ -312,7 +504,7 @@ impl Paint for Brush {
     }
     fn fade(&self, at: R, from: C, to: C, across: bool) {
         if self.out(&at, 1.0) { return }
-        KIT.with(|k| unsafe {
+        kit(|k| unsafe {
             let stops = [D2D1_GRADIENT_STOP { position: 0.0, color: color(from) }, D2D1_GRADIENT_STOP { position: 1.0, color: color(to) }];
             let Ok(s) = k.target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
             let p = |x: f64, y: f64| Vector2 { X: x as f32, Y: y as f32 };
@@ -321,16 +513,16 @@ impl Paint for Brush {
         })
     }
     fn glow(&self, x: f64, y: f64, size: f64, c: C) {
-        KIT.with(|k| unsafe {
+        kit(|k| unsafe {
             let stop = |at: f32, a: f64| D2D1_GRADIENT_STOP { position: at, color: color((c.0, c.1, c.2, c.3 * a * self.dim.get())) };
             let Ok(s) = k.target.CreateGradientStopCollection(&[stop(0.0, 1.0), stop(0.25, 0.55), stop(0.6, 0.13), stop(1.0, 0.0)], D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
             let mid = Vector2 { X: x as f32, Y: y as f32 };
             if let Ok(b) = k.target.CreateRadialGradientBrush(&D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES { center: mid, radiusX: size as f32, radiusY: size as f32, ..Default::default() }, None, &s) { k.target.FillEllipse(&D2D1_ELLIPSE { point: mid, radiusX: size as f32, radiusY: size as f32 }, &b) }
         })
     }
-    fn clip(&self, at: R) { KIT.with(|k| unsafe { k.target.PushAxisAlignedClip(&rect(at), D2D1_ANTIALIAS_MODE_ALIASED) }) }
+    fn clip(&self, at: R) { kit(|k| unsafe { k.target.PushAxisAlignedClip(&rect(at), D2D1_ANTIALIAS_MODE_ALIASED) }) }
     fn dim(&self, a: f64) { self.dim.set(a) }
-    fn unclip(&self) { KIT.with(|k| unsafe { k.target.PopAxisAlignedClip() }) }
+    fn unclip(&self) { kit(|k| unsafe { k.target.PopAxisAlignedClip() }) }
     fn text(&self, s: &str, at: R, size: f64, w: Weight, c: C, a: Align) {
         if self.out(&at, 1.0) { return }
         let Some(l) = self.layout(s, at.w, at.h, size, w, a) else { return };
@@ -387,7 +579,7 @@ impl Paint for Brush {
         if img.at(w, h).is_none() { return }
         let sized = img.0.sized.borrow();
         let data = sized.get(&(w, h)).unwrap_or(&img.0.data);
-        KIT.with(|k| unsafe {
+        kit(|k| unsafe {
             let dpi = (96.0 * self.scale) as f32;
             let props = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: dpi, dpiY: dpi };
             let Ok(b) = k.target.CreateBitmap(D2D_SIZE_U { width: w, height: h }, Some(data.as_ptr().cast()), w * 4, &props) else { return };
@@ -395,5 +587,54 @@ impl Paint for Brush {
             let turn = Matrix3x2::translation((at.x + (at.w - dw) / 2.0) as f32, (at.y + (at.h - dh) / 2.0) as f32);
             if let Ok(b) = k.target.CreateBitmapBrush(&b, None, Some(&D2D1_BRUSH_PROPERTIES { opacity: self.dim.get() as f32, transform: turn })) { k.target.FillRoundedRectangle(&round(at, radius), &b) }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// The same for the shadow of a panel, also where the panel itself is see-through.
+    #[test]
+    fn the_shadow_by_hand_looks_like_the_drawn_one() {
+        const LAYERS: usize = 20;
+        let dark = |i: usize| 0.3 * (1.0 - i as f64 / LAYERS as f64).powi(2);
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let at = R { x: 40.0, y: 40.0, w: 300.0, h: 180.0 };
+            let (w, h) = ((380.0 * scale) as i32, (260.0 * scale) as i32);
+            let sheet = |b: &Brush| { b.fill(at, ui::SHEET, (0.1, 0.1, 0.12, 0.9)); b.fill(at.inset(30.0), 4.0, (1.0, 1.0, 1.0, 1.0)) };
+            let drawn = Canvas::paint(w, h, scale, |b| {
+                for i in (0..LAYERS).rev() { let d = i as f64 * 1.5; b.fill(R { x: at.x - d, y: at.y + 10.0 - d, w: at.w + 2.0 * d, h: at.h + 2.0 * d }, ui::SHEET + d, (0.0, 0.0, 0.0, 1.0 - (1.0 - dark(i)) / (1.0 - dark(i + 1)))) }
+                sheet(b)
+            }).unwrap();
+            let laid = Canvas::paint(w, h, scale, sheet).unwrap();
+            laid.shade(at, scale);
+            let of = |c: &Canvas| unsafe { let _ = GdiFlush(); std::slice::from_raw_parts(c.bits, (w * h) as usize).to_vec() };
+            let off: Vec<i32> = of(&drawn).iter().zip(of(&laid)).flat_map(|(a, b)| [0, 8, 16, 24].map(|s| ((a >> s & 255) as i32 - (b >> s & 255) as i32).abs())).collect();
+            let most = *off.iter().max().unwrap();
+            println!("shadow {scale}: at most {most} of 255 apart, {} over 6", off.iter().filter(|d| **d > 6).count());
+            assert!(most <= 12);
+        }
+    }
+    /// The line of light is laid over the bar by hand. It has to look the way Windows drew it.
+    #[test]
+    fn the_light_by_hand_looks_like_the_drawn_one() {
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            for (part, lit, flash) in [(0.1, 1.0, 0.0), (0.45, 1.0, 0.0), (0.8, 1.0, 0.0), (1.0, 1.0, 1.0), (1.0, 0.6, 0.1)] {
+                let l = ui::Light { body: R { x: 40.0, y: 20.0, w: 260.0, h: 32.0 }, part, lit, flash, spark: part * 0.6, gold: false, edge: 0.0 };
+                let (w, h) = ((340.0 * scale) as i32, (72.0 * scale) as i32);
+                let all = R { x: 0.0, y: 0.0, w: 400.0, h: 100.0 };
+                let bed = |b: &Brush| b.fill(all, 0.0, (0.05, 0.05, 0.06, 1.0));
+                let drawn = Canvas::paint(w, h, scale, |b| { bed(b); ui::light(b, &l) }).unwrap();
+                let laid = Canvas::paint(w, h, scale, bed).unwrap();
+                laid.shine(&l, scale, RECT { left: 0, top: 0, right: w, bottom: h });
+                let of = |c: &Canvas| unsafe { let _ = GdiFlush(); std::slice::from_raw_parts(c.bits, (w * h) as usize).iter().map(|p| (p & 255) as i32).collect::<Vec<_>>() };
+                let (a, b) = (of(&drawn), of(&laid));
+                let off: Vec<i32> = a.iter().zip(&b).map(|(a, b)| (a - b).abs()).collect();
+                let lit_up = a.iter().filter(|v| **v > 40).count().max(1);
+                let (most, mean) = (off.iter().max().unwrap(), off.iter().sum::<i32>() as f64 / lit_up as f64);
+                println!("{scale} {part} {flash}: at most {most} of 255 apart, {mean:.1} on average where it shines, {} over 40", off.iter().filter(|d| **d > 40).count());
+                assert!(mean < 12.0 && off.iter().filter(|d| **d > 60).count() * 50 < lit_up, "{scale} {part} {flash}: {most} {mean}");
+            }
+        }
     }
 }

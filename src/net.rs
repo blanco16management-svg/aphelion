@@ -162,6 +162,15 @@ pub fn signs_in(host: &str) -> bool {
     if cfg!(feature = "drive") && host == "login.localhost" { return true }
     DOORS.contains(&host) || host.strip_prefix("accounts.").is_some_and(|s| s.starts_with("google.") && site(host) == s)
 }
+/// Google said no to signing in: "This browser or app may not be secure" has an address of its own. Gives the number of its reason, and
+/// nothing else of the address, which can have your mail address in it.
+pub fn refused(url: &str) -> Option<String> {
+    let u = url::Url::parse(url).ok()?;
+    let host = u.host_str()?;
+    let google = signs_in(host) && host.starts_with("accounts.") || cfg!(feature = "drive") && host == "login.localhost";
+    if !google || !u.path().contains("/signin") || !u.path().trim_end_matches('/').ends_with("rejected") { return None }
+    Some(u.query_pairs().find(|q| q.0 == "rrk").map(|q| q.1.chars().filter(char::is_ascii_digit).take(4).collect()).unwrap_or_default())
+}
 /// Whether a window that `by` opens with this address may be on its way to one of them. Most start empty, or at an address of
 /// the site itself or one that says what it is for, and are sent on from there.
 pub fn may_sign_in(url: &str, by: &str) -> bool {
@@ -172,7 +181,7 @@ pub fn may_sign_in(url: &str, by: &str) -> bool {
 }
 /// The same for scripts: the page around everything, or this frame itself, is one of them.
 pub fn door_js() -> String {
-    format!("(()=>{{const l={},is=h=>!!l[h]||/^accounts\\.google\\.[a-z]{{2,3}}(\\.[a-z]{{2}})?$/.test(h),a=location.ancestorOrigins;let t='';try{{t=a&&a.length?new URL(a[a.length-1]).hostname:''}}catch{{}}return is(location.hostname)||is(t)}})()", crate::pages::sites(&DOORS.iter().map(|d| d.to_string()).collect::<Vec<_>>()))
+    format!("(()=>{{const l={},is=h=>!!l[h]||/^accounts\\.google\\.[a-z]{{2,3}}(\\.[a-z]{{2}})?$/.test(h),a=location.ancestorOrigins;let t='';try{{t=a&&a.length?new URL(a[a.length-1]).hostname:''}}catch{{}}return is(location.hostname)||is(t)}})()", crate::pages::sites(&DOORS.iter().copied().chain(cfg!(feature = "drive").then_some("login.localhost")).map(String::from).collect::<Vec<_>>()))
 }
 
 // ── links that open another app ──
@@ -266,6 +275,12 @@ mod tests {
     fn sign_in_pages_are_known_by_their_whole_name() {
         for h in ["accounts.google.com", "accounts.google.se", "accounts.google.co.uk", "login.live.com", "appleid.apple.com"] { assert!(signs_in(h), "{h}") }
         for h in ["google.com", "mail.google.com", "accounts.google.com.evil.example", "accounts.google.evil.example", "accounts.googled.com", "myaccounts.google.com", "accounts.spotify.com", ""] { assert!(!signs_in(h), "{h}") }
+    }
+    #[test]
+    fn google_saying_no_is_noticed_without_who_you_are() {
+        for (u, n) in [("https://accounts.google.com/v3/signin/rejected?continue=https%3A%2F%2Fmail.google.com&identifier=ada%40example.com&rrk=46&rhlk=js", "46"), ("https://accounts.google.com/signin/rejected?rrk=47", "47"),
+            ("https://accounts.google.com/signin/v2/deniedsigninrejected?email=ada%40example.com", ""), ("https://accounts.google.se/signin/rejected/?rrk=ada1%40x", "1")] { assert_eq!(refused(u).as_deref(), Some(n), "{u}") }
+        for u in ["https://accounts.google.com/v3/signin/identifier?continue=rejected", "https://accounts.google.com/v3/signin/challenge/pwd", "https://accounts.google.com.evil.example/signin/rejected", "https://login.live.com/signin/rejected", "https://example.com/signin/rejected", "about:blank", ""] { assert_eq!(refused(u), None, "{u}") }
     }
     #[test]
     fn windows_that_may_be_for_signing_in() {

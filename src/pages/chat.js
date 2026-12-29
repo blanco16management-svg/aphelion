@@ -21,7 +21,7 @@ const DID = { fixed: ['You said it works now', 'check'], still: ['You said it is
 const ABOUT = { bug: ['Bug', 'bug', 'What did you do, and what happened?'], site: ['Broken site', 'globe', 'What doesn’t work there?'], idea: ['Idea', 'star', 'What should Aphelion do?'] };
 
 // ── one message ──
-const facts = i => i && [i.system, i.arch, i.version && 'Aphelion ' + i.version, Number.isFinite(i.open) && many(i.open, 'tab') + (i.asleep ? `, ${i.asleep} asleep` : '')].filter(Boolean).join(', ');
+const facts = i => i && [i.system, i.arch, i.version && 'Aphelion ' + i.version, i.engine, i.signin, Number.isFinite(i.open) && many(i.open, 'tab') + (i.asleep ? `, ${i.asleep} asleep` : '')].filter(Boolean).join(', ');
 const words = w => typeof w?.text === 'string' ? w.text : '';
 function fill(m) {
   const { w } = m, t = words(w), did = own(DID, w.did), e = emoji(t), info = m.mine ? [w.site, facts(w.info)].filter(Boolean).join(', ') : '';
@@ -53,14 +53,15 @@ const DEALT = {
   where: (m, is) => ['globe', 'Which site is it?', is.no ? 'That’s fine.' : is.done ? 'Thank you.' : S?.site ? `Only the name goes along: ${S.site}` : 'Open it first, or write its name.', ...is.no || is.done ? [] : [[...S?.site ? [button('main', 'Send it', () => quick('This one', m.mid, { site: true }))] : [], nope(m, 'Rather not')]]],
   machine: (m, is) => ['info', 'Which computer is it?', is.no ? 'That’s fine.' : is.done ? 'Thank you.' : facts(S?.info), ...is.no || is.done ? [] : [[button('main', 'Send this', () => quick('This one', m.mid, { info: true })), nope(m, 'Rather not')]]],
   invite: (m, is) => { const t = S?.thanks?.is; return t === 'shown' ? ['starred', 'You’re on the Thanks page', [button('main', 'See it', () => tell('thankspage'))]] : t === 'waiting' ? ['starred', 'Thank you', 'Your nickname goes on the Thanks page once the owner has looked at it.'] : ['star', 'Want to be on the Thanks page?', is.no ? 'That’s fine. Thank you anyway.' : S?.way !== 'mine' ? 'You helped to make Aphelion better. It only works from a normal window, because this one keeps nothing.' : 'You helped to make Aphelion better. Everybody can read your nickname there, and you can take it off again at any time.', ...is.no ? [] : [[...S?.way === 'mine' ? [button('main', 'Yes, gladly', () => naming(m))] : [], nope(m)]]] },
-  beta: (m, is) => ['star', 'Try new versions early?', ...is.no ? ['That’s fine.'] : S?.update?.is === 'store' ? ['The Microsoft Store only brings the finished ones.', [nope(m, 'Good')]] : is.yes ? ['You get them first now. In Settings, under Channel, you can go back at any time.', upping(m)] : ['You get them before everyone else. Now and then something in them doesn’t work yet.', [button('main', 'Yes, try it', () => tell('beta', { to: m.mid, mid: id() })), nope(m)]]],
+  beta: (m, is) => ['star', 'Try new versions early?', ...is.no ? ['That’s fine.'] : S?.update?.is === 'store' ? ['This Aphelion comes from the Microsoft Store, and that only brings the finished ones.', [nope(m, 'Good')]] : is.yes && S?.update?.early === false ? ['You’re back on Stable. In Settings, Updates, Channel you can choose Beta again.'] : is.yes ? ['You get them first now. In Settings, Updates, Channel you can go back at any time.', upping(m, true)] : S?.update?.early ? ['You get them first already.', [button('main', 'Good', b => switching(m, b))]] : ['You get them before everyone else. Now and then something in them doesn’t work yet.', [button('main', 'Yes, try it', b => switching(m, b)), nope(m)]]],
   blocker: (m, is) => ['shield', 'Try without the ad blocker', ...is.fixed ? ['Then it was the ad blocker. It stays off on that site.', ...on1()] : is.still ? ['Then it wasn’t the ad blocker.', ...on1()] : is.yes ? ['It’s off there, and the page loads again. Does it work now?', worked(m.mid)] : is.no ? ['That’s fine.'] : !S?.site ? ['Open the page that doesn’t work first.', [nope(m)]] : S.bare ? [`It’s off on ${S.site} already. Does it work there?`, worked(m.mid)] : [`Only on ${S.site}, and you can turn it on again right here.`, [button('main', 'Turn it off there', () => tell('shield', { on: false, to: m.mid, mid: id() })), nope(m)]]],
   close: (m, is) => ['check', 'Is everything solved?', is.no ? 'Good, it stays open.' : 'Then we can close this chat. Every message and picture in it is deleted on both sides.', ...is.no ? [] : [[button('main', 'Close it', () => ending()), nope(m, 'Keep it')]]],
   ask: (m, is) => ['', words(m.w), ...is.done ? [] : [[button('main', 'Yes', () => quick('Yes', m.mid)), button('', 'No', () => quick('No', m.mid))]]],
 };
 const nope = (m, t = 'No thanks') => button('', t, () => say('no', m.mid));
 const on1 = () => S?.bare && S.site ? [[button('', 'Turn it on again', () => tell('shield', { on: true }))]] : [];
-const upping = m => { const up = E('div', 'up'); up.mid = m.mid; ups.add(up); upgrade(up); return up };
+const switching = (m, b) => { b.disabled = true; b.textContent = 'Switching…'; tell('beta', { to: m.mid, mid: id() }) };
+const upping = (m, early) => { const up = E('div', 'up'); up.mid = m.mid; up.early = early; ups.add(up); upgrade(up); return up };
 function dealt(m) {
   const is = Object.fromEntries(['fixed', 'still', 'yes', 'no'].map(k => [k, answered(m.mid, k)])); is.done = replied(m.mid); is.over = is.fixed ? 'Good to hear.' : is.still ? 'Then it isn’t over. Tell me what still happens.' : '';
   const [ic, title, ...rest] = DEALT[m.w.deck](m, is); return { is: 'card', cls: 'ask', nodes: [E('div', 'head', null, ...ic ? [I(ic)] : [], E('span', '', title)), ...rest.map(x => typeof x === 'string' ? E('p', '', x) : Array.isArray(x) ? E('div', 'do', null, ...x) : x)] };
@@ -95,9 +96,10 @@ function upgrade(up) {
   const k = answered(up.mid, 'fixed') ? 'yes' : answered(up.mid, 'still') ? 'no' : up.have ? 'have' : u.is; up.style.setProperty('--at', (u.part || 0) * 100 + '%'); if (up.k === k + u.why) return; up.k = k + u.why;
   up.replaceChildren(...{ yes: [p('Good to hear.')], no: [p('Then it isn’t over. Tell me what still happens.')], have: [p('You have this version. Does it work now?'), acts(...worked(up.mid))], checking: [p('Looking for it…')], loading: [p('It’s on its way.'), E('div', 'come', null, E('i'))],
     ready: [p('It’s here. Your tabs come back after the restart.'), go('Restart now')], store: [p('The Microsoft Store brings it.'), go('Open the Store')], told: [p(u.why || 'Aphelion can’t put it in by itself here.'), go('Download it', 'download')],
-    failed: [p(u.why || 'That didn’t work.'), go('Try again')], fresh: [p('It isn’t out just yet. Aphelion gets it by itself once it is.'), go('Look again')] }[k] || [p('One press, and it’s yours.'), go('Update now')]);
+    failed: [p(u.why || 'That didn’t work.'), go('Try again')], fresh: [p(!up.early ? 'It isn’t out just yet. Aphelion gets it by itself once it is.' : u.beta ? 'You have the newest one.' : 'There is no beta right now. The next one comes by itself.'), go('Look again')] }[k] || [p('One press, and it’s yours.'), go('Update now')]);
 }
-globalThis.updating = u => { if (!S) return; S.update = u; for (const e of ups) e.isConnected ? upgrade(e) : ups.delete(e) };
+globalThis.updating = u => { if (!S) return; const early = S.update?.early; S.update = u; if (early !== u.early) refresh(); for (const e of ups) e.isConnected ? upgrade(e) : ups.delete(e) };
+globalThis.switched = ok => { if (!ok) { hint('That didn’t switch. Open Settings, Updates, and choose Beta under Channel.'); T.again() } };
 globalThis.listed = ok => { if (!ok) { hint('The lists didn’t come. Try again in a moment.'); T.again() } };
 
 // ── the list ──
@@ -106,7 +108,7 @@ const T = talk($('msgs'), { calm: CALM, head, fill, under: n => n.state === 'stu
   icon: I, faces: FACES, react, reply: n => answer(n), quote: n => { if (!n.w.re) return null; const o = find(n.w.re); return { text: o ? brief(o) : 'A message that is gone', mid: o?.mid } },
   menu: n => [...words(n.w) ? [{ ic: 'copy', words: 'Copy', run: () => { tell('copy', { text: words(n.w) }); hint('Copied') } }] : [], ...n.mine && n.w.k !== 'did' ? [{ ic: 'trash', words: 'Delete on both sides', run: () => take(n), bad: true }] : []] });
 const id = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
-const look = n => { n.v = [n.state, n.why, ...n.w.k === 'card' || n.w.deck ? [...['fixed', 'still', 'refreshed', 'yes', 'no'].map(k => +answered(n.mid, k)), +replied(n.mid)] : [], ...n.w.deck ? [S?.site, S?.bare, S?.thanks?.is] : []].join(); return n };
+const look = n => { n.v = [n.state, n.why, ...n.w.k === 'card' || n.w.deck ? [...['fixed', 'still', 'refreshed', 'yes', 'no'].map(k => +answered(n.mid, k)), +replied(n.mid)] : [], ...n.w.deck ? [S?.site, S?.bare, S?.thanks?.is, S?.update?.early] : []].join(); return n };
 function take(n) { dropped.add(n.mid); fresh.delete(n.mid); tell('unsay', { mid: n.mid }); T.away([n.mid]).then(() => { if (!talking()) mode() }) }
 /// What is on the screen: every message, with the faces that belong to it.
 /// A yes or a no stands on its card already, so it needs no line of its own. Unless it didn't get through.

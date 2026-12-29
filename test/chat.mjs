@@ -10,6 +10,8 @@ const heard = async (c, v) => {
   note('heard');
   c.list.push({ n: ++c.n, mid: v.mid, mine: 0, body: v.body, at: Date.now() / 1000 | 0, pic: v.pic ? -1 : 0 }); c.rev++; const w = await L.read(c.key, v.mid, false, v.body);
   if (w.k !== 'text') return; await wait(500); c.seen = c.n; c.typing = true; c.rev++; await wait(1200);
+  // "card beta" gets that card, the way the owner's page sends it.
+  if (/^card [a-z]+$/.test(w.text)) return answer(c, { k: 'text', deck: w.text.slice(5), text: 'The words for an older Aphelion.' });
   await answer(c, w.pic ? { k: 'card', card: 'thanks', name: 'Ada' } : { k: 'text', text: `You wrote: ${w.text}${w.info ? ` (${w.info.system}, ${w.info.version})` : ''}${w.site ? ` on ${w.site}` : ''}` });
 };
 const DO = {

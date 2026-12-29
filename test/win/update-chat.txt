@@ -1,0 +1,32 @@
+size 1280 800
+wait 6
+go http://127.0.0.1:8931/article
+wait 2
+chat 127.0.0.1
+wait 7
+talkjs window.B=t=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===t);window.write=t=>{const b=document.querySelector('textarea');b.focus();b.value=t;b.dispatchEvent(new Event('input'));document.querySelector('.go').click();return 0};window.cards=()=>[...document.querySelectorAll('.bub.card')].map(b=>b.innerText.trim().replace(/\n+/g,' / ')).join(' || ');0
+say 1 a card with a name this Aphelion doesn't know is still a message
+talkjs write('card later')
+wait 4
+talkjs 'words '+[...document.querySelectorAll('.bub')].at(-1).innerText.trim()
+say 2 the card about Beta
+talkjs write('card beta')
+wait 4
+talkjs 'card '+cards()
+shot update-chat-1.png
+talkjs const b=B('Yes, try it');b.click();'pressed '+b.disabled+', '+b.textContent
+wait 6
+talkjs 'card '+cards()
+shot update-chat-2.png
+say 3 back to Stable, from Settings
+set channel stable
+wait 4
+talkjs 'card '+cards()
+shot update-chat-3.png
+say 4 the card again, by someone who is in Beta already
+set channel beta
+wait 6
+talkjs write('card beta')
+wait 4
+talkjs 'card '+cards().split(' || ').at(-1)
+quit

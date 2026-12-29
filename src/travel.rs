@@ -164,9 +164,13 @@ impl Win {
     /// You are about to leave this page. It is remembered the way it looks now.
     pub fn leaving(&self, v: &plat::View) {
         let Some(id) = self.tab_of(v).map(|t| t.id).filter(|id| *id == self.active.get()) else { return };
-        if self.shell.calm() || self.travel.trip.borrow().is_some() { return }
-        let (me, url) = (self.me.clone(), v.url());
-        v.picture(move |p| if let (Some(w), Some(p)) = (me.upgrade(), p) { w.looked(id, url, p) });
+        if self.shell.calm() || self.travel.trip.borrow().is_some() || off!("photo") { return }
+        let (me, url, page, from) = (self.me.clone(), v.url(), v.clone(), Instant::now());
+        v.picture_beside(move |p| {
+            // Nothing holds the next page up for it. When this took long, the next one may be the one in the picture.
+            if page.url() != url && from.elapsed().as_secs_f64() > 0.15 { return }
+            if let (Some(w), Some(p)) = (me.upgrade(), p) { w.looked(id, url, p) }
+        });
     }
     fn looked(&self, id: u32, url: String, p: std::rc::Rc<plat::draw::Canvas>) {
         let mut q = self.travel.left.borrow_mut();
