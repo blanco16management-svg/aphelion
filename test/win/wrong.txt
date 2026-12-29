@@ -11,7 +11,7 @@ wait 5
 js 'closed: '+document.querySelector('.hero')?.innerText.replace(/\s+/g,' ')
 shot wrong-closed.png
 go http://127.0.0.1:8931/white
-wait 3
+wait 7
 js 'and on: '+document.title
 wait 1
 quit
