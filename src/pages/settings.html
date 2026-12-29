@@ -1,6 +1,6 @@
 <style>
-html{scrollbar-gutter:stable}body{display:grid;grid-template-columns:220px minmax(0,1fr)}
-nav{z-index:0;position:sticky;top:0;height:100vh;padding:22px 12px;display:flex;flex-direction:column;gap:1px;overflow:auto}
+html{overflow-y:scroll;scrollbar-gutter:stable}body{display:grid;grid-template-columns:220px minmax(0,1fr)}
+nav{z-index:0;position:sticky;top:0;height:100vh;padding:22px 12px;display:flex;flex-direction:column;gap:1px;overflow:auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}
 nav h4{font-size:12px;font-weight:400;color:var(--dim);padding:20px 8px 6px}
 nav button,nav label{justify-content:flex-start;gap:9px;width:100%;height:28px;flex:none;padding:0 8px;background:none;color:var(--dim);font-weight:400;border-radius:6px}nav button{--give:.975}nav button:hover{background:none;color:var(--text)}nav button.on{color:var(--text)}nav button:active{background:none}
 #here{position:absolute;left:12px;right:12px;top:0;height:28px;border-radius:7px;background:var(--card2);z-index:-1;transition:transform .4s var(--calm),scale .4s var(--calm),opacity .14s}.finding #here{opacity:0}nav button:focus-visible{outline-offset:-2px}
@@ -240,7 +240,9 @@ const nav=document.querySelector('nav');
 for(const[id,name,icon,sub,body]of S){if(HEADS[id])nav.append(el('h4','',HEADS[id]));const b=el('button');b.dataset.id=id;b.title=name;b.innerHTML=icon;b.append(el('span','',name));b.onclick=()=>go(id);nav.append(b);const s=el('section');s.id='s-'+id;if(id==='about')s.append(mark);s.append(el('h2','',id==='about'?'Aphelion':name));if(sub)s.append(el('p','',sub));s.body=body;$('m').append(s)}
 // What is in a part is made the first time you see it, so Settings opens at once.
 const fill=s=>{if(s.body){s.append(...s.body());s.body=null}},spot=el('i');spot.id='here';nav.prepend(spot);
-function go(id){if(id==='delete')fill($('s-privacy'));const at=id==='delete'&&$(id);if(at)id='privacy';if(!S.some(s=>s[0]===id))id='general';fill($('s-'+id));for(const s of document.querySelectorAll('section'))s.classList.toggle('on',s.id==='s-'+id);for(const b of nav.querySelectorAll('button')){if(b.dataset.id===id)spot.style.transform=`translateY(${b.offsetTop}px)`;b.classList.toggle('on',b.dataset.id===id);b.dataset.id===id?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')}scrollTo(0,0);if(at)at.scrollIntoView({block:'center'});history.replaceState(null,'','#'+id)}
+function go(id){if(id==='delete')fill($('s-privacy'));const at=id==='delete'&&$(id);if(at)id='privacy';if(!S.some(s=>s[0]===id))id='general';fill($('s-'+id));for(const s of document.querySelectorAll('section'))s.classList.toggle('on',s.id==='s-'+id);for(const b of nav.querySelectorAll('button')){if(b.dataset.id===id)spot.style.transform=`translateY(${b.offsetTop}px)`;b.classList.toggle('on',b.dataset.id===id);b.dataset.id===id?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current')}
+// In a small window not all of them fit: the one you chose comes into sight, with the next one.
+const c=nav.querySelector('button.on'),y=c?c.offsetTop:0;if(c&&nav.clientHeight)nav.scrollTop=Math.min(Math.max(nav.scrollTop,y+88-nav.clientHeight),Math.max(0,y-60));scrollTo(0,0);if(at)at.scrollIntoView({block:'center'});history.replaceState(null,'','#'+id)}
 // Searching shows matching rows from every section at once.
 const none=el('div','none');none.append(el('b','','No results'),'Try another word.');none.hidden=true;$('m').append(none);
 // Up and down through the sections. In the search field Return goes to the first thing it found, and Esc empties it.

@@ -18,6 +18,10 @@ js 'step '+step()+', '+document.querySelectorAll('#page .login.in').length+' log
 shot tour-1-pass.png
 js go()
 wait 3.6
+js 'step '+step()+', '+document.querySelector('#page .short .own')?.textContent
+shot tour-1-keys.png
+js go()
+wait 3.6
 js 'step '+step()+', '+document.querySelector('#addr span').textContent+', '+(document.querySelector('#addr mark')?.textContent||document.querySelector('#tabs .on').textContent)
 shot tour-1-finish.png
 js go()

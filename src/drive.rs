@@ -182,7 +182,7 @@ fn run(line: &str) {
         "film" => { let (n, k) = arg.split_once(' ').unwrap_or((arg, "12")); hands::film(&w, n.into(), k.parse().unwrap(), 0) }
         // seen 3 name 6: goes to the third tab, and what is on the screen from that moment on.
         #[cfg(target_os = "macos")]
-        "seen" => { let p: Vec<&str> = arg.split(' ').collect(); let id = w.tabs.borrow().get(p[0].parse::<usize>().unwrap() - 1).map(|t| t.id); if let Some(id) = id { let now = std::time::Instant::now(); w.select(id); println!("select took {} ms", now.elapsed().as_millis()); hands::seen(&w, p[1].into(), p[2].parse().unwrap(), now) } }
+        "seen" => { let p: Vec<&str> = arg.split(' ').collect(); let id = w.tabs.borrow().get(p[0].parse::<usize>().unwrap() - 1).map(|t| t.id); if let Some(id) = id { let now = std::time::Instant::now(); if w.active.get() != id { w.select(id) }; println!("select took {} ms", now.elapsed().as_millis()); hands::seen(&w, p[1].into(), p[2].parse().unwrap(), now) } }
         // pace 120: how evenly the bar gets drawn, and how long it takes.
         "pace" => pace(&w, arg.parse().unwrap_or(120), vec![], std::time::Instant::now()),
         "tor" => w.set_tor(arg == "on"),
@@ -202,6 +202,8 @@ fn run(line: &str) {
             _ => for e in crate::ext::all() { println!("ext {} {} {} on {} private {} badge {:?} popup {:?} can {:?}", e.id, e.name, e.version, e.on, e.private, crate::plat::ext::badge(&w, &e.id), crate::plat::ext::shown(), e.can) },
         } }
         "ask" => println!("ask {:?}", w.asking(|a| (a.title.clone(), a.sub.clone(), a.acts.iter().map(|a| a.0).collect::<Vec<_>>()))),
+        // As if the engine had said that this page no longer answers. It does, so the question is gone in a moment.
+        "stuck" => if let Some(v) = w.web() { w.on_stuck(&v); println!("stuck asks {:?}", w.asking(|a| a.sub.lines().map(String::from).collect::<Vec<_>>())) },
         "answer" => w.answer(arg.parse().unwrap()),
         // small: the small windows, and whose name stands over each. small close: as if you closed the one in front. small js 1+1: runs that in it.
         // Whether it is the front app: without that a Mac sends it no keys.

@@ -23,8 +23,8 @@ select{appearance:none;-webkit-appearance:none;text-align:right;text-align-last:
 /* A group: its name, then what is in it. Groups lie in one column in the middle. */
 .part{padding-top:44px}.part h3{font-size:15px;font-weight:590;letter-spacing:-.012em;line-height:1.4}.part h3+p{color:var(--dim);margin-top:2px}.part>div:first-child{padding-bottom:8px}
 .page{max-width:760px;margin:0 auto;padding:0 32px 96px}.page>.head{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:8px;background:var(--bg);padding:44px 0 14px}.head h1{flex:1}.head input{width:220px;height:28px}
-/* The scrollbar takes the same room on both sides, so every list is in the same place whether it scrolls or not. */
-html:has(.page){scrollbar-gutter:stable both-edges}.none{padding-top:22vh;font-size:15px;color:var(--dim);text-align:center}.none b{display:block;font-weight:510;color:var(--text)}
+/* The scrollbar takes the same room on both sides, so every list is in the same place whether it scrolls or not. The engine on the Mac keeps that room only where there can be a scrollbar. */
+html:has(.page){overflow-y:scroll;scrollbar-gutter:stable both-edges}.none{padding-top:22vh;font-size:15px;color:var(--dim);text-align:center}.none b{display:block;font-weight:510;color:var(--text)}
 .row{position:relative;display:flex;gap:12px;align-items:center;height:36px;padding:0 10px;margin:0 -10px;border-radius:6px}.row:active{background:var(--card2)}
 /* The light behind the row under the mouse. To another row it runs, and the end on that side goes first (`lamp` in pages.rs). */
 .lit{position:relative;z-index:0}.lamp{position:absolute;left:-10px;right:-10px;z-index:-1;border-radius:6px;background:var(--card);opacity:0;pointer-events:none}

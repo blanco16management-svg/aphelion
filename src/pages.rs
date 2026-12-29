@@ -281,6 +281,11 @@ pub const IDLE_JS: &str = "(()=>{if(typeof __left==='function'&&__left())return 
 /// Puts back what a site kept in a tab that slept, before its own code looks for it. `kept`: its origin, and every name with what it says.
 #[cfg(target_os = "macos")]
 pub fn kept_js(kept: &Value) -> String { format!("(([o,l])=>{{try{{if(location.origin===o&&!sessionStorage.length)for(const[k,v]of l)sessionStorage.setItem(k,v)}}catch{{}}}})({kept})") }
+/// Find marks every match alike, so the one you are at gets a line under it: it is the text that is selected. The marks themselves lie over any
+/// background a page could give it.
+#[cfg(target_os = "macos")]
+pub fn now_js(on: bool) -> String { format!("(on=>{{const d=document;globalThis.__now?.();if(!on||!globalThis.Highlight)return;const s=getSelection();if(!s.rangeCount||s.isCollapsed)return;const c=new CSSStyleSheet();c.replaceSync('::highlight(aphelion-now){{color:#000;text-decoration:underline max(3px,.2em) #f2660a;text-decoration-skip-ink:none}}');\
+globalThis.__now=()=>{{globalThis.__now=null;CSS.highlights.delete('aphelion-now');d.adoptedStyleSheets=[...d.adoptedStyleSheets].filter(q=>q!==c)}};d.adoptedStyleSheets=[...d.adoptedStyleSheets,c];CSS.highlights.set('aphelion-now',new Highlight(s.getRangeAt(0).cloneRange()))}})({on})") }
 pub const ICON_JS: &str = "(()=>{const l=[...document.querySelectorAll('link[rel~=icon],link[rel=apple-touch-icon]')].filter(l=>!/svg/.test(l.type+l.href));const s=l=>parseInt(l.sizes?.value)||16;l.sort((a,b)=>Math.abs(s(a)-64)-Math.abs(s(b)-64));return l[0]?.href||location.origin+'/favicon.ico'})()";
 
 /// What a search page found, for an AI agent.

@@ -2581,6 +2581,8 @@ impl Win {
     pub fn ask(&self, mut a: Ask) {
         // A small window has no room for questions, so they are asked in the page that opened it.
         if let Some(t) = a.tab.and_then(|id| self.small_tab(id)) { a.tab = self.tab(t.from).map(|t| t.id); if !self.locked.get() { self.shell.front() } }
+        // A line that is too long goes on in the next one.
+        a.sub = a.sub.lines().flat_map(|l| ui::two_lines(l, ui::NOTE - 36.0, |s| plat::draw::wide(s, 13.0, ui::Weight::Regular))).collect::<Vec<_>>().join("\n");
         self.asks.borrow_mut().push(a);
         self.show_ask();
     }

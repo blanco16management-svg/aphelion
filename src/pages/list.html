@@ -6,6 +6,8 @@
 .row{height:44px;gap:14px;--at:0ms}.row i{width:18px;height:18px}.row b{flex:0 1 auto;font-size:14px}.row span{flex:1 1 80px;max-width:none;min-width:60px;transition:none}.row time{width:auto}.row .do{position:absolute;right:10px;display:flex;gap:4px;padding-left:24px;background:linear-gradient(90deg,transparent,var(--card) 24px);opacity:0}.row .do button{position:static;opacity:1}
 .row:hover .do,.row:focus-within .do{opacity:1}.row:hover span,.row:has(button:focus-visible) span{opacity:1}.row:hover time,.row:focus-within time{opacity:0}.row:focus-visible{outline:none;background:var(--card)}.row:active{background:none}
 .row.gone b,.row.gone i{color:var(--dim)}.row i svg{color:var(--dim)}.row .brand svg{width:18px;height:18px;fill:var(--own)}
+/* A long file name keeps its end, and what happened to the file stays readable. */
+.file b.two{display:flex;white-space:pre}.two bdi{flex:none}.two bdi:first-child{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.file span{flex:0 0 auto;max-width:45%}.file time{margin-left:auto}
 /* While you search, the words you typed stand out. */
 .finding .row b{color:var(--dim)}.row em{font-style:normal;color:var(--text)}
 /* Rows come in one after the other, and only when the page opens. */
@@ -34,9 +36,10 @@ const words=(b,t,f)=>{if(!f)return b.textContent=t;const low=t.toLowerCase();let
 const FULL=K==='history'&&D.rows.length>=D.most;let room=250,far=null,asked=0;
 window.found=(q,rows,icons)=>{if(q!==find())return;Object.assign(D.icons,icons);far=[q,rows];show()};
 const find=()=>$('q').value.trim().toLowerCase();
-function line(r,f){const file=K==='downloads',gone=file&&r.size==null,h=host(r.url),d=new Date(r.last*1000),a=el(file&&gone?'div':'a','row'+(gone?' gone':'')),i=el('i'),b=el('b'),act=el('div','do');
+function line(r,f){const file=K==='downloads',gone=file&&r.size==null,h=host(r.url),d=new Date(r.last*1000),a=el(file&&gone?'div':'a','row'+(file?' file':'')+(gone?' gone':'')),i=el('i'),b=el('b'),act=el('div','do');
 if(file)i.innerHTML=ICONS[kind(r.name)];else if(D.icons[h]){const m=el('img');plate(m,i);m.src=D.icons[h];m.alt='';i.append(m)}else if(siteBrand(r.url))i.append(brand(siteBrand(r.url),18));else i.textContent=(h[0]||'·').toUpperCase();
-words(b,(file?r.name:r.title)||r.url,f);
+const long=file&&!f&&!/[\u0590-\u08ff]/.test(r.name)?[...r.name]:[];
+if(long.length>40){b.className='two';b.append(el('bdi','',long.slice(0,-14).join('')),el('bdi','',long.slice(-14).join('')))}else words(b,(file?r.name:r.title)||r.url,f);
 if(file){if(gone){if(/^https?:/.test(r.url))act.append(btn('Download again',()=>send('redownload',r.path)))}else{a.href='#';a.onclick=e=>{e.preventDefault();send('openfile',r.path)};act.append(btn('Show in folder',()=>send('reveal',r.path)))}if(gone)a.tabIndex=0}else a.href=r.url;
 act.append(btn('Remove',()=>remove(r,a),file?'Remove from this list. The file is kept.':''));
 a.append(i,b,el('span','',file?[gone?'Moved or deleted':r.size,h].filter(Boolean).join(' · '):h),el('time','',K==='bookmarks'?'':time(d)),act);a.r=r;return a}
