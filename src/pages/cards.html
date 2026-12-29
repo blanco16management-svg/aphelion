@@ -49,7 +49,7 @@ function arrive(){landed=true;const c=row[now];if(!c)return;show(true);if(c.seal
 let gone_=false;
 function pick(i,first=false){if(i===now&&!first||!row[i])return;const c=row[i],mine=++turn_;now=i;dots();Q?.stop();show(false);landed=false;land=Infinity;
 if(G?.next&&!c.sealed&&G.is!==c.id){G.is=c.id;G.next(shapeOf(own(c)),()=>{if(mine===turn_)G.swap()})}
-if(A){if(!first)send('feel');A.live=null;A.to(i);A.glow(c.sealed?.10:[.17,.23,.30,.42,.56][c.tier||0]);wake()}else{const m=el('img',c.sealed?'sealed':'');m.src=c.sealed||c.picture;m.alt=c.title;$('at').replaceChildren(m)}
+if(A){if(!first)send('feel');A.live=null;A.to(i);A.glow(c.sealed?.10:[.10,.13,.16,.20,.27][c.tier||0]);wake()}else{const m=el('img',c.sealed?'sealed':'');m.src=c.sealed||c.picture;m.alt=c.title;$('at').replaceChildren(m)}
 setTimeout(()=>{if(mine!==turn_)return;words(c);if(!wide())size();if(!A)requestAnimationFrame(()=>{if(mine===turn_)arrive()});else{spots();land=T}},first?0:150);if(A&&!c.sealed)setTimeout(()=>{if(mine===turn_)real(c,mine)},first?700:260)}
 function dots(){if(NAV.children.length!==row.length)NAV.replaceChildren(...row.length>1?row.map((c,i)=>{const b=btn('',c.sealed?'next':'',()=>pick(i));b.append(el('i'));b.style.setProperty('--t',c.sealed?'#dfe4f2':tierOf(c)[1]);b.setAttribute('aria-label',c.sealed?c.title+', still in its pack':c.title+', '+tierOf(c)[0]);b.title=c.title;return b}):[]);[...NAV.children].forEach((b,i)=>{b.classList.toggle('on',i===now);b.setAttribute('aria-current',i===now)})}
 // ── the real card ──
@@ -64,8 +64,8 @@ async function photo(c){const art=await artOf(c);let P=made.get(c.id);if(C&&rich
 function remove(c){act('dropcard',c.id);turn_++;A&&(A.live=null);Q?.stop();show(false);const then=()=>{const at=row.indexOf(c);made.get(c.id)?.drop();made.delete(c.id);cards=cards.filter(x=>x!==c);gone_=true;row=[...cards,nextOf(cards)];const to=cards.length?Math.min(Math.max(0,at-(at>=cards.length?1:0)),cards.length-1):0;A?.swap(row,to);now=-1;NAV.replaceChildren();pick(to)};if(A){A.dissolve(then);send('feel');wake()}else then()}
 // ── moving ──
 function loop(t){raf=0;const raw=t-last;last=t;if(document.hidden||!A)return;const idle=t>busyTill&&!A.busy&&!Q.busy;even=!even;if(idle&&even&&raw<30){last=t-raw;raf=requestAnimationFrame(loop);return}const dt=Math.min(.05,raw/1000||.016);T+=dt;A.frame(dt,T);Q.frame(dt,T);
-if(!landed&&A.near&&LIST.isConnected&&T-land>.02&&(entering?T-entering>.78:true)){if(entering){entering=0;const c=row[now];A.wave(c.sealed?.10:[.17,.23,.30,.42,.56][c.tier||0],c.sealed?.5:1,c.sealed||c.tier<2?0:[0,0,500,1000,1700][c.tier]);send('feel')}arrive()}
-C.shoot([...A.list(),...Q.list()],{light:1,glow:.95,split:.003+A.shake*.02,edge:.16,time:T});
+if(!landed&&A.near&&LIST.isConnected&&T-land>.02&&(entering?T-entering>.78:true)){if(entering){entering=0;const c=row[now];A.wave(c.sealed?.10:[.10,.13,.16,.20,.27][c.tier||0],c.sealed?.5:1,c.sealed||c.tier<2?0:[0,0,500,1000,1700][c.tier]);send('feel')}arrive()}
+C.shoot([...A.list(),...Q.list()],{light:1,glow:.65,split:.003+A.shake*.02,edge:.16,time:T});
 if(raw>(idle?45:26)&&raw<900&&T>1){if(++slowly>12){slowly=0;lighter()}}else if(slowly)slowly--;if(raw<24)smooth_++;else if(raw>40)smooth_=0;raf=requestAnimationFrame(loop)}
 let entering=0,smooth_=0;const go=()=>{if(!raf&&A&&!document.hidden){last=performance.now();raf=requestAnimationFrame(loop)}};
 /// Too slow: first the picture instead of the real card, then softer, and in the end no stage at all.
