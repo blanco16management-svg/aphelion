@@ -317,7 +317,11 @@ impl Store {
         #[cfg(feature = "drive")]
         crate::drive::count(&mut db);
         // SQLite's own lower() and LIKE only know A to Z: "Återvinning" was never found with "återvinning".
-        db.create_scalar_function("low", 1, rusqlite::functions::FunctionFlags::SQLITE_UTF8 | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC, |c| Ok(c.get::<String>(0)?.to_lowercase()))?;
+        // The word has such a letter and is already small, so a text of only A to Z can't have it in it.
+        db.create_scalar_function("has", 2, rusqlite::functions::FunctionFlags::SQLITE_UTF8 | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC, |c| {
+            let (text, word) = (c.get_raw(0).as_str().unwrap_or(""), c.get_raw(1).as_str().unwrap_or(""));
+            Ok(!text.is_ascii() && text.to_lowercase().contains(word))
+        })?;
         let s = Self { db, answers: RefCell::default() };
         crate::net::rules_changed(&s);
         Ok(s)
@@ -360,7 +364,7 @@ impl Store {
         let words: Vec<&str> = typed.split_whitespace().take(8).collect();
         let Some(first) = words.first() else { return Ok(vec![]) };
         let like = |w: &str| w.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
-        let all = words.iter().enumerate().map(|(i, w)| if w.is_ascii() { format!("(title LIKE ?{0} ESCAPE '\\' OR url LIKE ?{0} ESCAPE '\\')", i + 3) } else { format!("instr(low(title||' '||url), ?{})>0", i + 3) }).collect::<Vec<_>>().join(" AND ");
+        let all = words.iter().enumerate().map(|(i, w)| if w.is_ascii() { format!("(title LIKE ?{0} ESCAPE '\\' OR url LIKE ?{0} ESCAPE '\\')", i + 3) } else { format!("(has(title, ?{0}) OR has(url, ?{0}))", i + 3) }).collect::<Vec<_>>().join(" AND ");
         let mut args: Vec<rusqlite::types::Value> = vec![now().into(), format!("{}%", like(first)).into()];
         args.extend(words.iter().map(|w| if w.is_ascii() { format!("%{}%", like(w)) } else { w.to_string() }.into()));
         let mut q = self.db.prepare_cached(&format!("SELECT url,title,last,count * 1.0 / (1 + max(0, ?1 - last) / 604800.0) AS worth FROM visits WHERE {all} ORDER BY (host LIKE ?2 ESCAPE '\\') DESC, worth DESC LIMIT 60"))?;
@@ -426,8 +430,8 @@ impl Store {
     }
     pub fn history(&self, find: &str, limit: usize) -> rusqlite::Result<Vec<Page>> {
         let find = find.to_lowercase();
-        let low = if find.is_ascii() { "lower" } else { "low" };
-        self.pages(&format!("SELECT url,title,last FROM visits WHERE instr({low}(title||' '||url), ?1)>0 ORDER BY last DESC LIMIT ?2"), params![find, limit as i64])
+        let fits = if find.is_ascii() { "instr(lower(title||' '||url), ?1)>0" } else { "has(title||' '||url, ?1)" };
+        self.pages(&format!("SELECT url,title,last FROM visits WHERE {fits} ORDER BY last DESC LIMIT ?2"), params![find, limit as i64])
     }
 
     /// One entry per site: its front door, ranked by all visits to it. Every new tab asks, so it has an index with all it needs: visits_top.
