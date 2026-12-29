@@ -36,7 +36,7 @@ wait 1.5
 small
 say 5 not when you typed something in there
 shiftclick 160 192
-wait 2.5
+wait 5
 small js document.getElementById('i').value='hello';1
 wait .5
 tap 60 500
