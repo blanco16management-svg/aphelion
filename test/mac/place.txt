@@ -49,4 +49,14 @@ js document.title
 new http://127.0.0.1:8931/tabonly
 wait 1.5
 js document.title
+say 6 not after you deleted what sites keep
+hit #1
+wait 1
+sleep
+wait 1.5
+wipe
+wait 1
+hit #5
+wait 2.5
+js document.title
 quit

@@ -2106,7 +2106,7 @@ impl Win {
                     1 => {
                         self.erased.set(2);
                         self.show(Float::Site);
-                        if let (Some(v), Some(t)) = (self.web(), self.current()) { let me = v.clone(); v.forget_site(net::site(&t.host()), move || me.reload()) }
+                        if let (Some(v), Some(t)) = (self.web(), self.current()) { let me = v.clone(); for w in app::windows() { w.forget_kept(Some(net::site(&t.host()))) } v.forget_site(net::site(&t.host()), move || me.reload()) }
                     }
                     _ => {}
                 },
@@ -2434,6 +2434,14 @@ impl Win {
     pub fn on_tint(&self, v: &View, c: Option<ui::Rgb>) {
         if let Some(t) = self.tab_of(v) { t.tint.set(c); self.shell.redraw() }
     }
+    /// You had a site forget you, or all of them. What sleeping tabs kept for them goes too, or waking up would sign you in again.
+    pub fn forget_kept(&self, site: Option<&str>) {
+        for t in self.tabs.borrow().iter() {
+            let Some((at, p)) = &mut *t.place.borrow_mut() else { continue };
+            let its = url::Url::parse(at).ok().and_then(|u| u.host_str().map(|h| net::site(h).to_string()));
+            if (site.is_none() || its.as_deref() == site) && let Some(p) = p.as_object_mut() { p.remove("s"); }
+        }
+    }
     pub fn on_commit(&self, v: &View) {
         let Some(t) = self.tab_of(v) else { return };
         if self.small_tab(t.id).is_some() {
@@ -2444,7 +2452,8 @@ impl Win {
         }
         t.left.borrow_mut().clear();
         // Only right after it wakes up, and only on the same page.
-        if let Some((at, mut p)) = t.place.take() && !t.failed.get() {
+        // Without the page it waits for the next try.
+        if !t.failed.get() && let Some((at, mut p)) = t.place.take() {
             // It is back where it was, and nobody else needs to know it.
             if p.as_object_mut().and_then(|p| p.remove("s")).is_some_and(|s| s.is_array()) { v.scripts() }
             if at == v.url() { v.run(&format!("typeof __back==='function'&&__back({p})"), true) }

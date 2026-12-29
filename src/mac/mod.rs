@@ -281,7 +281,7 @@ pub fn make_default() {
     for k in ["http", "https"] { NSWorkspace::sharedWorkspace().setDefaultApplicationAtURL_toOpenURLsWithScheme_completionHandler(&app, &s(k), None) }
 }
 /// Cookies and everything else websites kept, in every profile.
-pub fn wipe(_w: &Rc<Win>) { ways::wipe() }
+pub fn wipe(_w: &Rc<Win>) { for w in app::windows() { w.forget_kept(None) } ways::wipe() }
 
 // ── passwords ──
 

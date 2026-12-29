@@ -14,4 +14,6 @@ js "on true true"
 js "Signed in as Zoë \"Z\" </script>
 js "Signed in as Ada"
 js "Signed out"
+6 not after
+js "Signed out"
 exit 0
