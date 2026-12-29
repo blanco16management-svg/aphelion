@@ -111,7 +111,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
             "prefs": PREFS.iter().map(|p| (p.0.to_string(), Value::from(store.pref(p.0)))).collect::<serde_json::Map<_, _>>(),
             "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "accents": ui::ACCENTS.iter().map(|a| json!([a.0, hex(a.1)])).collect::<Vec<_>>(),
             "profiles": store.profiles().iter().map(|p| profile_json(store, p)).collect::<Vec<_>>(), "fixes": store.fixes().ok()?,
-            "logins": store.all_accounts().ok()?, "allowed": store.all_allowed().ok()?, "open": store.open_sites().ok()?, "menus": app::MENUS, "keys": crate::keys::json(),
+            "logins": store.all_accounts().ok()?, "allowed": store.all_allowed().ok()?, "open": store.open_sites().ok()?, "menus": app::MENUS, "keys": crate::keys::opening(),
             "browsers": crate::store::browsers().iter().map(|o| json!([o.0, o.1])).collect::<Vec<_>>(), "version": crate::update::words(VERSION), "home": SOURCE, "mac": cfg!(target_os = "macos"), "locks": plat::locks(), "vault": plat::VAULT, "passkeys": passkeys(), "update": crate::update::look(), "default": plat::is_default(), "show": plat::SHOW_FILE,
         })),
         "wrapped" => ("Wrapped", include_str!("pages/wrapped.html"), json!({"year": store.year(), "you": crate::me::look(store), "galaxy": store.pref("home_galaxy"), "h24": store.pref("clock") != "12"})),

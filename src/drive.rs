@@ -76,13 +76,30 @@ pub fn start() {
     let Ok(text) = std::env::var("APHELION_DRIVE").and_then(|p| std::fs::read_to_string(p).map_err(|_| std::env::VarError::NotPresent)) else { return };
     // APHELION_READY: a slow computer first gets its block lists ready. Otherwise the waits in a script would measure that.
     if std::env::var_os("APHELION_READY").is_some() && !app::is_ready() { return later(0.2, start) }
-    let mut at = 0.5;
+    let (mut at, mut steps) = (0.5, vec![]);
     for line in text.lines().map(String::from).filter(|l| !l.is_empty()) {
         if let Some(s) = line.strip_prefix("wait ") { at += s.parse::<f64>().unwrap() } else {
-            later(at, move || run(&line));
+            steps.push((at, line));
             at += 0.05;
         }
     }
+    step(steps.into(), 0, std::time::Instant::now(), 0.0, 0);
+}
+/// Every line at its time. Before a heading, and before what is printed at once, a slow computer first gives the answers it still owes, and everything after it is that much later.
+/// `held`: how often this heading waited. After four seconds it goes on: some pages never answer, and nothing waits for those again.
+fn step(all: Rc<[(f64, String)]>, i: usize, began: std::time::Instant, late: f64, held: u32) {
+    thread_local!(static LOST: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
+    let Some((at, line)) = all.get(i) else { return };
+    let due = at + late - began.elapsed().as_secs_f64();
+    if due > 0.0 { let all = all.clone(); return later(due, move || step(all, i, began, late, held)) }
+    if line.starts_with("say ") || ["windows", "dump", "ask", "menus"].contains(&line.as_str()) {
+        LOST.set(LOST.get().min(OPEN.get()));
+        if OPEN.get() > LOST.get() && held < 40 { let (all, late) = (all.clone(), began.elapsed().as_secs_f64() + 0.1 - at); return later(0.1, move || step(all, i, began, late, held + 1)) }
+        if held >= 40 { LOST.set(OPEN.get()) }
+    }
+    let next = all.clone();
+    later(0.0, move || step(next, i + 1, began, late, 0));
+    run(line);
 }
 
 fn stalls(from: std::time::Instant, was: std::time::Instant, over: f64) {
@@ -146,7 +163,7 @@ fn run(line: &str) {
         "letters" => { if !w.shell.typing() { w.focus_address() } hands::letters(&w, arg); w.all_found(); println!("field {} picks {:?}", hands::field(&w), w.picks.borrow().iter().map(|p| (&p.to, &p.row.title)).collect::<Vec<_>>()) }
         // slow 60: looking through the history takes that much longer. quick tub: types that and tells the list right away, and again when it is complete.
         "slow" => crate::seek::SLOW.store(arg.parse().unwrap(), std::sync::atomic::Ordering::Relaxed),
-        "quick" => { if !w.shell.typing() { w.focus_address() } hands::letters(&w, arg); let tell = |w: &Win, when: &str| println!("{when} {:?}", w.picks.borrow().iter().map(|p| p.row.title.clone()).collect::<Vec<_>>()); tell(&w, "now"); let w = w.clone(); later(0.8, move || tell(&w, "then")) }
+        "quick" => { if !w.shell.typing() { w.focus_address() } hands::letters(&w, arg); let tell = |w: &Win, when: &str| println!("{when} {:?}", w.picks.borrow().iter().map(|p| p.row.title.clone()).collect::<Vec<_>>()); tell(&w, "now"); let (w, owed) = (w.clone(), Asked::new()); later(0.8, move || { tell(&w, "then"); drop(owed) }) }
         "leave" => w.end_typing(),
         "arrow" => { w.pick_step(if arg == "up" { -1 } else { 1 }); println!("arrow {arg} {:?}", w.picked.get().map(|i| w.picks.borrow()[i].row.title.clone())) }
         "field" => println!("field {}", hands::field(&w)),

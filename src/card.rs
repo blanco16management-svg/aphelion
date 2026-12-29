@@ -123,6 +123,19 @@ mod tests {
         assert_eq!((size(0), size(212 << 20), size(999 << 20), size(1434 << 20)), ("1 MB".into(), "212 MB".into(), "999 MB".into(), "1.4 GB".into()));
     }
     #[test]
+    fn a_long_file_name_keeps_its_end() {
+        let wide = |s: &str| s.chars().count() as f64 * 10.0;
+        let cut = |s: &str| ui::middle(s, 300.0, wide);
+        assert_eq!(cut("photo.jpg"), "photo.jpg");
+        assert_eq!(cut("exactly thirty letters lon.pdf"), "exactly thirty letters lon.pdf");
+        assert_eq!(cut("a very long file name that somebody at work liked (final) (2).docx"), "a very long file…al) (2).docx");
+        assert_eq!(cut("en väldigt lång fil från åttiotalet nummer två.pptx").chars().count(), 30);
+        // No room at all: the end alone, and never a panic.
+        assert_eq!(ui::middle("a very long file name that nobody can see.txt", 0.0, wide), "…can see.txt");
+        let arabic = "ملف طويل جدا لا يمكن عرضه كاملا هنا.pdf";
+        assert_eq!(cut(arabic), arabic);
+    }
+    #[test]
     fn a_long_title_takes_two_lines_and_no_more() {
         let wide = |s: &str| s.chars().count() as f64 * 10.0;
         let two = |s: &str| ui::two_lines(s, 100.0, wide);

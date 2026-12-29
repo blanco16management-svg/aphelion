@@ -773,7 +773,7 @@ fn start() {
         let ev = unsafe { e.as_ref() };
         let flags = ev.modifierFlags();
         // Settings waits for new keys. Esc is for the page: you would rather not.
-        if crate::keys::listening() && let Some(w) = find(ev) && ev.keyCode() != 53 && crate::keys::hear(&w, typed(ev)) { return std::ptr::null_mut() }
+        if crate::keys::listening() && let Some(w) = find(ev) && ev.keyCode() != 53 && crate::keys::hear(&w, typed(ev), ev.isARepeat()) { return std::ptr::null_mut() }
         if ev.keyCode() == 48 && flags.contains(NSEventModifierFlags::Control) {
             app::command(if flags.contains(NSEventModifierFlags::Shift) { 41 } else { 40 }, find(ev));
             return std::ptr::null_mut();
@@ -855,8 +855,16 @@ fn put_keys(i: &NSMenuItem, k: Option<Keys>) {
 pub fn keys_changed() {
     let Some(bar) = NSApplication::sharedApplication(mtm()).mainMenu() else { return };
     for m in bar.itemArray().iter().filter_map(|i| i.submenu()) {
-        for i in m.itemArray().iter().filter(|i| i.action() == Some(sel!(run:))) { put_keys(&i, keys::now(i.tag() as i32)) }
+        for i in m.itemArray().iter().filter(|i| i.action() == Some(sel!(run:))) { put_keys(&i, keys::in_menu(i.tag() as i32)) }
     }
+}
+/// Which keys this Mac uses here for the signs in shortcuts that would take three on some keyboards. Only the lines in the menu bar know: Back and
+/// Forward have those two, as long as you didn't give them others.
+pub fn signs_here() -> std::collections::HashMap<String, String> {
+    let Some(bar) = MainThreadMarker::new().and_then(|m| NSApplication::sharedApplication(m).mainMenu()) else { return Default::default() };
+    let line = |tag: isize| bar.itemArray().iter().filter_map(|i| i.submenu()).find_map(|m| m.itemArray().iter().find(|i| i.tag() == tag));
+    let got = |tag: isize| line(tag).filter(|_| !keys::changed(tag as i32)).map(|i| i.keyEquivalent().to_string().to_lowercase()).filter(|k| k.chars().count() == 1);
+    [("[", 20), ("]", 21)].into_iter().filter_map(|(sign, tag)| Some((sign.to_string(), got(tag)?))).collect()
 }
 fn mods(m: u8) -> NSEventModifierFlags {
     NSEventModifierFlags::Command | match m { 1 => NSEventModifierFlags::Shift, 2 => NSEventModifierFlags::Option, _ => NSEventModifierFlags::empty() }

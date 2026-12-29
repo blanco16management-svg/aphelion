@@ -479,7 +479,7 @@ impl Win {
         let Some(t) = self.small.borrow().iter().find(|s| s.tab.peek.get()).map(|s| s.tab.clone()) else { return };
         let Some(own) = t.view.borrow().clone().filter(|own| v.is_none_or(|v| !own.same(v))) else { return };
         let me = self.me.clone();
-        own.js(pages::IDLE_JS, true, move |r| if r == Ok(Value::Bool(true)) { if let Some(w) = me.upgrade().filter(|w| w.small_tab(t.id).is_some()) { w.end_peek() } });
+        own.js(pages::IDLE_JS, true, move |r| if matches!(r, Ok(Value::Bool(true) | Value::Object(_))) { if let Some(w) = me.upgrade().filter(|w| w.small_tab(t.id).is_some()) { w.end_peek() } });
     }
 
     // ── small windows, for signing in ──
