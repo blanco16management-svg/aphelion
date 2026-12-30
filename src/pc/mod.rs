@@ -500,6 +500,8 @@ pub fn secret(origin: &str, user: &str) -> Option<String> {
     read(APP_ID).or_else(|| read(OLD_ID))
 }
 /// Windows never asks, so what isn't found is gone.
+/// Windows never asks anything for these.
+pub fn secret_quietly(origin: &str, user: &str) -> Option<String> { secret(origin, user) }
 pub fn refused(_origin: &str, _user: &str) -> bool { false }
 pub fn set_secret(origin: &str, user: &str, pass: &str) -> Result<(), String> {
     let (t, u, mut p) = (target(APP_ID, origin, user), hstr(user), pass.as_bytes().to_vec());

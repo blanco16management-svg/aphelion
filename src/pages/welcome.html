@@ -138,7 +138,10 @@ if(m.done){part='done';W.replaceChildren();G?.ring(1.2);title('Your phone is con
 if(m.error){part='pair';W.replaceChildren();title('That didn’t work',m.error);Y.hidden=false;Y.disabled=false;Y.textContent='Try again';Y.onclick=pair}};
 return{open(){if(part!=='done')app()},leave}})();
 // ── your @handle ──
-const H=D.you.me?null:handle($('hs'),G,{last:'Continue',by:D.you.by,grains:()=>DUST?.D,seat:handleSeat,over(how){const on=()=>{dressed=false;show(at+1)};if(how!=='mine'||!D.you.me||D.you.me.face)return on();dressed=dressing($('ps'),{G,wear:m=>send('me',JSON.stringify(['wear',m.face||'',(m.badges||[]).join(','),m.type||''])),over:on})||true}});let dressed=false;window.me=(d,what,r)=>{if(what==='wear'){if(r.error&&$('named'))$('named').textContent='That wasn’t saved. '+why(r.error,'');return}D.you=d;H?.me(d,what,r)};window.named=(n,r)=>H?.named(n,r);
+const H=D.you.me?null:handle($('hs'),G,{last:'Continue',by:D.you.by,grains:()=>DUST?.D,seat:handleSeat,over(how){const on=()=>{dressed=false;show(at+1)};if(how!=='mine'||!D.you.me||D.you.me.face)return on();dressed=dressing($('ps'),{G,wear:m=>send('me',JSON.stringify(['wear',m.face||'',(m.badges||[]).join(','),m.type||''])),over:on})||true}});let dressed=false;window.me=(d,what,r)=>{if(what==='wear'){if(r.error&&$('named'))$('named').textContent='That wasn’t saved. '+why(r.error,'');return}D.you=d;if(r?.found&&d.me)back_(d.me);H?.me(d,what,r)};if(H)send('me','["find"]');
+// You had Aphelion before, and this computer still has the key to your name. So there is nothing to choose.
+function back_(m){const i=STEPS.indexOf('hs');if(i<0||at>=i)return;STEPS.splice(i,1);COUNT=STEPS.filter(s=>s!=='pass');N=MOST();$('done').querySelector('p').textContent='@'+m.name+' is here again. Try three things yourself. It takes half a minute.'}
+window.named=(n,r)=>H?.named(n,r);
 // ── default browser: a quiet offer at the end ──
 let asks=0;$('be').onclick=()=>{send('default');$('be').textContent=D.mac?'Your Mac asks you to confirm':'Choose Aphelion in the settings that opened';clearInterval(asks);asks=setInterval(()=>send('isdefault'),900)};
 function isdefault(y){if(y){clearInterval(asks);$('be').disabled=true;$('be').textContent='Aphelion is your default browser'}}

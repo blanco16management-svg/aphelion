@@ -22,6 +22,7 @@ If you choose one, the server keeps this:
 | Your member number | It is shown with your name |
 | The month you joined | It is part of the record of every name. It isn't on your public page |
 | A hash of your recovery code, and a hash of a secret key for each device you use the name on, with the time it was added | To know that the name is yours. The code and the keys themselves can't be read from it |
+| If you lost your @handle and we give it back: a hash of the code we made for you, until when it works, and when you used it. Deleted a month later | So that the code works only once, and only for a week |
 
 That is all. Aphelion sends nothing that says which iPhone you have, and doesn't say when you use it. The key and the recovery code are kept in the iPhone's keychain, only on this iPhone and not in its backup. They can stay there if you delete the app. Choose **Remove from this iPhone** in Settings first if you don't want that. Then the server also forgets this iPhone's key, and your name stays.
 
@@ -46,6 +47,7 @@ If you choose one, the server keeps this:
 | If you opened Aphelion in the first week of a new year: that year, like 2027 | You get a badge for it. It is on your page only if you switch it on |
 | If you used a rare code: that you did, and which code it was | A rare code gives a short name and a mark, and works once. The person behind Aphelion makes them, and can see which @handle used which |
 | A hash of your recovery code, and a hash of a secret key for each device you use the name on, with the time it was added | To know that the name is yours. The code and the keys themselves can't be read from it |
+| If you lost your @handle and we give it back: a hash of the code we made for you, until when it works, and when you used it. Deleted a month later | So that the code works only once, and only for a week |
 | A hash made from your computer's own number | So that one computer counts as one invited friend. It is kept apart from your name, and doesn't say whose it is |
 
 ### Your page
