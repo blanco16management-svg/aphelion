@@ -37,6 +37,7 @@ mod lock;
 mod lookup;
 #[cfg_attr(windows, allow(dead_code))]
 mod net;
+mod newyear;
 mod pages;
 mod profile;
 mod socks;

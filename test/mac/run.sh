@@ -36,6 +36,8 @@ for n in $@; do
   # "again-x" opens what "x" left behind.
   export APHELION_DATA=$tmp/data-${n#again-} APHELION_DRIVE=$s
   if [[ $n == locked ]]; then export APHELION_SIGN="ada lovelace"; else unset APHELION_SIGN; fi
+  # Another day: the first of January in the morning, and the last minute before it.
+  case $n in *newyear) export APHELION_TODAY=$(date -j -f '%Y-%m-%d %H:%M:%S' '2027-01-01 10:00:00' +%s);; midnight) export APHELION_TODAY=$(date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-31 23:59:30' +%s);; *) unset APHELION_TODAY;; esac
   if [[ $n == again-tour ]]; then export APHELION_NEWS=1; else unset APHELION_NEWS; fi
   # Everything a Tor window does, without Tor: every site is the test server.
   if [[ $n == cloak* ]]; then export APHELION_PRETOR=1; else unset APHELION_PRETOR; fi

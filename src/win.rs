@@ -19,6 +19,7 @@ pub const HOME: &str = "aphelion://newtab";
 pub const WELCOME: &str = "aphelion://welcome";
 pub const JOURNEY: &str = "aphelion://journey";
 pub const WRAPPED: &str = "aphelion://wrapped";
+pub const NEWYEAR: &str = "aphelion://newyear";
 
 #[derive(Clone, Default, serde::Deserialize)]
 #[serde(default)]
@@ -160,7 +161,7 @@ const CHAT: (f64, f64) = (320.0, 560.0);
 const STUCK: &str = "This page isn’t answering";
 const TYPE: &str = "Search or type a site";
 /// Aphelion's own pages that a private window doesn't have.
-const PAGES: [&str; 14] = ["try", "example", "downloads", "history", "bookmarks", "settings", "speed", "new", "tour", "journey", "handle", "profile", "wrapped", "cards"];
+const PAGES: [&str; 15] = ["try", "example", "newyear", "downloads", "history", "bookmarks", "settings", "speed", "new", "tour", "journey", "handle", "profile", "wrapped", "cards"];
 const FIND_TAB: &str = "Search tabs";
 /// How it is going with Tor, in words. `on`: also when all is well.
 fn tor_says(on: bool) -> Option<&'static str> {
@@ -1039,8 +1040,8 @@ impl Win {
         for (v, url) in open { v.load(&url) }
     }
 
-    /// Nothing but the page: the introduction has the whole window to itself.
-    pub fn look_alone(&self) -> bool { self.tabs.borrow().len() == 1 && !self.shell.typing() && self.current().is_some_and(|t| *t.url.borrow() == WELCOME) }
+    /// Nothing but the page: the introduction has the whole window to itself, and so has the film of a new year.
+    pub fn look_alone(&self) -> bool { !self.shell.typing() && self.current().is_some_and(|t| { let u = t.url.borrow(); *u == NEWYEAR || *u == WELCOME && self.tabs.borrow().len() == 1 }) }
     /// Puts every page where it belongs. Coordinates start at the top left, beside the sidebar.
     pub fn place(&self) {
         took!("place");
@@ -1060,7 +1061,7 @@ impl Win {
         let mut area = r(edge, top, w - 2.0 * edge, full - top - edge);
         // The chat stands at the right edge, over the whole height, and everything else moves up. A page that is a world of its own has nothing beside it.
         let chat = self.chat.borrow().clone();
-        let alone = self.shell.bare() || active.as_ref().is_some_and(|t| [JOURNEY, WRAPPED, WELCOME].contains(&&**t.url.borrow()));
+        let alone = self.shell.bare() || active.as_ref().is_some_and(|t| [JOURNEY, WRAPPED, WELCOME, NEWYEAR].contains(&&**t.url.borrow()));
         let talk = chat.as_ref().filter(|_| !alone).map(|_| {
             let n = app::pref("chat_width").parse::<f64>().unwrap_or(384.0).clamp(CHAT.0, CHAT.1.min((area.w * 0.56).round()).max(CHAT.0)).round();
             area.w -= n + GAP;

@@ -23,14 +23,14 @@ const PAGES: i64 = 50;
 // ── the calendar ──
 
 /// The number of a day, counted from 1970.
-fn day_of(y: i64, m: i64, d: i64) -> i64 {
+pub(crate) fn day_of(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let (era, yoe) = (y.div_euclid(400), y.rem_euclid(400));
     let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
     era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
 }
 /// Year, month and day.
-fn civil(day: i64) -> (i64, i64, i64) {
+pub(crate) fn civil(day: i64) -> (i64, i64, i64) {
     let z = day + 719468;
     let (era, doe) = (z.div_euclid(146097), z.rem_euclid(146097));
     let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
@@ -58,16 +58,16 @@ fn span(from: i64, new: bool, now: i64) -> Option<Span> {
 
 // ── counting ──
 
-/// Test builds may live on another day.
-fn clock() -> i64 {
+/// Test builds may live on another day. It goes on from there.
+pub(crate) fn clock() -> i64 {
     #[cfg(feature = "drive")]
-    if let Some(t) = std::env::var("APHELION_TODAY").ok().and_then(|t| t.parse().ok()) { return t }
+    if let Some(t) = std::env::var("APHELION_TODAY").ok().and_then(|t| t.parse::<i64>().ok()) { static START: std::sync::OnceLock<i64> = std::sync::OnceLock::new(); return t + now() - START.get_or_init(now) }
     now()
 }
 
 impl Store {
     /// The hour it is on the wall at this moment.
-    fn hour(&self, at: i64) -> i64 {
+    pub(crate) fn hour(&self, at: i64) -> i64 {
         self.db.query_row("SELECT CAST(strftime('%s',?1,'unixepoch','localtime') AS INTEGER)", [at], |r| r.get::<_, i64>(0)).unwrap_or(at).div_euclid(3600)
     }
     /// Since when everything was counted, and whether nothing was ever deleted.
@@ -228,13 +228,19 @@ impl Store {
     fn keep_card(&self, galaxy: &str, picture: &[u8], now: i64) -> Option<()> {
         let y = self.year_look(now);
         let galaxy = serde_json::from_str::<Value>(galaxy).ok().filter(|g| g.is_object() && g.to_string().len() < 200)?;
-        if !picture.starts_with(&[0xff, 0xd8]) || picture.len() > 1_500_000 { return None }
         let id = seen(&span_of(&y)?);
-        let me = crate::me::look(self)["me"].take();
-        let me = if me.is_object() { json!({"name": me["name"], "no": me["no"], "rare": me["rare"], "face": me["face"]}) } else { Value::Null };
-        let mut d = json!({"galaxy": galaxy, "me": me});
+        let mut d = json!({"galaxy": galaxy, "me": self.card_me()});
         for k in ["kind", "title", "year", "from", "to", "active", "pages", "sites", "blocked", "music", "row", "type", "goals", "tier"] { d[k] = y[k].clone() }
-        self.db.execute("INSERT INTO cards VALUES(?1,?2,?3,?4,?5) ON CONFLICT DO UPDATE SET at=?2,tier=?3,data=?4,picture=?5 WHERE ?3>=tier", params![id, clock(), y["tier"].as_i64(), d.to_string(), picture]).ok().map(|_| ())
+        self.put_card(&id, y["tier"].as_i64()?, &d, picture)
+    }
+    /// Who you were on that day, for the foot of a card.
+    pub(crate) fn card_me(&self) -> Value {
+        let me = crate::me::look(self)["me"].take();
+        if me.is_object() { json!({"name": me["name"], "no": me["no"], "rare": me["rare"], "face": me["face"]}) } else { Value::Null }
+    }
+    pub(crate) fn put_card(&self, id: &str, tier: i64, d: &Value, picture: &[u8]) -> Option<()> {
+        if !picture.starts_with(&[0xff, 0xd8]) || picture.len() > 1_500_000 { return None }
+        self.db.execute("INSERT INTO cards VALUES(?1,?2,?3,?4,?5) ON CONFLICT DO UPDATE SET at=?2,tier=?3,data=?4,picture=?5 WHERE ?3>=tier", params![id, clock(), tier, d.to_string(), picture]).ok().map(|_| ())
     }
     /// All your cards, the newest first.
     pub fn cards(&self) -> Vec<Value> {
@@ -247,7 +253,7 @@ impl Store {
         // Read, never taken out: there is no type outside of the season, and taking something out of nothing would stop Aphelion.
         let now = self.year()["type"][0].clone();
         if now.is_string() { return now }
-        self.db.query_row("SELECT data FROM cards ORDER BY at DESC LIMIT 1", [], |r| r.get::<_, String>(0)).ok().and_then(|d| serde_json::from_str::<Value>(&d).ok()).map_or(Value::Null, |d| d["type"][0].clone())
+        self.db.query_row("SELECT data FROM cards WHERE id NOT LIKE '% NewYear' ORDER BY at DESC LIMIT 1", [], |r| r.get::<_, String>(0)).ok().and_then(|d| serde_json::from_str::<Value>(&d).ok()).map_or(Value::Null, |d| d["type"][0].clone())
     }
 }
 /// Which look back this is, from what the page gets.

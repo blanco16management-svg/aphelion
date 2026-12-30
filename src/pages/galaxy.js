@@ -153,7 +153,9 @@ const sit=o=>{s=o;draw()},me={energy:0,light:1,spin:0,build:null,still:true,smal
 const SHAPE={arms:4,wind:1.85,at:[0,0],ink:null};
 // Colors for the arms, the middle and the clouds. The first is the galaxy you know.
 const INKS={home:[[.16,.38,1],[1,.66,.34],[1,.13,.30]],emerald:[[.07,.72,.60],[1,.80,.48],[1,.36,.20]],ember:[[1,.27,.11],[1,.74,.40],[1,.07,.36]],ice:[[.27,.70,1],[.84,.91,1],[.22,.40,1]],violet:[[.46,.20,1],[1,.62,.70],[1,.15,.70]],
-gold:[[1,.58,.16],[1,.86,.62],[.24,.52,1]],rose:[[1,.26,.46],[1,.80,.68],[.44,.28,1]],sea:[[.05,.40,.92],[.56,.96,.90],[.10,1,.74]],silver:[[.52,.60,.76],[1,.90,.80],[.92,.22,.28]],dusk:[[.24,.26,1],[1,.54,.30],[1,.42,.12]]};
+gold:[[1,.58,.16],[1,.86,.62],[.24,.52,1]],rose:[[1,.26,.46],[1,.80,.68],[.44,.28,1]],sea:[[.05,.40,.92],[.56,.96,.90],[.10,1,.74]],silver:[[.52,.60,.76],[1,.90,.80],[.92,.22,.28]],dusk:[[.24,.26,1],[1,.54,.30],[1,.42,.12]],
+// Only for people who were here in the first days of a year (newyear.rs).
+newyear:[[1,.50,.11],[1,.80,.58],[1,.12,.36]]};
 /// The one you made for the home screen, from what is kept of it.
 function mineOf(kept){let k={};try{k=JSON.parse(kept)||{}}catch{}const n=(v,a,b,d)=>typeof v==='number'&&v>=a&&v<=b?v:d;return{ink:INKS[k.ink]?k.ink:'home',arms:n(k.arms,2,6,4),wind:n(k.wind,.8,3,1.85),at:Array.isArray(k.at)&&k.at.length===2&&k.at.every(v=>Math.abs(v)<200)?k.at:[0,0]}}
 const shapeOf=m=>({arms:m.arms,wind:m.wind,at:m.at,ink:m.ink==='home'?null:INKS[m.ink]});
