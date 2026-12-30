@@ -45,10 +45,31 @@ pub fn look(key: &str, private: bool) -> GroupLook {
 fn known() -> BTreeMap<String, String> { app::with(|a| a.store.borrow().get("sync_groups")).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default() }
 fn know(all: &BTreeMap<String, String>) { app::with(|a| a.store.borrow().set("sync_groups", &serde_json::to_string(all).unwrap_or_default()).ok()); }
 pub fn far(key: &str) -> Option<String> { known().get(key).cloned() }
+/// Groups that only have tabs of profiles that go through Tor. What they are called stays on this computer, also when those tabs are closed.
+fn hushed() -> std::collections::BTreeSet<String> {
+    let before: std::collections::BTreeSet<String> = app::with(|a| a.store.borrow().get("tor_groups")).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let mut open = std::collections::BTreeMap::new();
+    for w in app::windows().iter().filter(|w| !w.private) {
+        for t in w.tabs.borrow().iter() {
+            let tor = w.via_tor(t);
+            for g in [t.group.borrow().clone(), t.fixed.borrow().clone()].into_iter().flatten().filter(|g| !g.is_empty()) { *open.entry(g).or_insert(true) &= tor }
+        }
+    }
+    let now = quiet(before.clone(), &open);
+    if now != before { app::with(|a| a.store.borrow().set("tor_groups", &serde_json::to_string(&now).unwrap_or_default()).ok()); }
+    now
+}
+/// `open`: the groups there are, and whether all their tabs go through Tor.
+fn quiet(mut before: std::collections::BTreeSet<String>, open: &BTreeMap<String, bool>) -> std::collections::BTreeSet<String> {
+    for (g, tor) in open { if *tor { before.insert(g.clone()); } else { before.remove(g); } }
+    before
+}
 /// Groups you made or gave a name: their number, name and color. The ones Aphelion makes by itself it also makes there.
 pub fn named() -> Vec<(String, String, usize)> {
     let mut keys: std::collections::BTreeSet<String> = looks(|l| l.iter().filter(|e| e.1.0.is_some()).map(|e| e.0.clone()).collect());
     for w in app::windows().iter().filter(|w| !w.private) { keys.extend(w.tabs.borrow().iter().filter_map(|t| t.fixed.borrow().clone()).filter(|f| !f.is_empty())) }
+    let not = hushed();
+    keys.retain(|k| !not.contains(k));
     let (mut all, before) = (known(), known().len());
     let out = keys.into_iter().map(|k| { let l = look(&k, false); let id = all.entry(k).or_insert_with(|| crate::sync::lock::hex(&crate::sync::lock::random::<8>())).clone(); (id, l.name, ui::COLORS.iter().position(|c| *c == l.color).unwrap_or(0)) }).collect();
     if all.len() != before { know(&all) }
@@ -61,18 +82,36 @@ pub fn meet(there: &[(String, String)]) {
     for (k, id) in &mut all { let n = look(k, false).name; if let Some(t) = there.iter().find(|t| t.0 == n) { *id = t.1.clone() } }
     know(&all);
 }
-/// Number, name and color of the groups there are now.
-pub fn from_far(l: &[(String, String, Option<usize>)]) {
+/// Which group here is the one from elsewhere with this number and name. `own`: the number that isn't needed any more. Nothing: another one with this name is already there.
+fn place(all: &mut BTreeMap<String, String>, id: &str, name: &str, shown: impl Fn(&str) -> String, used: impl Fn(&str) -> bool) -> Option<(String, Option<String>)> {
+    if let Some(e) = all.iter().find(|e| e.1 == id) { return Some((e.0.clone(), None)) }
+    // Called the same here and there: one group. Both sides keep the smaller number, so they agree, whoever heard of it first.
+    let same = all.keys().find(|k| shown(k) == name).cloned().or_else(|| (shown(name) == name).then(|| name.to_string()));
+    if let Some(key) = same {
+        if all.get(&key).is_some_and(|own| own.as_str() < id) { return None }
+        let own = all.insert(key.clone(), id.into());
+        return Some((key, own))
+    }
+    // That is only what another one here was called at first, before you gave it a name. The two have nothing to do with each other.
+    let key = (2..).map(|n| format!("{name} {n}")).find(|k| !all.contains_key(k) && !used(k))?;
+    all.insert(key.clone(), id.into());
+    Some((key, None))
+}
+/// Number, name and color of the groups there are now. Gives back the numbers from here that nobody needs any more.
+pub fn from_far(l: &[(String, String, Option<usize>)]) -> Vec<String> {
     let mut all = known();
-    let mut any = false;
+    let before = all.clone();
+    let open: std::collections::HashSet<String> = app::windows().iter().filter(|w| !w.private).flat_map(|w| w.tabs.borrow().iter().filter_map(|t| t.group.borrow().clone()).collect::<Vec<_>>()).collect();
+    let mut left = vec![];
     for (id, name, color) in l {
-        let key = all.iter().find(|e| e.1 == id).map(|e| e.0.clone());
-        let key = key.unwrap_or_else(|| { any = true; all.insert(name.clone(), id.clone()); name.clone() });
+        let Some((key, own)) = place(&mut all, id, name, |k| look(k, false).name, |k| open.contains(k) || look(k, false).name != k) else { continue };
+        left.extend(own);
         let is = look(&key, false);
         let new = (is.name != *name, color.and_then(|c| ui::COLORS.get(c)).is_some_and(|c| *c != is.color));
         if new.0 || new.1 { change(&key, false, |m| { if new.0 { m.0 = Some(name.clone()) } if new.1 { m.1 = *color } }) }
     }
-    if any { know(&all) }
+    if all != before { know(&all) }
+    left
 }
 /// The names of groups that are on another device as well, to put a tab in.
 pub fn others() -> Vec<String> { if crate::sync::on() { known().into_keys().collect() } else { vec![] } }
@@ -88,6 +127,8 @@ fn change(key: &str, private: bool, f: impl FnOnce(&mut (Option<String>, Option<
         serde_json::to_string(l).unwrap_or_default()
     });
     app::with(|a| a.store.borrow().set("group_looks", &all).ok());
+    // Before its tabs can be closed.
+    hushed();
     for w in app::windows() { w.shell.redraw(); w.tell_groups() }
 }
 
@@ -311,6 +352,7 @@ impl Win {
 
     /// Opens under the name of a group, or closes. `name`: you want to give it a name right away.
     pub fn show_group(&self, key: Option<&str>, name: bool) {
+        if self.naming.get().is_some() { self.name_folder(None) }
         let was = self.fold.borrow().as_ref().map(|f| f.key.clone());
         if was.as_deref() == key { return }
         if key.is_some() { self.find_bar(false); self.close_panels(Some(Float::Group)); }
@@ -330,6 +372,7 @@ impl Win {
     }
     fn rows_fit(&self, n: usize) -> usize { (((self.shell.whole().1 - ui::GROUP_TOP - ui::GROUP_END - 24.0) / ui::GROUP_ROW) as usize).clamp(2, 12).min(n) }
     pub fn group_at(&self) -> R {
+        if let Some(id) = self.naming.get() { return self.naming_at(id) }
         let Some(k) = self.group_open() else { return r(0.0, 0.0, 1.0, 1.0) };
         let n = self.members(&k).len();
         if !self.beside() {
@@ -342,6 +385,7 @@ impl Win {
         r((self.shell.wide() + 6.0).min(self.shell.whole().0 - ui::GROUP - 8.0).max(8.0), y.min(self.shell.whole().1 - high - 12.0).max(8.0).round(), ui::GROUP, high)
     }
     pub fn group_draw(&self, p: &dyn ui::Paint, over: ui::At) -> Vec<ui::Spot> {
+        if self.naming.get().is_some() { ui::naming(p); return vec![] }
         let mut open = self.fold.borrow_mut();
         let Some(f) = open.as_mut() else { return vec![] };
         let all = self.members(&f.key);
@@ -475,6 +519,39 @@ mod tests {
         assert!(![c[3], c[0]].contains(&free(c[3], &[c[3], c[0]])));
         // More groups than colors: then two of them have to share.
         assert_eq!(free(c[3], &c), c[3]);
+    }
+    #[test]
+    fn groups_of_other_devices_find_their_place() {
+        let all = |l: &[(&str, &str)]| l.iter().map(|(k, i)| (k.to_string(), i.to_string())).collect::<BTreeMap<String, String>>();
+        let same = |k: &str| k.to_string();
+        // Known by its number, whatever it is called now.
+        let mut a = all(&[("Work", "5")]);
+        assert_eq!(place(&mut a, "5", "Office", same, |_| false), Some(("Work".into(), None)));
+        // A new one.
+        assert_eq!(place(&mut a, "7", "Trip", same, |_| false), Some(("Trip".into(), None)));
+        // Both made one with this name: the smaller number stays, on either side.
+        assert_eq!(place(&mut a, "3", "Work", same, |_| false), Some(("Work".into(), Some("5".into()))));
+        assert_eq!(a["Work"], "3");
+        assert_eq!(place(&mut a, "5", "Work", same, |_| false), None);
+        assert_eq!(a["Work"], "3");
+        // "Watch" is called "Videos" here. A group that is really called "Watch" is another one, and so is the next.
+        let shown = |k: &str| if k == "Watch" { "Videos".to_string() } else { k.to_string() };
+        let mut a = all(&[("Watch", "5")]);
+        assert_eq!(place(&mut a, "1", "Watch", shown, |k| k == "Watch 2"), Some(("Watch 3".into(), None)));
+        assert_eq!(a, all(&[("Watch", "5"), ("Watch 3", "1")]));
+        // And one with the name that this one shows is the same.
+        assert_eq!(place(&mut a, "2", "Videos", shown, |_| false), Some(("Watch".into(), Some("5".into()))));
+    }
+    #[test]
+    fn names_of_groups_in_tor_stay_here() {
+        let open = |l: &[(&str, bool)]| l.iter().map(|(k, t)| (k.to_string(), *t)).collect::<BTreeMap<String, bool>>();
+        let a = quiet(Default::default(), &open(&[("Secret", true), ("Work", false)]));
+        assert_eq!(a.iter().collect::<Vec<_>>(), ["Secret"]);
+        // Its tabs are closed, and it is still nobody's business.
+        let a = quiet(a, &open(&[("Work", true)]));
+        assert_eq!(a.iter().collect::<Vec<_>>(), ["Secret", "Work"]);
+        // A tab from somewhere else is in it now.
+        assert_eq!(quiet(a, &open(&[("Secret", false)])).iter().collect::<Vec<_>>(), ["Work"]);
     }
     /// "a", "[Code]" for the name of a group, "b*Code" for a tab in it. Names are 40 wide, tabs 100, and 4 lie between.
     fn row(s: &str) -> Vec<Thing> {

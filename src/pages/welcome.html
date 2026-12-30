@@ -1,118 +1,253 @@
 <style>
-:root{--bg:#08090a;--y:clamp(90px,50vh - 200px,24vh)}html{overflow:hidden}body{overflow:hidden;height:100vh}#g{transition:opacity .5s ease-in}body.gone #g{opacity:0}
-/* You build your galaxy: it starts dark, and every choice lights a part of it. */
-#g{position:fixed;inset:0;width:100%;height:100%}.star{position:fixed;left:0;top:0;width:5px;height:5px;margin:-2.5px;border-radius:50%;background:#fff;pointer-events:none}
-section{position:fixed;left:24px;right:24px;display:flex;flex-direction:column;align-items:center;text-align:center;visibility:hidden}
-section.on{visibility:visible}#done{top:47vh}.step{top:clamp(150px,39vh,400px)}
-h1{font-size:clamp(30px,3.3vw,40px);font-weight:590;line-height:1.12;letter-spacing:-.028em;text-wrap:balance}#done h1{font-size:clamp(44px,5.6vw,72px);letter-spacing:-.036em}
-section>p{font-size:15px;line-height:1.55;color:var(--dim);max-width:540px;margin-top:12px;text-wrap:balance;white-space:pre-line}
+:root{--bg:#08090a;--top:max(40px,50vh - 246px);--room:372px;--soft:#ffffffc7;--rise:cubic-bezier(.16,1,.3,1)}html{overflow:hidden}body{overflow:hidden;height:100vh}
+#g{position:fixed;inset:0;width:100%;height:100%;transition:opacity .5s ease-in}body.gone #g{opacity:0}
+section{position:fixed;left:24px;right:24px;display:flex;flex-direction:column;align-items:center;text-align:center;visibility:hidden}section.on{visibility:visible}#done{top:47vh}
+h1{font-size:clamp(30px,3.3vw,42px);font-weight:590;line-height:1.12;letter-spacing:-.028em;text-wrap:balance}#done h1{font-size:clamp(44px,5.6vw,72px);letter-spacing:-.036em}
+section>p,.step>p{font-size:15px;line-height:1.55;color:var(--dim);max-width:540px;margin-top:12px;text-wrap:balance;white-space:pre-line}
 /*FILMCSS*/
 /*HANDLECSS*/
 /*PICKSCSS*/
-.act{display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:32px}.act button{height:38px;border-radius:19px;padding:0 20px;font-size:14px}.act .quiet{height:32px;font-size:13px}.act button{transition:background .1s,color .1s,transform .1s}.act button{--give:1}.act button:active{transform:scale(.97)}.act .primary:disabled{background:#e5e5e6;color:#08090a;opacity:.5;transform:none}
-.what{margin-top:28px}
-/* What there is to choose: the mark, the name, and a tick. The mark gets its own color once it is chosen. */
-.pick{justify-content:flex-start;gap:12px;width:100%;height:46px;padding:0 14px;border-radius:10px;background:none;color:var(--dim);font-size:15px;font-weight:400;--give:1}.pick span{flex:1;text-align:left}.pick:hover{background:var(--card)}.pick:active{background:var(--card2)}.pick:focus-visible{outline-offset:-2px}.pick[aria-checked=true]{color:var(--text);background:var(--card)}.pick[aria-checked=true]:hover{background:var(--card2)}
-.pick>svg{opacity:0;transform:scale(.6);transition:opacity .12s,transform .42s var(--spring)}.pick[aria-checked=true]>svg{opacity:1;transform:none}
-.brand{flex:none;display:grid;place-items:center;width:var(--size);height:var(--size);font-style:normal;font-weight:590;font-size:calc(var(--size)*.72);transition:transform .42s var(--spring)}.brand svg{width:100%;height:100%;fill:#7c818a;transition:fill .18s}.pick:hover .brand svg{fill:#a5aab3}[aria-checked=true] .brand svg,.brand.lit svg{fill:var(--own)!important}.pick:active .brand{transform:scale(.86);transition-duration:.07s}[aria-checked=true] .brand{transform:scale(1.06)}
-#engines{display:grid;gap:4px;width:min(460px,100%);grid-template-columns:1fr 1fr}
-/* These stand as they will on the home screen: the mark above the name. */
-#from,#whose,#sites,#places{display:flex;flex-wrap:wrap;justify-content:center;gap:4px}#sites,#places{width:min(560px,100%)}#places{width:min(620px,100%)}:is(#from,#whose,#sites,#places) .pick{position:relative;flex-direction:column;justify-content:center;gap:10px;width:104px;height:86px;padding:0;font-size:13px}:is(#sites,#places) .pick{width:calc((100% - 20px)/6)}:is(#from,#whose,#sites,#places) .pick span{flex:none}:is(#from,#whose,#sites,#places) .pick>svg{position:absolute;right:6px;top:6px;width:14px;height:14px}#how{font-size:13px;line-height:1.55;color:var(--mid);max-width:420px;margin-top:14px;text-wrap:balance}
-#pass{top:clamp(44px,100vh - 520px,400px)}#pass .what{margin-top:20px}#pass .act{margin-top:22px}
-#way{margin-top:14px;font-size:14px;line-height:1.55;color:var(--mid);max-width:460px;text-wrap:balance}#addr{display:flex;align-items:center;justify-content:center;gap:12px;margin:5px 0 7px}#addr[hidden]{display:none}#way1:has(+#addr[hidden]){margin-bottom:8px}#addr code{font:13px/20px inherit;font-family:inherit;color:var(--text);user-select:text;-webkit-user-select:text}
-/* It answers a press, so it is there at once. */
-section.on>#how{animation:in .3s var(--calm) both}
-/* The beginning: a light on nothing at all. The galaxy waits under it. */
-#aura{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
+/* The light. It is over the galaxy from the beginning. At the end you fly through it, and a glow of it stays. */
+#aura,#flat{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}.lit #g{opacity:0}.night #g{opacity:1;transition:none}#aura{transition:opacity .4s ease-in}
+/* Where the light doesn't move, a glow of the same colors stays around the galaxy. */
+body.glow #flat{display:block!important;opacity:1;mix-blend-mode:screen;transition:none;background:radial-gradient(70vw 70vh at 50% 27%,#1c0a48,transparent),radial-gradient(80vw 90vh at 8% 78%,#060d38,transparent),radial-gradient(70vw 90vh at 96% 70%,#200626,transparent)}
+body.gone :is(#aura,#sky,#grain,#flat){opacity:0!important}
+/* Without a graphics chip the same colors stand still. */
+@property --one{syntax:'<color>';inherits:true;initial-value:#08090a}@property --two{syntax:'<color>';inherits:true;initial-value:#08090a}@property --sun{syntax:'<color>';inherits:true;initial-value:#08090a}
+#flat{--one:#0e164d;--two:#2145cc;--sun:#cc458f;background:radial-gradient(60vw 60vh at var(--sx,30%) 0,var(--sun),transparent),radial-gradient(90vw 80vh at 80% 100%,var(--two),transparent),var(--one);transition:--one .8s,--two .8s,--sun .8s,opacity 1.1s}
+/* A little grain, as in a film. Without it, colors as soft as these show as rings. */
+#grain{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .6s}:is(.lit,.night) #grain{opacity:1}
 /* On Windows the page begins under the buttons of the window, so the light fades out up there instead of being cut. */
 #aura.soft{-webkit-mask:linear-gradient(rgb(0 0 0/0.00) 0.0%,rgb(0 0 0/0.07) 3.7%,rgb(0 0 0/0.26) 7.3%,rgb(0 0 0/0.50) 11.0%,rgb(0 0 0/0.74) 14.7%,rgb(0 0 0/0.93) 18.3%,rgb(0 0 0/1.00) 22.0%)}
-.dawn #g{opacity:0}#g{transition:opacity .5s ease-in}.dawn.falls #g{opacity:1;transition:opacity .55s .12s ease-out}
-#sign{position:fixed;left:50%;top:50%;width:72px;height:72px;margin:-36px;color:#fff;z-index:3;opacity:0;pointer-events:none}#sign svg{width:100%;height:100%}#sign.on{animation:rise 1.5s var(--calm) both}#sign.off{animation:lift .55s cubic-bezier(.5,0,.8,.4) forwards}@keyframes rise{from{opacity:0;transform:translateY(46px) scale(.82);filter:blur(12px)}35%{opacity:.5}to{opacity:1}}@keyframes lift{from{opacity:1}to{opacity:0;transform:translateY(-26px) scale(1.04);filter:blur(10px)}}
-#hello{top:50vh;transform:translateY(-58%);z-index:3}#hello h1{font-size:clamp(40px,5.2vw,66px);color:#fff;text-shadow:0 1px 30px #05081f59}section#hello.on>*{animation:none}.starry section#hello h1{opacity:1!important}section#hello:before{display:none}
+.calm *,.calm *:before,.calm *:after{animation-duration:0s!important;animation-delay:0s!important;transition:none!important}
+#sky{position:fixed;inset:0;width:100%;height:100%;opacity:0;pointer-events:none;transition:opacity .7s}.lit #sky{opacity:.62}.lit.greeting #sky{opacity:1}.night #sky{opacity:.75}.flying #sky{opacity:1;transition-duration:.3s}
+#audio{position:fixed;bottom:22px;right:24px;z-index:6;display:grid;place-items:center;width:36px;height:36px;padding:0;border-radius:50%;background:#090c201f;box-shadow:inset 0 0 0 1px #ffffff38;color:#fff;transition:background .16s,scale .25s var(--spring)}
+#audio:hover{background:#ffffff24;scale:1.07}#audio:active{scale:.93}#audio:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#audio svg{grid-area:1/1;transition:opacity .15s,transform .28s var(--spring)}
+#audio[aria-pressed=true] svg:last-child,#audio[aria-pressed=false] svg:first-child{opacity:0;transform:scale(.6) rotate(-12deg)}
+#sign{position:fixed;left:50%;top:50%;width:72px;height:72px;margin:-36px;color:#fff;opacity:0;pointer-events:none;transition:opacity .2s,transform .7s var(--rise)}
+#sign>svg{width:100%;height:100%;filter:drop-shadow(0 3px 24px #dce8ff42)}
+#sign.on{opacity:1;animation:rise .65s var(--calm) both}
+#sign.above{transform:translateY(calc(-3.5vh - 146px)) scale(.9)}.greeting #sign.above{opacity:1;transform:translateY(calc(-3.5vh - 142px))}
+@keyframes rise{from{opacity:0;transform:translateY(28px) scale(.8);filter:blur(8px)}to{opacity:1}}
+
+/* ── the steps ──
+   Each waits below, stands there, or has passed above. Where it is only depends on which one you are at, and everything goes there from
+   wherever it is at that moment. So you can go on, or back, at any time, and nothing ever jumps. */
+.step{position:fixed;inset:0;padding:var(--top) 24px calc(100vh - var(--top) - var(--room) + 26px);display:flex;flex-direction:column;align-items:center;text-align:center;color:#fff;visibility:hidden;pointer-events:none;transition:visibility 0s .36s}.step.on{visibility:visible;pointer-events:auto;transition-delay:0s}
+.step>p{color:var(--soft)}.step>:not(h1){opacity:0;translate:0 24px;transition:opacity .15s ease-out,translate .26s cubic-bezier(.4,0,.8,.6)}.step.past>:not(h1){translate:0 -18px}
+.step.on>:not(h1){--w:calc(var(--wait,60ms) + var(--i,0)*44ms);opacity:1;translate:none;transition:opacity .32s var(--w) ease-out,translate .66s var(--w) var(--rise)}.step>:nth-child(3){--i:1}.step>:nth-child(n+4){--i:2}
 /* Letter by letter out of the blur, each a little turned, as if they came up over a hill. */
-.sign{display:inline-block;white-space:pre;transform-origin:50% 180%}#hello.on .sign{animation:letter 1.15s calc(var(--n)*34ms) cubic-bezier(.16,1,.3,1) both}@keyframes letter{from{opacity:0;transform:translateY(.75em) rotate(9deg) scale(.94);filter:blur(12px)}45%{filter:blur(1px)}}
-#hello.off{animation:none;visibility:visible}#hello.off .sign{animation:sink .42s calc((var(--all) - var(--n))*6ms) cubic-bezier(.5,0,.9,.5) both}@keyframes sink{to{opacity:0;transform:translateY(-.3em) scale(.96);filter:blur(9px)}}
-#on{display:grid;place-items:center;width:56px;height:36px;margin-top:30px;padding:0;border-radius:18px;background:#fffffff0;color:#1b3aa6;transition:background .15s,transform .35s var(--spring);--give:1}#on:hover{background:#fff;transform:scale(1.07)}#on:active{transform:scale(.95);transition-duration:.07s}#on svg{transition:transform .35s var(--spring)}#on:hover svg{transform:translateX(3px)}#on:focus-visible{outline:2px solid #fff;outline-offset:3px}#hello.on #on{animation:button .9s 1.05s var(--spring) both}#hello.off #on{animation:sink .3s both}@keyframes button{from{opacity:0;transform:translateY(16px) scale(.6);filter:blur(6px)}}
-#look{top:clamp(110px,35vh,360px)}#look .looks{justify-content:center;margin-top:30px}
+.l{display:inline-block;white-space:pre;transform-origin:50% 180%;margin-left:var(--k,0)}.w{display:inline-block;white-space:nowrap}
+.step .l{opacity:0;transform:translateY(.7em) rotate(9deg) scale(.94);filter:blur(10px);transition:opacity .15s calc(var(--n)*2ms) ease-in,transform .26s calc(var(--n)*2ms) cubic-bezier(.5,0,.9,.6),filter .2s calc(var(--n)*2ms) ease-in}
+.step.past .l{transform:translateY(-.42em) rotate(-3deg) scale(.97)}
+.step.on .l{--w:calc(var(--late,55ms) + var(--n)*var(--gap,11ms));opacity:1;transform:none;filter:none;transition:opacity .32s var(--w) ease-out,transform .73s var(--w) var(--rise),filter .45s var(--w) var(--rise)}
+.step.on>.up .l{opacity:0;transform:translateY(-.42em) rotate(-3deg) scale(.97);filter:blur(10px);transition:opacity .13s calc(var(--n)*2ms) ease-in,transform .22s calc(var(--n)*2ms) cubic-bezier(.5,0,.9,.6),filter .16s calc(var(--n)*2ms) ease-in}.step.on>.wait .l{opacity:0;transform:translateY(.7em) rotate(9deg) scale(.94);filter:blur(10px);transition:none}.step.on>.wait:not(h1){opacity:0;translate:0 14px;transition:none}
+section.on .l{animation:letter .9s calc(var(--late,.2s) + var(--n)*var(--gap,18ms)) var(--rise) both}@keyframes letter{from{opacity:0;transform:translateY(.7em) rotate(9deg) scale(.94);filter:blur(10px)}45%{filter:blur(1px)}}.starry #done .l{animation:none}
+/* A slow computer: nothing is blurred, turned or scaled, which it would have to paint anew. */
+.lean .l,.lean .step.past .l{transform:none!important;filter:none!important}.lean .step>*{translate:none!important}.lean .pick{scale:none!important}.lean section.on .l{animation:none}
+
+#hello{padding:0;justify-content:center}#hello h1{font-size:clamp(40px,5.2vw,66px);text-shadow:0 1px 30px #05081f59;margin-top:-7vh}#hello .l{--gap:21ms}#hello>p{font-size:17px;margin-top:16px;color:#ffffffd9}.step#hello.on>p{transition-delay:.42s}#hello.on .l{transition-duration:.44s,.85s,.55s}
+#on{display:grid;place-items:center;width:56px;height:36px;margin-top:26px;padding:0;border-radius:18px;background:#fffffff0;color:#1b3aa6;--give:1}.step#hello #on{scale:.6;transition:opacity .15s,scale .2s,translate .2s,background .15s}.step#hello.on #on{scale:1;transition:opacity .3s var(--out,.48s),scale .9s var(--out,.48s) var(--spring),translate .9s var(--out,.48s) var(--rise),background .15s}#hello.on.there #on{--out:0s;transition-duration:.15s,.35s,.35s,.15s}#hello.on.there #on:hover{background:#fff;scale:1.07}#hello.on.there #on:active{scale:.95;transition-duration:.07s}#on svg{transition:transform .35s var(--spring)}#on:hover svg{transform:translateX(3px)}#on:focus-visible{outline:2px solid #fff;outline-offset:3px}
+
+/* The way on is always in the same place, so you can go through all of it without moving the mouse. The one that leaves stays until the next one is there. */
+.act{position:absolute;top:calc(var(--top) + var(--room));display:flex;flex-direction:column;align-items:center;gap:6px}.step>.act{translate:none!important;transition:opacity .12s .09s linear}.step.on>.act{transition:opacity .12s linear}
+.act button{height:42px;border-radius:21px;padding:0 24px;font-size:15px;--give:.96}.act .quiet{height:32px;font-size:13px;padding:0 14px}.step .primary{background:#fff;color:#0b0d16}.step .primary:hover{background:#fff}.step .primary:active{background:#ffffffe0}.step .primary:disabled{background:#ffffff52;color:#0b0d16b3}
+.step .quiet,#at .quiet{color:#fff}.act .quiet:hover,#at .quiet:hover{opacity:.8}#done .act{position:static;margin-top:30px}
+/* On the night sky nothing is grey, and nothing lies dark behind the words. */
+#done:before{content:none}#done>p{color:var(--soft);font-size:17px}#done .quiet{color:#ffffffd1}#done .quiet:hover{color:#fff}#done .primary{height:46px;border-radius:23px;padding:0 30px;font-size:16px;background:#fff;color:#0b0d16;box-shadow:0 0 46px #b58cff52;transition:box-shadow .25s,scale .33s var(--spring)}#done .primary:hover{box-shadow:0 0 64px #c9a6ff8a}#done .primary:active{transition-duration:.07s}
+.step :focus-visible{outline-color:#fff}
+.step>.what,#show{margin-block:auto}.step>.what:has(~#how:not([hidden]),~#way:not([hidden])){margin-bottom:0}#how,#way{margin-bottom:auto}
+/* What there is to choose: the mark, the name, and a tick. What you choose turns white and its mark gets its own color, as if somebody had switched it on. */
+.pick{position:relative;justify-content:flex-start;gap:12px;width:100%;height:48px;padding:0 14px;border-radius:14px;background:none;color:#ffffffd9;font-size:15px;font-weight:450;--give:.96}.pick span{flex:1;text-align:left}
+.pick:before{content:'';position:absolute;inset:0;border-radius:inherit;background:#fff;opacity:0;scale:.86;transition:opacity .16s ease-out,scale .5s var(--spring)}.pick>*{position:relative}.pick:hover{background:none;color:#fff}.pick:hover:before{opacity:.10;scale:1}.pick:active{background:none}.pick:active:before{opacity:.16}
+.pick[aria-checked=true]{color:#0b0d16}.pick[aria-checked=true]:before{opacity:.96;scale:1}.pick[aria-checked=true]:hover:before{opacity:1}
+.pick>svg{opacity:0;transform:scale(.4);transition:opacity .1s,transform .42s var(--spring)}.pick[aria-checked=true]>svg{opacity:.55;transform:none}.pick:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.brand{flex:none;display:grid;place-items:center;width:var(--size);height:var(--size);font-style:normal;font-weight:590;font-size:calc(var(--size)*.72);transition:transform .5s var(--spring)}.brand svg{width:100%;height:100%;fill:#fff;opacity:.86;transition:fill .16s,opacity .16s}.pick:hover .brand svg{opacity:1}[aria-checked=true] .brand svg{fill:var(--dark,var(--own))!important;opacity:1}.pick:active .brand{transform:scale(.86);transition-duration:.07s}.pick[aria-checked=true] .brand{transform:scale(1.06)}
+/* These stand as they will on the home screen: the mark above the name. */
+#from,#whose,#sites,#places{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}#sites,#places{width:min(640px,100%)}:is(#from,#whose,#sites,#places) .pick{flex-direction:column;justify-content:center;gap:10px;width:106px;height:92px;padding:0;font-size:13px;border-radius:20px}:is(#sites,#places) .pick{width:calc((100% - 30px)/6)}#sites .pick{height:78px}:is(#from,#whose,#sites,#places) .pick span{flex:none}:is(#from,#whose,#sites,#places) .pick>svg{position:absolute;right:8px;top:8px;width:13px;height:13px}
+/* One after the other, like lights that go on. */
+.what>.pick,.what>.look{scale:.9;transition:scale .2s,color .16s}.step.on .what>.pick,.step.on .what>.look{scale:1;transition:scale .6s calc(var(--wait,80ms) + var(--n)*14ms) var(--spring),color .16s}.step.on .what.there>.pick{transition:scale .42s var(--spring),color .16s}.step.on .what.there>.pick:active{scale:var(--give);transition-duration:.07s,.16s}
+#how{font-size:13px;line-height:1.55;color:var(--soft);max-width:420px;margin-top:14px;text-wrap:balance}
+#way{margin-top:14px;font-size:14px;line-height:1.55;color:#ffffffe0;max-width:460px;text-wrap:balance}#addr{display:flex;align-items:center;justify-content:center;gap:12px;margin:5px 0 7px}#addr[hidden]{display:none}#way1:has(+#addr[hidden]){margin-bottom:8px}#addr code{font:13px/20px inherit;font-family:inherit;color:#fff;user-select:text;-webkit-user-select:text}#addr button{background:#ffffff29;color:#fff}#addr button:hover{background:#ffffff3d}
 /*LOOKSCSS*/
-#phone{top:clamp(60px,27vh,330px)}#phone .small{margin-top:14px;font-size:13px;line-height:1.6;color:var(--mid)}#phone .small a{color:var(--text)}
+#look .looks{justify-content:center}#look .look{color:var(--soft)}#look .look:hover,#look .look[aria-checked=true]{color:#fff}#look .mini{width:clamp(230px,22vw,290px);opacity:.78;box-shadow:0 18px 44px #04061a66}#look .look:hover .mini{opacity:.9}#look .look[aria-checked=true] .mini{opacity:1;box-shadow:0 0 0 3px #fff,0 20px 50px #04061a80}
+/* It worked: a tick that draws itself. */
+.good{margin-block:auto;width:84px;height:84px}.good svg{display:block;width:100%;height:100%;overflow:visible}.good circle{fill:#fff;transform-origin:50% 50%;animation:good .62s .06s var(--spring) both}.good path{fill:none;stroke:#0b0d16;stroke-width:4.6;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:44;animation:drawn .42s .24s cubic-bezier(.5,0,.2,1) both}@keyframes good{from{opacity:0;transform:scale(.4)}}@keyframes drawn{from{stroke-dashoffset:44}to{stroke-dashoffset:0}}
 /*PAIRCSS*/
-@media(prefers-reduced-motion:reduce){#hello .sign,#hello #on,#sign,#digits b{animation-name:none!important}#sign.on{opacity:1}#sign.off{opacity:0}.mini .here{transition:none}}
-@media(max-width:620px){:is(#sites,#places) .pick{width:calc((100% - 12px)/4)}}
-/* As high as its padding makes it: with a height of its own the hint stood too low, because it is laid out before anybody sees it. */
-#site{width:min(300px,100%);height:auto;line-height:18px;padding:12px 14px;font-size:15px;border-radius:8px}
+#phone>p{max-width:600px}#phone #code{height:160px;width:160px;margin-top:6px;border-radius:20px}#phone #code svg{width:134px;height:134px}#digits{margin-top:0}#yes[hidden]{display:inline-flex;visibility:hidden}#phone .small{margin-top:12px;font-size:13px;line-height:1.6;color:var(--soft)}#phone .small a{color:#fff;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#ffffff66}
+/* The @handle stands in the last light of the evening. */
+.hs:before,.hs:after{content:none!important}.hs h1+p,.hs .deal{color:var(--soft)}.hs .says{color:#fff}.hs .says .bad{color:#ffd0c9}.hs .hold,.hs .hold:hover,.hs .hold:active,.hs .hold:disabled{background:#12081ea6;color:#fff}.hs .tick:not([aria-checked=true]){background:#12081e99}.hs .do .go:disabled{background:#ffffff52;color:#0b0d16b3;opacity:1}.hs .do .quiet{color:#fff}.hs .ideas button{background:#ffffff29;color:#fff}.hs .ideas button:hover{background:#ffffff40}.hs .no small,.hs .keep{color:var(--soft)}.hs .keep div{color:#fff}.hs .keep button{background:#ffffff29;color:#fff}
+#ps:before{content:none!important}.dressing{color:#fff;padding-top:max(20px,3.4vh)}.dressing .why{color:var(--soft);margin-bottom:18px;max-width:none}.dressing #pick .end::before{content:none}.dressing #pick .end{position:static}.dressing #pick .end button{background:#fff;color:#170f19;min-width:98px;height:40px;border-radius:20px}.dressing #pic,.dressing #pic:hover{background:#12081e66}.dressing #pic .add{color:#fff}.dressing #named,.dressing .won span{color:var(--soft)}.dressing .pics [aria-pressed=true]{box-shadow:0 0 0 3px #fff}
+@media(prefers-reduced-motion:reduce){.step>*,.step .l,.step.past .l,.pick,.look{translate:none!important;transform:none!important;filter:none!important;scale:none!important}#sign,#digits b,.good *,section.on .l{animation-name:none!important}#sign.on{opacity:1}#sign,#audio,#audio svg,.mini *{transition:none!important}.mini .here{transition:none}}
+@media(max-width:620px){:is(#sites,#places) .pick{width:calc((100% - 18px)/4);height:76px}}
+/* The Google mark has its own colors, including before selection. */
+.pick .full-color svg{opacity:1;position:relative}
+.pick .full-color:before{content:"";position:absolute;inset:-3px;background:#fff;border-radius:50%;transition:opacity .16s}
+.pick[aria-checked=true] .full-color:before{opacity:0}
+/* The engine you search with: one row of round marks below the favorites, and its name in front of them. */
+#engines{display:flex;align-items:center;gap:6px}#with{width:196px;margin-right:12px;text-align:right;font-size:15px;color:var(--soft)}#with b{font-weight:510;color:#fff}
+#engines .pick{width:44px;height:44px;padding:0;justify-content:center;border-radius:50%}#engines .pick>:is(span,svg){display:none}#engines .pick:not([aria-checked=true]){box-shadow:inset 0 0 0 1px #ffffff1f}#engines .pick[aria-checked=true]:before{opacity:1}
+#engines .full-color:before{content:none}#sites{margin-top:24px!important;margin-bottom:8px!important}
 /* The count stays in the middle, with or without a way back beside it. */
-#at{position:fixed;left:0;right:0;bottom:26px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:24px;column-gap:22px;font-variant-numeric:tabular-nums;color:var(--dim);opacity:0;transition:opacity .3s}#at.on{opacity:1}#at button{height:24px;padding:0;justify-self:end}#at .come{grid-column:2;width:200px}#at .come i,#at .come:after{transition-duration:1.1s;transition-timing-function:var(--calm)}#skip{justify-self:start!important}#at button{transition:color .1s,opacity .3s}
-@media(max-height:640px){#look{top:6vh}.mini{width:210px}#phone{top:5vh}#done{top:22vh}.step{top:8vh}.act{margin-top:20px}#at{bottom:12px}}
+#at{position:fixed;left:0;right:0;bottom:26px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:24px;column-gap:22px;font-variant-numeric:tabular-nums;opacity:0;transition:opacity .3s}#at.on{opacity:1}#at button{height:24px;padding:0;justify-self:end}#at .come{grid-column:2;width:200px;background:#ffffff2e}#at .come i{background:linear-gradient(90deg,#ffffff40,#fff)}#at .come i,#at .come:after{transition-duration:.7s;transition-timing-function:var(--rise)}#at button{transition:color .1s,opacity .3s}
+#at::after{content:attr(data-count);color:var(--soft);font-size:12px;justify-self:start}
+.step .primary:not(:disabled):hover{box-shadow:0 6px 24px #1207282b}
+@media(max-height:560px){#audio{right:14px;bottom:12px}.greeting #sign.above{transform:translateY(-125px) scale(.78)}}
+@media(max-height:660px){:root{--top:max(18px,50vh - 262px);--room:350px}#look .mini{width:230px}#done{top:43vh}#done h1{font-size:44px}#done .act{margin-top:22px}#at{bottom:10px}}
+@media(max-height:560px){:root{--room:318px;--top:14px}#done{top:38vh}#done h1{font-size:38px}#done>p{margin-top:6px}#done .act{margin-top:14px}#look .mini{width:200px}#engines .pick{width:36px;height:36px}#sites{margin-block:14px 4px!important}:is(#from,#whose,#sites,#places) .pick{height:76px;gap:7px}#phone #code{width:150px;height:150px;margin-top:12px}#phone #code svg{width:128px;height:128px}}
+.orbit{display:none}
+/* A glint follows the angle of the mark once, then leaves it still. */
+@media(prefers-reduced-motion:no-preference){
+  .greeting:not(.lean) .orbit{display:block;position:absolute;inset:-29%;border-radius:50%;transform:rotate(-40deg) scaleY(.63);opacity:0;animation:orbitLight 1.65s .08s ease-out}
+  .orbit>i{position:absolute;inset:0;animation:orbitTurn 1.65s .08s cubic-bezier(.27,.58,.34,1) both}
+  .orbit>i:before{content:"";position:absolute;inset:0;border-radius:50%;background:conic-gradient(transparent 65%,#ffffffb0);-webkit-mask:radial-gradient(closest-side,transparent 96%,black 98%,transparent)}
+  .orbit>i:after{content:"";position:absolute;left:50%;top:0;width:5px;height:5px;border-radius:50%;background:#fff;box-shadow:0 0 6px 2px #fff,0 0 14px 5px #ffe2aa99;transform:translate(-50%,-50%) scaleY(1.35)}
+  @keyframes orbitLight{0%,100%{opacity:0}18%,60%{opacity:1}}
+  @keyframes orbitTurn{from{transform:rotate(-150deg)}to{transform:rotate(280deg)}}
+  /* A short stagger, reversed on the way back. The buttons work throughout. */
+  body:not(.lean) .step.on .what:not(.there)>:is(.pick,.look){
+    animation:arrive .44s calc(var(--wait,75ms) + var(--n)*13ms) var(--rise) backwards
+  }
+  .back{--enter:-12px}
+  @keyframes arrive{from{opacity:0;transform:translateY(var(--enter,15px))}to{opacity:1;transform:none}}
+  body:not(.lean) .step.on .what.there>.pick{transition:scale .32s var(--spring),color .14s,transform .25s var(--calm)}
+  body:not(.lean) .what.there .pick:is(:hover,:focus-visible):not(:active){transform:translateY(-2px)}
+  body:not(.lean) .pick:is(:hover,:focus-visible):not(:active) .brand{transform:scale(1.12)}
+  body:not(.lean) .what .pick[aria-checked=true]:after{
+    content:"";position:absolute;inset:-1px;pointer-events:none;border:1px solid #fff;
+    border-radius:inherit;opacity:0;animation:selectionRing .36s ease-out
+  }
+  @keyframes selectionRing{from{opacity:.52;transform:scale(.97)}to{opacity:0;transform:scale(1.09)}}
+  body:not(.lean) .step.on .pick[aria-checked=true]>svg path{stroke-dasharray:28;animation:drawCheck .35s .07s ease-out backwards}
+  @keyframes drawCheck{from{stroke-dashoffset:28}to{stroke-dashoffset:0}}
+  body:not(.lean) #look .look:hover .mini{translate:0 -3px}
+  #look .mini{transition:opacity .18s,translate .32s var(--calm),transform .42s var(--spring),box-shadow .24s}
+  .act button.primary{transition:background .15s,scale .33s var(--spring),box-shadow .2s}
+  .act button.primary:active{transition-duration:.07s}
+  .act button[data-go]:enabled:after{content:"";width:7px;height:7px;border-top:1.6px solid;border-right:1.6px solid;transform:rotate(45deg) translate(-3px,3px);opacity:0;position:absolute;right:15px;transition:opacity .15s,transform .26s var(--rise)}
+  .act button[data-go]{position:relative;transition:padding .26s var(--rise),background .15s,scale .32s var(--spring),box-shadow .2s}
+  .act button[data-go]:enabled:is(:hover,:focus-visible){padding-left:15px;padding-right:33px}
+  .act button[data-go]:enabled:is(:hover,:focus-visible):after{opacity:.68;transform:rotate(45deg)}
+  #at .come:before{content:"";position:absolute;left:var(--at,0%);top:50%;width:13px;height:13px;margin:-6.5px;border:1px solid #ffffff44;border-radius:50%;box-sizing:border-box;transition:left .7s var(--rise)}
+}
 </style>
 <canvas id=g aria-hidden=true></canvas>
-<canvas id=aura aria-hidden=true></canvas><div id=sign aria-hidden=true>{{mark}}</div>
-<section id=hello><h1 aria-label="Welcome to Aphelion">Welcome to Aphelion</h1><button id=on class=primary data-go aria-label="Get started">{{icon:go 20}}</button></section>
-<section id=look class=step><h1>Where do you want your tabs?</h1><p>You can change this at any time in Settings.</p><div id=looks role=radiogroup aria-label="Where your tabs are"></div><div class=act><button class=primary data-go>Continue</button></div></section>
-<section id=import class=step><h1>Bring everything with you</h1><p>Your bookmarks and history first, then your passwords.
+<div id=flat hidden></div><canvas id=aura aria-hidden=true></canvas><div id=grain></div><div id=sign aria-hidden=true>{{mark}}<i class=orbit><i></i></i></div>
+<canvas id=sky aria-hidden=true></canvas>
+<button type=button id=audio aria-label="Browser sounds" aria-pressed=true>{{icon:sound 18}}{{icon:mute 18}}</button>
+<div id=hello class=step><h1>Welcome to Aphelion</h1><p>Setup takes about a minute.</p><button id=on class=primary data-go aria-label="Get started">{{icon:go 20}}</button></div>
+<div id=look class=step><h1>Where do you want your tabs?</h1><p>You can change this at any time in Settings.</p><div id=looks role=radiogroup aria-label="Where your tabs are"></div><div class=act><button class=primary data-go>Continue</button></div></div>
+<div id=import class=step><h1>Bring everything with you</h1><p>Your bookmarks and history first, then your passwords.
 Aphelion makes a copy, and nothing changes in your old browser.</p><div id=from class=what role=group aria-label="Browsers"></div><p id=how hidden>In Safari’s menu, choose File, then Export Browsing Data to File.
-After that, open the saved file here.</p><div class=act><button class=primary id=take>Import</button><button class=quiet id=none>Not now</button></div></section>
-<section id=pass class=step><h1>Now your passwords</h1><p>Your browser can save them to a file. Aphelion reads only that file,
-and nothing changes in your browser.</p><div id=whose class=what role=radiogroup aria-label="Where your passwords are"></div><div id=way><div id=way1></div><div id=addr><code></code></div><div id=way2></div></div><div class=act><button class=primary id=open>Choose the file</button><button class=quiet data-go id=leave>Not now</button></div></section>
-<section id=engine class=step><h1>Choose your search engine</h1><p>It answers when you type in the address field.</p><div id=engines class=what role=radiogroup aria-label="Search engine"></div><div class=act><button class=primary data-go>Continue</button></div></section>
-<section id=favorites class=step><h1>Choose your favorites</h1><p>They are on your home screen. You can change them at any time.</p><div id=sites class=what role=group aria-label="Sites"></div><div class=act><button class=primary data-go>Continue</button></div></section>
-<section id=phone class=step><h1>Do you have the mobile app?</h1><p id=tells></p><div id=show></div><div class=act><button class=primary id=yes></button><button class=quiet id=later>Not now</button></div></section>
-<section id=heard class=step><h1>Where did you hear about us?</h1><p>Only your answer is sent, and nothing about you.</p><div id=places class=what role=radiogroup aria-label="Where you heard about Aphelion"></div><div class=act><button class=primary data-go id=tell disabled>Continue</button><button class=quiet id=untold>Skip</button></div></section>
+After that, open the saved file here.</p><div class=act><button class=primary id=take>Import</button><button class=quiet id=none>Not now</button></div></div>
+<div id=pass class=step><h1>Now your passwords</h1><p>Your browser can save them to a file. Aphelion reads only that file,
+and nothing changes in your browser.</p><div id=whose class=what role=radiogroup aria-label="Where your passwords are"></div><div id=way><div id=way1></div><div id=addr><code></code></div><div id=way2></div></div><div class=act><button class=primary id=open>Choose the file</button><button class=quiet data-go id=leave>Not now</button></div></div>
+<div id=favorites class=step><h1>Choose your favorites</h1><p>They wait on your home screen. You can change all of this at any time.</p><div id=sites class=what role=group aria-label="Sites"></div><div id=engines class=what role=radiogroup aria-label="Search engine"><div id=with aria-hidden=true>Search with <b></b></div></div><div class=act><button class=primary data-go>Continue</button></div></div>
+<div id=phone class=step><h1>Do you have the mobile app?</h1><p id=tells></p><div id=show></div><div class=act><button class=primary id=yes></button><button class=quiet id=later>Not now</button></div></div>
 <section id=hs></section><section id=ps class=dressing></section>
 <section id=done><h1>Aphelion is ready</h1><p>Try three things yourself. It takes half a minute.</p><div class=act><button class=primary id=try>Try it</button><button class=quiet id=start>Start browsing</button><button class=quiet id=be hidden>Make it my default browser</button></div></section>
-<div id=at><button class=quiet id=back>Back</button><div class=come role=progressbar aria-label="Introduction" aria-valuemin=0><i></i></div></div>
+<div id=at inert><button class=quiet id=back>Back</button><div class=come role=progressbar aria-label="Introduction" aria-valuemin=0><i></i></div></div>
 <script>/*GALAXY*/</script>
-<script>/*FILM*/</script><script>/*AURA*/</script><script>/*LOOKS*/</script><script>/*PAIR*/</script><script>/*DIAL*/</script><script>/*NAMES*/</script><script>/*WORDS*/</script><script>/*HANDLE*/</script><script>/*FACES*/</script><script>/*PICKS*/</script><script>/*BRANDS*/</script><script>/*BRING*/</script>
+<script>/*FILM*/</script><script>/*AURA*/</script><script>/*STARS*/</script><script>/*LOOKS*/</script><script>/*PAIR*/</script><script>/*DIAL*/</script><script>/*NAMES*/</script><script>/*WORDS*/</script><script>/*HANDLE*/</script><script>/*FACES*/</script><script>/*PICKS*/</script><script>/*BRANDS*/</script><script>/*BRING*/</script>
 <script>
-const $=i=>document.getElementById(i),STEPS=['hello','look',...D.browsers.length||D.mac?['import','pass']:[],'engine','favorites',...D.phone?['phone']:[],...D.heard?['heard']:[],...D.you.me?[]:['hs'],'done'],
+const $=i=>document.getElementById(i),STEPS=['hello','look',...D.browsers.length||D.mac?['import','pass']:[],'favorites',...D.phone?['phone']:[],...D.you.me?[]:['hs'],'done'],
 // Bookmarks and passwords are one step in two parts.
 MOST=()=>STEPS.length-2;let COUNT=STEPS.filter(s=>s!=='pass'),N=MOST(),at=-1;
-// Whether phones can connect: when the answer comes in time there is a step more.
-window.phoneopen=p=>{if(D.phone||!p||at>STEPS.indexOf('favorites'))return;D.phone=p;STEPS.splice(STEPS.indexOf('favorites')+1,0,'phone');COUNT=STEPS.filter(s=>s!=='pass');N=MOST()};if(!D.phone)send('phone');
+// Whether phones can connect already. The step is there either way, and changes when the answer comes while somebody looks at it.
+window.phoneopen=p=>{if(!D.phone||!p||D.phone.ready===p.ready)return;D.phone.ready=p.ready;if(STEPS[at]==='phone')phone.changed()};if(D.phone)send('phone');
 const main=()=>$(STEPS[at])?.querySelector('.primary');
-// ── the galaxy ──
-const calm=SERENE,B={core:0,all:0,spots:[]},WHERE={hello:'hello',look:'engine',engine:'engine',import:'import',pass:'engine',favorites:'favorites',phone:'lock',heard:'import',done:'done'},view=()=>STEPS[at]==='hs'?handleSeat('code'):seats(innerWidth,innerHeight)[WHERE[STEPS[Math.max(0,at)]]];
-const G=galaxy($('g'),{test:true,least:5,ready(){if(G)G.sit(view())}});
+const audioButton=$('audio');
+function indicateSound(){
+  audioButton.setAttribute('aria-pressed',String(D.sounds));
+  audioButton.title=D.sounds?'Mute browser sounds':'Turn on browser sounds';
+}
+indicateSound();
+audioButton.onclick=()=>{D.sounds=!D.sounds;indicateSound();send('set',JSON.stringify(['sounds',D.sounds?'1':'0']))};
+// The first click is right in time only when the loudspeaker is awake already.
+let woke=0;for(const e of['pointermove','pointerdown','keydown'])addEventListener(e,()=>{const t=performance.now();if(t-woke>6000){woke=t;send('soon')}},{passive:true,capture:true});
+// ── the galaxy: it waits behind the light, and comes out at the end ──
+const calm=SERENE,B={core:0,all:0,spots:[]},view=()=>seats(innerWidth,innerHeight).done,Q=stars($('sky'));let lit=true;
+const G=galaxy($('g'),{test:true,least:5,ready(){if(G)G.sit(view())}}),hold=y=>{if(G?.next){G.still=y;if(!y)G.wake()}};hold(true);
 if(G)G.spin=-.03;
-function place(glide){if(!G)return;if(!glide){G.size(innerWidth,innerHeight,Math.min(devicePixelRatio||1,2));G.sit(view())}else swoop(G,view(),document.body.classList.contains('back'),STEPS[at]==='done'?.22:.5)}
-addEventListener('resize',()=>place(false));addEventListener('pointermove',e=>G?.lean(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),{passive:true});
-$('g').onpointerdown=e=>{$('g').setPointerCapture(e.pointerId);G?.touch(e.clientX,e.clientY);$('g').onpointermove=e=>G?.touch(e.clientX,e.clientY)};$('g').onpointerup=$('g').onpointercancel=()=>{$('g').onpointermove=null;G?.release()};
-// A place on one of the arms for each favorite.
-const arm=i=>{const r=24+i*5.2,a=1.85*Math.log(r/8)+i%2*Math.PI;return[r*Math.cos(a),r*Math.sin(a)]};
-// A star flies from the button to its place and lights it.
-function fly(from,i){const p=arm(i),land=()=>{B.spots=B.spots.filter(s=>s.i!==i);if(chosen.has(i))B.spots.push(Object.assign([p[0],p[1],1],{i}));G?.wake()};if(!G||calm||!from)return land();
-const r=from.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,[u,v]=G.spot(p),s=document.createElement('div');s.className='star';document.body.append(s);
-s.animate([{transform:`translate(${x}px,${y}px) scale(1.4)`,opacity:0},{transform:`translate(${x+(u-x)*.35+60*(i%2?1:-1)}px,${y+(v-y)*.55}px) scale(1.2)`,opacity:1,offset:.5},{transform:`translate(${u}px,${v}px) scale(.5)`,opacity:1}],{duration:560,easing:'cubic-bezier(.5,0,.6,1)'}).onfinish=()=>{s.remove();land()}}
-// First you see all of it. When you begin, its light goes out and you fly in: from there every step lights a part, and at the end everything.
-for(const h of document.querySelectorAll('section:not(#hello) h1'))spell(h,h.textContent);{const h=$('hello').firstChild,t=[...h.textContent];h.style.setProperty('--all',t.length);h.replaceChildren(...t.map((c,n)=>{const s=document.createElement('span');s.className='sign';s.ariaHidden='true';s.textContent=c;s.style.setProperty('--n',n);return s}))}
-const DUST=starry(G);
+function place(){if(!G)return;G.size(innerWidth,innerHeight,Math.min(devicePixelRatio||1,2));G.sit(view())}
+addEventListener('resize',place);addEventListener('pointermove',e=>{const x=e.clientX/innerWidth*2-1,y=1-e.clientY/innerHeight*2;lit?A?.lean(x,y):G?.lean(x,y)},{passive:true});
+$('g').onpointerdown=e=>{if(lit)return;$('g').setPointerCapture(e.pointerId);G?.touch(e.clientX,e.clientY);$('g').onpointermove=e=>G?.touch(e.clientX,e.clientY)};$('g').onpointerup=$('g').onpointercancel=()=>{$('g').onpointermove=null;G?.release()};
+// ── the light: it stays with you, and every step has its own place in the day ──
+if(!D.mac)$('aura').className='soft';
+let A=calm?null:aura($('aura'));const css=c=>'rgb('+c.map(v=>Math.round(v*255))+')',flat=()=>{const f=$('flat');f.hidden=!!A||!lit},sky=(id,at)=>{const m=SKY[id]||SKY.hello,f=$('flat').style;f.setProperty('--one',css(m[0]));f.setProperty('--two',css(m[1]));f.setProperty('--sun',css(m[5]));f.setProperty('--sx',50+m[8][0]*46+'%');A?.mood(SKY[id]?id:'hello',at)};
+$('aura').addEventListener('webglcontextlost',()=>{A=null;flat()});flat();sky('hello',true);
+{const c=document.createElement('canvas'),n=c.width=c.height=192,x=c.getContext('2d'),d=x.createImageData(n,n);for(let i=0;i<d.data.length;i+=4){const v=Math.random();d.data[i]=d.data[i+1]=d.data[i+2]=v>.5?255:0;d.data[i+3]=Math.abs(v-.5)*22}x.putImageData(d,0,0);$('grain').style.background=`url(${c.toDataURL()}) 0 0/${n/(devicePixelRatio||1)}px`}
+// It answers what you touch. You hear a quiet key, and feel it in the trackpad.
+const glow=(e,p=.8)=>{const r=e?.getBoundingClientRect();if(r?.width)A?.touch(r.left+r.width/2,r.top+r.height/2,p)},chose=e=>{glow(e);send('click',.3);send('feel')};
+// Your @handle asks the galaxy for things. Here the light does them.
+const LIGHT={spin:0,build:null,still:false,get slow(){return G?.slow},get light(){return A?A.at.show:1},set light(v){if(A)A.at.show=v},wake(){if(A){A.pace=1+Math.min(7,Math.abs(this.spin)*3);A.wake()}},go(){},sit(){},ring(p=1){A?.touch(innerWidth/2,innerHeight*.49,p)},next(shape,then){sky('gilt');setTimeout(then,420)},swap(){}};
+// ── the titles: letter by letter ──
+const pen=document.createElement('canvas').getContext('2d');
+// A letter in a box of its own no longer moves closer to its neighbor, so it is told how far.
+function kern(h){pen.font='590 100px Aphelion';const w=t=>pen.measureText(t).width;for(const l of h.querySelectorAll('.l')){const b=l.previousSibling?.textContent;if(b)l.style.setProperty('--k',((w(b+l.textContent)-w(b)-w(l.textContent))/100).toFixed(4)+'em')}}
+spell=function(h,text){let n=0;h.setAttribute('aria-label',text);h.replaceChildren(...text.split(/(\s)/).filter(Boolean).map(w=>{if(w==='\n')return document.createElement('br');if(w===' '){n++;return document.createTextNode(' ')}const s=document.createElement('span');s.className='w';for(const c of w){const l=document.createElement('span');l.className='l';l.textContent=c;l.style.setProperty('--n',n++);s.append(l)}return s}));kern(h)};
+for(const h of document.querySelectorAll('h1'))spell(h,h.textContent);document.fonts.load('590 100px Aphelion').then(()=>{for(const h of document.querySelectorAll('h1'))kern(h)});
+/// Other words in the same place: the old ones go up, and the new ones follow them.
+function retitle(s,text){const h=s.querySelector('h1');if((h.next??h.getAttribute('aria-label'))===text)return;const put=()=>{h.next=undefined;spell(h,text);again(h)};clearTimeout(h.soon);if(!s.classList.contains('on')||calm)return put();h.next=text;h.setAttribute('aria-label',text);h.classList.add('up');h.soon=setTimeout(put,150)}
+const again=e=>{e.classList.remove('up');e.classList.add('wait');e.offsetWidth;e.classList.remove('wait')};
+// The galaxy was tried out while the light was drawn too, so on its own it says "slow" too early.
+const DUST=starry(G&&{next:G.next,get slow(){return!A||A.slow||G.level>3}});
+// On the light, the letters of your @handle that wait are lighter than on black.
+GREY.splice(0,3,214,198,236);DARK.splice(0,3,98,66,124);
+// Controls that fade away must also leave the tab order immediately.
+for(const e of document.querySelectorAll('.step'))e.inert=true;
 const id0=n=>n==='pass'?'import':n;
-function show(i){const old=$(STEPS[at]),ahead=i>at,now=$(STEPS[i]);if(!now||i===at)return;const first=at<0;document.body.classList.toggle('back',i<at);at=i;
-if(old){if(old.id!=='hello')DUST?.hide(old,ahead);old.classList.remove('on');old.classList.add('off');setTimeout(()=>old.classList.remove('off'),360)}
-setTimeout(()=>{if(STEPS[at]===now.id){if(now.id==='hs')return;now.classList.add('on');if(now.id!=='hello')DUST?.show(now,ahead,now.id==='done');const then=STEPS[i+1];if(then&&then!=='hs')DUST?.soon($(then),then==='done');main()?.focus({preventScroll:true,focusVisible:false})}},old?190:0);
-const step=i>0&&i<=N&&now.id!=='hs';document.body.classList.toggle('busy',step);$('at').classList.toggle('on',step);$('at').inert=!step;if(step){const c=$('at').lastElementChild;const n=COUNT.indexOf(id0(now.id)),m=COUNT.length-2;c.style.setProperty('--at',(n-(now.id==='import'&&STEPS.includes('pass')?.5:0))/m*100+'%');c.setAttribute('aria-valuemax',m);c.setAttribute('aria-valuenow',n);c.setAttribute('aria-valuetext',n+' of '+m)}$('back').hidden=i<1;
-const id=now.id;B.core=i<1?0:id==='look'||id==='import'||id==='pass'||id==='engine'?Math.max(B.core,.45):1;B.all=i>N?1:id==='hs'?.8:id==='heard'?.6:id==='phone'?.45:0;if(G){if(i>0&&!G.build){B.core=0;B.all=1;G.build=B;setTimeout(()=>{B.all=at>N?1:0;B.core=at>N?1:Math.max(B.core,.45);G.wake()},120)}else if(i<1)G.build=null;G.spin=i<1||i>N?-.03:-.016}
-if(!first&&i>0)place(true);if(i>N){B.all=.45;setTimeout(()=>{B.all=1;G?.ring(1.6)},620)}if(id==='favorites'&&!sown){sown=true;setTimeout(()=>{for(const i of chosen)fly(null,i)},700)}
-if(now.id==='phone')phone.open();if(now.id==='done')ending();if(now.id==='pass'&&!whose)lay([...from][0]||OLD[0][0]);if(now.id==='hs')setTimeout(()=>H.open(),old?420:0)}
-const next=()=>{if(STEPS[at]==='hello')return begin();if(STEPS[at]==='favorites')keepFavorites();if(STEPS[at]==='heard')send('heard',heard);show(at+1)};for(const b of document.querySelectorAll('[data-go]'))b.onclick=next;$('back').onclick=()=>{keepFavorites();if(STEPS[at]==='phone')phone.leave();if(STEPS[at-1]==='hello')dusk();else show(at-1)};
-$('none').onclick=()=>show(STEPS.indexOf('engine'));
+let since=0;
+function show(i){const old=$(STEPS[at]),now=$(STEPS[i]);if(!now||i===at)return;const ahead=i>at,end=now.id==='done',id=now.id;document.body.classList.toggle('back',!ahead);at=i;since=performance.now();
+// The light has filled the window for some seconds by now, so it knows how fast this computer is. The galaxy is only drawn at the end.
+if(!A||A.slow){document.body.classList.add('lean');if(Q&&!Q.lean){Q.lean=true;Q.size()}}
+document.body.classList.toggle('greeting',id==='hello');
+if(old&&!end&&!calm)Q?.step(ahead?1:-1);
+STEPS.forEach((n,k)=>{const e=$(n);if(!e.classList.contains('step'))return;e.inert=k!==i;e.classList.toggle('on',k===i);e.classList.toggle('past',k<i);if(k!==i)e.classList.remove('there');if(k!==i)for(const w of e.querySelectorAll('.what'))w.classList.remove('there')});
+// The streak needs to know where the next words stand, and they are there already, only unseen.
+if(ahead&&old&&now.classList.contains('step'))lead(now,now.querySelector('h1'));
+if(old&&!old.classList.contains('step')){old.classList.remove('on');if(old.id==='done'){old.classList.add('off');setTimeout(()=>old.classList.remove('off'),360);DUST?.hide(old,ahead)}}
+setTimeout(()=>{if(STEPS[at]===id){now.classList.add('there');for(const w of now.querySelectorAll('.what'))w.classList.add('there')}},id==='hello'?1150:800);
+const step=i>0&&i<=N&&id!=='hs';$('at').classList.toggle('on',step);$('at').inert=!step;if(step){const c=$('at').lastElementChild,n=COUNT.indexOf(id0(id)),m=COUNT.length-2;c.style.setProperty('--at',(n-(id==='import'&&STEPS.includes('pass')?.5:0))/m*100+'%');c.setAttribute('aria-valuemax',m);c.setAttribute('aria-valuenow',n);c.setAttribute('aria-valuetext',n+' of '+m);$('at').dataset.count=n+' / '+m}$('back').hidden=i<1;
+if(!end){if(!lit)rise();sky(id);main()?.focus({preventScroll:true,focusVisible:false})}else fly(now);
+if(old)send('click',ahead?.28:.2);
+if(STEPS[i+1]==='done')DUST?.soon($('done'),true);if(id==='phone')phone.open();if(end)ending();if(id==='pass'&&!whose)lay([...from][0]||OLD[0][0]);if(id==='hs')setTimeout(()=>{if(STEPS[at]!=='hs')return;H.open();if(old)lead($('hs'),$('hs').querySelector('h1'))},old?120:0)}
+/// A streak of light runs from what you pressed to the next words, and they come up where it passes.
+let spark=null;function lead(s,h){const f=spark;spark=null;if(!f||!Q||calm||document.body.classList.contains('lean'))return;const b=h.getBoundingClientRect(),all=h.querySelectorAll('.l').length;if(!b.width||!all)return;const r=document.createRange();r.selectNodeContents(h);const[a,z]=Q.streak(f,(c=>({left:c.left,right:c.right,y:b.top+b.height*.52}))(r.getBoundingClientRect()),A?.ink||[.7,.8,1]);
+h.style.setProperty('--late',Math.max(0,a-.05).toFixed(3)+'s');h.style.setProperty('--gap',((z-a)/all).toFixed(4)+'s');s.style.setProperty('--wait',(a+.02).toFixed(3)+'s');setTimeout(()=>{for(const[e,k]of[[h,'--late'],[h,'--gap'],[s,'--wait']])e.style.removeProperty(k)},1400)}
+/// You fly through the light: it opens before you, the stars rush past, and far behind it the galaxy comes closer until you stand before it.
+let land=null,flights=[];function fly(now){const b=document.body,q=view(),wait=(s,f)=>flights.push(setTimeout(()=>{if(STEPS[at]==='done')f()},s*1000));for(const t of flights)clearTimeout(t);flights=[];lit=false;b.classList.add('night');
+// The words can come sooner, when somebody doesn't want to wait for them.
+land=()=>{land=null;b.classList.remove('flying');const d=$('dust');if(d)d.style.opacity='';now.classList.add('on');DUST?.show(now,true,true);main()?.focus({preventScroll:true,focusVisible:false})};const words=()=>land?.();
+// Without the light, or for whoever wants it still, one simply gives way to the other.
+if(!A||calm){b.classList.remove('lit');b.classList.add('glow');flat();if(G)G.build=null;hold(false);place();wait(calm?.2:.5,()=>{send('chime');words()});return}
+A.heart=[q.sx,q.sy];if(b.classList.contains('lean')){A.to({gate:1,left:1},.9);b.classList.remove('lit');if(G)G.build=null;hold(false);place();wait(.7,()=>{send('chime');words()});return}
+b.classList.add('flying');sky('fly');A.pace=3.4;A.to({gate:1,left:1},1.75,()=>{if(A)A.pace=.8});Q?.fly(q.sx,q.sy);
+if(G){B.core=B.all=0;G.build=G.next?B:null;G.spin=-.03}wait(.16,()=>{b.classList.remove('lit');hold(false);place();if(!G)return;G.sit({...q,zoom:q.zoom*.10,far:q.far*4.2,roll:q.roll-.22,calm:0});G.go(q,2.05);B.core=1});wait(.45,()=>B.all=1);wait(1.42,()=>{send('chime');G?.ring(1.2)});wait(1.5,words)}
+/// And back into the light, when you go back.
+function rise(){for(const t of flights)clearTimeout(t);flights=[];land=null;lit=true;hold(true);document.body.classList.remove('night','flying','glow');document.body.classList.add('lit');flat();Q?.home();if(A){A.pace=1;A.to({open:1,show:1,gate:0,left:0,x:innerWidth/2,y:innerHeight/2},calm?0:.9)}}
+const next=()=>{if(STEPS[at]==='favorites')keepFavorites();if(STEPS[at]==='phone')phone.leave();const b=main(),r=(b&&!b.hidden?b:document.activeElement)?.getBoundingClientRect();if(b&&!b.hidden)glow(b,.7);spark=r?.width?[r.left+r.width/2,r.top+r.height/2]:null;send('feel');show(at+1)};for(const b of document.querySelectorAll('[data-go]'))b.onclick=next;
+addEventListener('pointerdown',()=>land?.(),true);$('back').onclick=()=>{keepFavorites();if(STEPS[at]==='phone')phone.leave();show(at-1)};
+// Two clicks in a moment are one: nobody has read the next step by then. A key that is held down counts once.
+document.addEventListener('click',e=>{if(e.isTrusted&&performance.now()-since<240&&e.target.closest?.('.act,#at')){e.preventDefault();e.stopPropagation()}},true);addEventListener('keydown',e=>{if(e.repeat&&e.key==='Enter')e.preventDefault()},true);
+// The first press goes to what is still on its way in.
+addEventListener('pointerdown',e=>e.target.closest?.('.what')?.classList.add('there'),true);
+$('none').onclick=()=>show(STEPS.indexOf('favorites'));
 // What a step did is said in its own words, and the way on becomes the only button.
-function said(id,title,text){const s=$(id);spell(s.querySelector('h1'),title);DUST?.again(s);s.style.setProperty('--late','0s');s.querySelector('p').textContent=text;for(const e of s.querySelectorAll('p,.act')){e.style.animation='none';e.offsetWidth;e.style.animation=''}for(const e of s.querySelectorAll('.what,.act .quiet'))e.hidden=true;const b=s.querySelector('.primary');b.disabled=false;b.style.minWidth='';b.textContent='Continue';b.onclick=next;b.focus({preventScroll:true,focusVisible:false})}
+const tick_=()=>{const d=document.createElement('div');d.className='good';d.innerHTML='<svg viewBox="0 0 84 84" aria-hidden=true><circle cx=42 cy=42 r=42 /><path d="M27 43.5 37.6 54 58 32"/></svg>';return d};
+function said(id,title,text,good){const s=$(id);if(good&&!s.querySelector('.good'))s.querySelector('.act').before(tick_());retitle(s,title);s.querySelector('p').textContent=text;for(const e of s.querySelectorAll('.what,.act .quiet'))e.hidden=true;const b=s.querySelector('.primary');b.disabled=false;b.style.minWidth='';b.textContent='Continue';b.onclick=next;for(const e of s.querySelectorAll('.step>p'))again(e);glow(b);b.focus({preventScroll:true,focusVisible:false})}
 const list=a=>a.length>1?a.slice(0,-1).join(', ')+' and '+a.at(-1):a[0],many=(n,one,more)=>n.toLocaleString('en').replace(/,/g,' ')+' '+(n===1?one:more);
 // ── search engine and favorites ──
-const tick='{{icon:check 18}}',choice=(name,role,on,mark=name,size=22)=>{const b=document.createElement('button');b.type='button';b.className='pick';b.setAttribute('role',role);b.setAttribute('aria-checked',on);b.innerHTML='<span></span>'+tick;b.firstChild.textContent=name;b.prepend(brand(mark,size));return b};
-for(const e of D.engines){const b=choice(e,'radio',e===D.engine);b.onclick=()=>{for(const x of $('engines').children)x.setAttribute('aria-checked',x===b);B.core=1;G?.ring(.8);send('set',JSON.stringify(['engine',e]))};$('engines').append(b)}
-let sown=false,changed=false;const KNOWN=[...D.favs],host1=u=>new URL(u).hostname.replace(/^www\./,'');for(const f of[['https://www.youtube.com/','YouTube'],['https://open.spotify.com/','Spotify'],['https://soundcloud.com/','SoundCloud'],['https://claude.ai/','Claude'],['https://discord.com/app','Discord'],['https://github.com/','GitHub'],['https://www.reddit.com/','Reddit'],['https://en.wikipedia.org/','Wikipedia'],['https://www.instagram.com/','Instagram'],['https://x.com/','X'],['https://www.netflix.com/','Netflix'],['https://mail.google.com/','Gmail']])if(KNOWN.length<12&&!KNOWN.some(k=>host1(k[0])===host1(f[0])))KNOWN.push(f);
-const chosen=new Set(D.favs.map((_,i)=>i));KNOWN.forEach((f,i)=>{const b=choice(f[1],'checkbox',chosen.has(i),siteBrand(f[0])||f[1],30);b.onclick=()=>{changed=true;chosen.has(i)?chosen.delete(i):chosen.add(i);b.setAttribute('aria-checked',chosen.has(i));chosen.has(i)?fly(b,i):fly(null,i)};$('sites').append(b)});
+const light=c=>{const n=parseInt(c.trim().replace(/^#(.)(.)(.)$/,'#$1$1$2$2$3$3').slice(1),16);return((n>>16)*.3+(n>>8&255)*.59+(n&255)*.11)/255},tick='{{icon:check 18}}',choice=(name,role,on,mark=name,size=22)=>{const b=document.createElement('button');b.type='button';b.className='pick';b.setAttribute('role',role);b.setAttribute('aria-checked',on);b.innerHTML='<span></span>'+tick;b.firstChild.textContent=name;b.prepend(brand(mark,size));const own=b.firstChild.style.getPropertyValue('--own');if(!own||light(own)>.72)b.firstChild.style.setProperty('--dark','#0b0d16');return b},order=box=>[...box.children].forEach((b,n)=>b.style.setProperty('--n',n));
+const engines=()=>[...$('engines').querySelectorAll('.pick')];$('with').lastChild.textContent=D.engine;for(const e of D.engines){const b=choice(e,'radio',e===D.engine);b.title=e;b.setAttribute('aria-label',e);b.onclick=()=>{for(const x of engines())x.setAttribute('aria-checked',x===b);$('with').lastChild.textContent=e;chose(b);send('set',JSON.stringify(['engine',e]))};b.style.setProperty('--n',12+engines().length);$('engines').append(b)}
+let changed=false;const KNOWN=[...D.favs],host1=u=>new URL(u).hostname.replace(/^www\./,'');for(const f of[['https://www.youtube.com/','YouTube'],['https://open.spotify.com/','Spotify'],['https://soundcloud.com/','SoundCloud'],['https://claude.ai/','Claude'],['https://discord.com/app','Discord'],['https://github.com/','GitHub'],['https://www.reddit.com/','Reddit'],['https://en.wikipedia.org/','Wikipedia'],['https://www.instagram.com/','Instagram'],['https://x.com/','X'],['https://www.netflix.com/','Netflix'],['https://mail.google.com/','Gmail']])if(KNOWN.length<12&&!KNOWN.some(k=>host1(k[0])===host1(f[0])))KNOWN.push(f);
+const chosen=new Set(D.favs.map((_,i)=>i));KNOWN.forEach((f,i)=>{const b=choice(f[1],'checkbox',chosen.has(i),siteBrand(f[0])||f[1],30);b.onclick=()=>{changed=true;chosen.has(i)?chosen.delete(i):chosen.add(i);b.setAttribute('aria-checked',chosen.has(i));chose(b)};$('sites').append(b)});order($('sites'));
 const keepFavorites=()=>{if(changed)send('favs',JSON.stringify(KNOWN.filter((_,i)=>chosen.has(i))));changed=false};function icon(){}
-// ── where you heard about it: every place has the same chance to be seen first, and the last two stay last ──
-let heard='';{const PLACES=['X','Google','Reddit','YouTube','TikTok','Instagram','GitHub','Hacker News','App Store','Microsoft Store','An AI','A friend','Elsewhere'].filter(p=>p!==(D.mac?'Microsoft Store':'App Store')),last=PLACES.splice(-2);if(D.mix)for(let i=PLACES.length;i>1;){const j=Math.random()*i--|0;[PLACES[i],PLACES[j]]=[PLACES[j],PLACES[i]]}
-for(const p of[...PLACES,...last]){const b=choice(p,'radio',false,p,30);b.onclick=()=>{heard=p;$('tell').disabled=false;for(const x of $('places').children)x.setAttribute('aria-checked',x===b);G?.ring(.8)};$('places').append(b)}}
-$('untold').onclick=()=>{heard='';for(const x of $('places').children)x.setAttribute('aria-checked',false);$('tell').disabled=true;next()};
 // ── import ──
 const OLD=[...D.browsers,...D.mac?[['safari','Safari']]:[]],from=new Set(OLD.slice(0,1).map(b=>b[0])),ready=()=>{const own=from.has('safari');$('how').hidden=!own;$('take').disabled=!from.size;$('take').textContent=own&&from.size===1?'Choose the file':'Import'};
-for(const[key,name]of OLD){const b=choice(name,'checkbox',from.has(key),name,34);b.onclick=()=>{from.has(key)?from.delete(key):from.add(key);b.setAttribute('aria-checked',from.has(key));ready()};$('from').append(b)}ready();
-let wait=[],sum=[0,0],has=[0,0],bad='';const ask=()=>wait.length?setTimeout(()=>send(wait[0]==='safari'?'importfile':'import',wait[0]),60):said('import',sum[0]+sum[1]?'Everything is copied':'Nothing was copied',sum[0]+sum[1]?'Aphelion now has '+list([sum[0]&&many(has[0],'bookmark','bookmarks'),sum[1]&&many(has[1],'page in your history','pages in your history')].filter(Boolean))+'.':bad||'The other browser has no bookmarks or history yet.');
+for(const[key,name]of OLD){const b=choice(name,'checkbox',from.has(key),name,34);b.onclick=()=>{from.has(key)?from.delete(key):from.add(key);b.setAttribute('aria-checked',from.has(key));chose(b);ready()};$('from').append(b)}order($('from'));ready();
+let wait=[],sum=[0,0],has=[0,0],bad='';const ask=()=>wait.length?setTimeout(()=>send(wait[0]==='safari'?'importfile':'import',wait[0]),60):said('import',sum[0]+sum[1]?'Everything is copied':'Nothing was copied',sum[0]+sum[1]?'Aphelion now has '+list([sum[0]&&many(has[0],'bookmark','bookmarks'),sum[1]&&many(has[1],'page in your history','pages in your history')].filter(Boolean))+'.':bad||'The other browser has no bookmarks or history yet.',sum[0]+sum[1]>0);
 // The ones that work by themselves first: Safari's file is chosen by hand.
 $('take').onclick=()=>{wait=[...from].sort((a,b)=>(a==='safari')-(b==='safari'));if(!wait.length)return;$('take').style.minWidth=$('take').offsetWidth+'px';$('take').disabled=true;$('take').textContent='Importing…';$('how').hidden=true;ask()};
 function imported(text,key,marks,pages,all){has=all||has;sum[0]+=marks||0;sum[1]+=pages||0;if(!marks&&!pages)bad=text;wait.shift();
@@ -120,49 +255,54 @@ function imported(text,key,marks,pages,all){has=all||has;sum[0]+=marks||0;sum[1]
 if(key==='file'&&!text&&!wait.length&&!sum[0]&&!sum[1]){$('take').style.minWidth='';return ready()}ask()}
 // ── passwords: the browser you came from first ──
 let whose='';const lay=k=>{whose=k;for(const b of $('whose').children)b.setAttribute('aria-checked',b.key===k);const[a,address,b]=wayOut(k,OLD.find(o=>o[0]===k)?.[1]);$('way1').textContent=a;$('way2').textContent=b;const at=$('addr');at.hidden=!address;at.firstChild.textContent=address;at.children[1]?.remove();if(address)at.append(copier(address))};
-for(const[key,name]of[...OLD,['firefox','Firefox']]){const b=choice(name,'radio',false,name,34);b.key=key;b.onclick=()=>lay(key);$('whose').append(b)}
+for(const[key,name]of[...OLD,['firefox','Firefox']]){const b=choice(name,'radio',false,name,34);b.key=key;b.onclick=()=>{lay(key);chose(b)};$('whose').append(b)}order($('whose'));
 $('open').onclick=()=>{$('open').style.minWidth=$('open').offsetWidth+'px';$('open').disabled=true;$('open').textContent='Copying…';send('bring')};
 function brought(r){const b=$('open');b.disabled=false;b.textContent='Choose the file';b.style.minWidth='';if(!r||STEPS[at]!=='pass')return;const w=broughtWords(r,D.vault),p=$('pass').querySelector('p');if(!r.added&&!r.had){p.textContent=w.text;b.focus({preventScroll:true,focusVisible:false});return}
-$('way').hidden=true;said('pass',w.title,w.text+'\n'+w.file);if(r.added)G?.ring();b.textContent='Delete the file';b.onclick=()=>{b.disabled=true;send('erase')};$('leave').textContent='Keep the file';$('leave').hidden=false}
+$('way').hidden=true;said('pass',w.title,w.text+'\n'+w.file,r.added>0);b.textContent='Delete the file';b.onclick=()=>{b.disabled=true;send('erase')};$('leave').textContent='Keep the file';$('leave').hidden=false}
 function erased(y){said('pass',y?'The file is deleted':'Aphelion couldn’t delete the file',y?'Your passwords are in '+D.vault+' now.':'Please delete it yourself: it isn’t encrypted.')}
 // ── the look ──
-let side=D.side;$('looks').replaceWith(looksOf(side,v=>{side=v;send('set',JSON.stringify(['tabs_at',v?'side':'top']));G?.ring(.8)},()=>STEPS[at]==='look'));
+let side=D.side;$('looks').replaceWith(looksOf(side,v=>{side=v;send('set',JSON.stringify(['tabs_at',v?'side':'top']));chose(document.querySelector(v?'.look:last-child':'.look'))},()=>STEPS[at]==='look'));{const b=document.querySelector('#look .looks');b.classList.add('what');order(b)}
 // ── your phone: the app first, then the code that connects it ──
-const phone=(()=>{const T=$('tells'),W=$('show'),Y=$('yes'),L=$('later'),H1=$('phone').firstChild;let part='',stop=0;const title=(t,x)=>{if(H1.textContent!==t){spell(H1,t);DUST?.again($('phone'))}T.textContent=x};
-const app=()=>{part='app';title('Do you have the mobile app?','With Aphelion on your iPhone, your favorites, bookmarks and tabs are in both places.');codeOf(W,D.phone.app);const p=document.createElement('p');p.className='small';p.innerHTML='Point your camera at it to get the app, or <a href="#">open the App Store</a>.<br>Android is coming.';p.querySelector('a').onclick=e=>{e.preventDefault();send('getapp')};W.append(p);Y.textContent='I have it';Y.disabled=false;Y.onclick=pair;L.textContent='Not now';L.hidden=false},
-pair=()=>{part='pair';W.replaceChildren();title('Connect your phone','Point your iPhone’s camera at this code.\nThen both show the same six numbers, so you know it’s yours.');Y.hidden=true;send('pair')};L.onclick=()=>{leave();next()};
-const leave=()=>{if(part==='pair'||part==='same')send('unpair');part='';Y.hidden=false};
+const phone=(()=>{const T=$('tells'),W=$('show'),Y=$('yes'),L=$('later');let part='';const title=(t,x)=>{retitle($('phone'),t);T.textContent=x};
+const app=()=>{const y=D.phone.ready;part='app';W.replaceChildren();if(y)title('Do you have the mobile app?','With Aphelion on your iPhone, your favorites, bookmarks and tabs are in both places.');else title('Aphelion on your iPhone','Connecting it to this computer comes with its next update.\nThen your favorites, bookmarks and tabs are in both places.');codeOf(W,D.phone.app);const p=document.createElement('p');p.className='small';p.innerHTML='Point your camera at it to get the app, or <a href="#">open the App Store</a>.<br>Android is coming.';p.querySelector('a').onclick=e=>{e.preventDefault();send('getapp')};W.append(p);Y.textContent=y?'I have it':'Continue';Y.disabled=false;Y.onclick=y?pair:next;L.textContent='Not now';L.hidden=!y},
+pair=()=>{part='pair';W.replaceChildren();title('Connect your phone','Point your iPhone’s camera at this code.\nThen both show the same six numbers, so you know it’s yours.');Y.hidden=true;send('pair')};L.onclick=next;
+const leave=()=>{if(part==='pair'||part==='same')send('unpair');if(part!=='done')part='';Y.hidden=false};
 window.paired=m=>{if(!part||part==='app')return;if(m.qr)return part==='pair'&&codeOf(W,m.qr);
 if(m.digits){part='same';title('Is this the number on your phone?',(m.name||'Your iPhone')+' wants to connect.');sixOf(W,m.digits);Y.hidden=false;Y.disabled=false;Y.textContent='Connect';Y.onclick=()=>{Y.disabled=true;send('pairyes')};return main().focus({preventScroll:true,focusVisible:false})}
-if(m.done){part='done';W.replaceChildren();G?.ring(1.2);title('Your phone is connected','Your favorites, bookmarks and tabs are on their way.\nOnly your own devices can read them.');Y.hidden=false;Y.disabled=false;Y.textContent='Continue';Y.onclick=next;L.hidden=true;return Y.focus({preventScroll:true,focusVisible:false})}
+if(m.done){part='done';W.replaceChildren(tick_());glow(W,1.2);title('Your phone is connected','Your favorites, bookmarks and tabs are on their way.\nOnly your own devices can read them.');Y.hidden=false;Y.disabled=false;Y.textContent='Continue';Y.onclick=next;L.hidden=true;return Y.focus({preventScroll:true,focusVisible:false})}
 if(m.error){part='pair';W.replaceChildren();title('That didn’t work',m.error);Y.hidden=false;Y.disabled=false;Y.textContent='Try again';Y.onclick=pair}};
-return{open(){if(part!=='done')app()},leave}})();
+return{open(){if(part!=='done')app()},changed(){if(part==='app')app()},leave}})();
 // ── your @handle ──
-const H=D.you.me?null:handle($('hs'),G,{last:'Continue',by:D.you.by,grains:()=>DUST?.D,seat:handleSeat,over(how){const on=()=>{dressed=false;show(at+1)};if(how!=='mine'||!D.you.me||D.you.me.face)return on();dressed=dressing($('ps'),{G,wear:m=>send('me',JSON.stringify(['wear',m.face||'',(m.badges||[]).join(','),m.type||''])),over:on})||true}});let dressed=false;window.me=(d,what,r)=>{if(what==='wear'){if(r.error&&$('named'))$('named').textContent='That wasn’t saved. '+why(r.error,'');return}D.you=d;H?.me(d,what,r)};window.named=(n,r)=>H?.named(n,r);
+globalThis.HUSH=.3;const H=D.you.me?null:handle($('hs'),LIGHT,{last:'Continue',by:D.you.by,grains:()=>DUST?.D,seat:handleSeat,over(how){const on=()=>{dressed=false;show(at+1)};if(how!=='mine'||!D.you.me||D.you.me.face)return on();dressed=dressing($('ps'),{G:LIGHT,wear:m=>send('me',JSON.stringify(['wear',m.face||'',(m.badges||[]).join(','),m.type||''])),over:on})||true}});let dressed=false;window.me=(d,what,r)=>{if(what==='wear'){if(r.error&&$('named'))$('named').textContent='That wasn’t saved. '+why(r.error,'');return}D.you=d;if(r?.found&&d.me)back_(d.me);H?.me(d,what,r)};if(H)send('me','["find"]');
+// You had Aphelion before, and this computer still has the key to your name. So there is nothing to choose.
+function back_(m){const i=STEPS.indexOf('hs');if(i<0||at>=i)return;STEPS.splice(i,1);COUNT=STEPS.filter(s=>s!=='pass');N=MOST();$('done').querySelector('p').textContent='@'+m.name+' is here again. Try three things yourself. It takes half a minute.'}
+window.named=(n,r)=>H?.named(n,r);
 // ── default browser: a quiet offer at the end ──
 let asks=0;$('be').onclick=()=>{send('default');$('be').textContent=D.mac?'Your Mac asks you to confirm':'Choose Aphelion in the settings that opened';clearInterval(asks);asks=setInterval(()=>send('isdefault'),900)};
 function isdefault(y){if(y){clearInterval(asks);$('be').disabled=true;$('be').textContent='Aphelion is your default browser'}}
 // ── start and end ──
 function ending(){$('be').hidden=D.default}
 // The words pass by, you fly to where the home screen looks from, and there it goes on with the same galaxy.
-const off=how=>{const d=$('done');if(d.classList.contains('on')){d.classList.remove('on');d.classList.add('off')}if(!G||calm)return send('start',how);clearTimeout(bend);const S=seats(innerWidth,innerHeight);G.go(how?{...S.done,sy:innerHeight*.27}:S.home,how?1.2:2.3);setTimeout(()=>{try{sessionStorage.angle=G.angle}catch{}document.body.classList.add('gone');setTimeout(()=>send('start',how),320)},how?420:900)};$('start').onclick=()=>off('');$('try').onclick=()=>off('try');
+let departing=false;const off=how=>{if(departing)return;departing=true;const d=$('done');if(d.classList.contains('on')){d.classList.remove('on');d.classList.add('off')}if(!G||calm)return send('start',how);clearTimeout(bend);A?.to({left:0},how?.6:1.1);const S=seats(innerWidth,innerHeight);G.go(how?{...S.done,sy:innerHeight*.27}:S.home,how?1.2:2.3);setTimeout(()=>{try{sessionStorage.angle=G.angle}catch{}document.body.classList.add('gone');setTimeout(()=>send('start',how),320)},how?420:900)};$('start').onclick=()=>off('');$('try').onclick=()=>off('try');
 // Arrows choose, Space switches a browser on or off, Return is the light button and Esc goes on without.
-function arrows(e){const d={ArrowDown:1,ArrowRight:1,ArrowUp:-1,ArrowLeft:-1}[e.key],id=STEPS[at],all=[...document.querySelectorAll({import:'#from:not([hidden]) button',pass:'#whose:not([hidden]) button',engine:'#engines button',look:'.looks button',favorites:'#sites button',heard:'#places button'}[id]||'#none')];if(!d||!all.length)return;e.preventDefault();
-if(id==='engine'||id==='pass'||id==='look'||id==='heard'){const n=all[(all.findIndex(b=>b.getAttribute('aria-checked')==='true')+d+all.length)%all.length];n.click();n.focus({preventScroll:true,focusVisible:false})}else{const i=all.indexOf(document.activeElement);all[i<0?d>0?0:all.length-1:Math.min(all.length-1,Math.max(0,i+d))].focus({preventScroll:true})}}
-addEventListener('keydown',e=>{if(at<0)return hurry();if(STEPS[at]==='hs'||dressed)return;const on=e.target.closest('button');arrows(e);if(e.key==='Enter'&&(!on||on.closest('.what,.looks'))&&!e.repeat){e.preventDefault();const b=main();if(b&&!b.disabled)b.click()}else if(e.key==='Escape'&&at>0&&at<=N)STEPS[at]==='heard'?$('untold').click():next()});
-addEventListener('pointerdown',()=>{if(at<0)hurry()});
+function arrows(e){const d={ArrowDown:1,ArrowRight:1,ArrowUp:-1,ArrowLeft:-1}[e.key],id=STEPS[at],all=[...document.querySelectorAll({import:'#from:not([hidden]) button',pass:'#whose:not([hidden]) button',look:'.looks button',favorites:$('engines').contains(document.activeElement)?'#engines button':'#sites button'}[id]||'#none')];if(!d||!all.length)return;e.preventDefault();
+if(id==='pass'||id==='look'||all[0].getAttribute('role')==='radio'){const n=all[(all.findIndex(b=>b.getAttribute('aria-checked')==='true')+d+all.length)%all.length];n.click();n.focus({preventScroll:true,focusVisible:false})}else{const i=all.indexOf(document.activeElement);all[i<0?d>0?0:all.length-1:Math.min(all.length-1,Math.max(0,i+d))].focus({preventScroll:true})}}
+addEventListener('keydown',e=>{if(e.target===audioButton)return;if(at<0)return hurry();if(STEPS[at]==='hs'||dressed)return;if(land){if(e.key==='Enter'||e.key===' '){e.preventDefault();land()}return}const on=e.target.closest('button');arrows(e);if(e.key==='Enter'&&(!on||on.closest('.what,.looks'))&&!e.repeat){e.preventDefault();const b=main();if(b&&!b.disabled)b.click()}else if(e.key==='Escape'&&at>0&&at<=N){
+  const skip=$(STEPS[at]).querySelector('.act .quiet:not([hidden])');
+  if(skip)skip.click();else if(!main()?.disabled)next()
+}});
+addEventListener('pointerdown',e=>{if(at<0&&!audioButton.contains(e.target))hurry()});
 // ── how it begins ──
 // A light gathers, opens until it is everywhere, the mark comes out of it, and then the words. A key or a click goes straight to those.
-if(!D.mac)$('aura').className='soft';
-const A=aura($('aura'));let dawn=[];const after=(s,f)=>dawn.push(setTimeout(f,s*1000)),mark=$('sign'),speak=()=>{for(const t of dawn)clearTimeout(t);dawn=[];if(at<0)show(0)};
-function hurry(){if(at>=0)return;for(const t of dawn)clearTimeout(t);dawn=[];if(mark.classList.contains('on'))mark.className='off';A?.to({open:1,show:1},.45);setTimeout(speak,A?260:0)}
-document.body.classList.add('dawn');place(false);
-if(!A){document.body.classList.remove('dawn');$('aura').hidden=true;$('hello').style.top='66vh';setTimeout(speak,300)}
-else if(calm){A.to({open:1,show:1},0);setTimeout(speak,200)}
-else{A.at.open=-.045;A.to({open:0,show:1},.9);after(2.3,()=>A.to({open:1},1.15));after(3.05,()=>{mark.className='on'});after(4.5,()=>{mark.className='off'});after(5.15,speak)}
-// You begin: all of the light falls into the middle of the galaxy, and from there you fly in.
-function begin(){if(!A)return show(1);const q=view(),b=document.body,s=$('hello');b.classList.add('falls');s.classList.remove('on');s.classList.add('off');$('on').disabled=true;const go=()=>{G?.ring(1.6);A.to({show:0},.3);b.classList.remove('dawn','falls');s.classList.remove('off');$('on').disabled=false;show(1)};
-if(calm)return go();A.to({open:0,x:q.sx,y:q.sy},.78,()=>A.to({open:-.05,show:.0},.24));setTimeout(go,700)}
-// And back again.
-function dusk(){if(!A)return show(0);const q=view();A.at.x=q.sx;A.at.y=q.sy;A.at.open=-.045;show(0);A.to({open:1,show:1,x:innerWidth/2,y:innerHeight/2},calm?0:.95,()=>document.body.classList.add('dawn'))}
+let dawn=[];const after=(s,f)=>dawn.push(setTimeout(f,s*1000)),mark=$('sign'),speak=()=>{for(const t of dawn)clearTimeout(t);dawn=[];if(at<0){mark.className='above';show(0)}};
+function hurry(){if(at>=0)return;for(const t of dawn)clearTimeout(t);dawn=[];A?.to({open:1,show:1},.3);speak()}
+place();document.body.classList.add('lit');
+if(calm)document.body.classList.add('calm');
+if(!A)setTimeout(speak,120);
+else{
+  A.at.open=-.042;A.to({open:0,show:1},.55);
+  after(.3,()=>{mark.className='on'});
+  after(.55,()=>A?.to({open:1},.87));
+  after(1.05,speak);
+}
 </script>

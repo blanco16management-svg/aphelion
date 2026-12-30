@@ -100,6 +100,8 @@ const ALL: &[(&str, &str)] = &[
     ("restore", "B 4.6 7 8.4 8.4 1.4 M 7.4 4.6 L 13.4 4.6 C 14.6 4.6 15.4 5.4 15.4 6.6 L 15.4 12.6"),
 ];
 
+#[cfg(test)]
+pub fn has(name: &str) -> bool { ALL.iter().any(|i| i.0 == name) }
 /// Each part, and whether it is filled.
 pub fn get(name: &str) -> Vec<(bool, Vec<Op>)> {
     let mut out = vec![(false, vec![])];

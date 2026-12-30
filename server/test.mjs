@@ -1,7 +1,7 @@
 // node server/test.mjs share   Takes the pictures and badges over from the app, after they changed there.
 // node --test server/test.mjs   The server against a database in memory. `node server/test.mjs serve 8933` runs it for the app's tests.
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,7 +22,10 @@ const put = async (env, c, boss = 0) => env.DB.raw.prepare('INSERT INTO codes (c
 const join = (env, name, n, more = {}) => call(env, 'POST', 'me', { name, key: id(n), code: code(n), computer: id(1000 + n), ...more });
 
 /// The app's own file, as something the server can import.
-const APP = new URL('../src/pages/faces.js', import.meta.url), OURS = new URL('./faces.js', import.meta.url), shared = () => '// Made by `node server/test.mjs share` from src/pages/faces.js. Change it there.\n' + readFileSync(APP, 'utf8') + 'export { FACES, BADGES, face, starsOf, pictureOf, badgesOf, mayWear };\n';
+const photos = new URL('../src/pages/portraits/', import.meta.url);
+const gallery = () => Object.fromEntries(readdirSync(photos).sort().filter(f => /^[a-z]+\.webp$/.test(f)).map(f =>
+  [f.slice(0,-5), 'data:image/webp;base64,' + readFileSync(new URL(f, photos)).toString('base64')]));
+const APP = new URL('../src/pages/faces.js', import.meta.url), OURS = new URL('./faces.js', import.meta.url), shared = () => '// Made by `node server/test.mjs share` from src/pages/faces.js. Change it there.\n' + readFileSync(APP, 'utf8').replace('/*PORTRAITS*/{}', JSON.stringify(gallery(), null, 2)) + 'export { FACES, BADGES, face, starsOf, pictureOf, badgesOf, mayWear };\n';
 
 if (process.argv[2] === 'share') writeFileSync(OURS, shared());
 else if (process.argv[2] === 'serve') {
@@ -165,11 +168,25 @@ else if (process.argv[2] === 'serve') {
     const e = make(); await join(e, 'lowe', 1); const see = async () => { const r = await worker.fetch(new Request('https://aphelionbrowser.com/lowe'), e, ctx); return [r.headers.get('cache-control'), (await r.text()).includes('Early member')] };
     assert.deepEqual(await see(), ['no-cache', false]); await call(e, 'POST', 'me/look', { badges: ['early'] }, id(1)); assert.deepEqual(await see(), ['no-cache', true]);
   });
+  test('the 29 desktop portraits work on a public profile without fetching external images', async () => {
+    const { pictureOf, mayWear } = await import('./faces.js');
+    const pictures = Object.entries(gallery());
+    assert.equal(pictures.length, 29);
+    for (const [face, inline] of pictures) {
+      const me = { name: 'nova', no: 2500, invited: 0, face };
+      assert.equal(mayWear(me, face), true, face);
+      assert.ok(pictureOf(me).includes(inline), face);
+    }
+  });
+
   test('a picture and badges, and only your own', async () => {
     assert.equal(readFileSync(OURS, 'utf8'), shared(), 'run: node server/test.mjs share');
+    const { pictureOf } = await import('./faces.js');
     const e = make(); await put(e, RARE); await join(e, 'lowe', 1); const look = (b, n = 1) => call(e, 'POST', 'me/look', b, id(n));
     assert.equal((await look({ face: 'moon' }, 9))[0], 401);
     assert.equal((await look({ face: 'moon' }))[1].face, 'moon'); assert.equal((await look({ face: 'stars' }))[1].face, 'stars');
+    // One that is gone: its wearer has the stars, and can still change everything else.
+    for (const f of ['grump', 'stonks', 'fine']) { const bare = x => pictureOf({ name: 'nova', face: x }).replace(/\b[a-z]\d+[a-z]?\b/g, ''); assert.equal(bare(f), bare('stars')); assert.equal((await look({ face: f }))[0], 200, f) }
     for (const f of ['rocket', 'twins', 'hole', 'constructor', '<b>']) assert.deepEqual(await look({ face: f }), [403, { error: 'face' }], f);
     assert.equal((await look({ face: 'sun' }))[1].face, 'sun');
     // Nothing is shown before it is switched on, and nothing you don't have.

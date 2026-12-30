@@ -12,6 +12,9 @@ wait 6
 js 'says '+document.body.innerText.slice(0,300).replace(/\n+/g,' ')
 shot cloak-2.png
 say 2 no scripts at all
+anyway one.example.com
+anyway two.example.net
+anyway three.example.edu
 new
 wait 1.5
 bare on

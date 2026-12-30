@@ -2,7 +2,7 @@
 
 This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: December 30, 2026.
 
-**What you do in Aphelion is not collected.** You need no account, and there are no statistics about it. Aphelion has a small server for a few things you can choose to use: an @handle, and on Mac and Windows the weather, the chat with us, reports when Aphelion closed by itself, and one question in the setup. If you use none of them, it hears nothing from you. This page says exactly what it keeps.
+**What you do in Aphelion is not collected.** You need no account, and there are no statistics about it. Aphelion has a small server for a few things you can choose to use: an @handle, and on Mac and Windows the weather, the chat with us, reports when Aphelion closed by itself, and one question on the home screen. If you use none of them, it hears nothing from you. This page says exactly what it keeps.
 
 ## Who is responsible
 
@@ -22,6 +22,7 @@ If you choose one, the server keeps this:
 | Your member number | It is shown with your name |
 | The month you joined | It is part of the record of every name. It isn't on your public page |
 | A hash of your recovery code, and a hash of a secret key for each device you use the name on, with the time it was added | To know that the name is yours. The code and the keys themselves can't be read from it |
+| If you lost your @handle and we give it back: a hash of the code we made for you, until when it works, and when you used it. Deleted a month later | So that the code works only once, and only for a week |
 
 That is all. Aphelion sends nothing that says which iPhone you have, and doesn't say when you use it. The key and the recovery code are kept in the iPhone's keychain, only on this iPhone and not in its backup. They can stay there if you delete the app. Choose **Remove from this iPhone** in Settings first if you don't want that. Then the server also forgets this iPhone's key, and your name stays.
 
@@ -46,6 +47,7 @@ If you choose one, the server keeps this:
 | If you opened Aphelion in the first week of a new year: that year, like 2027 | You get a badge for it. It is on your page only if you switch it on |
 | If you used a rare code: that you did, and which code it was | A rare code gives a short name and a mark, and works once. The person behind Aphelion makes them, and can see which @handle used which |
 | A hash of your recovery code, and a hash of a secret key for each device you use the name on, with the time it was added | To know that the name is yours. The code and the keys themselves can't be read from it |
+| If you lost your @handle and we give it back: a hash of the code we made for you, until when it works, and when you used it. Deleted a month later | So that the code works only once, and only for a week |
 | A hash made from your computer's own number | So that one computer counts as one invited friend. It is kept apart from your name, and doesn't say whose it is |
 
 ### Your page
@@ -80,7 +82,7 @@ The server runs at Cloudflare, a company in the USA with computers in many count
 
 We keep what belongs to your @handle because you asked for a name, and it doesn't work without it. We keep reports, removed names and the hash from a computer's number, and count the last day a computer was used, because we have a fair reason to: to keep the names decent, the counting honest, and to know if anyone uses Aphelion. You can object to that.
 
-We keep a chat because you wrote to us and want an answer, and count how often an address writes for the same fair reason. We count the answers to the question in the setup because we have a fair reason to know where people find Aphelion, and nobody can tell from them who you are. A name is on the Thanks page because you said yes, and you can take that back.
+We keep a chat because you wrote to us and want an answer, and count how often an address writes for the same fair reason. We count the answers to that one question because we have a fair reason to know where people find Aphelion, and nobody can tell from them who you are. A name is on the Thanks page because you said yes, and you can take that back.
 
 You can ask to see what we have about you, to get a copy, to correct it or to have it deleted. Most of it you can do yourself in the app. We don't know who you are, so we may ask you to show that a name is yours. If you think we do something wrong, you can complain to the authority in your country. In Sweden it is [Integritetsskyddsmyndigheten](https://www.imy.se).
 
@@ -122,9 +124,9 @@ If you helped to fix something, you can choose to be thanked for it at aphelionb
 
 You can take your name off at any time, in the menu of the chat in Aphelion. Then it is deleted at once.
 
-## One question in the setup, on Mac and Windows
+## One question, on Mac and Windows
 
-From version 2.7 on, the setup asks where you heard about us. You can skip it, and then nothing is sent. It is asked once.
+Aphelion asks once where you heard about us: on the home screen since version 2.7.1, some time after the setup, and in version 2.7 in the setup itself. You can send the question away, and then nothing is sent.
 
 If you answer, only the place you chose is sent, such as "Reddit". The server counts how many people chose each place that day, and that number is all it keeps. So that nobody can answer a thousand times, it makes a code from your IP address that only works for that day, and deletes it the day after. The code isn't kept together with your answer, and the address itself isn't kept.
 
@@ -185,8 +187,8 @@ On the pages where you sign in to Google, Microsoft or Apple, Aphelion for Mac a
 | Optimize in the speed test | Quad9, Mullvad and Cloudflare | Only when you press it. It asks them for the addresses of a few well-known sites to see who is fastest. They aren't told which sites you visit |
 | @handles and weather | Aphelion's own server (api.aphelionbrowser.com) | Only if you use them, as it says above |
 | The chat with us, and the problems we know about | Aphelion's own server (aphelionbrowser.com) | Only when you open the chat, while you have one, and once a day if you pressed "Me too" or wait for your name on the Thanks page |
-| A report when Aphelion closed by itself | Aphelion's own server (aphelionbrowser.com) | Only when you press Send report. It says the version, Mac or Windows, and the place in the code where it stopped. It has nothing about you, your websites or what you typed, and the server doesn't keep your IP address |
-| Where you heard about us | Aphelion's own server (aphelionbrowser.com) | Once, only if you answer that question in the setup. Only the place you chose is sent |
+| A report when Aphelion closed by itself | Aphelion's own server (aphelionbrowser.com) | Only when you press Send report. It says the version of Aphelion and of macOS or Windows, the kind of chip, how long Aphelion was open, whether your tabs were at the top or in the sidebar, where in the code it stopped, and which of Aphelion's own buttons, menus and settings were used last. It has no addresses, no titles, nothing you typed and nothing about who you are, and the server doesn't keep your IP address |
+| Where you heard about us | Aphelion's own server (aphelionbrowser.com) | Once, only if you answer that question. Only the place you chose is sent |
 | Extensions you added | Google (clients2.google.com) | When you add one, and once a day for new versions. Google sees which ones you have. You can turn the daily check off |
 
 They see your IP address, like any site does. Except for your @handle on Aphelion's own server, Aphelion doesn't tell them who you are.

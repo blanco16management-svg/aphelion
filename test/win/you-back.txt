@@ -1,0 +1,10 @@
+size 1280 800
+wait 6
+js 'home '+D.you.me?.name+' '+document.getElementById('me').hidden
+go aphelion://profile
+wait 3
+js 'profile '+D.you.me?.name+' '+document.querySelector('.top h1')?.textContent
+go aphelion://welcome
+wait 3
+js 'setup '+STEPS.includes('hs')
+quit

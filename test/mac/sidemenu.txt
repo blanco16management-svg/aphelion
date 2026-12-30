@@ -1,0 +1,42 @@
+size 1280 800
+wait 2.5
+say 1 the three dots, with the tabs at the top
+hit Menu
+wait 1.2
+context #1
+wait 1.2
+say 2 and at the foot of the sidebar
+set tabs_at side
+wait 1.2
+hit Menu
+wait 1.2
+say 3 once more, and Aphelion is still there
+hit Menu
+wait 1.2
+say 4 a right click on a tab, on the plus, and where it is empty
+context #1
+wait 1.2
+context New
+wait 1.2
+say 5 a narrow window
+size 700 480
+wait 0.8
+hit Menu
+wait 1.2
+size 1280 800
+say 6 the sidebar put away, and back over the page
+side
+wait 0.8
+sideover
+wait 0.2
+hit Menu
+wait 1.2
+side
+wait 0.8
+say 7 a private window
+cmd 3
+wait 2
+dump
+hit Menu
+wait 1.2
+quit

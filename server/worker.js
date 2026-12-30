@@ -278,7 +278,7 @@ ${badges.length ? `<ul class=badges aria-label=Badges>${badges.map(([k, title, l
 </main></body></html>`;
 }
 const PAGE = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'strict-transport-security': 'max-age=31536000; includeSubDomains',
-  'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" };
+  'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" };
 
 /// The website asks here for an address it has no page for. That can only be a name. On its front page you can also look whether one is free.
 async function person(req, env, url) {

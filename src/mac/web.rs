@@ -254,7 +254,7 @@ fn one_request_counts_once() {
 
 impl View {
     /// There is no secure connection, so without one after all. Only in normal windows: private ones ask first.
-    fn go_plain(&self) { if let Some(url) = self.info.plain.take() { app::let_plain(&url, false, false); self.load(&url) } }
+    fn go_plain(&self) { if let Some(url) = self.info.plain.take() { app::let_plain(&url, false, None); self.load(&url) } }
     /// `popup`: the settings WebKit hands over when a page opens a window; they keep the two connected. `ext`: they are for the
     /// pages of an extension, where Aphelion's own scripts and block lists have no business.
     pub fn make(shell: &Shell, tor: bool, profile: &Profile, popup: Option<&WKWebViewConfiguration>, ext: bool) -> View {
@@ -349,6 +349,10 @@ impl View {
     }
 
     pub fn tor(&self) -> bool { self.info.route == Route::Tor }
+    /// The name this page's window or profile has in Tor. Nothing: it doesn't go there.
+    pub fn who(&self, w: Option<&Win>) -> Option<String> {
+        self.tor().then(|| if !self.info.private { ways::who(self.info.profile) } else { w.map_or_else(String::new, |w| if w.tor.get() { w.shell.way.borrow().clone() } else { ways::who(ways::PRIVATE) }) })
+    }
     /// Whether a block list that is only ready now belongs in this page.
     pub fn wants(&self, list: &str) -> bool { list != super::GUARD || self.tor() }
     /// A newer list in the place of `before`. Not while the page that is open has blocking turned off.
@@ -543,7 +547,7 @@ impl View {
     /// A page, or a frame in it, asks what is left of ads there.
     fn hide(&self, f: &WKFrameInfo, what: &str, v: &str) {
         let host = crate::store::host_of(&self.url());
-        if app::site_open(&host) || app::fix(host.trim_start_matches("www.")) > 0 { return }
+        if app::site_open(&host, self.info.private) || app::fix(host.trim_start_matches("www."), self.info.private) > 0 { return }
         let Some((url, names)) = (if what == "look" { serde_json::from_str::<String>(v).ok().map(|u| (u, String::new())) } else { serde_json::from_str::<(String, Value)>(v).ok().map(|(u, n)| (u, n.to_string())) }) else { return };
         if what == "look" && unsafe { f.isMainFrame() } { self.info.spared.borrow_mut().clear() }
         let answer = super::engine(|e| {
@@ -1026,6 +1030,13 @@ define_class!(
         }
         #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
         unsafe fn choose(&self, _v: &WKWebView, o: &WKOpenPanelParameters, _f: &WKFrameInfo, done: &DynBlock<dyn Fn(*mut NSArray<NSURL>)>) {
+            // A test has chosen already. It takes a while over it, as anyone does.
+            #[cfg(feature = "drive")]
+            if let Some(f) = crate::drive::CHOSEN.take() {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                let u = NSArray::from_retained_slice(&[NSURL::fileURLWithPath(&NSString::from_str(&f))]);
+                return done.call((Retained::as_ptr(&u).cast_mut(),));
+            }
             let p = NSOpenPanel::openPanel(self.mtm());
             p.setAllowsMultipleSelection(unsafe { o.allowsMultipleSelection() });
             p.setCanChooseDirectories(unsafe { o.allowsDirectories() });
@@ -1222,10 +1233,11 @@ impl Delegate {
         if main {
             // "Open anyway" on the page that says there is no secure connection.
             let again = unsafe { a.navigationType() } == WKNavigationType::LinkActivated && tab.is_some_and(|t| !text.starts_with("https") && *t.plain.borrow() == short && unsafe { v.URL() }.and_then(|u| u.host()).is_some_and(|h| h.to_string().trim_start_matches("www.") == short));
-            if again { app::let_plain(&text, me.info.private, me.tor()) }
+            let who = me.who(self.win().as_deref());
+            if again { app::let_plain(&text, me.info.private, who.as_deref()) }
             // The same on the page about a device that vouches for itself.
             if unsafe { a.navigationType() } == WKNavigationType::LinkActivated && me.info.own.take().is_some_and(|o| o == text) && unsafe { v.URL() }.and_then(|u| u.absoluteString()).is_some_and(|u| u.to_string() == text) { app::trust(&text, me.info.private) }
-            let plain = app::secure_first(&text, me.info.private, me.tor()).filter(|_| p.respondsToSelector(sel!(setPreferredHTTPSNavigationPolicy:)));
+            let plain = app::secure_first(&text, me.info.private, who.as_deref()).filter(|_| p.respondsToSelector(sel!(setPreferredHTTPSNavigationPolicy:)));
             // 3: an error when there is no secure connection. WebKit's own way back (1) hangs on sites that send you back themselves.
             let how = if plain.is_none() { 0 } else { 3isize };
             if p.respondsToSelector(sel!(setPreferredHTTPSNavigationPolicy:)) { let _: () = unsafe { msg_send![p, setPreferredHTTPSNavigationPolicy: how] }; }
@@ -1237,7 +1249,7 @@ impl Delegate {
                 if let Some(to) = back.filter(|_| !me.info.private && !me.tor()) { let v = me.clone(); super::later(7.0, move || if v.info.plain.borrow().as_deref() == Some(&to) { v.go_plain() }) }
             }
         }
-        let (open, fix) = (app::site_open(&host), if net::signs_in(short) { net::FIX_MAX } else { app::with(|a| a.store.borrow().fix(short)) });
+        let (open, fix) = (app::site_open(&host, me.info.private), if net::signs_in(short) { net::FIX_MAX } else { app::with(|a| a.store.borrow().fix(short)) });
         // Drawings, sound and what this Mac looks like come out a little different on every site, as in Safari's private windows.
         // Through Tor always, whatever else is off for this site.
         if (me.tor() || me.info.private && fix == 0 && app::pref_on("private_prints")) && p.respondsToSelector(sel!(_setNetworkConnectionIntegrityPolicy:)) { let _: () = unsafe { msg_send![p, _setNetworkConnectionIntegrityPolicy: PRINTS] }; }
@@ -1344,7 +1356,7 @@ impl Delegate {
                     let me = self.view(v);
                     me.info.sending.set(unsafe { a.request() }.HTTPMethod().is_some_and(|m| m.to_string() != "GET"));
                     // Before macOS 15.2 WebKit doesn't look for the secure address itself, and through Tor nothing goes without.
-                    if me.tor() && scheme == "http" && !class!(WKWebpagePreferences).instance_method(sel!(setPreferredHTTPSNavigationPolicy:)).is_some() && let Some(to) = app::secure_first(&text, me.info.private, true) {
+                    if me.tor() && scheme == "http" && !class!(WKWebpagePreferences).instance_method(sel!(setPreferredHTTPSNavigationPolicy:)).is_some() && let Some(to) = app::secure_first(&text, me.info.private, me.who(Some(&w)).as_deref()) {
                         *me.info.plain.borrow_mut() = Some(text.clone());
                         super::later(0.0, move || me.load(&to));
                         return P::Cancel;
@@ -1384,6 +1396,16 @@ impl Delegate {
                 if let Some(at) = net::shut_port(&text).filter(|_| main) {
                     let me = self.view(v);
                     super::later(0.0, move || me.stand_in(&at, &pages::error(&text, "Browsers keep addresses like this one closed, to protect you.", false)));
+                    return P::Cancel;
+                }
+                // Nothing secure to try first, so through Tor you decide before anything is sent. The question has the same address, so that one may
+                // pass, once. A click on its button was already seen in pick_rules.
+                if main && app::needs_word(&text, self.view(v).who(Some(&w)).as_deref()) {
+                    let me = self.view(v);
+                    if me.info.shut.take() { return P::Allow }
+                    me.info.shut.set(true);
+                    if let Some(t) = w.tab_of(&me) { t.failed.set(true); *t.plain.borrow_mut() = crate::store::host_of(&text) }
+                    super::later(0.0, move || unsafe { me.web.loadHTMLString_baseURL(&s(&pages::plain(&text)), NSURL::URLWithString(&s(&text)).as_deref()); });
                     return P::Cancel;
                 }
                 // Focus keeps this site closed. Its own page has the same address, so that one may pass, once.
@@ -1469,6 +1491,7 @@ impl Delegate {
         let doc = req.mainDocumentURL().and_then(|u| u.scheme()).is_none_or(|s| s.to_string() == "aphelion");
         let name = url.host().map(|h| h.to_string()).unwrap_or_default();
         let (private, tor, bare, stopped) = win.map_or((true, false, false, 0), |w| (w.private && name != "dev", w.tor.get(), w.bare_pages.get(), w.stopped.get()));
+        if doc && !private && let Some(data) = pages::portrait(&name) { return Self::answer(t, &url, "image/webp", data) }
         if doc && name == "font" { return Self::answer(t, &url, "font/ttf", crate::ui::FONT) }
         if doc && name == "picture" && !private && let Ok(d) = std::fs::read(pages::picture_at()) { return Self::answer(t, &url, "image/jpeg", &d) }
         let playing = if matches!(&*name, "newtab" | "journey") { app::playing_json(private) } else { Value::Null };

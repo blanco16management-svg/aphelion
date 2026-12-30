@@ -107,6 +107,8 @@ impl Env {
     pub fn port(&self) -> Option<u16> { (self.route != Route::Normal).then_some(self.port) }
     /// Extensions stay out of private windows and of everything that goes through Tor.
     pub fn takes_exts(&self) -> bool { !self.private && self.route != Route::Tor }
+    /// The name it has where it goes in.
+    pub fn who(&self) -> String { self.door.borrow().as_ref().map(|d| d.name.clone()).unwrap_or_default() }
     /// Closes the way out, also for pages that still run.
     pub fn cut(&self) { self.door.take(); }
     fn start(self: &Rc<Self>, args: String, tries: u32) {
@@ -271,6 +273,8 @@ pub struct Inner {
     signal: RefCell<String>,
     /// Whether requests of this page carry it.
     send: Cell<bool>,
+    /// How often Aphelion itself gave this page the keys and the engine hasn't said so yet, and when it last did.
+    led: Cell<Option<(u32, std::time::Instant)>>,
     /// The last address without its tracking codes. A site that puts them back is left alone.
     cleaned: RefCell<String>,
     /// The address without a secure connection that was opened with one instead, and when.
@@ -328,7 +332,7 @@ impl View {
         let v = View(Rc::new(Inner {
             slot, told: Cell::new(None), outline: Cell::new(None), bounds: Cell::new(None), stale: Cell::new(false), under: Cell::new(false), aside: Cell::new(0.0), glide: Cell::new(0), born: Cell::new(Some(std::time::Instant::now())), main: Cell::new(shell.hwnd), private, by_page: popup.is_some(), live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
             agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), looks: Cell::new(false), download: Cell::new(false), spared: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None),
-            profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), cleaned: RefCell::default(), plain: RefCell::default(), warn: RefCell::default(), own: RefCell::default(), shut: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), away: Cell::new(0), env: env.clone(),
+            profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), led: Cell::new(None), cleaned: RefCell::default(), plain: RefCell::default(), warn: RefCell::default(), own: RefCell::default(), shut: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), away: Cell::new(0), env: env.clone(),
         }));
         let me = Rc::downgrade(&v.0);
         env.with(move |env| if let Some(v) = me.upgrade().map(View) { if let Err(e) = v.create(env, popup, 0) { missing(&e) } });
@@ -390,6 +394,8 @@ impl View {
     /// You clicked somewhere else.
     pub fn on_leave(&self, f: impl Fn() + 'static) { self.when(move |l| unsafe { let _ = l.ctl.add_LostFocus(&FocusChangedEventHandler::create(Box::new(move |_, _| { f(); Ok(()) })), &mut 0); }) }
     pub fn tor(&self) -> bool { self.0.env.route == Route::Tor }
+    /// The name this page's window or profile has in Tor. Nothing: it doesn't go there.
+    pub fn who(&self) -> Option<String> { self.tor().then(|| self.0.env.who()) }
     pub fn runs_in(&self, e: &Rc<Env>) -> bool { Rc::ptr_eq(&self.0.env, e) }
     fn when(&self, f: impl FnOnce(&Live) + 'static) {
         let l = self.0.live.borrow().clone();
@@ -479,7 +485,9 @@ impl View {
                 on!(self, f, add_MatchCountChanged, FindMatchCountChangedEventHandler, |v| { v.counted() });
                 on!(self, f, add_ActiveMatchIndexChanged, FindActiveMatchIndexChangedEventHandler, |v| { v.counted() });
             }
-            on!(self, l.ctl, add_GotFocus, FocusChangedEventHandler, |v| { later(0.0, move || if let Some(w) = v.win() { w.page_clicked(&v) }) });
+            // The engine says it a moment later, also when it was Aphelion that did it. That is no click: with two pages side by side each
+            // of them would call the other one back, without end.
+            on!(self, l.ctl, add_GotFocus, FocusChangedEventHandler, |v| { let own = v.was_led(); later(0.0, move || if let Some(w) = v.win() { if own { w.page_has_keys() } else { w.page_clicked(&v) } }) });
             // With Ctrl and the wheel the engine zooms by itself, and forgets it with the next page. So it is told once more, as if by a key.
             on!(self, l.ctl, add_ZoomFactorChanged, ZoomFactorChangedEventHandler, |v| {
                 let z: f64 = v.0.live.borrow().as_ref().map_or(0.0, |l| num(|p| l.ctl.ZoomFactor(p)));
@@ -724,7 +732,20 @@ impl View {
     pub fn url(&self) -> String { self.0.url.borrow().clone() }
     pub fn zoom(&self) -> f64 { self.0.zoom.get() }
     pub fn set_zoom(&self, z: f64) { self.0.zoom.set(z); self.when(move |l| unsafe { let _ = l.ctl.SetZoomFactor(z); }) }
-    pub fn focus(&self) { self.when(|l| unsafe { took!("page focused"); let _ = l.ctl.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); }) }
+    pub fn focus(&self) {
+        let me = Rc::downgrade(&self.0);
+        self.when(move |l| unsafe {
+            took!("page focused");
+            if let Some(v) = me.upgrade() { v.led.set(Some((v.led.get().filter(|n| n.1.elapsed().as_secs() < 1).map_or(1, |n| n.0 + 1), std::time::Instant::now()))) }
+            let _ = l.ctl.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        })
+    }
+    /// Whether it has the keys because of `focus`. A page that had them already says nothing, so after a second nothing is owed.
+    fn was_led(&self) -> bool {
+        let Some((n, at)) = self.0.led.take().filter(|n| n.1.elapsed().as_secs() < 1) else { return false };
+        if n > 1 { self.0.led.set(Some((n - 1, at))) }
+        true
+    }
     pub fn recording(&self) -> bool { self.0.recording.get() }
     pub fn set_muted(&self, on: bool) { self.when(move |l| unsafe { if let Ok(w) = l.web.cast::<ICoreWebView2_8>() { let _ = w.SetIsMuted(on || crate::silent()); } }) }
     pub fn phone(&self, on: bool) {
@@ -1032,7 +1053,7 @@ impl View {
                     return;
                 }
                 // Codes that only follow you around are taken out before anything is sent.
-                if app::pref_on("clean") && !app::hands_off(&host(&url)) && let Some(plain) = net::clean(&url) && *self.0.cleaned.borrow() != plain {
+                if app::pref_on("clean") && !app::hands_off(&host(&url), self.0.private) && let Some(plain) = net::clean(&url) && *self.0.cleaned.borrow() != plain {
                     *self.0.cleaned.borrow_mut() = plain.clone();
                     let _ = a.SetCancel(true);
                     let v = self.clone();
@@ -1076,8 +1097,16 @@ impl View {
                 // "Open anyway" on the page that says there is no secure connection.
                 let here = host(&url);
                 let again = flag(|p| a.IsUserInitiated(p)) && host(&now) == here && w.tab_of(self).is_some_and(|t| *t.plain.borrow() == here);
-                if again { app::let_plain(&url, w.private, self.tor()) }
-                if let Some(to) = app::secure_first(&url, w.private, self.tor()) {
+                let who = self.who();
+                if again { app::let_plain(&url, w.private, who.as_deref()) }
+                // Nothing secure to try first, so through Tor you decide before anything is sent.
+                if app::needs_word(&url, who.as_deref()) {
+                    let _ = a.SetCancel(true);
+                    let v = self.clone();
+                    later(0.0, move || v.no_secure(url));
+                    return;
+                }
+                if let Some(to) = app::secure_first(&url, w.private, who.as_deref()) {
                     let _ = a.SetCancel(true);
                     // The secure address sent it straight back here, so there is no page behind it.
                     let back = self.0.plain.borrow().as_ref().is_some_and(|p| host(&p.0) == here && (flag(|p| a.IsRedirected(p)) || p.0 == url && p.1.elapsed().as_secs() < 4));
@@ -1101,12 +1130,12 @@ impl View {
             }
             if self.tor() { let (w, v, web) = (w.clone(), self.clone(), url.starts_with("http")); later(0.0, move || if !v.0.closed.get() { w.boxes(&v, web) }) }
             self.0.wants_home.set(false);
-            self.0.send.set(app::pref_on("signal") && !app::hands_off(&host(&url)));
+            self.0.send.set(app::pref_on("signal") && !app::hands_off(&host(&url), self.0.private));
             self.0.stopped.borrow_mut().clear();
             self.0.nav.set(num(|p| a.NavigationId(p)));
             self.0.asked.borrow_mut().clear();
             self.0.download.set(false);
-            self.0.open.set(app::site_open(&host(&url)));
+            self.0.open.set(app::site_open(&host(&url), self.0.private));
             // Off for a site means off: what that asks for doesn't even pass by here.
             let web = self.0.live.borrow().as_ref().and_then(|l| l.web.cast::<ICoreWebView2_22>().ok());
             if let Some(w) = web && !off!("asks") { self.look_at(&w, !self.0.open.get()) }
@@ -1197,7 +1226,7 @@ impl View {
         self.0.plain.borrow_mut().take();
         if self.0.closed.get() { return }
         // Through Tor the last computer on the way could make the secure address fail just for this, so there you decide.
-        if !self.0.private && !self.tor() { app::let_plain(&url, false, false); return self.load(&url) }
+        if !self.0.private && !self.tor() { app::let_plain(&url, false, None); return self.load(&url) }
         if let Some(t) = self.win().and_then(|w| w.tab_of(self)) { *t.plain.borrow_mut() = host(&url) }
         *self.0.warn.borrow_mut() = url.clone();
         self.load(&url);
@@ -1390,6 +1419,11 @@ impl View {
                 let Some(w) = self.win() else { return Ok(()) };
                 let private = w.private && name != "dev";
                 let playing = if matches!(&*name, "newtab" | "journey") { app::playing_json(private) } else { Value::Null };
+                if !private && let Some(data) = pages::portrait(&name) {
+                    let Some(l) = self.env() else { return Ok(()) };
+                    let r = l.CreateWebResourceResponse(SHCreateMemStream(Some(data)).as_ref(), 200, w!("OK"), w!("Content-Type: image/webp\r\nCache-Control: max-age=86400"))?;
+                    return a.SetResponse(&r);
+                }
                 if name == "font" {
                     let Some(l) = self.env() else { return Ok(()) };
                     let r = l.CreateWebResourceResponse(SHCreateMemStream(Some(crate::ui::FONT)).as_ref(), 200, w!("OK"), w!("Content-Type: font/ttf\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: max-age=86400"))?;
@@ -1470,7 +1504,7 @@ impl View {
 
     /// A page, or a frame in it, asks what is left of ads there.
     fn hide(&self, frame: Option<ICoreWebView2Frame2>, what: &str, v: &str) {
-        if self.0.open.get() || app::hands_off(&host(&self.0.heading.borrow())) { return }
+        if self.0.open.get() || app::hands_off(&host(&self.0.heading.borrow()), self.0.private) { return }
         let Some((url, names)) = (if what == "look" { serde_json::from_str::<String>(v).ok().map(|u| (u, String::new())) } else { serde_json::from_str::<(String, Value)>(v).ok().map(|(u, n)| (u, n.to_string())) }) else { return };
         if what == "look" && frame.is_none() { self.0.spared.borrow_mut().clear() }
         let answer = super::engine(|e| {

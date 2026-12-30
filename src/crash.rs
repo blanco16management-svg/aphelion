@@ -1,6 +1,6 @@
-//! When Aphelion closes by itself. What it was doing is written down on this computer: the version, Mac or Windows, and the place in
-//! the code. The next start brings the tabs back and asks whether to send that. Nothing is sent unless you say so, and no address,
-//! no title and nothing you typed is ever in it.
+//! When Aphelion closes by itself. What it was doing is written down on this computer: the version, Mac or Windows, the place in the code
+//! and the way there, and which of its own buttons were pressed last. The next start brings the tabs back and asks whether to send that.
+//! Nothing is sent unless you say so, and no address, no title and nothing you typed is ever in it.
 //!
 //! A place like "arm64 SIGSEGV +1a2b3c" is an offset in the program. The same version built again with
 //! `--config profile.release.strip=false` has its functions at the same places, and `atos` or `llvm-symbolizer` names them.
@@ -9,7 +9,8 @@ use serde_json::json;
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicUsize, Ordering};
+use std::time::Instant;
 
 /// There for as long as Aphelion runs. In it: how many starts in a row ended badly within the first minute.
 const RUNS: &str = "running";
@@ -24,14 +25,15 @@ thread_local! {
     static TIMES: Cell<u32> = const { Cell::new(0) };
     static STORY: RefCell<Option<Story>> = const { RefCell::new(None) };
 }
-#[derive(Clone, PartialEq, Debug)]
-struct Story { version: String, place: String }
+/// `place` says which crash it is: the same one again has the same. The rest says how it came to that, and is another one each time.
+#[derive(Clone, Default, PartialEq, Debug)]
+struct Story { version: String, place: String, ran: Option<u32>, look: String, way: String, did: Vec<(f64, String)> }
 
 /// Aphelion begins. True when it didn't get to end the last time.
 pub fn begin(dir: &Path) -> bool {
     let (bad, times, story) = look(dir);
     let _ = std::fs::write(dir.join(RUNS), times.to_string());
-    let _ = AT.set(dir.into());
+    let _ = (AT.set(dir.into()), START.set(Instant::now()));
     BAD.set(bad);
     TIMES.set(times);
     STORY.set(story);
@@ -47,9 +49,22 @@ fn look(dir: &Path) -> (bool, u32, Option<Story>) {
     (was.is_some(), times, was.and(left).and_then(|l| read(&l)))
 }
 fn read(l: &str) -> Option<Story> {
-    let (version, place) = l.trim_end().split_once('\n')?;
+    let (version, more) = l.trim_end().split_once('\n')?;
+    let (place, more) = more.split_once('\n').unwrap_or((more, ""));
     let fits = |t: &str, n: usize| !t.is_empty() && t.len() <= n && t.bytes().all(|b| (32..127).contains(&b));
-    (fits(version, 24) && fits(place, 240)).then(|| Story { version: version.into(), place: place.into() })
+    if !fits(version, 24) || !fits(place, 240) { return None }
+    let mut s = Story { version: version.into(), place: place.into(), ..Default::default() };
+    // It was written while everything fell apart, so a line may be missing or broken off.
+    for (what, v) in more.lines().filter_map(|l| l.split_once(' ')).filter(|l| fits(l.1, 240)) {
+        match what {
+            "ran" => s.ran = v.parse().ok(),
+            "look" => s.look = v.into(),
+            "way" => s.way = v.into(),
+            "did" if s.did.len() < STEPS => if let Some((t, w)) = v.split_once(' ') && let Ok(t) = t.parse::<u32>() { s.did.push((t as f64 / 10.0, w.into())) },
+            _ => {}
+        }
+    }
+    Some(s)
 }
 /// It ends the way it should: you closed it, or the computer goes off.
 pub fn ended() { if let Some(d) = AT.get() { let _ = std::fs::remove_file(d.join(RUNS)); } }
@@ -68,7 +83,7 @@ fn say() {
     if story.is_none() && !careful { return }
     let Some(w) = app::windows().into_iter().find(|w| !w.private) else { return };
     let (title, sub) = if careful { ("Aphelion keeps closing by itself", "Your tabs are asleep this time. Click one to open it.") } else { ("Aphelion closed by itself", "Your tabs are back.") };
-    let more = " A report helps to fix it. It says the version, Mac or Windows, and the place in the code, but nothing about you or your websites.";
+    let more = " A report helps us fix it. It says what Aphelion ran on, where it stopped, and which of its buttons you pressed last. It has nothing about you or your websites.";
     let acts: Vec<(&'static str, crate::win::Act)> = match story {
         Some(s) => vec![("Send report", Box::new(move |_| send(s))), ("Don’t send", Box::new(|_| {}))],
         None => vec![("OK", Box::new(|_| {}))],
@@ -76,9 +91,35 @@ fn say() {
     let sub = if acts.len() > 1 { format!("{sub}{more}") } else { sub.into() };
     w.ask(crate::win::Ask { page: false, bar: None, title: title.into(), sub, acts, tab: None, skip: None });
 }
+fn body(s: &Story) -> serde_json::Value {
+    json!({"version": s.version, "system": if cfg!(windows) { "Windows" } else { "Mac" }, "place": s.place,
+        "more": {"on": plat::system(), "chip": CHIP, "ran": s.ran, "look": s.look, "way": s.way, "did": s.did}})
+}
 fn send(s: Story) {
-    let body = json!({"version": s.version, "system": if cfg!(windows) { "Windows" } else { "Mac" }, "place": s.place}).to_string();
+    let body = body(&s).to_string();
+    #[cfg(feature = "drive")]
+    println!("sends {body}");
     plat::ask("POST", &crate::net::ours("crash"), None, Some(body), |got| if cfg!(feature = "drive") { println!("report {:?}", got.map(|g| (g.0, String::from_utf8_lossy(&g.1).to_string()))) });
+}
+
+// ── what was pressed last ──
+
+const CHIP: &str = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
+/// So many of them are remembered.
+const STEPS: usize = 14;
+/// Each one is a word that stands in the program itself: a text that was made while it runs, such as an address, a title or what someone
+/// typed, doesn't fit in here. They are only in memory, and only written down when Aphelion falls.
+static DID: [AtomicPtr<&'static str>; STEPS] = [const { AtomicPtr::new(std::ptr::null_mut()) }; STEPS];
+/// When, in tenths of a second since the start.
+static WHEN: [AtomicU32; STEPS] = [const { AtomicU32::new(0) }; STEPS];
+static COUNT: AtomicUsize = AtomicUsize::new(0);
+static START: OnceLock<Instant> = OnceLock::new();
+fn clock() -> u32 { START.get().map_or(0, |s| (s.elapsed().as_millis() / 100) as u32) }
+/// Something you did, or something that happened to a page. `crash::step(&"menu closes")`.
+pub fn step(what: &'static &'static str) {
+    let i = COUNT.fetch_add(1, Ordering::Relaxed) % STEPS;
+    WHEN[i].store(clock(), Ordering::Relaxed);
+    DID[i].store(std::ptr::from_ref(what).cast_mut(), Ordering::Relaxed);
 }
 
 // ── the last moment ──
@@ -105,7 +146,12 @@ fn listen(to: PathBuf) {
     std::panic::set_hook(Box::new(move |i| {
         if !SAID.swap(true, Ordering::Relaxed) {
             let at = i.location().map(|l| format!("{}:{}", short(l.file()), l.line())).unwrap_or_default();
-            let _ = std::fs::write(&path, format!("{}\n{at} {}\n", pages::VERSION, words(i.payload())));
+            let mut n = Note { n: 0, ..Note::new() };
+            for t in [pages::VERSION, "\n", &at, " ", words(i.payload()), "\n"] { n.put(t) }
+            let mut way = [0; WAY];
+            let own = catch::here(&mut way);
+            n.rest(&way[..own]);
+            let _ = std::fs::write(&path, &n.b[..n.n]);
         }
         usual(i);
     }));
@@ -113,29 +159,46 @@ fn listen(to: PathBuf) {
 }
 
 /// Text without asking for memory: whoever crashed may have been in the middle of that.
-struct Note { b: [u8; 256], n: usize }
+struct Note { b: [u8; 1600], n: usize }
+/// So many places on the way there, the last one first.
+const WAY: usize = 24;
 impl Note {
-    fn new() -> Self { let mut s = Self { b: [0; 256], n: 0 }; s.put(pages::VERSION); s.put("\n"); s.put(if cfg!(target_arch = "aarch64") { "arm64 " } else { "x64 " }); s }
+    fn new() -> Self { let mut s = Self { b: [0; 1600], n: 0 }; s.put(pages::VERSION); s.put("\n"); s.put(CHIP); s.put(" "); s }
     fn put(&mut self, t: &str) { for c in t.bytes() { if self.n < self.b.len() { self.b[self.n] = c; self.n += 1; } } }
     fn hex(&mut self, v: usize) {
         let (mut d, mut i, mut v) = ([0u8; 16], 16, v);
         loop { i -= 1; d[i] = b"0123456789abcdef"[v & 15]; v >>= 4; if v == 0 || i == 0 { break } }
         self.put(std::str::from_utf8(&d[i..]).unwrap_or("?"));
     }
-    /// A place inside Aphelion, from its beginning. Places elsewhere are left out: they belong to the system.
-    fn place(&mut self, at: usize, base: usize, size: usize) -> bool {
-        let own = at.wrapping_sub(base) < size;
-        if own { self.put(" +"); self.hex(at - base); }
-        own
+    fn number(&mut self, v: u32) {
+        let (mut d, mut i, mut v) = ([0u8; 10], 10, v);
+        loop { i -= 1; d[i] = b'0' + (v % 10) as u8; v /= 10; if v == 0 || i == 0 { break } }
+        self.put(std::str::from_utf8(&d[i..]).unwrap_or("?"));
+    }
+    /// The first eight places say which crash it is.
+    fn ends(&mut self, way: &[usize]) { for w in way.iter().take(8) { self.put(" +"); self.hex(*w) } self.put("\n"); self.rest(way) }
+    /// How it came to that: how long it ran, where the tabs stood, the way through the code, and what was pressed last, the latest first.
+    fn rest(&mut self, way: &[usize]) {
+        let now = clock();
+        self.put("ran "); self.number(now / 10);
+        self.put(if crate::ui::beside() { "\nlook tabs in the sidebar" } else { "\nlook tabs at the top" });
+        if !way.is_empty() { self.put("\nway"); for w in way { self.put(" +"); self.hex(*w) } }
+        let n = COUNT.load(Ordering::Relaxed);
+        for k in 1..=n.min(STEPS) {
+            let i = (n - k) % STEPS;
+            // SAFETY: only `step` writes here, and only what stays for as long as the program runs.
+            let Some(t) = (unsafe { DID[i].load(Ordering::Relaxed).as_ref() }) else { continue };
+            self.put("\ndid "); self.number(now.saturating_sub(WHEN[i].load(Ordering::Relaxed))); self.put(" "); self.put(t);
+        }
+        self.put("\n");
     }
 }
 
 #[cfg(target_os = "macos")]
 mod catch {
-    use super::{Note, Ordering, SAID};
+    use super::{AtomicPtr, AtomicUsize, Note, Ordering, SAID, WAY};
     use std::ffi::{CString, c_char, c_int, c_void};
     use std::os::unix::ffi::OsStrExt;
-    use std::sync::atomic::{AtomicPtr, AtomicUsize};
     static PATH: AtomicPtr<c_char> = AtomicPtr::new(std::ptr::null_mut());
     static BASE: AtomicUsize = AtomicUsize::new(0);
     static SIZE: AtomicUsize = AtomicUsize::new(0);
@@ -167,6 +230,36 @@ mod catch {
             }
         }
     }
+    /// The places inside Aphelion on the way to here, from its beginning. Places elsewhere are left out: they belong to the system.
+    /// SAFETY: `low` and `top` are the ends of the stack that `fp` lies on. Every step up stays between them.
+    unsafe fn walk(first: [usize; 2], mut fp: usize, low: usize, top: usize, way: &mut [usize; WAY]) -> usize {
+        let (base, size, mut n) = (BASE.load(Ordering::Relaxed), SIZE.load(Ordering::Relaxed), 0);
+        let mut put = |at: usize| { let own = at.wrapping_sub(base) < size && n < WAY; if own { way[n] = at - base; n += 1 } };
+        for a in first { put(a) }
+        for _ in 0..200 {
+            if fp < low || fp + 16 > top || fp % 8 != 0 { break }
+            let (next, at) = unsafe { (*(fp as *const usize), *((fp + 8) as *const usize)) };
+            if at != first[1] { put(at) }
+            if next <= fp { break }
+            fp = next;
+        }
+        n
+    }
+    /// The way to whoever asks, on any thread.
+    #[inline(never)]
+    pub fn here(way: &mut [usize; WAY]) -> usize {
+        let fp: usize;
+        // SAFETY: reads one register, and asks the system where the stack of this thread is.
+        unsafe {
+            #[cfg(target_arch = "aarch64")]
+            std::arch::asm!("mov {}, x29", out(reg) fp, options(nomem, nostack, preserves_flags));
+            #[cfg(target_arch = "x86_64")]
+            std::arch::asm!("mov {}, rbp", out(reg) fp, options(nomem, nostack, preserves_flags));
+            let me = libc::pthread_self();
+            let top = libc::pthread_get_stackaddr_np(me) as usize;
+            walk([0; 2], fp, top.saturating_sub(libc::pthread_get_stacksize_np(me)), top, way)
+        }
+    }
     /// Only what is allowed in here: no memory, no locks. Afterwards it happens again the usual way, so macOS writes its own report too.
     extern "C" fn caught(sig: c_int, _i: *mut libc::siginfo_t, ctx: *mut c_void) {
         // SAFETY: the system hands over where the thread stood. Every step up the stack stays inside the main thread's own.
@@ -174,22 +267,16 @@ mod catch {
             if !SAID.swap(true, Ordering::Relaxed) {
                 let mut t = Note::new();
                 t.put(ALL.iter().find(|a| a.0 == sig).map_or("signal", |a| a.1));
-                let (base, size, top) = (BASE.load(Ordering::Relaxed), SIZE.load(Ordering::Relaxed), TOP.load(Ordering::Relaxed));
+                let top = TOP.load(Ordering::Relaxed);
                 let low = top.saturating_sub(DEEP.load(Ordering::Relaxed));
                 let m = (*(ctx as *const libc::ucontext_t)).uc_mcontext;
                 #[cfg(target_arch = "aarch64")]
-                let (pc, back, mut fp) = ((*m).__ss.__pc as usize, (*m).__ss.__lr as usize, (*m).__ss.__fp as usize);
+                let (pc, back, fp) = ((*m).__ss.__pc as usize, (*m).__ss.__lr as usize, (*m).__ss.__fp as usize);
                 #[cfg(target_arch = "x86_64")]
-                let (pc, back, mut fp) = ((*m).__ss.__rip as usize, 0usize, (*m).__ss.__rbp as usize);
-                let mut n = [pc, back].into_iter().filter(|a| t.place(*a, base, size)).count();
-                for _ in 0..80 {
-                    if n >= 8 || fp < low || fp + 16 > top || fp % 8 != 0 { break }
-                    let (next, at) = (*(fp as *const usize), *((fp + 8) as *const usize));
-                    if at != back && t.place(at, base, size) { n += 1 }
-                    if next <= fp { break }
-                    fp = next;
-                }
-                t.put("\n");
+                let (pc, back, fp) = ((*m).__ss.__rip as usize, 0usize, (*m).__ss.__rbp as usize);
+                let mut way = [0; WAY];
+                let n = walk([pc, back], fp, low, top, &mut way);
+                t.ends(&way[..n]);
                 let f = libc::open(PATH.load(Ordering::Relaxed), libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC, 0o600);
                 if f >= 0 { libc::write(f, t.b.as_ptr().cast(), t.n); libc::close(f); }
             }
@@ -199,8 +286,7 @@ mod catch {
 }
 #[cfg(windows)]
 mod catch {
-    use super::{Note, Ordering, SAID};
-    use std::sync::atomic::{AtomicPtr, AtomicUsize};
+    use super::{AtomicPtr, AtomicUsize, Note, Ordering, SAID, WAY};
     use windows::Win32::Foundation::{CloseHandle, GENERIC_WRITE};
     use windows::Win32::Storage::FileSystem::*;
     use windows::Win32::System::Diagnostics::Debug::*;
@@ -227,6 +313,14 @@ mod catch {
             SetUnhandledExceptionFilter(Some(caught));
         }
     }
+    /// The places inside Aphelion on the way to whoever asks, from its beginning.
+    pub fn here(way: &mut [usize; WAY]) -> usize {
+        let (base, size, mut all) = (BASE.load(Ordering::Relaxed), SIZE.load(Ordering::Relaxed), [std::ptr::null_mut(); 100]);
+        // SAFETY: Windows writes at most as many as fit.
+        let n = unsafe { RtlCaptureStackBackTrace(0, &mut all, None) } as usize;
+        let own = all[..n].iter().map(|a| (*a as usize).wrapping_sub(base)).filter(|a| *a < size);
+        way.iter_mut().zip(own).map(|(w, a)| *w = a).count()
+    }
     /// Nothing in here may ask for memory. Windows then goes on as it would have.
     unsafe extern "system" fn caught(i: *const EXCEPTION_POINTERS) -> i32 {
         // SAFETY: Windows hands over where the thread stood, and its own functions walk up from there.
@@ -236,10 +330,11 @@ mod catch {
             let mut t = Note::new();
             t.hex((*(*i).ExceptionRecord).ExceptionCode.0 as u32 as usize);
             let mut c = Regs(*(*i).ContextRecord);
-            let mut n = 0;
-            for _ in 0..80 {
-                if n >= 8 || c.0.Rip == 0 { break }
-                if t.place(c.0.Rip as usize, base, size) { n += 1 }
+            let (mut n, mut way) = (0, [0; WAY]);
+            for _ in 0..200 {
+                if n >= WAY || c.0.Rip == 0 { break }
+                let at = (c.0.Rip as usize).wrapping_sub(base);
+                if at < size { way[n] = at; n += 1 }
                 let mut own = 0;
                 let f = RtlLookupFunctionEntry(c.0.Rip, &mut own, None);
                 if f.is_null() {
@@ -252,7 +347,7 @@ mod catch {
                     let _ = RtlVirtualUnwind(UNW_FLAG_NHANDLER, own, c.0.Rip, f, &mut c.0, &mut data, &mut frame, None);
                 }
             }
-            t.put("\n");
+            t.ends(&way[..n]);
             if let Ok(f) = CreateFileW(PCWSTR(PATH.load(Ordering::Relaxed)), GENERIC_WRITE.0, FILE_SHARE_NONE, None, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, None) {
                 let _ = WriteFile(f, Some(&t.b[..t.n]), None, None);
                 let _ = CloseHandle(f);
@@ -283,7 +378,7 @@ mod tests {
         // Twice within a minute.
         std::fs::write(d.join(RUNS), "1").unwrap();
         std::fs::write(d.join(LEFT), "2.2.3\nsrc/win.rs:12 already borrowed\n").unwrap();
-        assert_eq!(look(&d), (true, 2, Some(Story { version: "2.2.3".into(), place: "src/win.rs:12 already borrowed".into() })));
+        assert_eq!(look(&d), (true, 2, Some(Story { version: "2.2.3".into(), place: "src/win.rs:12 already borrowed".into(), ..Default::default() })));
         // Asked once and never again.
         assert_eq!(look(&d).2, None);
         // Closed properly, whatever lies around.
@@ -294,8 +389,27 @@ mod tests {
     }
     #[test]
     fn half_a_story_is_none() {
-        for bad in ["", "2.2.3", "2.2.3\n", "\nx", "2.2.3\nx\u{e5}", "2.2.3\na\nb"] { assert_eq!(read(bad), None, "{bad:?}") }
+        for bad in ["", "2.2.3", "2.2.3\n", "\nx", "2.2.3\nx\u{e5}"] { assert_eq!(read(bad), None, "{bad:?}") }
         assert_eq!(read(&format!("2.2.3\n{}", "x".repeat(300))), None);
+        // The rest may be missing or broken off, and the place is still worth sending.
+        let s = read("2.8.0\nsrc/win.rs:1330 RefCell already\nran 243\nlook tabs in the sidebar\nway +1a2b +3c\ndid 0 a menu opens\ndid 42 setting tabs_at\ndid x\ndid 1\nnew thing\ndi").unwrap();
+        assert_eq!((s.ran, &*s.look, &*s.way, s.did), (Some(243), "tabs in the sidebar", "+1a2b +3c", vec![(0.0, "a menu opens".into()), (4.2, "setting tabs_at".into())]));
+        assert!(read(&format!("2.8.0\nx\n{}", "did 1 a\n".repeat(99))).unwrap().did.len() == STEPS);
+    }
+    #[test]
+    fn a_report_says_what_was_pressed_last_and_fits_into_one() {
+        for _ in 0..40 { step(&"hide or show the sidebar") }
+        for w in [&"three dots", &"a menu opens"] { step(w) }
+        let mut n = Note::new();
+        for t in ["src/", &"x".repeat(200), "\n"] { n.put(t) }
+        n.rest(&[0xfffffff; WAY]);
+        assert!(n.n < n.b.len(), "{}", n.n);
+        let (t, s) = (std::str::from_utf8(&n.b[..n.n]).unwrap(), read(std::str::from_utf8(&n.b[..n.n]).unwrap()).unwrap());
+        assert_eq!((s.did.len(), &*s.did[0].1, &*s.did[1].1, &*s.did[2].1), (STEPS, "a menu opens", "three dots", "hide or show the sidebar"), "{t}");
+        assert_eq!(s.way.split(' ').count(), WAY);
+        assert!(s.ran.is_some() && s.look.starts_with("tabs "));
+        // The server takes this much and no more.
+        assert!(body(&s).to_string().len() < 1500, "{}", body(&s).to_string().len());
     }
     #[test]
     fn nothing_private_gets_into_a_report() {
@@ -313,11 +427,10 @@ mod tests {
     fn writes_places_without_memory() {
         let mut n = Note::new();
         n.put("SIGSEGV");
-        assert!(n.place(0x1_0000_1a2b, 0x1_0000_0000, 0x5000) && !n.place(0x7fff_0000, 0x1_0000_0000, 0x5000) && !n.place(0x1_0000_5000, 0x1_0000_0000, 0x5000));
-        n.hex(0);
+        n.ends(&[0x1a2b, 0, 3, 4, 5, 6, 7, 8, 9]);
         let t = std::str::from_utf8(&n.b[..n.n]).unwrap();
-        assert!(t.starts_with(&format!("{}\n", pages::VERSION)) && t.ends_with("SIGSEGV +1a2b0"), "{t}");
-        for _ in 0..99 { n.put("too long for it") }
-        assert_eq!(n.n, 256);
+        assert!(t.starts_with(&format!("{}\n{CHIP} SIGSEGV +1a2b +0 +3 +4 +5 +6 +7 +8\nran 0\n", pages::VERSION)) && t.contains("\nway +1a2b +0 +3 +4 +5 +6 +7 +8 +9\n"), "{t}");
+        for _ in 0..200 { n.put("too long for it") }
+        assert_eq!(n.n, n.b.len());
     }
 }

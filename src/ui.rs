@@ -5,8 +5,11 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::time::Instant;
 
+pub mod marks;
 pub mod side;
+pub mod tools;
 pub mod top;
+pub use marks::{Aim, Lifted, MARKS, MarkLook, tall};
 pub use top::{BAR, ROW1, address_most};
 
 pub const PICK: f64 = 34.0;
@@ -148,8 +151,30 @@ pub enum Hit {
     Tab(u32), Close(u32), Sound(u32), Group(String), New, Clear, Tabs,
     /// The name of the space you are in, one of the spaces, and the way to a new one.
     Title, Space(u32), AddSpace,
-    Side, Back, Forward, Reload, Star, Split, Shield, Login, Reader, Pop, Address, Music, Downloads, Vpn, Kit, Talk, Menu,
+    Side, Back, Forward, Reload, Star, Split, Shield, Login, Reader, Pop, Address, Music, Downloads, Vpn, Kit, Talk, Menu, /// One of the others you can have there.
+    Extra(&'static str),
+    /// A bookmark or a folder of them, the rest of them, and the line with their name in the sidebar.
+    Mark(crate::marks::Which), Marks, Shelf,
     Minimize, Maximize, Exit,
+}
+impl Hit {
+    /// What it is called in a report. Never which one: not the name of a group, and not which tab.
+    pub fn word(&self) -> &'static &'static str {
+        match self {
+            Hit::Tab(_) => &"a tab", Hit::Close(_) => &"close a tab", Hit::Sound(_) => &"sound of a tab", Hit::Group(_) => &"a group", Hit::New => &"new tab", Hit::Clear => &"clear", Hit::Tabs => &"search tabs",
+            Hit::Title => &"name of the space", Hit::Space(_) => &"a space", Hit::AddSpace => &"new space", Hit::Side => &"hide or show the sidebar", Hit::Back => &"back", Hit::Forward => &"forward", Hit::Reload => &"reload",
+            Hit::Star => &"star", Hit::Split => &"split view", Hit::Shield => &"shield", Hit::Login => &"saved logins", Hit::Reader => &"reader", Hit::Pop => &"pop out video", Hit::Address => &"address field", Hit::Music => &"music",
+            Hit::Downloads => &"downloads", Hit::Vpn => &"vpn", Hit::Kit => &"extensions", Hit::Talk => &"chat", Hit::Menu => &"three dots", Hit::Extra(_) => &"a button you chose", Hit::Mark(crate::marks::Which::Page(_)) => &"a bookmark", Hit::Mark(_) => &"a folder of bookmarks", Hit::Marks => &"more bookmarks", Hit::Shelf => &"the bookmarks in the sidebar", Hit::Minimize => &"minimize", Hit::Maximize => &"maximize", Hit::Exit => &"close the window",
+        }
+    }
+}
+
+/// The icon a tab has while it shows one of Aphelion's own pages.
+pub fn own_sign(url: &str) -> &'static str {
+    match url.strip_prefix("aphelion://").unwrap_or("").split(['/', '?', '#']).next().unwrap_or("") {
+        "settings" => "gear", "history" => "clock", "downloads" => "download", "bookmarks" => "starred", "devices" => "phone",
+        "profile" | "handle" => "person", "cards" => "picture", "speed" => "speed", "dev" => "code", _ => "aphelion",
+    }
 }
 
 #[derive(Clone)]
@@ -159,6 +184,8 @@ pub struct TabLook {
     pub group: Option<String>,
     pub icon: Option<crate::plat::Icon>,
     pub home: bool,
+    /// The icon of one of Aphelion's own pages.
+    pub sign: &'static str,
     pub asleep: bool,
     pub loud: bool,
     pub muted: bool,
@@ -170,6 +197,8 @@ pub struct TabLook {
     pub profile: Option<Rgb>,
 }
 
+/// How strong the line around a group is, in its color.
+const EDGE: f64 = 0.42;
 /// What a group is called and its color. `key`: what Aphelion knows it by, also when you call it something else.
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct GroupLook { pub key: String, pub name: String, pub color: Rgb, pub open: bool }
@@ -242,6 +271,11 @@ pub struct BarLook {
     pub talk: Option<bool>,
     /// A new version waits for a restart.
     pub update: bool,
+    /// Your bookmarks, when they are shown. In the sidebar they can be folded up.
+    pub marks: Option<std::rc::Rc<[MarkLook]>>,
+    pub marks_open: bool,
+    /// The buttons you chose, from left to right.
+    pub buttons: tools::Buttons,
 }
 
 
@@ -256,6 +290,7 @@ pub enum Slot { Tab(u32), /// A group in a space. The row at the top knows no sp
 pub struct Motion {
     pub top: top::Moves,
     pub side: side::Moves,
+    pub marks: marks::Moves,
     /// Since when an answer waits in the chat.
     pub news: Cell<Option<Instant>>,
     /// Where everything among the tabs is, or is going.
@@ -271,6 +306,8 @@ pub struct Motion {
     front: RefCell<HashMap<Slot, f64>>,
     risen: RefCell<HashMap<Slot, f64>>,
     lift: RefCell<HashMap<Slot, f64>>,
+    /// How high the line around a group in the sidebar is.
+    frames: RefCell<HashMap<Slot, f64>>,
     /// The line of light around the address while a page loads.
     run: Cell<Run>,
     last: Cell<Option<Instant>>,
@@ -309,7 +346,7 @@ impl Run { /// A spark that runs after the head of the line, again and again.
     fn spark(&self) -> f64 { (self.since * 0.6).fract() * self.part } }
 impl Motion {
     /// The tabs go from the top to the side, or back. Nothing glides over from there: everything begins where it belongs.
-    pub fn moved_house(&self) { self.top.forget(); self.side.forget(); self.places.take(); self.drag.set(None); self.group.take(); self.landing.set(None); self.front.take(); self.risen.take(); self.lift.take(); self.fed.set(None); self.lamp.set(None); self.isle.set(None) }
+    pub fn moved_house(&self) { self.top.forget(); self.side.forget(); self.marks.forget(); self.places.take(); self.drag.set(None); self.group.take(); self.landing.set(None); self.front.take(); self.risen.take(); self.lift.take(); self.fed.set(None); self.lamp.set(None); self.isle.set(None) }
     fn begin(&self) {
         let now = Instant::now();
         let dt = self.last.replace(Some(now)).map_or(1.0, |t| (now - t).as_secs_f64());
@@ -1117,6 +1154,12 @@ pub fn group(p: &dyn Paint, g: &GroupLook, rows: &[GroupRow], fits: usize, more:
     hits
 }
 
+/// The panel where a folder of bookmarks gets its name: a text field that lies on top, at `GROUP_TEXT`.
+pub const NAMING: (f64, f64) = (GROUP, 48.0);
+pub fn naming(p: &dyn Paint) {
+    sheet(p, r(0.0, 0.0, NAMING.0, NAMING.1));
+    p.sign("folder", r(14.0, 14.0, 18.0, 20.0), 15.0, INK);
+}
 /// The panel of a space. Its name is a text field that lies on top, at `GROUP_TEXT`. `into`: the profiles, and which one its new tabs open in.
 pub const SPACE: f64 = GROUP;
 pub fn space_height(profiles: usize, can_go: bool) -> f64 { 128.0 + if profiles > 1 { 30.0 + 34.0 * profiles as f64 } else { 0.0 } + if can_go { 42.0 } else { 0.0 } }
@@ -1735,5 +1778,11 @@ mod tests {
     fn sizes_and_times_read_well() {
         assert_eq!([512.0, 12_400.0, 12_400_000.0, 480_000_000.0, 2_100_000_000.0].map(bytes), ["512 bytes", "12 KB", "12.4 MB", "480 MB", "2.10 GB"]);
         assert_eq!([0.2, 20.0, 90.0, 4000.0].map(left), ["1 s left", "20 s left", "2 min left", "1 h 6 min left"]);
+    }
+
+    #[test]
+    fn own_pages_have_their_icon() {
+        for (u, s) in [("aphelion://settings", "gear"), ("aphelion://settings?privacy", "gear"), ("aphelion://history", "clock"), ("aphelion://newtab", "aphelion"), ("https://settings/", "aphelion")] { assert_eq!(super::own_sign(u), s, "{u}") }
+        for u in ["settings", "history", "downloads", "bookmarks", "devices", "profile", "handle", "cards", "speed", "dev", "newtab"] { assert!(crate::icons::has(super::own_sign(&format!("aphelion://{u}"))), "{u}") }
     }
 }

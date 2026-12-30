@@ -45,6 +45,12 @@ fn secret() -> Option<String> {
 }
 /// The key and the code, if this computer has them.
 fn kept() -> Option<(String, String)> { secret()?.split_once(' ').map(|(k, c)| (k.into(), c.into())) }
+/// The same, without a word from the system. A test only looks into the real vault when it is about just that, and that one never runs on somebody's own computer.
+fn kept_quietly() -> Option<(String, String)> {
+    #[cfg(feature = "drive")]
+    if pretend().is_some() { return kept() } else if std::env::var_os("APHELION_FIND").is_none() { return None }
+    plat::secret_quietly(PLACE.0, &place())?.split_once(' ').map(|(k, c)| (k.into(), c.into()))
+}
 /// The same, or what is wrong with it.
 fn key() -> Result<String, &'static str> { kept().map(|k| k.0).ok_or_else(|| if plat::refused(PLACE.0, &place()) { "refused" } else { "lost" }) }
 fn keep(key: &str, code: &str) -> bool {
@@ -52,6 +58,33 @@ fn keep(key: &str, code: &str) -> bool {
     if let Some(p) = pretend() { return std::fs::write(p, format!("{key} {code}")).is_ok() }
     plat::set_secret(PLACE.0, &place(), &format!("{key} {code}")).is_ok()
 }
+/// A name you are getting back: the code you typed, the key that is to open it, and the code from then on.
+type Typed = (String, String, String);
+/// These lie beside the key you have until the server has said yes. So neither can get lost, not the old one and not the new one, also when
+/// the answer doesn't come and Aphelion ends before you try again.
+fn next_place() -> String { format!("{} next", place()) }
+#[cfg(feature = "drive")]
+fn pretend_next() -> Option<std::path::PathBuf> { pretend().map(|p| { let mut p = p.into_os_string(); p.push(".next"); p.into() }) }
+fn keep_next(t: &Typed) -> bool {
+    app::with(|a| a.store.borrow().set("me_next", "1").ok());
+    let v = json!(t).to_string();
+    #[cfg(feature = "drive")]
+    if let Some(p) = pretend_next() { return std::fs::write(p, v).is_ok() }
+    plat::set_secret(PLACE.0, &next_place(), &v).is_ok()
+}
+fn kept_next(quietly: bool) -> Option<Typed> {
+    #[cfg(feature = "drive")]
+    if let Some(p) = pretend_next() { return serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok() } else if quietly && std::env::var_os("APHELION_FIND").is_none() { return None }
+    serde_json::from_str(&if quietly { plat::secret_quietly(PLACE.0, &next_place()) } else { plat::secret(PLACE.0, &next_place()) }?).ok()
+}
+fn drop_next() {
+    app::with(|a| a.store.borrow().set("me_next", "").ok());
+    #[cfg(feature = "drive")]
+    if let Some(p) = pretend_next() { std::fs::remove_file(p).ok(); return }
+    plat::drop_secret(PLACE.0, &next_place());
+}
+/// Whether there is something. Asking the vault can bring up a question of the system, so that only happens then.
+fn has_next() -> bool { app::with(|a| a.store.borrow().get("me_next")).is_some_and(|n| n == "1") }
 /// One computer counts as one friend. The server gets this hash, and keeps another one made from it.
 fn computer() -> String {
     #[cfg(feature = "drive")]
@@ -113,6 +146,8 @@ thread_local! {
     static CHANGES: Cell<u32> = const { Cell::new(0) };
     /// A random rare code that was sent, and no answer came. The next try sends the same one, so none is lost.
     static UNHEARD: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// The same for a recovery code.
+    static TYPED: RefCell<Option<Typed>> = const { RefCell::new(None) };
 }
 fn changed() { CHANGES.set(CHANGES.get().wrapping_add(1)) }
 /// `turn` is the page's own mark for this choice. The answer names all it stands for, so a page can tell its own from an older one.
@@ -168,6 +203,9 @@ fn set(v: &Value) {
 fn forget() {
     changed();
     app::with(|a| { let s = a.store.borrow(); s.set("me", "").ok(); s.set("me_by", "").ok(); });
+    drop_key();
+}
+fn drop_key() {
     #[cfg(feature = "drive")]
     if let Some(p) = pretend() { std::fs::remove_file(p).ok(); return }
     plat::drop_secret(PLACE.0, &place());
@@ -226,13 +264,15 @@ pub fn act(v: &str) {
             wear(json!({"face": word(1), "badges": badges, "type": kind, "years": true}), word(4));
         }
         "recover" => {
-            let (code, key) = (word(1), hex(&random::<32>()));
-            ask("POST", "me/recover", None, Some(json!({"code": code, "key": key})), move |r| match r {
-                Ok(_) if !keep(&key, &code) => failed("recover", "vault"),
-                Ok(v) => { set(&v); now_is("recover", json!({})) }
-                Err(e) => failed("recover", &e),
-            });
+            // A code from Aphelion's owner works once, so nothing may get lost on the way: the key is kept before the server hears of it, and typing the
+            // same code again sends the same key. That code went through a mail or a chat. `next` is the recovery code from then on, which nobody else saw.
+            let code = word(1);
+            let t = TYPED.take().or_else(|| if has_next() { kept_next(false) } else { None }).filter(|t| t.0 == code).unwrap_or_else(|| (code, hex(&random::<32>()), new_code()));
+            if !keep_next(&t) { drop_next(); return failed("recover", "vault") }
+            recover(t, true);
         }
+        // This Aphelion knows no name, but the vault may still have the key to one: it was deleted and downloaded again, or its folder is gone.
+        "find" => find(),
         "code" => now_is("code", json!({"code": kept().map(|k| spaced(&k.1))})),
         "delete" => {
             let Some((key, _)) = kept() else { forget(); return now_is("delete", json!({})) };
@@ -246,6 +286,31 @@ pub fn act(v: &str) {
         "home" => refresh(DAY),
         _ => {}
     }
+}
+/// `loud`: you are waiting for it.
+fn recover(t: Typed, loud: bool) {
+    ask("POST", "me/recover", None, Some(json!({"code": t.0, "key": t.1, "next": t.2})), move |r| match r {
+        // Your own recovery code stays what it is. Only now the key that was here before makes room.
+        Ok(v) => if keep(&t.1, if v["given"] == true { &t.2 } else { &t.0 }) { drop_next(); set(&v); now_is("recover", json!({})) } else if loud { failed("recover", "vault") },
+        Err(e) => {
+            if unheard(&e) { TYPED.set(Some(t)) } else { drop_next() }
+            if loud { failed("recover", &e) }
+        }
+    });
+}
+/// You were getting a name back when the answer got lost and Aphelion ended. If the server did it, the name is yours, and this finishes it.
+pub fn started() { if has_next() { plat::later(3.0, || if let Some(t) = kept_next(false) { finish(t) } else { drop_next() }) } }
+fn finish(t: Typed) {
+    let then = CHANGES.get();
+    ask("GET", "me", Some(&t.1.clone()), None, move |r| match r {
+        // You chose a name or typed a code in the meantime.
+        _ if CHANGES.get() != then => {}
+        // The same question once more only says which code is yours from now on.
+        Ok(_) => recover(t, false),
+        // It never heard of it, so the code still works, and the name you have stays.
+        Err(e) if e == "key" => drop_next(),
+        Err(_) => TYPED.set(Some(t)),
+    });
 }
 /// Five letters at a time, however it was typed.
 fn spaced(code: &str) -> String {
@@ -263,6 +328,24 @@ fn make(name: String, by: String, rare: String) {
         Ok(v) => { set(&v); now_is("make", json!({"code": spaced(&code), "uncounted": asked && v["counted"] == false})) }
         Err(e) if e == "have" => ask("GET", "me", Some(&key), None, move |r| match r { Ok(v) => { set(&v); now_is("make", json!({"code": spaced(&code), "had": v["name"] != name.as_str()})) } Err(e) => failed("make", &e) }),
         Err(e) => failed("make", &e),
+    });
+}
+
+/// Your name comes back by itself. Looked for once after every start, and again only when the server didn't answer.
+fn find() {
+    thread_local!(static LOOKED: Cell<bool> = const { Cell::new(false) });
+    // Another page asked first, and the answer came before this one could hear it.
+    if has() { return now_is("look", json!({"found": true})) }
+    if LOOKED.replace(true) { return }
+    let Some((key, _)) = kept_quietly() else { if !has_next() && let Some(t) = kept_next(true) { finish(t) } return };
+    let then = CHANGES.get();
+    ask("GET", "me", Some(&key.clone()), None, move |r| match r {
+        // You chose a name or typed a code in the meantime.
+        _ if CHANGES.get() != then || has() => {}
+        Ok(v) => { set(&v); now_is("look", json!({"found": true})) }
+        // The name was deleted on another computer, so this key opens nothing any more.
+        Err(e) if e == "key" => if kept().is_some_and(|k| k.0 == key) { drop_key() },
+        Err(_) => LOOKED.set(false),
     });
 }
 

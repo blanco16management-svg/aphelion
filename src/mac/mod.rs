@@ -255,6 +255,8 @@ pub fn beside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, done
 }
 pub fn quit() { NSApplication::sharedApplication(mtm()).terminate(None) }
 
+/// The key for "in a new tab" is down, for a click or for a line of a menu.
+pub fn with_command() -> bool { NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Command) }
 pub fn copy(t: &str) {
     let p = board();
     p.clearContents();
@@ -295,6 +297,11 @@ pub fn wipe(_w: &Rc<Win>) { for w in app::windows() { w.forget_kept(None) } ways
 fn service(origin: &str) -> String { format!("{} {origin}", NSBundle::mainBundle().bundleIdentifier().unwrap_or_else(|| s("se.hush.browser"))) }
 pub fn secret(origin: &str, user: &str) -> Option<String> {
     security_framework::passwords::get_generic_password(&service(origin), user).ok().and_then(|b| String::from_utf8(b).ok())
+}
+/// The same for something nobody asked for. When macOS would first have to ask you something, because the keychain is locked, there is no answer and no question.
+pub fn secret_quietly(origin: &str, user: &str) -> Option<String> {
+    let _quiet = security_framework::os::macos::keychain::SecKeychain::disable_user_interaction().ok()?;
+    secret(origin, user)
 }
 /// It is there, but macOS didn't hand it out. Otherwise it is gone.
 pub fn refused(origin: &str, user: &str) -> bool { security_framework::passwords::get_generic_password(&service(origin), user).is_err_and(|e| e.code() != -25300) }

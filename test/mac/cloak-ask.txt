@@ -1,0 +1,46 @@
+pref private_hide 0
+pref lock_idle 0
+pref lock 0
+cmd 3
+size 1280 800
+wait 2.5
+tor on
+wait 2
+say 1 another port, and still nothing goes out before you say so
+go http://one.example.com:8931/white
+wait 3
+js 'says '+document.querySelector('h1').textContent+' '+document.querySelector('a.btn').textContent
+wait .5
+say 2 the button goes there
+js document.querySelector('a.btn').click();0
+wait 4
+js 'now '+location.href+' '+!!document.querySelector('a.btn')
+wait .5
+say 3 the next page of it asks nothing
+go http://one.example.com:8931/dark
+wait 3
+js 'now '+location.href+' '+!!document.querySelector('a.btn')
+wait .5
+say 4 another window doesn't know of it
+cmd 3
+wait 2.5
+tor on
+wait 2
+go http://one.example.com:8931/white
+wait 3
+js 'says '+document.querySelector('h1').textContent+' '+document.querySelector('a.btn').textContent
+wait .5
+say 5 and one that starts over has forgotten it
+js document.querySelector('a.btn').click();0
+wait 4
+js 'now '+location.href+' '+!!document.querySelector('a.btn')
+wait .5
+tor off
+wait 1.5
+tor on
+wait 2
+go http://one.example.com:8931/white
+wait 3
+js 'says '+document.querySelector('h1').textContent+' '+document.querySelector('a.btn').textContent
+wait .5
+quit
