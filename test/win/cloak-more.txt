@@ -22,6 +22,17 @@ wait 5
 own 'pre '+document.getElementById('p').textContent
 wait 1
 shot cloak-4.png
+say from the home screen, like a favorite, and on from there
+new
+wait 2
+js location='http://two.example.net:8931/sees';0
+wait 5
+own 'favorite '+document.getElementById('p').textContent
+wait 1
+own location='http://three.example.edu:8931/sees';0
+wait 5
+own location.hostname+' '+document.getElementById('p').textContent
+wait 1
 say 3 and back again
 bare off
 wait 6

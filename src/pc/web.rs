@@ -642,13 +642,13 @@ impl View {
             if *v.0.signal.borrow() != signal_js() { v.add_scripts(&l.web, go) } else { go() }
         })
     }
-    /// Whether scripts run on this page, in a Tor window that can do without them. True: that wasn't so until now.
-    fn runs_scripts(&self, url: &str) -> bool {
-        let (Some(w), Some(s)) = (self.win(), self.0.live.borrow().as_ref().and_then(|l| unsafe { l.web.Settings().ok() })) else { return false };
+    /// Says whether scripts run on this page, in a Tor window that can do without them.
+    fn runs_scripts(&self, url: &str) {
+        let (Some(w), Some(s)) = (self.win(), self.0.live.borrow().as_ref().and_then(|l| unsafe { l.web.Settings().ok() })) else { return };
         let (runs, did) = (!(url.starts_with("http") && w.tor.get() && w.bare_pages.get()), flag(|p| unsafe { s.IsScriptEnabled(p) }));
         #[cfg(feature = "drive")]
         if did != runs { println!("scripts {did} to {runs} for {url}") }
-        did != runs && unsafe { s.SetIsScriptEnabled(runs) }.is_ok()
+        if did != runs { let _ = unsafe { s.SetIsScriptEnabled(runs) }; }
     }
     pub fn restore(&self, _saved: Saved, url: &str) { self.load(url) }
     /// Only matters where a page is loaded again after sleeping. Here it rests in place.
@@ -1070,15 +1070,8 @@ impl View {
                 return;
             }
             if url.starts_with("http") { self.0.shut.borrow_mut().clear() }
-            // A Tor window without scripts. The engine only looks at this before it starts, so it starts once more when that changed.
-            if self.tor() && self.runs_scripts(&url) {
-                #[cfg(feature = "drive")]
-                println!("once more for {url}");
-                let _ = a.SetCancel(true);
-                let v = self.clone();
-                later(0.0, move || if !v.0.closed.get() { v.load(&url) });
-                return;
-            }
+            // A Tor window without scripts. What is set here already counts for the page that is about to come.
+            if self.tor() { self.runs_scripts(&url); }
             if url.starts_with("http:") && kind == COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT && !sends(a) && *self.0.warn.borrow() != url {
                 // "Open anyway" on the page that says there is no secure connection.
                 let here = host(&url);
