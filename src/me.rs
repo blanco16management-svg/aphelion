@@ -45,10 +45,10 @@ fn secret() -> Option<String> {
 }
 /// The key and the code, if this computer has them.
 fn kept() -> Option<(String, String)> { secret()?.split_once(' ').map(|(k, c)| (k.into(), c.into())) }
-/// The same, without a word from the system. A test without a vault of its own never looks into the real one.
+/// The same, without a word from the system. A test only looks into the real vault when it is about just that, and that one never runs on somebody's own computer.
 fn kept_quietly() -> Option<(String, String)> {
     #[cfg(feature = "drive")]
-    if cfg!(feature = "drive") { return pretend().and_then(|_| kept()) }
+    if pretend().is_some() { return kept() } else if std::env::var_os("APHELION_FIND").is_none() { return None }
     plat::secret_quietly(PLACE.0, &place())?.split_once(' ').map(|(k, c)| (k.into(), c.into()))
 }
 /// The same, or what is wrong with it.
