@@ -21,6 +21,7 @@ impl Win {
     pub fn reload_again(&self) -> bool { self.reloads.get() }
     pub fn reload_pressed(&self, v: &View) {
         v.reload();
+        crate::first::reloaded(self);
         if !held() { return }
         self.reloads.set(true);
         // A page of Aphelion's own has nothing to start over.

@@ -134,6 +134,11 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, bare: bo
             OPENED.store(true, Ordering::Relaxed);
             json!({"version": VERSION.strip_suffix(".0").unwrap_or(VERSION), "you": crate::me::look(store), "galaxy": store.pref("home_galaxy"), "h24": store.pref("clock") != "12", "favs": store.favorites().iter().map(|(u, t)| json!({"title": t, "icon": icon(u)})).collect::<Vec<_>>()})
         }),
+        // What you try yourself after the introduction: a new tab, and what is in it.
+        "try" | "example" => ("Try it", include_str!("pages/try.html"), {
+            let first = crate::first::letters(store);
+            json!({"part": name, "galaxy": store.pref("home_galaxy"), "side": store.pref("tabs_at") == "side", "keys": crate::keys::now(1).map(|k| k.signs()).unwrap_or_default(), "letters": first.map(|f| f.0), "enter": if cfg!(windows) { "Enter" } else { "↩" }})
+        }),
         "tour" => ("What’s new", include_str!("pages/tour.html"), {
             OPENED.store(true, Ordering::Relaxed);
             json!({"version": crate::update::words(VERSION), "galaxy": store.pref("home_galaxy"), "channel": store.pref("channel"), "store": plat::update::elsewhere(), "seen": crate::update::seen(store)})

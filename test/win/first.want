@@ -1,0 +1,12 @@
+aphelion://try
+js "keys 2 on"
+aphelion://newtab
+aphelion://example
+js "ads 
+js "ads 0"
+js "down 2 That is youtube.com. Now press
+aphelion://newtab
+youtube.com
+ask Some(("That’s all you need"
+ask Some(("Closed a tab by mistake?"
+ask None

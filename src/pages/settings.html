@@ -199,7 +199,8 @@ const S=[
 ['general','General','{{icon:gear 16}}','',()=>[
  part('Browser','',row('Default browser',D.default?'Aphelion is your default browser.':'Open links from other apps in Aphelion.',D.default?null:btn('Set as default',()=>send('default'),'primary')),
   pick('engine','Search engine','',D.engines.map(e=>[e,e])),
-  pick('start','When Aphelion opens','',[['tabs','Open my last tabs'],['home','Open the home screen']])),
+  pick('start','When Aphelion opens','',[['tabs','Open my last tabs'],['home','Open the home screen']]),
+  sw('tips','Small tips','In your first two weeks, when one fits. Each of them comes once.')),
  part('Video','',sw('pop','Pop out videos when I switch tabs','The video keeps playing in a small window on top.')),
  part('Downloads','',place,sw('ask_save','Ask where to save each file')),
  part('Import','',...others)]],

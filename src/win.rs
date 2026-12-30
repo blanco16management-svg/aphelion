@@ -160,7 +160,7 @@ const CHAT: (f64, f64) = (320.0, 560.0);
 const STUCK: &str = "This page isn’t answering";
 const TYPE: &str = "Search or type a site";
 /// Aphelion's own pages that a private window doesn't have.
-const PAGES: [&str; 12] = ["downloads", "history", "bookmarks", "settings", "speed", "new", "tour", "journey", "handle", "profile", "wrapped", "cards"];
+const PAGES: [&str; 14] = ["try", "example", "downloads", "history", "bookmarks", "settings", "speed", "new", "tour", "journey", "handle", "profile", "wrapped", "cards"];
 const FIND_TAB: &str = "Search tabs";
 /// How it is going with Tor, in words. `on`: also when all is well.
 fn tor_says(on: bool) -> Option<&'static str> {
@@ -363,7 +363,7 @@ impl Win {
     }
     /// A tab or a group is in your hand.
     pub fn dragging(&self) -> bool { self.drag.get().is_some_and(|d| d.moved) }
-    fn rc(&self) -> Rc<Win> { self.me.upgrade().expect("window alive") }
+    pub fn rc(&self) -> Rc<Win> { self.me.upgrade().expect("window alive") }
 
     // ── tabs ──
 
@@ -413,12 +413,14 @@ impl Win {
     /// Opens in the profile the site was put in, or else where you are.
     pub fn new_tab(&self, url: &str, front: bool) -> Rc<Tab> { self.new_tab_in(url, front, None) }
     pub fn new_tab_in(&self, url: &str, front: bool, profile: Option<u32>) -> Rc<Tab> {
+        let url = crate::first::opens(self, url, front);
         let tab = self.insert(url, "", url != HOME);
         if !self.private { if let Some(p) = profile.or_else(|| profile::of(&tab.host())) { tab.profile.set(p) } }
         self.wake(&tab);
         // One that opens behind this page is a small thing.
         if self.tabs.borrow().len() > 1 { sound::play(if front { Sound::Down } else { Sound::Tick }) }
         if front { self.open_front(tab.id) } else { self.regroup() }
+        crate::first::more(self);
         tab
     }
 
@@ -743,6 +745,7 @@ impl Win {
             if old.id != id && *old.url.borrow() == JOURNEY { let (me, gone) = (self.me.clone(), old.id); crate::plat::later(0.0, move || if let Some(w) = me.upgrade() { w.close_tab(gone) }) }
             if old.id != id && *old.url.borrow() == WRAPPED { self.fill_screen(false) }
             old.used.set(now());
+            crate::first::moved(self, &old, &tab);
             // The video you were watching comes along, and goes back when you do.
             if app::pref_on("pop") && old.id != id && self.split.get().is_none() {
                 if old.video.get() && old.loud() { if let Some(v) = old.view.borrow().clone() { v.pop_out(Some(true)) } }
@@ -789,6 +792,7 @@ impl Win {
         // Nobody waits for what happens in them any more.
         self.close_smalls(|t| t.from == id);
         self.remember(vec![tab.clone()], false);
+        crate::first::closed(self, &tab);
         let was_split = self.split.get();
         if was_split == Some(id) { self.split.set(None) }
         if *tab.url.borrow() == JOURNEY { crate::plat::awake(false); self.fill_screen(false) }
@@ -1777,12 +1781,12 @@ impl Win {
     /// What the address says while you don't type.
     fn words(&self) -> String {
         let url = self.current().map(|t| t.url.borrow().clone()).unwrap_or_default();
-        if url == HOME { String::new() } else if url.starts_with(crate::meter::PAGE) { "Speed test".into() } else if url.starts_with(crate::update::PAGE) || url.starts_with(crate::update::TOUR) { "What’s new".into() } else if url.starts_with("http") { host_of(&url) } else { url.strip_prefix("aphelion://").map(|n| { let mut c = n.split(['#', '?']).next().unwrap_or("").chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }).unwrap_or(url) }
+        if url == HOME { String::new() } else if url == crate::first::TRY || url == crate::first::EXAMPLE { "Try it".into() } else if url.starts_with(crate::meter::PAGE) { "Speed test".into() } else if url.starts_with(crate::update::PAGE) || url.starts_with(crate::update::TOUR) { "What’s new".into() } else if url.starts_with("http") { host_of(&url) } else { url.strip_prefix("aphelion://").map(|n| { let mut c = n.split(['#', '?']).next().unwrap_or("").chars(); c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect()) }).unwrap_or(url) }
     }
     pub fn focus_address(&self) {
         let url = self.current().map(|t| t.url.borrow().clone()).unwrap_or_default();
         self.listing.set(false);
-        let url = if url == HOME { "" } else { &url };
+        let url = if url == HOME || url == crate::first::EXAMPLE { "" } else { &url };
         *self.wrote.borrow_mut() = (url.into(), url.into(), None);
         self.shell.focus_address(url, TYPE);
     }
@@ -1794,6 +1798,7 @@ impl Win {
         self.picked.set(None);
         self.first.set(0.0);
         let site = self.complete(&t);
+        crate::first::typed(self, &t, site.as_ref().map(|s| &*s.url));
         let show = |w: &Win, p: Vec<Pick>| { *w.picks.borrow_mut() = p; w.show(Float::Drop) };
         if self.listing.get() { crate::seek::forget(self.seeker(0)); return show(self, self.tab_picks(&t)) }
         // Once you walk through the list it stays as it is.
@@ -2506,6 +2511,7 @@ impl Win {
         if self.shell.typing() { self.end_typing() }
         // Typed into a private window, these open where they belong.
         if let Some(name) = url.strip_prefix("aphelion://").filter(|n| self.private && PAGES.contains(&n.split('#').next().unwrap_or_default())) { return self.page(name) }
+        crate::first::went(self, &t, url);
         if self.reroute(&t, url) { return }
         self.wake(&t);
         if !t.web() || t.host() != host_of(url) { t.strayed.set(true) }
