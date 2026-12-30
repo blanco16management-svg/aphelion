@@ -2,8 +2,7 @@
 :root{--bg:#08090a}body{overflow:hidden;height:100vh}
 #w,.g{position:fixed;inset:0;width:100%;height:100%;opacity:0;transition:opacity .5s ease-out}#w.on,.g.on{opacity:1}.g{overflow:hidden}#w:not(.on){pointer-events:none}
 #time{position:fixed;left:0;right:0;display:flex;justify-content:center;height:1em;color:var(--text);pointer-events:none;user-select:none}
-#dust{position:fixed;left:0;top:0;pointer-events:none;z-index:1}.num{position:relative;height:1em;transition:width .7s var(--calm)}.num i{position:absolute;top:-.08em;left:calc(50% - .3em);width:.6em;height:1.16em}.num svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;opacity:0;transition:opacity .3s}.num .solid svg{opacity:1}
-#time span:not(.num){position:relative;display:block;overflow:hidden;height:1.16em;margin-top:-.08em;-webkit-mask:linear-gradient(#0000 2%,#000 17%,#000 83%,#0000 98%);mask:linear-gradient(#0000 2%,#000 17%,#000 83%,#0000 98%)}#time span:not(.num) svg{position:absolute;top:0;left:calc(50% - .3em);width:.6em;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;will-change:transform}@keyframes in{from{opacity:0}}
+#time{filter:drop-shadow(0 2px 18px #00000059);animation:in .5s ease-out backwards}#time span{position:relative;display:block;overflow:hidden;height:1.16em;margin-top:-.08em;-webkit-mask:linear-gradient(#0000 7%,#000 17%,#000 83%,#0000 93%);mask:linear-gradient(#0000 7%,#000 17%,#000 83%,#0000 93%)}#time svg{position:absolute;top:0;left:calc(50% - .35em);width:.7em;fill:currentColor;will-change:transform}@keyframes in{from{opacity:0}}
 #p{position:fixed;inset:0;background:center/cover;opacity:0;transition:opacity .6s ease-out,transform 1.4s cubic-bezier(.2,.7,.2,1)}#p.on{opacity:1}#p:after{content:"";position:absolute;inset:-4%;background:radial-gradient(ellipse 62% 48% at 50% var(--y),rgb(8 9 10/var(--b)),rgb(8 9 10/calc(var(--b)*.62)) 45%,#08090a00),rgb(8 9 10/var(--a))}.photo #line,.photo #time,.photo #favs,.photo #wid,.photo .corner{text-shadow:0 1px 14px #0009}.photo #time{filter:drop-shadow(0 2px 14px #0006)}.photo .fav,.photo .w span,.photo .corner{color:#e4e7ec}
 #line{position:fixed;left:24px;right:24px;text-align:center;text-wrap:balance;font-size:clamp(16px,5.1vw,22px);font-weight:590;letter-spacing:-.018em;line-height:1.3;color:var(--text)}
 #under{position:fixed;left:24px;right:24px;bottom:0;display:flex;flex-direction:column;align-items:center}
@@ -82,7 +81,7 @@ dialog{margin:auto;width:min(380px,92vw);padding:24px;border:0;border-radius:10p
 <div id=sheet role=dialog aria-label="Home screen" hidden><div class=side id=most><h2>Home screen</h2><div id=scenes class=pics></div><div id=hues><div></div></div><div id=looks></div><button id=further type=button>More{{icon:down 16}}</button></div><div class=side id=less><h2><button id=back type=button aria-label="Back">{{icon:down 18}}</button>More</h2><div id=opts></div><button id=more type=button class=quiet>All settings</button></div></div>
 <div id=pop role=dialog aria-label="More" hidden></div>
 <dialog id=d><form method=dialog><h2></h2><label for=du>Address</label><input id=du placeholder="soundcloud.com" autocomplete=off spellcheck=false><label for=dn>Name</label><input id=dn placeholder="Optional" autocomplete=off><div><button type=button class=quiet id=dc>Cancel</button><button class=primary>Save</button></div></form></dialog>
-<script>/*CLOCK*/</script><script>/*WORDS*/</script>
+<script>/*CLOCK*/</script>
 <script>/*GALAXY*/</script><script>/*SHOT*/</script><script>/*FACES*/</script><script>/*MUSIC*/</script><script>/*SCENES*/</script><script>/*WIDGETS*/</script><script>/*BRANDS*/</script>
 <script>
 const $=i=>document.getElementById(i),P=D.prefs,el=(t,c)=>{const e=document.createElement(t);if(c)e.className=c;return e};
@@ -136,7 +135,7 @@ if(late){if(!typing||!current||asked!==q||f.value!==q+(rest||'')||chose!==(tips[
 if(q!==f.value||!typing)return;tips=l.slice(0,6);asked=q;current=true;rest=null;const more=l[0]?.rest;
 if(typeof more==='string'&&!joins&&f.selectionStart===q.length&&f.selectionEnd===q.length){rest=more;if(more){f.setRangeText(more,q.length,q.length,'end');f.setSelectionRange(q.length,q.length+more.length)}}found()};
 function typed(e){const v=$('q').value,on=!!v;current=false;rest=null;if(on!==typing){typing=on;document.body.classList.toggle('ask',on);W?.close();if(isOpen())choose(false);
-const y=parseFloat($('under').style.top)||0;document.body.style.setProperty('--up',on?-Math.max(0,Math.min(y-innerHeight*.2,y+52+240+24-innerHeight))+'px':'0px');grain?.dim(on?.1:1);if(G)G.go(seat()[on?'typing':'home'],on?6:3.6)}if(v.trim()){const f=$('q'),one=e?.inputType==='insertText'&&!e.isComposing&&!joins&&[...e.data||''].length===1&&f.selectionStart===v.length&&f.selectionEnd===v.length;send(one?'complete':'guess',v)}else{tips=[];found();send('guess','')}}
+const y=parseFloat($('under').style.top)||0;document.body.style.setProperty('--up',on?-Math.max(0,Math.min(y-innerHeight*.2,y+52+240+24-innerHeight))+'px':'0px');if(G)G.go(seat()[on?'typing':'home'],on?6:3.6)}if(v.trim()){const f=$('q'),one=e?.inputType==='insertText'&&!e.isComposing&&!joins&&[...e.data||''].length===1&&f.selectionStart===v.length&&f.selectionEnd===v.length;send(one?'complete':'guess',v)}else{tips=[];found();send('guess','')}}
 // Something was erased from your history, or you came back to this page as you left it: what stands here may be gone.
 window.anew=()=>{if($('q').value.trim())typed()};addEventListener('pageshow',e=>{if(e.persisted)anew()});
 // Left alone, the field keeps its list, but Aphelion keeps nothing of it.
@@ -148,12 +147,12 @@ $('f').onsubmit=e=>{e.preventDefault();const p=current&&tips[chose];if(p&&!(p.fi
 // With every new minute a wave of light runs out through the galaxy, and a stronger one with every hour.
 let shown='',S,Y;const two=x=>String(x).padStart(2,'0');
 function tell(){const t=new Date();let h=t.getHours();if(!P.h24)h=h%12||12;return(P.h24?two(h):h)+':'+two(t.getMinutes())}
-// In front of the galaxy its numbers are stardust. The other scenes, and computers that can't draw it, have the ones that roll.
-let roll=null,grain=null,Dust=null,high=0;const mid=()=>G?G.spot([0,0]):[innerWidth/2,innerHeight*.3];
-function dress(burst){if(!BIG[P.size]&&P.size==='off')return;const dusty=far()&&!still()&&!!G?.next&&!!(Dust??=words());if(roll&&dusty===!!grain)return;if(Dust)Dust.long=700;grain?.end();$('time').replaceChildren();if(dusty){grain=grains($('time'),Dust,mid,burst?mid:null);if(typing)grain.dim(.1);roll=t=>grain.say(t)}else{grain=null;roll=wheels($('time'),()=>still(),()=>{if(ready)ink()})}roll(tell())}
-// Another size: the dust flows over into it. Off: it fades where it stands, and is gone then. Shown again, it gathers again.
-let fades=0;function sized(f){const T=$('time'),off=!f;if(off===T.classList.contains('away')&&(off||f===high))return;clearTimeout(fades);T.classList.toggle('away',off);if(off){grain?.dim(0);fades=setTimeout(()=>{grain?.end();T.replaceChildren();grain=roll=null;high=0},360);return}
-const was=high;high=f;if(!roll)return void(ready||G||!far()?dress():0);grain?.dim(typing?.1:1);if(!was||!grain)return;gliding&&!still()?grain.flow():grain.fit()}
+let roll=null,high=0;const mid=()=>G?G.spot([0,0]):[innerWidth/2,innerHeight*.3];
+/// `first`: Aphelion was just opened, so they roll in. After that they are simply there.
+function dress(first){if(roll||!BIG[P.size]&&P.size==='off')return;roll=wheels($('time'),()=>still(),()=>{if(ready)ink()},first);roll(tell())}
+// Off: it fades where it stands, and is gone then.
+let fades=0;function sized(f){const T=$('time'),off=!f;if(off===T.classList.contains('away')&&(off||f===high))return;clearTimeout(fades);T.classList.toggle('away',off);if(off){fades=setTimeout(()=>{T.replaceChildren();roll=null;high=0},360);return}
+high=f;if(!roll&&(ready||G||!far()))dress()}
 function clock(){const t=tell();if(t!==shown){roll?.(t);if(shown&&G&&!still())G.ring(t.endsWith('00')?1:.45);$('time').setAttribute('aria-label',t);shown=t;W?.tick()}setTimeout(clock,60050-Date.now()%60000)}
 // The clock stands on the surface of the water. The other scenes keep it there, so nothing jumps between them.
 let lift=0,quiet=null,W=null;const wet=()=>P.scene==='water',far=()=>P.scene==='galaxy',photo=()=>P.scene==='picture',ROW=76,BIG={off:0,small:.62,normal:1,large:1.42},room=()=>$('wid').hidden?0:22+$('wid').high;
@@ -161,17 +160,17 @@ function fit(){const W=innerWidth,H=innerHeight;if(!wet()&&(far()||photo()||P.pl
 // What has to fit below: the search box, a row of favorites, and the player when something is on.
 const need=44+(P.favs?20+ROW:0)+room()+(song?24+40:0)+foot;lift=Math.min(Math.max(0,y+gap+need-H),Math.max(0,y-f*.852-60));y-=lift;Y=y;
 const left=H-Y-gap-44-20-room()-(song?64:0)-foot,rows=Math.max(1,Math.floor(left/ROW));$('favs').style.maxHeight=rows*ROW+'px';$('now').style.marginBottom=foot+'px';$('now').classList.toggle('tight',song&&left<ROW-6);
-if(k){$('time').style.fontSize=f+'px';$('time').style.top=Y-f*.852+'px'}$('line').style.top=Math.max(16,Y-f*.852-34)+'px';$('under').style.top=Y+gap+'px';sized(k&&f);grain?.look()}
+if(k){$('time').style.fontSize=f+'px';$('time').style.top=Y-f*.852+'px'}$('line').style.top=Math.max(16,Y-f*.852-34)+'px';$('under').style.top=Y+gap+'px';sized(k&&f)}
 // With the galaxy, everything stands in the dark under it, unless you want it somewhere else.
 const where=()=>P.place||(far()?'low':'middle');
-function stand(W,H){const song=!$('now').hidden,foot=foot_(),k=H>470?BIG[P.size]??1:0,f=k*Math.min(88,H*.098),clock=k>0,line=P.say==='off'?0:51,all=(clock?f*.72+20:0)+line+44+(P.favs?20+ROW:0)+room(),need=all+(song?64:0)+foot,z=where();
-const top=Math.max(16,Math.min(z==='low'?H*.565:z==='high'?Math.max(40,H*.1):(H-all)/2-H*.02,H-need)),l=top+(clock?f*.72+20:0),u=l+line,left=H-u-64-room()-(song?64:0)-foot,rows=Math.max(1,Math.floor(left/ROW));lift=0;
+function stand(W,H){const song=!$('now').hidden,foot=foot_(),k=H>470?BIG[P.size]??1:0,f=k*Math.min(140,H*.17,W*.24),more=Math.max(0,f-k*Math.min(88,H*.098))*.72,clock=k>0,line=P.say==='off'?0:51,all=(clock?f*.72+20:0)+line+44+(P.favs?20+ROW:0)+room(),need=all+(song?64:0)+foot,z=where();
+const top=Math.max(16,Math.min(z==='low'?H*.565-more:z==='high'?Math.max(40,H*.1):(H-all)/2-H*.02,H-need)),l=top+(clock?f*.72+20:0),u=l+line,left=H-u-64-room()-(song?64:0)-foot,rows=Math.max(1,Math.floor(left/ROW));lift=0;
 if(clock){$('time').style.fontSize=f+'px';$('time').style.top=top-f*.14+'px'}if(line)$('line').style.top=l+'px';$('under').style.top=u+'px';$('favs').style.maxHeight=rows*ROW+'px';$('now').style.marginBottom=foot+'px';$('now').classList.toggle('tight',song&&left<ROW-6);
-quiet={y:top,h:Math.min(H,u+150+room())-top};if(P.picture){const L=P.picture.light||[0,0,0],on={high:0,middle:1,low:2}[z];const v=(n,x)=>$('p').style.setProperty(n,x);v('--a',(.08+(L[0]+L[1]+L[2])/3*.22).toFixed(2));v('--b',(.10+L[on]*.55).toFixed(2));v('--y',Math.round((top+all/2)/H*100)+'%')}sized(f);grain?.look()}
+quiet={y:top+more,h:Math.min(H,u+150+room())-top-more};if(P.picture){const L=P.picture.light||[0,0,0],on={high:0,middle:1,low:2}[z];const v=(n,x)=>$('p').style.setProperty(n,x);v('--a',(.08+(L[0]+L[1]+L[2])/3*.22).toFixed(2));v('--b',(.10+L[on]*.55).toFixed(2));v('--y',Math.round((top+all/2)/H*100)+'%')}sized(f)}
 // ── the scene ──
 let s,scale,raf=0,T=20+Math.random()*60,last=0,slow=0,seen=performance.now(),mx=0,my=0,cx=0,cy=0,speed=1,E=0,ready=false;const q=el('canvas'),calm=matchMedia('(prefers-reduced-motion:reduce)').matches,still=()=>!P.motion||calm;
 // The water mirrors the clock, so it gets the clock as a picture.
-function ink(){if(!s||!wet())return;q.width=1024;q.height=512;const x=q.getContext('2d'),t=$('time'),f=parseFloat(t.style.fontSize),k=t.getBoundingClientRect(),mid=k.left+k.width/2;x.lineCap=x.lineJoin='round';x.strokeStyle='#fff';for(const c of t.children){const b=c.getBoundingClientRect();x.setTransform(.38,0,0,.38,512+(b.left+b.width/2-mid)*380/f-c.shape[0]*.19,492.5);x.lineWidth=c.nib;x.stroke(new Path2D(c.shape[1]))}s.ink(q);s.stand((mid*2-innerWidth)/S*1.8,f/(.2371*S));if(!raf)wake()}
+function ink(){if(!s||!wet())return;q.width=1024;q.height=512;const x=q.getContext('2d'),t=$('time'),f=parseFloat(t.style.fontSize),k=t.getBoundingClientRect(),mid=k.left+k.width/2;x.fillStyle='#fff';for(const c of t.children){const b=c.getBoundingClientRect();x.setTransform(.38,0,0,.38,512+(b.left+b.width/2-mid)*380/f-c.shape[0]*.19,492.5);x.fill(new Path2D(c.shape[1]))}s.ink(q);s.stand((mid*2-innerWidth)/S*1.8,f/(.2371*S));if(!raf)wake()}
 function size(){fit();if(far())return G&&place(false);if(!ready)return;const r=Math.min(devicePixelRatio||1,2)*scale;s.size(innerWidth*r,innerHeight*r,0,wet()?-lift*r:0);if(!raf)draw(0)}
 function draw(dt){speed+=((performance.now()-seen<75000||energy?1:0)-speed)*Math.min(1,dt*.8);E+=(energy-E)*Math.min(1,dt*1.4);T+=dt*speed*(1+(music.on?music.level*.5+music.pulse*.9:E*.7));const k=Math.min(1,dt*3.2);cx+=(mx-cx)*k;cy+=(my-cy)*k;s.draw(T,music.on?E*.35:E,cx,cy,music)}
 function loop(t){raf=0;if(document.hidden||!ready)return;const dt=Math.min(.1,(t-last)/1000||.016);last=t;draw(dt);if(dt>.024&&dt<.1){if(++slow>24&&scale>.3){scale*=.8;slow=0;size()}}else if(slow)slow--;if(speed>.01||energy)raf=requestAnimationFrame(loop)}
@@ -257,7 +256,7 @@ const css=c=>'rgb('+c.map(v=>Math.round(255*v**(1/2.2)))+')',shape=(k,v)=>{own={
 // The home screen in small: its clock, the greeting, the field and the favorites, from `y` down.
 const mini=y=>`<svg width="84" height="50" viewBox="0 0 84 50" fill="currentColor"><rect x="31" y="${y}" width="22" height="7" rx="2"/><rect x="34" y="${y+10}" width="16" height="2" rx="1" opacity=".55"/><rect x="21" y="${y+15}" width="42" height="5" rx="1.5" opacity=".26"/>${[29,36.7,44.3,52].map(x=>`<circle cx="${x+1.5}" cy="${y+25}" r="1.7" opacity=".55"/>`).join('')}</svg>`,
 // The time, in the numbers of the clock.
-digits=(k,dim=1)=>{let x=0;const t=[...tell()].map(c=>{const[w,d]=c===':'?COLON:NUMBERS[+c],p=`<path transform="translate(${x} 0)" stroke-width="${c===':'?160:NIB}" d="${d}"/>`;x+=w-14;return p}).join(''),h=17*k;return`<svg width="${h*x/668}" height="${h}" viewBox="0 -668 ${x} 668" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" opacity="${dim}">${t}</svg>`};
+digits=(k,dim=1)=>{let x=0;const t=[...tell()].map(c=>{const[w,d]=c===':'?COLON:NUMBERS[+c],p=`<path transform="translate(${x} 0)" d="${d}"/>`;x+=w-CLOSE;return p}).join(''),h=17*k;return`<svg width="${h*x/752}" height="${h}" viewBox="0 -740 ${x} 752" fill="currentColor" opacity="${dim}">${t}</svg>`};
 // What you can change depends on what is behind it all.
 function options(){if(sheet.hidden)return;const L=[],O=[],hue=$('hues'),mine_=far()&&(!G||G.next);hues=(mine_-hue.classList.contains('on'))*46;hue.classList.toggle('on',mine_);if(mine_){const c=el('div','inks'),l=Object.entries(INKS).map(([id,[arms,mid]])=>{const b=named(but(null,()=>shape('ink',id)),id==='home'?'Blue':id[0].toUpperCase()+id.slice(1));b.style.setProperty('--c',css(arms));b.style.setProperty('--m',css(mid));b.setAttribute('aria-pressed',own.ink===id);return b});c.append(...l);among(c,l,3);hue.firstChild.replaceChildren(c)}
 if(!wet())L.push(title('Layout'),pics('Layout',where(),[['high','High',mini(5)],['middle','Middle',mini(12)],['low','Low',mini(20)]],v=>{P.place=v;keep('home_place',v);shift()}));

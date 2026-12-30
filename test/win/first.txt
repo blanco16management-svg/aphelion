@@ -1,0 +1,48 @@
+size 1280 800
+wait 4
+say what somebody new tries: a new tab, a page full of ads, and two letters
+js send('start','try');1
+wait 2
+dump
+js 'keys '+[...document.querySelectorAll('#tab .keys b')].length+' '+document.querySelector('#tab').className
+cmd 1
+wait 2.5
+dump
+js 'ads '+[...document.querySelectorAll('.ad')].filter(a=>getComputedStyle(a).display!=='none').length
+shot first-ads.png
+js $('say').querySelector('button').click();1
+wait 2.5
+js 'ads '+[...document.querySelectorAll('.ad')].filter(a=>getComputedStyle(a).display!=='none').length
+js $('say').querySelector('button').click();1
+wait 1.5
+letters y
+letters o
+wait .5
+js 'down '+document.querySelectorAll('#type .keys .on').length+' '+$('type').querySelector('p').textContent
+shot first-letters.png
+submit
+wait 4
+dump
+ask
+answer 0
+say a tip: the tab you just closed is opened again
+new http://127.0.0.1:8931/white
+wait 1.5
+cmd 5
+wait .8
+cmd 1
+wait .8
+go http://127.0.0.1:8931/white
+wait 3.5
+ask
+answer 1
+say no more of them
+cmd 5
+wait .8
+cmd 1
+wait .8
+go http://127.0.0.1:8931/white
+wait 3
+ask
+wait .5
+quit

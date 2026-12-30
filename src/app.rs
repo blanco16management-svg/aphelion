@@ -188,7 +188,7 @@ pub fn away() { if pref_on("lock") || pref("lock_idle") != "0" { for w in window
 fn calm() -> bool {
     let still = |t: &crate::win::Tab| {
         let u = t.url.borrow();
-        !(*u == WELCOME || u.starts_with(crate::update::PAGE) || ["handle", "speed", "journey"].iter().any(|p| u.strip_prefix("aphelion://").is_some_and(|u| u.starts_with(p))) || t.loud())
+        !(*u == WELCOME || u.starts_with(crate::update::PAGE) || ["handle", "speed", "journey", "try", "example"].iter().any(|p| u.strip_prefix("aphelion://").is_some_and(|u| u.starts_with(p))) || t.loud())
     };
     // Tests don't wait for a pause in somebody else's typing.
     (cfg!(feature = "drive") || plat::idle() >= 4.0) && windows().iter().all(|w| w.current().is_none_or(|t| still(&t)))
@@ -980,7 +980,8 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
             if v.contains('.') && v.len() < 254 { profile::put(v, Some(p.id)) }
         },
         "isdefault" => view.run(&format!("isdefault({})", plat::is_default()), false),
-        "start" => w.go(HOME),
+        "start" => crate::first::start(w, v),
+        "try" => crate::first::act(w, v),
         // The note about the new version has been read, or sent away.
         "noted" => with(|a| drop(a.store.borrow().set("note", ""))),
         _ => {}
