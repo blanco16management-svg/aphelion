@@ -45,6 +45,12 @@ fn secret() -> Option<String> {
 }
 /// The key and the code, if this computer has them.
 fn kept() -> Option<(String, String)> { secret()?.split_once(' ').map(|(k, c)| (k.into(), c.into())) }
+/// The same, without a word from the system. A test only looks into the real vault when it is about just that, and that one never runs on somebody's own computer.
+fn kept_quietly() -> Option<(String, String)> {
+    #[cfg(feature = "drive")]
+    if pretend().is_some() { return kept() } else if std::env::var_os("APHELION_FIND").is_none() { return None }
+    plat::secret_quietly(PLACE.0, &place())?.split_once(' ').map(|(k, c)| (k.into(), c.into()))
+}
 /// The same, or what is wrong with it.
 fn key() -> Result<String, &'static str> { kept().map(|k| k.0).ok_or_else(|| if plat::refused(PLACE.0, &place()) { "refused" } else { "lost" }) }
 fn keep(key: &str, code: &str) -> bool {
@@ -113,6 +119,8 @@ thread_local! {
     static CHANGES: Cell<u32> = const { Cell::new(0) };
     /// A random rare code that was sent, and no answer came. The next try sends the same one, so none is lost.
     static UNHEARD: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// The same for a recovery code: the code, the key and the next code.
+    static TYPED: RefCell<Option<(String, String, String)>> = const { RefCell::new(None) };
 }
 fn changed() { CHANGES.set(CHANGES.get().wrapping_add(1)) }
 /// `turn` is the page's own mark for this choice. The answer names all it stands for, so a page can tell its own from an older one.
@@ -168,6 +176,9 @@ fn set(v: &Value) {
 fn forget() {
     changed();
     app::with(|a| { let s = a.store.borrow(); s.set("me", "").ok(); s.set("me_by", "").ok(); });
+    drop_key();
+}
+fn drop_key() {
     #[cfg(feature = "drive")]
     if let Some(p) = pretend() { std::fs::remove_file(p).ok(); return }
     plat::drop_secret(PLACE.0, &place());
@@ -226,13 +237,25 @@ pub fn act(v: &str) {
             wear(json!({"face": word(1), "badges": badges, "type": kind, "years": true}), word(4));
         }
         "recover" => {
-            let (code, key) = (word(1), hex(&random::<32>()));
-            ask("POST", "me/recover", None, Some(json!({"code": code, "key": key})), move |r| match r {
-                Ok(_) if !keep(&key, &code) => failed("recover", "vault"),
+            // A code from Aphelion's owner works once, so nothing may get lost on the way: the key is kept before the server hears of it, and typing the
+            // same code again sends the same key. That code went through a mail or a chat. `next` is the recovery code from then on, which nobody else saw.
+            let code = word(1);
+            let (_, key, next) = TYPED.take().filter(|t| t.0 == code).unwrap_or_else(|| (code.clone(), hex(&random::<32>()), new_code()));
+            let old = kept();
+            if !keep(&key, &next) { return failed("recover", "vault") }
+            ask("POST", "me/recover", None, Some(json!({"code": code, "key": key, "next": next})), move |r| match r {
+                // Your own recovery code stays what it is.
+                Ok(v) if v["given"] != true && !keep(&key, &code) => failed("recover", "vault"),
                 Ok(v) => { set(&v); now_is("recover", json!({})) }
-                Err(e) => failed("recover", &e),
+                Err(e) => {
+                    if let Some((k, c)) = old { keep(&k, &c); } else if !unheard(&e) { drop_key() }
+                    if unheard(&e) { TYPED.set(Some((code, key, next))) }
+                    failed("recover", &e)
+                }
             });
         }
+        // This Aphelion knows no name, but the vault may still have the key to one: it was deleted and downloaded again, or its folder is gone.
+        "find" => find(),
         "code" => now_is("code", json!({"code": kept().map(|k| spaced(&k.1))})),
         "delete" => {
             let Some((key, _)) = kept() else { forget(); return now_is("delete", json!({})) };
@@ -263,6 +286,24 @@ fn make(name: String, by: String, rare: String) {
         Ok(v) => { set(&v); now_is("make", json!({"code": spaced(&code), "uncounted": asked && v["counted"] == false})) }
         Err(e) if e == "have" => ask("GET", "me", Some(&key), None, move |r| match r { Ok(v) => { set(&v); now_is("make", json!({"code": spaced(&code), "had": v["name"] != name.as_str()})) } Err(e) => failed("make", &e) }),
         Err(e) => failed("make", &e),
+    });
+}
+
+/// Your name comes back by itself. Looked for once after every start, and again only when the server didn't answer.
+fn find() {
+    thread_local!(static LOOKED: Cell<bool> = const { Cell::new(false) });
+    // Another page asked first, and the answer came before this one could hear it.
+    if has() { return now_is("look", json!({"found": true})) }
+    if LOOKED.replace(true) { return }
+    let Some((key, _)) = kept_quietly() else { return };
+    let then = CHANGES.get();
+    ask("GET", "me", Some(&key.clone()), None, move |r| match r {
+        // You chose a name or typed a code in the meantime.
+        _ if CHANGES.get() != then || has() => {}
+        Ok(v) => { set(&v); now_is("look", json!({"found": true})) }
+        // The name was deleted on another computer, so this key opens nothing any more.
+        Err(e) if e == "key" => if kept().is_some_and(|k| k.0 == key) { drop_key() },
+        Err(_) => LOOKED.set(false),
     });
 }
 

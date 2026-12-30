@@ -63,6 +63,8 @@ foreach ($n in $Names -split ' ') {
   $env:APHELION_NEWS = if ($n -eq 'again-tour') { '1' } else { $null }
   # Everything a Tor window does, without Tor: every site is the test server.
   $env:APHELION_PRETOR = if ($n -match '^cloak') { '1' } else { $null }
+  # Downloaded again: nothing is left but the key in the vault, from the one before.
+  $env:APHELION_FIND = if ($n -eq 'you-back') { '1' } else { $null }
   # Only the song may be heard, by Aphelion itself.
   $env:APHELION_SOUND = if ($n -in 'beat', 'feel') { '1' } else { $null }
   $env:APHELION_UPDATE = if ($n -match '^update') { "http://127.0.0.1:8931/up/$n.json" } else { $null }; Remove-Item $ran -ErrorAction SilentlyContinue

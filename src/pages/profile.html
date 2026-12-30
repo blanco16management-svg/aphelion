@@ -77,5 +77,5 @@ if(waiting&&(what==='wear'||what==='look'&&!r.error)){if(!r.turns?.includes(wait
 const was=seen(),name=D.you.me?.name;hear(d);const same=was===seen();
 if(what==='wear'){if(same)return;if(!r.error){if(!open)draw();return}worn($('pic'),D.you.me);if(open)choose(true);else swap(rest);($('note')||$('named')).textContent='That wasn’t saved. '+why(r.error,'');return}
 if(what==='look'&&r.error){if(lost!==r.error){lost=r.error;if(!open)draw()}return}if(what==='recover'&&!r.error)lost='';if(r.error||what==='code'||what==='by'&&!d.me)return said(what,r);if(what==='look'&&(same||open))return;draw(what==='name'&&name?'@'+name+' is free for others now.':'')};
-window.go=()=>{};draw();if(D.you.me)ask('look');
+window.go=()=>{};draw();ask(D.you.me?'look':'find');
 </script>

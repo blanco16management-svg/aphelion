@@ -296,6 +296,11 @@ fn service(origin: &str) -> String { format!("{} {origin}", NSBundle::mainBundle
 pub fn secret(origin: &str, user: &str) -> Option<String> {
     security_framework::passwords::get_generic_password(&service(origin), user).ok().and_then(|b| String::from_utf8(b).ok())
 }
+/// The same for something nobody asked for. When macOS would first have to ask you something, because the keychain is locked, there is no answer and no question.
+pub fn secret_quietly(origin: &str, user: &str) -> Option<String> {
+    let _quiet = security_framework::os::macos::keychain::SecKeychain::disable_user_interaction().ok()?;
+    secret(origin, user)
+}
 /// It is there, but macOS didn't hand it out. Otherwise it is gone.
 pub fn refused(origin: &str, user: &str) -> bool { security_framework::passwords::get_generic_password(&service(origin), user).is_err_and(|e| e.code() != -25300) }
 pub fn set_secret(origin: &str, user: &str, pass: &str) -> Result<(), String> {
