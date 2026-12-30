@@ -5,8 +5,11 @@ js location.href.replace(/\/$/,'')+' '+document.querySelector('#time').getAttrib
 wait 19
 js location.href.replace(/\/$/,'')+' '+(D.eve?'eve':'day')+' counts '+/^([1-9]|10)$/.test([...document.querySelectorAll('#was>b:not(.off)')].map(b=>b.children.length).join(''))
 shot midnight-count.png
+# A computer without a graphics chip gets there later, and the number goes again when the pack comes.
+js window.came='not yet';setInterval(()=>{if(document.querySelector('#name').className==='on')window.came='on'},40);1
 wait 9
-js location.href.replace(/\/$/,'')+' '+document.querySelector('#name').className+' '+document.querySelector('h1').textContent
 shot midnight-new.png
+wait 14
+js location.href.replace(/\/$/,'')+' '+window.came+' '+document.querySelector('h1').textContent
 wait .5
 quit
