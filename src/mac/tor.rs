@@ -17,11 +17,11 @@ unsafe extern "C" {
     fn nw_proxy_config_add_match_domain(config: *mut AnyObject, domain: *const c_char);
 }
 
-/// Sends everything in this private window's data store through Tor. False means it must not be used.
-pub fn route(data: &WKWebsiteDataStore) -> bool {
-    let Some(p) = proxy() else { return false };
-    set(data, Some((p.port, &token(), &p.secret)));
-    true
+/// Sends everything in this private window's data store through Tor, and says under which name. Nothing means it must not be used.
+pub fn route(data: &WKWebsiteDataStore) -> Option<String> {
+    let (p, who) = (proxy()?, token());
+    set(data, Some((p.port, &who, &p.secret)));
+    Some(who)
 }
 /// Sends a data store, or a session of Aphelion's own, through a door.
 /// A door that couldn't be opened leads to a port where nobody answers.

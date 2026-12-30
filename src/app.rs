@@ -48,7 +48,7 @@ pub struct App {
     loose: RefCell<HashMap<String, bool>>,
     /// Sites without a secure connection that may open anyway until Aphelion closes. True: in private windows.
     /// Sites that may open without a secure connection: from a private window or not, through Tor or not, and which.
-    plain: RefCell<HashSet<(bool, bool, String)>>,
+    plain: RefCell<HashSet<(bool, Option<String>, String)>>,
     /// Closed tabs and windows, for "Reopen Closed Tab". Only what was open in normal windows.
     pub shut: RefCell<Vec<Shut>>,
     /// The clipboard's number when you came to a private window, and the one it had after you copied something there.
@@ -126,6 +126,7 @@ pub fn started() {
     crate::update::started();
     crate::chat::started();
     crate::sync::started();
+    crate::me::started();
     minute();
     kit::wait();
     watch_idle();
@@ -140,7 +141,12 @@ fn new_here() -> bool {
 /// How many days the history stays. None: until you delete it.
 fn keeps(s: &Store) -> Option<i64> { s.pref("keep").parse().ok().filter(|d| *d > 0) }
 /// Older history goes by itself, also while Aphelion stays open for days.
-fn tidy() { with(|a| { let s = a.store.borrow(); if let Some(d) = keeps(&s) { s.tidy(d).ok(); } }) }
+fn tidy() {
+    thread_local!(static SHRUNK: Cell<i64> = const { Cell::new(0) });
+    let some = with(|a| { let s = a.store.borrow(); keeps(&s).is_some_and(|d| s.tidy(d).unwrap_or(false)) });
+    // The file gets smaller once a day at most, and only while nobody is doing anything: that writes all of it again.
+    if some && (now() - SHRUNK.get()).abs() > 86400 { SHRUNK.set(now()); when_calm(|| with(|a| { a.store.borrow().shrink().ok(); })) }
+}
 fn minute() {
     plat::later(60.0, || {
         tidy();
@@ -265,25 +271,25 @@ pub fn got_fixes(js: String) {
     let new = with(|a| a.fixes.replace(js.clone()) != js);
     if new { scripts_changed() }
 }
-/// The same, without the sites where blocking is off or "Fix this page" was used.
-pub fn fixes_js() -> String {
+/// The same, without the sites where blocking is off or "Fix this page" was used. What you chose in a private window only counts in those.
+pub fn fixes_js(private: bool) -> String {
     with(|a| {
         let s = a.store.borrow();
         if !s.on("shield") { return String::new() }
         let mut not: Vec<String> = s.fixes().unwrap_or_default().into_iter().filter(|f| f.1 > 0).map(|f| f.0).chain(s.open_sites().unwrap_or_default()).collect();
-        for (h, open) in a.loose.borrow().iter() { if *open { not.push(h.clone()) } else { not.retain(|n| n != h) } }
+        if private { for (h, open) in a.loose.borrow().iter() { if *open { not.push(h.clone()) } else { not.retain(|n| n != h) } } }
         a.fixes.borrow().replace("%NOT%", &pages::sites(&not))
     })
 }
 /// Ads and trackers get through on this site.
-pub fn site_open(host: &str) -> bool {
+pub fn site_open(host: &str, private: bool) -> bool {
     let host = host.trim_start_matches("www.");
-    crate::net::signs_in(host) || with(|a| { let s = a.store.borrow(); !s.on("shield") || a.loose.borrow().get(host).copied().unwrap_or_else(|| s.is_open(host) || s.fix(host) >= FIX_MAX) })
+    crate::net::signs_in(host) || with(|a| { let s = a.store.borrow(); !s.on("shield") || a.loose.borrow().get(host).copied().filter(|_| private).unwrap_or_else(|| s.is_open(host) || s.fix(host) >= FIX_MAX) })
 }
 /// The site panel's switch.
 pub fn toggle_shield(w: &Win) {
     let Some(t) = w.current().filter(|t| !t.host().is_empty()) else { return };
-    let (host, open) = (t.host(), site_open(&t.host()));
+    let (host, open) = (t.host(), site_open(&t.host(), w.private));
     with(|a| {
         if w.private { a.loose.borrow_mut().insert(host, !open); return }
         let s = a.store.borrow();
@@ -301,9 +307,9 @@ pub fn toggle_shield(w: &Win) {
 }
 /// Aphelion leaves this site's pages exactly as they are: you asked for it, or it is where you sign in.
 #[cfg(windows)]
-pub fn hands_off(host: &str) -> bool { crate::net::signs_in(host) || fix(host) > 0 }
+pub fn hands_off(host: &str, private: bool) -> bool { crate::net::signs_in(host) || fix(host, private) > 0 }
 /// How far "Fix this page" went on a site.
-pub fn fix(host: &str) -> u8 { with(|a| if a.loose.borrow().get(host) == Some(&true) { FIX_MAX } else { a.store.borrow().fix(host) }) }
+pub fn fix(host: &str, private: bool) -> u8 { with(|a| if private && a.loose.borrow().get(host) == Some(&true) { FIX_MAX } else { a.store.borrow().fix(host) }) }
 pub fn set_fix(private: bool, host: &str, level: u8) {
     with(|a| {
         if !private { a.store.borrow().set_fix(host, level).ok(); } else if level == 0 { a.loose.borrow_mut().remove(host); } else { a.loose.borrow_mut().insert(host.into(), true); }
@@ -414,7 +420,7 @@ pub fn private_gone(w: &Win) {
         a.loose.borrow_mut().clear();
         kit::private_gone();
         crate::groups::private_gone();
-        a.plain.borrow_mut().retain(|p| { if p.0 && p.1 { crate::tor::plainly(&p.2, false) } !p.0 });
+        a.plain.borrow_mut().retain(|p| { if let (true, Some(who)) = (p.0, &p.1) { crate::tor::plainly(who, &p.2, false) } !p.0 });
         crate::net::rules_changed(&a.store.borrow());
         a.store.borrow().forget_answers();
         a.downloads.borrow().iter().filter(|d| d.private && d.state != State::Running).map(|d| d.id).collect()
@@ -423,11 +429,18 @@ pub fn private_gone(w: &Win) {
     if let (_, Some(n)) = with(|a| a.clip.replace((0, None))) { if pref_on("private_clip") && plat::clip() == n { plat::empty_clip() } }
 }
 /// The secure address to try first, unless you turned that off or the site has none and may open anyway.
-/// Through Tor nothing turns it off, because there somebody could wait for just that.
-pub fn secure_first(url: &str, private: bool, tor: bool) -> Option<String> {
-    let to = crate::net::secure(url).filter(|_| tor || pref_on("https"))?;
+/// Through Tor nothing turns it off, because there somebody could wait for just that. `tor`: the name of the way in that this window or
+/// profile has. What you allow there counts for that one only.
+pub fn secure_first(url: &str, private: bool, tor: Option<&str>) -> Option<String> {
+    let to = crate::net::secure(url).filter(|_| tor.is_some() || pref_on("https"))?;
     let host = crate::store::host_of(url);
-    if !tor && fix(&host) > 0 || with(|a| a.plain.borrow().contains(&(private, tor, host))) { None } else { Some(to) }
+    if tor.is_none() && fix(&host, private) > 0 || with(|a| a.plain.borrow().contains(&(private, tor.map(String::from), host))) { None } else { Some(to) }
+}
+/// An address without a secure connection that has no secure one to try first, because of its port or because it is only a number. Through
+/// Tor that needs your word before anything is sent.
+pub fn needs_word(url: &str, tor: Option<&str>) -> bool {
+    let Some(u) = tor.and_then(|_| url::Url::parse(url).ok()).filter(|u| u.scheme() == "http" && crate::net::secure(url).is_none()) else { return false };
+    u.host_str().is_some_and(|h| !crate::net::is_local(h) && !crate::tor::may(tor.unwrap_or(""), h))
 }
 thread_local!(static GUESS: RefCell<Option<String>> = const { RefCell::new(None) });
 /// You typed an address without saying how. Aphelion tries the secure one, and this is the one it goes to when there is none.
@@ -439,16 +452,16 @@ pub fn guessed(url: &str) -> Option<String> {
     GUESS.with(|g| { let mut g = g.borrow_mut(); if g.as_ref().is_some_and(same) { g.take() } else { None } })
 }
 /// A router or a server at home vouches for itself. You said that this one is yours, which counts until Aphelion closes.
-pub fn trust(url: &str, private: bool) { with(|a| a.plain.borrow_mut().insert((private, false, door(url)))); }
-pub fn trusted(url: &str, private: bool) -> bool { own_device(url) && with(|a| a.plain.borrow().contains(&(private, false, door(url)))) }
+pub fn trust(url: &str, private: bool) { with(|a| a.plain.borrow_mut().insert((private, None, door(url)))); }
+pub fn trusted(url: &str, private: bool) -> bool { own_device(url) && with(|a| a.plain.borrow().contains(&(private, None, door(url)))) }
 /// Only on your own network. Everywhere else a certificate nobody vouches for can mean that someone sits in between.
 pub fn own_device(url: &str) -> bool { url.starts_with("https:") && url::Url::parse(url).is_ok_and(|u| u.host_str().is_some_and(crate::net::is_local)) }
 /// The device and the port, because two servers on one device are two things.
 fn door(url: &str) -> String { url::Url::parse(url).ok().map(|u| format!("https://{}:{}", u.host_str().unwrap_or_default(), u.port_or_known_default().unwrap_or(443))).unwrap_or_default() }
-pub fn let_plain(url: &str, private: bool, tor: bool) {
+pub fn let_plain(url: &str, private: bool, tor: Option<&str>) {
     let host = crate::store::host_of(url);
-    if tor { crate::tor::plainly(&host, true) }
-    with(|a| a.plain.borrow_mut().insert((private, tor, host)));
+    if let Some(who) = tor { crate::tor::plainly(who, &host, true) }
+    with(|a| a.plain.borrow_mut().insert((private, tor.map(String::from), host)));
 }
 /// You came to a private window, or left it. What was copied in between came from there.
 pub fn came(w: &Win) { crate::listen::look(); if w.private { with(|a| a.clip.set((plat::clip(), a.clip.get().1))) } }
@@ -725,7 +738,7 @@ pub fn bookmark(w: &Win) {
         let (u, n) = (t.url.borrow().clone(), t.name());
         with(|a| a.store.borrow().toggle_bookmark(&u, &n).ok());
         if with(|a| a.store.borrow().is_bookmarked(&u)) { w.motion.starred(); sound::done(Sound::Star) } else { w.motion.pop(&crate::ui::Hit::Star); sound::play(Sound::Tock) }
-        w.shell.redraw();
+        bookmarks_changed();
     }
 }
 
@@ -737,9 +750,13 @@ pub fn set_pref(k: &str, v: &str) {
 /// The same when it comes from another device: that isn't you changing it here.
 pub fn set_pref_quietly(k: &str, v: &str) {
     if !crate::store::PREFS.iter().any(|p| p.0 == k) || v.len() > 1000 { return }
+    // Which setting, and never what it is set to.
+    static WORDS: std::sync::LazyLock<Vec<(&str, &str)>> = std::sync::LazyLock::new(|| crate::store::PREFS.iter().map(|p| (p.0, &*Box::leak(format!("setting {}", p.0).into_boxed_str()))).collect());
+    if let Some(w) = WORDS.iter().find(|w| w.0 == k) { crate::crash::step(&w.1) }
     with(|a| a.store.borrow().set(k, v).ok());
     match k {
         "groups" => for w in windows() { w.regroup() },
+        "marks" => marks_changed(),
         "notify" | "shield" => scripts_changed(),
         "blocking" => plat::blocking_changed(),
         "keep" => tidy(),
@@ -755,6 +772,8 @@ pub fn set_pref_quietly(k: &str, v: &str) {
         k if k.starts_with("x_") => kit::changed(k),
         _ => {}
     }
+    // What you can also change in the bar itself, while the settings are open.
+    if matches!(k, "marks" | "buttons") { for w in windows() { for t in w.tabs.borrow().iter().filter(|t| t.url.borrow().starts_with("aphelion://settings")) { if let Some(e) = t.view.borrow().clone() { e.run(&format!("globalThis.changed?.({},{})", json!(k), json!(v)), false) } } } }
     for w in windows() { w.shell.restyle(); w.shell.redraw() }
 }
 
@@ -818,14 +837,23 @@ fn chosen(w: &Win, kinds: &[&str]) -> Option<String> {
 
 /// Where the mobile app is.
 pub const GET_APP: &str = "https://apps.apple.com/app/id6850816559";
-/// What the introduction shows of the phone, once phones can connect.
-pub fn phone_json() -> Value { if there() && crate::sync::open() && !crate::sync::on() { json!({"app": crate::sync::pair::picture(GET_APP)}) } else { Value::Null } }
+/// What the introduction shows of the phone. `ready`: phones can connect by now. Before that it only shows where the app is.
+pub fn phone_json() -> Value { if there() && !crate::sync::on() { json!({"app": crate::sync::pair::picture(GET_APP), "ready": crate::sync::open()}) } else { Value::Null } }
 /// Other favorites came from another device.
 pub fn favorites_changed() {
     for w in windows() { for t in w.tabs.borrow().iter().filter(|t| *t.url.borrow() == HOME) { if let Some(v) = t.view.borrow().clone() { v.run(&format!("globalThis.favored?.({})", with(|a| json!(a.store.borrow().favorites()))), false) } } }
 }
 /// Bookmarks came or went on another device.
-pub fn bookmarks_changed() { reload_list("aphelion://bookmarks"); for w in windows() { w.shell.redraw() } }
+pub fn bookmarks_changed() {
+    marks_changed();
+    let mut say = None;
+    // The page with all of them stays where it is scrolled to: it only gets the new list.
+    for w in windows() { for t in w.tabs.borrow().iter().filter(|t| *t.url.borrow() == "aphelion://bookmarks") { if let Some(v) = t.view.borrow().clone() {
+        v.run(say.get_or_insert_with(|| with(|a| { let s = a.store.borrow(); format!("globalThis.shelved?.({},{})", json!(s.bookmarks().unwrap_or_default()), crate::marks::for_page(&s.shelf())) })), false)
+    } } }
+}
+/// The same without the page with all of them, which knows already.
+pub fn marks_changed() { for w in windows() { w.marks_changed() } }
 /// What is open on another device is something else now.
 pub fn far_changed() { reload_list("aphelion://devices") }
 /// Not while somebody looks at it: it would jump under the mouse.
@@ -848,8 +876,11 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads" | "devices" | "welcome" | "speed" | "new" | "tour" | "profile" | "handle" | "wrapped" | "cards") => w.page(v),
         // The wheels of your @handle, each of which clicks into place.
         "click" => sound::hit(v.parse().unwrap_or(1.0)),
+        "soon" => sound::soon(),
         // Another one of several is chosen: nothing to hear, but on a Mac's trackpad you feel it.
         "feel" => plat::tap(),
+        // The end of the introduction.
+        "chime" => sound::done(Sound::Ready),
         "policy" => drop(w.new_tab("https://aphelionbrowser.com/privacy", true)),
         "media" => media(w.private, v),
         // A private window changes nothing outside itself.
@@ -878,11 +909,15 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         }
         "me" => crate::me::act(v),
         "sync" => crate::sync::act(v),
-        "pair" => { let view = view.clone(); crate::sync::pair::start(Rc::new(move |m| view.run(&format!("globalThis.paired?.({m})"), false))) }
+        "pair" => {
+            let (view, v) = (view.clone(), view.clone());
+            let there = move || windows().iter().filter(|w| !w.private).any(|w| w.tab_of(&v).is_some_and(|t| { let u = t.url.borrow(); u.starts_with("aphelion://settings") || *u == WELCOME }));
+            crate::sync::pair::start(Rc::new(move |m| view.run(&format!("globalThis.paired?.({m})"), false)), Rc::new(there))
+        }
         "pairyes" => crate::sync::pair::yes(),
         "unpair" => crate::sync::pair::stop(true),
         "getapp" => drop(w.new_tab(GET_APP, true)),
-        "phone" => { let view = view.clone(); crate::sync::ask_open(true, move |y| if y { view.run(&format!("globalThis.phoneopen?.({})", phone_json()), false) }) }
+        "phone" => { let view = view.clone(); crate::sync::ask_open(true, move |_| view.run(&format!("globalThis.phoneopen?.({})", phone_json()), false)) }
         "wrapped" => crate::wrapped::act(w, view, v),
         "newyear" => crate::newyear::act(w, view, v),
         "weather" => crate::weather::look(),
@@ -892,9 +927,12 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         // From one list to the next, in the same tab.
         "list" if matches!(v, "history" | "bookmarks" | "downloads" | "devices") => w.go(&format!("aphelion://{v}")),
         "find" => if let Some((rows, icons)) = with(|a| pages::found(&a.store.borrow(), v)) { view.run(&format!("found({},{rows},{icons})", Value::from(v)), false) },
-        "putback" => if let Ok([kind, url, name, last]) = serde_json::from_str::<[String; 4]>(v) { st(&|s| drop(s.put_back(&kind, &url, &name, last.parse().unwrap_or_else(|_| now())))) },
+        "putback" => if let Ok([kind, url, name, last]) = serde_json::from_str::<[String; 4]>(v) { st(&|s| drop(s.put_back(&kind, &url, &name, last.parse().unwrap_or_else(|_| now())))); marks_changed() },
         "forget" => { st(&|s| drop(s.forget(v))); with(|a| { let mut l = a.shut.borrow_mut(); l.iter_mut().for_each(|s| s.tabs.retain(|t| t.url != v)); l.retain(|s| !s.tabs.is_empty()) }); history_gone() }
-        "unbookmark" => { st(&|s| if s.is_bookmarked(v) { s.toggle_bookmark(v, "").ok(); }); history_gone() }
+        // The menu of one of them, or of a folder: the same one as on the bar.
+        "markmenu" => if let Some(m) = crate::marks::Which::reads(v) { let w = w.clone(); plat::later(0.0, move || w.mark_menu(&m)) },
+        "folder+" => { let w = w.clone(); plat::later(0.0, move || w.mark_chose("marknew", 0, "")) }
+        "unbookmark" => { st(&|s| if s.is_bookmarked(v) { s.toggle_bookmark(v, "").ok(); }); history_gone(); marks_changed() }
         "clear" => { st(&|s| drop(match v.parse() { Ok(secs) if secs > 0 => s.clear_since(secs), _ => s.clear_history() })); with(|a| a.shut.borrow_mut().clear()); history_gone() }
         "set" => if let Ok([k, v]) = serde_json::from_str::<[String; 2]>(v) {
             set_pref(&k, &v);
@@ -956,6 +994,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
             let done = match crate::store::others().into_iter().find(|o| o.key == v) { Some(o) => with(|a| a.store.borrow_mut().import(&o.dir)), None => Err("Aphelion can’t find that browser any more.".into()) };
             let (say, marks, visits) = match done { Ok((b, h)) => (format!("{b} bookmarks, {h} pages"), b, h), Err(e) => (e, 0, 0) };
             view.run(&format!("imported(...{})", json!([say, v, marks, visits, with(|a| a.store.borrow().amounts())])), false);
+            marks_changed();
         }
         "importfile" => {
             let (say, marks) = match chosen(w, &["html", "htm", "zip"]) {
@@ -963,6 +1002,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
                 Some(p) => match with(|a| a.store.borrow_mut().import_file(std::path::Path::new(&p))) { Ok(n) => (format!("{n} bookmark{}", if n == 1 { "" } else { "s" }), n), Err(e) => (e, 0) },
             };
             view.run(&format!("imported(...{})", json!([say, "file", marks, 0, with(|a| a.store.borrow().amounts())])), false);
+            marks_changed();
         }
         // Passwords from another browser, out of the file it saved.
         "bring" => {
@@ -1041,7 +1081,7 @@ pub const MENUS: &[(&str, &[(&str, &str, u8, i32)])] = &[
     ("File", &[("New Tab", "t", 0, 1), ("New Window", "n", 0, 2), ("New Private Window", "n", 1, 3), ("Open Location", "l", 0, 4), ("Close Tab", "w", 0, 5), ("Close Window", "w", 1, 6), ("Lock Private Windows", "x", 1, 81), ("Reopen Closed Tab", "t", 1, 7), ("Print", "p", 0, 8)]),
     ("View", &[("Hide or Show Sidebar", "s", 0, 45), ("Reload", "r", 0, 10), #[cfg(target_os = "macos")] ("About This Site", "i", 0, 27), ("Find on Page", "f", 0, 11), ("Find Next", "g", 0, 12), ("Find Previous", "g", 1, 13), ("Zoom In", "+", 0, 14), ("Zoom Out", "-", 0, 15), ("Actual Size", "0", 0, 16), ("Split View", "s", 1, 17), ("Fill Saved Password", "l", 1, 18), ("Reader", "r", 1, 24), ("Pop Out Video", "p", 2, 25), ("Speed Test", "", 0, 29)]),
     ("History", &[("Back", "[", 0, 20), ("Forward", "]", 0, 21), ("Show History", "y", 0, 22), ("Downloads", "j", 0, 23), ("Delete Data", "\u{8}", 1, 80)]),
-    ("Bookmarks", &[("Bookmark This Page", "d", 0, 30), ("Show Bookmarks", "b", 1, 31)]),
+    ("Bookmarks", &[("Bookmark This Page", "d", 0, 30), ("Show Bookmarks", "b", 1, 31), ("Hide or Show Bookmarks Bar", "", 0, 32)]),
     ("Tabs", &[("Search Tabs", "a", 1, 42), ("All Groups", "", 0, 44), ("Pin Tab", "", 0, 43), ("Add to Favorites", "", 0, 50), ("Clear Tabs", "", 0, 49), ("Mute Tab", "m", 1, 19), ("Next Tab", "]", 1, 40), ("Previous Tab", "[", 1, 41), ("Tab 1", "1", 0, 51), ("Tab 2", "2", 0, 52), ("Tab 3", "3", 0, 53), ("Tab 4", "4", 0, 54), ("Tab 5", "5", 0, 55), ("Tab 6", "6", 0, 56), ("Tab 7", "7", 0, 57), ("Tab 8", "8", 0, 58), ("Last Tab", "9", 0, 59)]),
     ("Spaces", &[("Next Space", "\u{f703}", 2, 46), ("Previous Space", "\u{f702}", 2, 47), ("New Space", "", 0, 48)]),
     ("Extensions", &[("Show Extensions", "e", 1, 28), ("Dark", "d", 1, 90), ("Faster Video", ".", 1, 91), ("Slower Video", ",", 1, 92), ("Normal Video Speed", "", 0, 93), ("Read Aloud", "u", 1, 94), ("Write Like a Human", "", 0, 95), ("Get Extensions…", "", 0, 96)]),
@@ -1058,6 +1098,7 @@ fn lock_private() {
 }
 pub fn command(tag: i32, w: Option<Rc<Win>>) {
     if !offers(tag) { return }
+    if let Some(i) = MENUS.iter().flat_map(|m| m.1).find(|i| i.3 == tag) { crate::crash::step(&i.0) } else if tag == 60 { crate::crash::step(&"Settings") }
     match tag {
         2 => return fresh(),
         3 => return private(HOME),
@@ -1112,6 +1153,7 @@ pub fn command(tag: i32, w: Option<Rc<Win>>) {
         29 => w.page("speed"),
         30 => bookmark(&w),
         31 => w.page("bookmarks"),
+        32 => set_pref("marks", if pref_on("marks") { "0" } else { "1" }),
         40 => w.step(1),
         41 => w.step(-1),
         42 => w.list_tabs(""),

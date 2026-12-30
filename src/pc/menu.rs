@@ -55,7 +55,8 @@ pub fn plain(t: &str) -> String {
 }
 
 /// At the mouse, or under a button of the bar with its right side there. In points of the window.
-pub enum Place { Mouse, Under(f64, f64), Over(f64, f64), At(POINT) }
+/// `From`: under it as well, with its left side.
+pub enum Place { Mouse, Under(f64, f64), From(f64, f64), Over(f64, f64), At(POINT) }
 type Done = Box<dyn FnOnce(Option<What>)>;
 
 struct Sheet {
@@ -87,6 +88,7 @@ pub fn open(w: &Rc<Win>, lines: Vec<Line>, place: Place, done: impl FnOnce(Optio
     close();
     let lines = tidy(lines);
     if lines.is_empty() || w.locked.get() { return done(None) }
+    crate::crash::step(&"a menu opens");
     let owner = w.shell.hwnd;
     unsafe {
         let catcher = window(w!("AphelionMenu"), "", WS_POPUP, WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, Some(owner));
@@ -97,14 +99,14 @@ pub fn open(w: &Rc<Win>, lines: Vec<Line>, place: Place, done: impl FnOnce(Optio
         let _ = SetWindowPos(catcher, Some(HWND_TOP), a.left, a.top, a.right - a.left, a.bottom - a.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         let mut p = POINT::default();
         // From a button: at the top the menu hangs under it, at the foot of the sidebar it stands on it.
-        let (under, over) = (matches!(place, Place::Under(..)), matches!(place, Place::Over(..)));
+        let (under, over, from) = (matches!(place, Place::Under(..)), matches!(place, Place::Over(..)), matches!(place, Place::From(..)));
         match place {
             Place::Mouse => { let _ = GetCursorPos(&mut p); }
-            Place::Under(x, y) => { let k = w.shell.scale(); p = POINT { x: (x * k).round() as i32, y: (y * k).round() as i32 }; let _ = ClientToScreen(owner, &mut p); }
+            Place::Under(x, y) | Place::From(x, y) => { let k = w.shell.scale(); p = POINT { x: (x * k).round() as i32, y: (y * k).round() as i32 }; let _ = ClientToScreen(owner, &mut p); }
             Place::Over(x, y) => { let k = w.shell.scale(); p = POINT { x: (x * k).round() as i32, y: (y * k).round() as i32 }; let _ = ClientToScreen(owner, &mut p); }
             Place::At(q) => p = q,
         }
-        let o = Rc::new(Open { win: Rc::downgrade(w), owner, catcher, under: under || over, sheets: RefCell::default(), done: RefCell::new(Some(Box::new(done))), turn: Cell::new(0), mouse: Cell::new(p) });
+        let o = Rc::new(Open { win: Rc::downgrade(w), owner, catcher, under: under || over || from, sheets: RefCell::default(), done: RefCell::new(Some(Box::new(done))), turn: Cell::new(0), mouse: Cell::new(p) });
         OPEN.with(|n| *n.borrow_mut() = Some(o.clone()));
         let s = Sheet::new(owner, p, lines, |w, h, room| {
             // To the other side, or up, where it would leave the screen.
@@ -134,7 +136,7 @@ impl Open {
     fn beside(&self, m: u32) {
         let mut p = POINT::default();
         unsafe { let _ = GetCursorPos(&mut p); let _ = ScreenToClient(self.owner, &mut p); }
-        let own = self.win.upgrade().is_some_and(|w| { let k = w.shell.scale(); self.under && matches!(w.hit(p.x as f64 / k, p.y as f64 / k), Some(Hit::Menu | Hit::Login)) });
+        let own = self.win.upgrade().is_some_and(|w| { let k = w.shell.scale(); self.under && matches!(w.hit(p.x as f64 / k, p.y as f64 / k), Some(Hit::Menu | Hit::Login | Hit::Marks | Hit::Mark(crate::marks::Which::Folder(_)))) });
         close();
         if !own && matches!(m, WM_LBUTTONDOWN | WM_RBUTTONDOWN) { pass_on(m == WM_RBUTTONDOWN) }
     }

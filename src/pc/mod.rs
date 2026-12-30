@@ -379,6 +379,8 @@ pub fn quit() {
     with(|a| a.quitting.set(true));
     no_windows();
 }
+/// The key for "in a new tab" is down, for a click or for a line of a menu.
+pub fn with_command() -> bool { unsafe { GetKeyState(VK_CONTROL.0 as i32) < 0 } }
 pub fn copy(t: &str) {
     let t: Vec<u16> = t.encode_utf16().chain([0]).collect();
     unsafe {

@@ -2,16 +2,17 @@
 use crate::app;
 use crate::sound::{self, Sound};
 use crate::spaces;
-use crate::ui::{self, BAR, Hit, R, r};
+use crate::ui::{self, Hit, R, r};
 use crate::win::{Float, HOME, JOURNEY, NEWYEAR, Tab, WRAPPED, Win};
 use std::rc::Rc;
 
 /// What happens with it when you let go here.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Drop { Row, Left, Right, Own, Other, /// Another space of this window.
-    Space(u32) }
+    Space(u32), /// Among your bookmarks, or not there yet with a page that you took from the address.
+    Mark, Nowhere }
 impl Drop {
-    fn says(self) -> String { match self { Drop::Row => "", Drop::Left => "Left side", Drop::Right => "Right side", Drop::Own => "Own window", Drop::Other => "Into this window", Drop::Space(id) => return spaces::get(id).map(|s| format!("Move to {}", s.name)).unwrap_or_default() }.into() }
+    fn says(self) -> String { match self { Drop::Row => "", Drop::Left => "Left side", Drop::Right => "Right side", Drop::Own => "Own window", Drop::Other => "Into this window", Drop::Mark => "Bookmark it here", Drop::Nowhere => "Drop it on your bookmarks", Drop::Space(id) => return spaces::get(id).map(|s| format!("Move to {}", s.name)).unwrap_or_default() }.into() }
 }
 /// `at`: from the top left of the window, `size`: of the window, `bar`: how much of it is the sidebar at the left, and the row of tabs at the top. One of them is 0. `other`: over the tabs of another window.
 /// `alone`: the only tab, which has nothing to be beside, and a window of its own already.
@@ -35,13 +36,14 @@ impl Win {
     fn window_under(&self, x: f64, y: f64) -> Option<(Rc<Win>, (f64, f64))> {
         app::windows().into_iter().filter(|w| !w.private && !w.locked.get() && !std::ptr::eq(&**w, self) && w.shell.seen()).find_map(|w| {
             let at = self.shell.point_in(&w.shell, x, y);
-            (at.0 >= 0.0 && at.1 >= 0.0 && if w.beside() { at.0 <= w.shell.reach() && at.1 <= w.shell.whole().1 } else { at.0 <= w.shell.whole().0 && at.1 <= BAR }).then_some((w, at))
+            (at.0 >= 0.0 && at.1 >= 0.0 && if w.beside() { at.0 <= w.shell.reach() && at.1 <= w.shell.whole().1 } else { at.0 <= w.shell.whole().0 && at.1 <= w.high() }).then_some((w, at))
         })
     }
     pub fn drops(&self, id: u32, x: f64, y: f64) -> Drop {
         let Some(t) = self.tab(id) else { return Drop::Row };
         if let Some(Hit::Space(to)) = self.hit(x, y).filter(|_| self.beside() && x < self.shell.reach()) && (t.fav.get() || to != t.space.get()) { return Drop::Space(to) }
-        lands((x, y), self.shell.whole(), if self.beside() { (self.shell.reach(), 0.0) } else { (0.0, BAR) }, self.window_under(x, y).is_some(), self.tabs.borrow().len() < 2, self.may_leave(&t))
+        if t.web() && self.mark_zone(x, y) { return Drop::Mark }
+        lands((x, y), self.shell.whole(), if self.beside() { (self.shell.reach(), 0.0) } else { (0.0, self.high()) }, self.window_under(x, y).is_some(), self.tabs.borrow().len() < 2, self.may_leave(&t))
     }
     /// Shows what would happen, next to the mouse. None: nothing is in your hand any more.
     pub fn hold(&self, held: Option<(u32, f64, f64, Drop)>) {
@@ -63,7 +65,8 @@ impl Win {
     /// Let go of a tab outside of the list. `grab`: what part of its width and height is before the mouse.
     pub fn drop_tab(&self, id: u32, x: f64, y: f64, grab: (f64, f64), to: Drop) {
         match to {
-            Drop::Row => {}
+            Drop::Row | Drop::Nowhere => {}
+            Drop::Mark => return self.mark_page(id),
             Drop::Left | Drop::Right => self.split_with(id, to == Drop::Left),
             Drop::Own => self.take_out(id, Some((x, y, grab))),
             Drop::Other => if let Some((w, at)) = self.window_under(x, y) { self.give(id, &w, Some((at, grab))) },

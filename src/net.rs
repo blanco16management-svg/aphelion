@@ -107,8 +107,8 @@ pub fn is_private(ip: IpAddr) -> bool {
         }
     }
 }
-/// A name that only means something on the network you are on.
-pub fn is_own_name(host: &str) -> bool { !host.contains('.') && !host.contains(':') || ["localhost", "local", "lan", "home", "internal", "home.arpa"].iter().any(|e| host.strip_suffix(e).is_some_and(|h| h.ends_with('.'))) }
+/// A name that only means something on the network you are on. A dot at its end changes nothing about where it leads.
+pub fn is_own_name(host: &str) -> bool { let host = host.trim_end_matches('.'); !host.contains('.') && !host.contains(':') || ["localhost", "local", "lan", "home", "internal", "home.arpa"].iter().any(|e| host.strip_suffix(e).is_some_and(|h| h.ends_with('.'))) }
 /// Ports that belong to mail, printers and the like. No browser opens them, because a site could use you to talk to those. The list is the one in the Fetch standard.
 const SHUT_PORTS: [u16; 83] = [0, 1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080];
 /// The same address without its port, if that port is one of them. On Windows the engine says so by itself.
@@ -120,7 +120,7 @@ pub fn shut_port(url: &str) -> Option<String> {
     Some(u.into())
 }
 /// `host` as it is in an address, so with brackets around the long kind of number.
-pub fn is_local(host: &str) -> bool { host.trim_matches(['[', ']']).parse::<IpAddr>().map_or_else(|_| is_own_name(host), is_private) }
+pub fn is_local(host: &str) -> bool { host.trim_end_matches('.').trim_matches(['[', ']']).parse::<IpAddr>().map_or_else(|_| is_own_name(host), is_private) }
 /// One of Tor's own sites. Nothing but Tor can find them, and asking anyone else would only tell where you wanted to go.
 pub fn is_onion(host: &str) -> bool { host.trim_end_matches('.').to_ascii_lowercase().ends_with(".onion") }
 /// The same for a whole address.
@@ -144,7 +144,7 @@ pub fn local_filters() -> Vec<String> {
     hosts.extend([r"22[4-9]", r"23[0-9]", r"24[0-9]", r"25[0-5]"].map(|a| format!(r"{a}\.{n}\.{n}\.{n}")));
     // The engine writes every address of this kind the same way: ::1, ::ffff:c0a8:101.
     hosts.extend(["::[^/]*", "f[cd][^/]*", "fe[89a-f][^/]*", "ff[^/]*", "64:ff9b::[^/]*", "2002:[^/]*"].map(|a| format!(r"\[{a}\]")));
-    hosts.into_iter().map(|h| format!("^[a-z]+://([^/@]*@)?{h}[:/]")).collect()
+    hosts.into_iter().map(|h| format!(r"^[a-z]+://([^/@]*@)?{h}\.*[:/]")).collect()
 }
 
 /// Aphelion's own server, for the two things it can be told. Tests have theirs on this computer.
@@ -314,9 +314,9 @@ mod tests {
     }
     #[test]
     fn what_is_on_your_own_network() {
-        let home = ["localhost", "a.localhost", "printer", "nas.local", "router.lan", "x.home.arpa", "db.internal", "127.0.0.1", "127.9.9.9", "10.0.0.1", "192.168.1.1", "172.16.0.1", "172.31.255.1", "169.254.169.254", "100.64.0.1", "100.127.0.1", "0.0.0.0", "198.18.0.1", "224.0.0.1", "255.255.255.255", "192.0.0.8",
+        let home = ["localhost.", "router.lan.", "a.localhost..", "printer.", "localhost", "a.localhost", "printer", "nas.local", "router.lan", "x.home.arpa", "db.internal", "127.0.0.1", "127.9.9.9", "10.0.0.1", "192.168.1.1", "172.16.0.1", "172.31.255.1", "169.254.169.254", "100.64.0.1", "100.127.0.1", "0.0.0.0", "198.18.0.1", "224.0.0.1", "255.255.255.255", "192.0.0.8",
             "[::1]", "[::]", "[fd12:3456::1]", "[fc00::1]", "[fe80::1]", "[febf::1]", "[ff02::1]", "[::ffff:c0a8:101]", "[::ffff:7f00:1]", "[64:ff9b::a00:1]", "[2002:c0a8:101::1]"];
-        let away = ["example.com", "local.example.com", "notlocal", "mylocal.se", "8.8.8.8", "11.0.0.1", "172.15.0.1", "172.32.0.1", "192.169.0.1", "100.63.0.1", "100.128.0.1", "169.253.0.1", "198.20.0.1", "223.255.255.255", "127.0.0.1.nip.io", "10.example.com", "[2606:4700::1111]", "[2a00:1450::1]", "fd.example.com"];
+        let away = ["example.com.", "local.example.com.", "example.com", "local.example.com", "notlocal", "mylocal.se", "8.8.8.8", "11.0.0.1", "172.15.0.1", "172.32.0.1", "192.169.0.1", "100.63.0.1", "100.128.0.1", "169.253.0.1", "198.20.0.1", "223.255.255.255", "127.0.0.1.nip.io", "10.example.com", "[2606:4700::1111]", "[2a00:1450::1]", "fd.example.com"];
         let rules: Vec<regex::Regex> = local_filters().iter().map(|f| { assert!(f.is_ascii() && !f.contains(['|', '{'])); regex::Regex::new(f).unwrap() }).collect();
         let stopped = |h: &str| ["http://", "https://", "ws://"].iter().all(|s| ["/", ":8080/x"].iter().all(|e| rules.iter().any(|r| r.is_match(&format!("{s}{h}{e}")))));
         for h in home { assert!(is_local(h), "{h}"); assert!(stopped(h), "rule for {h}") }

@@ -1,9 +1,11 @@
+setup hello look
 1 it asks
-heard true 12 X/Google/Reddit/YouTube/TikTok/Instagram/GitHub/Hacker News/
-marks true wide true
+true Where did you hear about Aphelion?
+below everything
+X/Google/Reddit/YouTube/TikTok/Instagram/GitHub/Hacker News/
 2 you choose
-chosen Reddit
 heard Some((200, "sent: {\"from\":\"Reddit\"}"))
+gone true
 3 it is never
 again false
 exit 0

@@ -137,12 +137,13 @@ Elements, console, network, sources, storage and a page report, made for Aphelio
 - **Logins** go in your Mac's keychain or Windows' Credential Manager, not in a file. Aphelion can make a strong password when you create an account.
 - **History can delete itself** after a day, a week or a month.
 - **Downloads you can follow**, stop and continue, right from the bar.
-- **Notifications, bookmarks, history**, all where you expect them.
+- **A bookmarks bar** with folders, and you choose which buttons are beside the address.
+- **Notifications and history**, where you expect them.
 - **A short introduction** the first time, which can bring your bookmarks and history along from Chrome, Edge or Brave.
 
 ## What Aphelion knows about you
 
-What you do in Aphelion is not collected. There is no account and there are no statistics. A small server knows your @handle and what you show on its page, but only if you choose one. The setup asks where you heard about Aphelion. You can skip it, and if you answer, only the place is sent. These are the only things Aphelion fetches by itself:
+What you do in Aphelion is not collected. There is no account and there are no statistics. A small server knows your @handle and what you show on its page, but only if you choose one. The home screen asks once where you heard about Aphelion. You can send that away, and if you answer, only the place is sent. These are the only things Aphelion fetches by itself:
 
 - new block lists, once a day, from the people who make them
 - a new version of Aphelion, every six hours, from aphelionbrowser.com. It is checked before it goes in, and you can turn it off

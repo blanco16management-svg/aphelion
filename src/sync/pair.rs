@@ -12,7 +12,8 @@ use std::rc::Rc;
 /// A code is good for five minutes. A little before that there is a new one.
 const FRESH: f64 = 285.0;
 
-struct Pair { turn: u32, code: Code, wire: Option<Wire>, key: Option<Key>, sent: u32, got: u32, keys: Keys, them: Value, more: u64, step: Step, tell: Rc<dyn Fn(Value)> }
+/// `quick`: how many codes in a row were over right after they came.
+struct Pair { began: std::time::Instant, quick: u32, there: Rc<dyn Fn() -> bool>, turn: u32, code: Code, wire: Option<Wire>, key: Option<Key>, sent: u32, got: u32, keys: Keys, them: Value, more: u64, step: Step, tell: Rc<dyn Fn(Value)> }
 #[derive(Clone, Copy, PartialEq)]
 enum Step { Code, Number, Giving, Asking, Done }
 thread_local! { static P: RefCell<Option<Pair>> = const { RefCell::new(None) }; static TURN: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
@@ -38,9 +39,12 @@ pub fn picture(text: &str) -> String {
     format!("<svg viewBox=\"0 0 {n} {n}\" role=\"img\" aria-label=\"QR code\"><path d=\"{d}\" fill=\"none\" stroke=\"currentColor\" stroke-width=\".94\" stroke-linecap=\"round\"/>{eyes}</svg>")
 }
 
-/// Shows a code, and goes on from there. `tell` hears everything the page has to show.
-pub fn start(tell: Rc<dyn Fn(Value)>) {
+/// Shows a code, and goes on from there. `tell` hears everything the page has to show, and `there` says whether it is still open.
+pub fn start(tell: Rc<dyn Fn(Value)>, there: Rc<dyn Fn() -> bool>) { start_in(tell, there, 0) }
+fn start_in(tell: Rc<dyn Fn(Value)>, there: Rc<dyn Fn() -> bool>, quick: u32) {
     stop(false);
+    // The page can go without a word: its tab was closed, or something else is in it by now.
+    if !there() { return }
     let turn = TURN.with(|t| { t.set(t.get() + 1); t.get() });
     let code = Code::new();
     tell(json!({"qr": picture(&code.text())}));
@@ -48,14 +52,27 @@ pub fn start(tell: Rc<dyn Fn(Value)>) {
     if std::env::var_os("APHELION_SYNC").is_some() { println!("code {}", code.text()) }
     let url = socket(&format!("1/pair/{}?side=computer", lock::hex(&code.pair)));
     let keys = s(|s| s.keys.clone()).unwrap_or_else(Keys::new);
-    P.with(|p| *p.borrow_mut() = Some(Pair { turn, code, wire: None, key: None, sent: 0, got: 0, keys, them: Value::Null, more: 0, step: Step::Code, tell }));
+    P.with(|p| *p.borrow_mut() = Some(Pair { began: std::time::Instant::now(), quick, there, turn, code, wire: None, key: None, sent: 0, got: 0, keys, them: Value::Null, more: 0, step: Step::Code, tell }));
     let w = Wire::open(url, None, plat::road(), move |n| if with(turn, |_| ()).is_some() { hear(turn, n) });
     with(turn, |p| p.wire = Some(w));
-    plat::later(FRESH, move || if let Some(t) = with(turn, |p| (p.step == Step::Code).then(|| p.tell.clone())).flatten() { start(t) });
+    plat::later(FRESH, move || if let Some((t, y)) = with(turn, |p| (p.step == Step::Code).then(|| (p.tell.clone(), p.there.clone()))).flatten() { start(t, y) });
+    watch(turn);
+}
+/// Nobody sees the code any more: then it is over, and nobody can use it either.
+fn watch(turn: u32) {
+    plat::later(3.0, move || {
+        let Some(there) = with(turn, |p| p.there.clone()) else { return };
+        if there() { return watch(turn) }
+        #[cfg(feature = "drive")]
+        println!("nobody looks at the code");
+        stop(true)
+    });
 }
 /// You went away, or said no.
 pub fn stop(no: bool) {
     let Some(mut p) = P.with(|p| p.borrow_mut().take()) else { return };
+    #[cfg(feature = "drive")]
+    println!("pairing is over");
     if no && p.key.is_some() && p.step != Step::Done { send(&mut p, &json!({"do": "no"})) }
 }
 fn with<R>(turn: u32, f: impl FnOnce(&mut Pair) -> R) -> Option<R> { P.with(|p| p.borrow_mut().as_mut().filter(|p| p.turn == turn).map(f)) }
@@ -76,9 +93,14 @@ fn hear(turn: u32, n: News) {
         News::Open => {}
         News::Gone(why) => match with(turn, |p| p.step) {
             None | Some(Step::Done) => {}
-            Some(Step::Code) if why == 0 => fail(turn, &words(0)),
-            // Nobody came, or somebody left before saying who they are: the next code.
-            Some(Step::Code) => { let t = with(turn, |p| p.tell.clone()); plat::later(1.0, move || if let Some(t) = t.filter(|_| with(turn, |_| ()).is_some()) { start(t) }) }
+            // Nobody answered, or the server said no. Below 1000 it is that answer, and not the end of a connection there was.
+            Some(Step::Code) if why < 1000 => fail(turn, &words(why)),
+            // Nobody came, or somebody left before saying who they are: the next code. If every one is over at once, something is wrong.
+            Some(Step::Code) => {
+                let Some((t, y, quick)) = with(turn, |p| (p.tell.clone(), p.there.clone(), if p.began.elapsed().as_secs() < 20 { p.quick + 1 } else { 0 })) else { return };
+                if quick > 3 { return fail(turn, &words(500)) }
+                plat::later(f64::from(1u32 << quick), move || if with(turn, |_| ()).is_some() { start_in(t, y, quick) })
+            }
             Some(_) => fail(turn, "The connection to your phone was lost. Try again with a new code."),
         },
         News::Text(t) => {

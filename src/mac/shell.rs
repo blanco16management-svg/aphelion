@@ -2,7 +2,7 @@
 use super::draw::{Brush, attrs, color, ns, rect};
 use super::web::{Delegate, View, store_for};
 use crate::app::{self, Item};
-use crate::ui::{self, BAR, R, Spot, r};
+use crate::ui::{self, R, Spot, r};
 use crate::win::{FLOATS, Float, Grip, Win, field_in};
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -32,6 +32,8 @@ pub struct Shell {
     kept: RefCell<Option<String>>,
     pub delegate: Retained<Delegate>,
     pub data: RefCell<Retained<WKWebsiteDataStore>>,
+    /// The name this window has in Tor, when it uses that.
+    pub way: RefCell<String>,
     pub private: bool,
     floats: [Floating; FLOATS.len()],
     cover: Retained<Panel>,
@@ -103,7 +105,7 @@ impl Shell {
         }
         window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
         let grips = [GripView::new(mtm, Grip::Split), GripView::new(mtm, Grip::Dev), GripView::new(mtm, Grip::Chat), GripView::new(mtm, Grip::Side)];
-        Shell { trip: RefCell::default(), window, bar, stage, address, find, kept: RefCell::default(), delegate, data: RefCell::new(store_for(private, mtm)), private, floats, cover, shade: OnceCell::new(), grips, wide: Cell::new(app::pref("side_width").parse().unwrap_or(ui::WIDE.1)), lee, edge, escapes: Cell::new((0, 0.0)) }
+        Shell { trip: RefCell::default(), window, bar, stage, address, find, kept: RefCell::default(), delegate, data: RefCell::new(store_for(private, mtm)), way: RefCell::default(), private, floats, cover, shade: OnceCell::new(), grips, wide: Cell::new(app::pref("side_width").parse().unwrap_or(ui::WIDE.1)), lee, edge, escapes: Cell::new((0, 0.0)) }
     }
     pub fn bind(&self, w: &Rc<Win>) {
         let me = || Rc::downgrade(w);
@@ -211,9 +213,9 @@ impl Shell {
         let grows = if beside { NSAutoresizingMaskOptions::ViewHeightSizable } else { NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewMinYMargin };
         if self.bar.autoresizingMask() != grows { self.bar.setAutoresizingMask(grows) }
         // The introduction reaches up to the edge. Over it lies a strip you can't see, to move the window by.
-        let solo = w.look_alone();
-        let (from, high) = ((part * wide).round().max(0.0), if solo { 0.0 } else { (down * BAR).round().max(0.0) });
-        set(&self.bar, if solo { rect(0.0, tall - 36.0, full, 36.0) } else if beside { rect(x, 0.0, wide, tall) } else { rect(0.0, tall - high, full, BAR) });
+        let (solo, bar) = (w.look_alone(), w.high());
+        let (from, high) = ((part * wide).round().max(0.0), if solo { 0.0 } else { (down * bar).round().max(0.0) });
+        set(&self.bar, if solo { rect(0.0, tall - 36.0, full, 36.0) } else if beside { rect(x, 0.0, wide, tall) } else { rect(0.0, tall - high, full, bar) });
         set(&self.stage, rect(from, 0.0, full - from, tall - high));
         let gone = if beside { out < 0.004 } else { down < 0.004 };
         if self.bar.isHidden() != gone { self.bar.setHidden(gone) }
@@ -463,13 +465,36 @@ impl Shell {
     pub fn menu(&self, items: &[Item], at: Option<(f64, f64)>) {
         let m = build(items, &self.bar);
         let p = at.map_or_else(|| self.bar.convertPoint_fromView(self.window.mouseLocationOutsideOfEventStream(), None), |(x, y)| NSPoint::new(x - m.size().width, y));
-        m.popUpMenuPositioningItem_atLocation_inView(None, p, Some(&self.bar));
+        self.pop(&m, p);
     }
     /// Opens upwards from this point: a button at the foot of the sidebar.
     pub fn menu_up(&self, items: &[Item], at: Option<(f64, f64)>) {
         let Some((x, y)) = at else { return self.menu(items, None) };
         let m = build(items, &self.bar);
-        m.popUpMenuPositioningItem_atLocation_inView(None, NSPoint::new(x, y - m.size().height), Some(&self.bar));
+        self.pop(&m, NSPoint::new(x, y - m.size().height));
+    }
+    /// Hangs from this point with its left corner: from a folder on the bar.
+    pub fn menu_from(&self, items: &[Item], at: (f64, f64)) { self.pop(&build(items, &self.bar), NSPoint::new(at.0, at.1)) }
+    /// Until it closes, the menu goes round in a loop of its own in here, and everything else of Aphelion goes on: the bar is drawn, pages
+    /// open tabs. So whoever calls this must not have anything borrowed.
+    fn pop(&self, m: &NSMenu, p: NSPoint) {
+        crate::crash::step(&"a menu opens");
+        // Nobody could close a real one in a test. This goes round in the same way for a moment.
+        #[cfg(feature = "drive")]
+        {
+            println!("opened {:?}", m.itemArray().iter().map(|i| i.title().to_string()).filter(|t| !t.is_empty()).collect::<Vec<_>>());
+            self.redraw();
+            let _ = p;
+            let from = std::time::Instant::now();
+            while from.elapsed().as_secs_f64() < 0.5 {
+                NSRunLoop::currentRunLoop().runMode_beforeDate(unsafe { NSEventTrackingRunLoopMode }, &NSDate::dateWithTimeIntervalSinceNow(0.05));
+            }
+            println!("closed");
+            crate::crash::step(&"the menu closes");
+        }
+        #[cfg(not(feature = "drive"))]
+        m.popUpMenuPositioningItem_atLocation_inView(None, p, Some(&self.bar));
+        crate::crash::step(&"the menu closes");
     }
     pub fn ask(&self, title: &str, text: &str, yes: &str) -> bool {
         let p = alert(self.mtm(), title, text);
@@ -504,7 +529,8 @@ impl Shell {
     pub fn fresh_data(&self, tor: bool) -> Result<(), String> {
         if tor && app::with(|a| a.plat.guard.borrow().is_none()) { return Err("Aphelion is still starting. Try again in a few seconds.".into()) }
         let data = store_for(true, self.mtm());
-        if tor && !super::tor::route(&data) { return Err("Tor couldn’t start.".into()) }
+        let way = if tor { super::tor::route(&data).ok_or("Tor couldn’t start.")? } else { String::new() };
+        *self.way.borrow_mut() = way;
         *self.data.borrow_mut() = data;
         Ok(())
     }

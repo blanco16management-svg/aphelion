@@ -2,7 +2,7 @@
 
 This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: December 30, 2026.
 
-**What you do in Aphelion is not collected.** You need no account, and there are no statistics about it. Aphelion has a small server for a few things you can choose to use: an @handle, and on Mac and Windows the weather, the chat with us, reports when Aphelion closed by itself, and one question in the setup. If you use none of them, it hears nothing from you. This page says exactly what it keeps.
+**What you do in Aphelion is not collected.** You need no account, and there are no statistics about it. Aphelion has a small server for a few things you can choose to use: an @handle, and on Mac and Windows the weather, the chat with us, reports when Aphelion closed by itself, and one question on the home screen. If you use none of them, it hears nothing from you. This page says exactly what it keeps.
 
 ## Who is responsible
 
@@ -124,9 +124,9 @@ If you helped to fix something, you can choose to be thanked for it at aphelionb
 
 You can take your name off at any time, in the menu of the chat in Aphelion. Then it is deleted at once.
 
-## One question in the setup, on Mac and Windows
+## One question, on Mac and Windows
 
-From version 2.7 on, the setup asks where you heard about us. You can skip it, and then nothing is sent. It is asked once.
+Aphelion asks once where you heard about us: on the home screen since version 2.7.1, some time after the setup, and in version 2.7 in the setup itself. You can send the question away, and then nothing is sent.
 
 If you answer, only the place you chose is sent, such as "Reddit". The server counts how many people chose each place that day, and that number is all it keeps. So that nobody can answer a thousand times, it makes a code from your IP address that only works for that day, and deletes it the day after. The code isn't kept together with your answer, and the address itself isn't kept.
 
@@ -187,8 +187,8 @@ On the pages where you sign in to Google, Microsoft or Apple, Aphelion for Mac a
 | Optimize in the speed test | Quad9, Mullvad and Cloudflare | Only when you press it. It asks them for the addresses of a few well-known sites to see who is fastest. They aren't told which sites you visit |
 | @handles and weather | Aphelion's own server (api.aphelionbrowser.com) | Only if you use them, as it says above |
 | The chat with us, and the problems we know about | Aphelion's own server (aphelionbrowser.com) | Only when you open the chat, while you have one, and once a day if you pressed "Me too" or wait for your name on the Thanks page |
-| A report when Aphelion closed by itself | Aphelion's own server (aphelionbrowser.com) | Only when you press Send report. It says the version, Mac or Windows, and the place in the code where it stopped. It has nothing about you, your websites or what you typed, and the server doesn't keep your IP address |
-| Where you heard about us | Aphelion's own server (aphelionbrowser.com) | Once, only if you answer that question in the setup. Only the place you chose is sent |
+| A report when Aphelion closed by itself | Aphelion's own server (aphelionbrowser.com) | Only when you press Send report. It says the version of Aphelion and of macOS or Windows, the kind of chip, how long Aphelion was open, whether your tabs were at the top or in the sidebar, where in the code it stopped, and which of Aphelion's own buttons, menus and settings were used last. It has no addresses, no titles, nothing you typed and nothing about who you are, and the server doesn't keep your IP address |
+| Where you heard about us | Aphelion's own server (aphelionbrowser.com) | Once, only if you answer that question. Only the place you chose is sent |
 | Extensions you added | Google (clients2.google.com) | When you add one, and once a day for new versions. Google sees which ones you have. You can turn the daily check off |
 
 They see your IP address, like any site does. Except for your @handle on Aphelion's own server, Aphelion doesn't tell them who you are.
