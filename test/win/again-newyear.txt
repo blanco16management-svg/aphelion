@@ -1,6 +1,9 @@
 size 1280 800
 # The next start in the same week. It was there already, so a home screen stays one.
-wait 5
+wait 4
+# The tabs may have come back.
+js location.href='aphelion://newtab';'home'
+wait 3
 js location.href+' due '+D.newyear.due+' ink '+own.ink
 js location.href='aphelion://newyear';'by hand'
 wait 3
