@@ -563,7 +563,9 @@ impl Shell {
         unsafe {
             let _ = ShowWindow(self.edit, SW_SHOW);
             let _ = SetFocus(Some(self.edit));
-            SendMessageW(self.edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
+            // From its end to its beginning. The island is still as narrow as its few words and only opens now: the other way round the
+            // field would scroll to the end of the address, and stay there when it is wide.
+            SendMessageW(self.edit, EM_SETSEL, Some(WPARAM(GetWindowTextLengthW(self.edit) as usize)), Some(LPARAM(0)));
         }
     }
     fn write(&self, e: HWND, t: &str) {
