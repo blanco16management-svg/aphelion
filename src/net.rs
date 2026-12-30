@@ -110,9 +110,10 @@ pub fn is_private(ip: IpAddr) -> bool {
 /// A name that only means something on the network you are on.
 pub fn is_own_name(host: &str) -> bool { !host.contains('.') && !host.contains(':') || ["localhost", "local", "lan", "home", "internal", "home.arpa"].iter().any(|e| host.strip_suffix(e).is_some_and(|h| h.ends_with('.'))) }
 /// Ports that belong to mail, printers and the like. No browser opens them, because a site could use you to talk to those. The list is the one in the Fetch standard.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 const SHUT_PORTS: [u16; 83] = [0, 1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080];
 /// The same address without its port, if that port is one of them. On Windows the engine says so by itself.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn shut_port(url: &str) -> Option<String> {
     let mut u = url::Url::parse(url).ok()?;
     u.port().filter(|p| SHUT_PORTS.contains(p))?;
@@ -230,7 +231,7 @@ pub fn clean(url: &str) -> Option<String> {
     (kept.len() < query.split('&').count()).then(|| format!("{base}{}{}{tail}", if kept.is_empty() { "" } else { "?" }, kept.join("&")))
 }
 /// WebKit takes them out itself, before anything is sent. One rule per code, so other addresses stay exactly as they are.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn clean_rules() -> String {
     // The two that are always written with capitals.
     let names: Vec<&str> = CODES.iter().copied().chain(["hsCtaTracking", "ScCid"]).collect();

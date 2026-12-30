@@ -1,0 +1,10 @@
+# Aphelion keeps every website in a sandbox of its own, and builds it with user namespaces. Ubuntu only lets programs do that which
+# say so in a file like this one. It takes nothing away from the program, and gives it nothing else.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile aphelion /usr/bin/aphelion flags=(unconfined) {
+  userns,
+
+  include if exists <local/aphelion>
+}

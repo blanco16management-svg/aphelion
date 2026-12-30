@@ -22,6 +22,7 @@ static FAKE: AtomicBool = AtomicBool::new(false);
 thread_local!(static RUNS: Cell<bool> = const { Cell::new(false) }; static IDLE: Cell<u32> = const { Cell::new(0) }; static DEAF: Cell<bool> = const { Cell::new(false) }; static WATCHES: Cell<bool> = const { Cell::new(false) }; static SONG: RefCell<(u32, String)> = RefCell::default());
 
 /// The system hands over a piece of sound. Called on its own sound thread, so it never waits: what doesn't fit in now comes along next time.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn push(rate: f32, sound: impl Iterator<Item = f32>) {
     thread_local!(static LATE: RefCell<Vec<f32>> = const { RefCell::new(vec![]) });
     LATE.with_borrow_mut(|late| {

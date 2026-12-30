@@ -151,7 +151,7 @@ fn stand(name: &str) -> Option<(&'static str, &'static [u8])> {
     STANDS.iter().find(|s| s.0.contains(&name)).map(|s| (s.1, s.2)).or_else(|| scripts().find(|s| s.0.contains(&name)).map(|s| ("application/javascript", s.1.as_bytes())))
 }
 /// The same as an address, which is how WebKit takes it.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn stand_in(name: &str) -> Option<String> {
     let (kind, body) = stand(name)?;
     Some(format!("data:{};base64,{}", kind.replace("application/javascript", "text/javascript"), BASE64_STANDARD.encode(body)))

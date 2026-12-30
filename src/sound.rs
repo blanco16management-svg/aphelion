@@ -46,7 +46,7 @@ fn takes(s: Sound, style: &str) -> Takes {
     }
 }
 /// The one that comes most often.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn first() -> &'static [u8] { takes(Sound::Down, "")[0] }
 /// How loud, before anything else. A pick from Settings.
 fn volume(p: &str) -> f32 { match p { "quiet" => 0.22, "loud" => 0.85, _ => 0.45 } }

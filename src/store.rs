@@ -44,7 +44,13 @@ fn base() -> PathBuf {
     if cfg!(windows) {
         return PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default());
     }
+    if cfg!(target_os = "linux") { return linux_dir("XDG_DATA_HOME", ".local/share") }
     PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support")
+}
+
+/// Where a Linux desktop wants such things: at the place it names, and otherwise at the usual one in your folder.
+fn linux_dir(name: &str, usual: &str) -> PathBuf {
+    std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(usual))
 }
 
 // ── from Hush ──
@@ -54,6 +60,7 @@ fn left_behind(base: &Path) -> bool {
     base.join("Hush").is_dir() && std::fs::read_dir(base.join("Aphelion")).map_or(true, |mut d| d.next().is_none())
 }
 /// Everything still lies in Hush's folder, which a Hush that is running would go on using.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn moving() -> bool { std::env::var_os("APHELION_DATA").is_none() && left_behind(&base()) && own_folder().is_none_or(|o| !o.join("Aphelion").is_dir()) }
 /// Moves Hush's folder here the first time. If that doesn't work it is used where it is, so nobody starts empty.
 fn settle(base: &Path) -> PathBuf {
@@ -122,16 +129,19 @@ const OTHERS: &[(&str, &str, &str, &str)] = &[
     ("vivaldi", "Vivaldi", "Vivaldi", "Vivaldi/User Data"),
     ("opera", "Opera", "com.operasoftware.Opera", "../Roaming/Opera Software/Opera Stable"),
 ];
+/// Most have the same folder names on Linux as on a Mac.
+fn on_linux(key: &str, mac: &'static str) -> &'static str { match key { "chrome" => "google-chrome", "edge" => "microsoft-edge", "vivaldi" => "vivaldi", "opera" => "opera", _ => mac } }
 pub struct Other { pub key: &'static str, pub name: &'static str, pub dir: PathBuf }
 /// The ones with something to copy, the one used last first.
 pub fn others() -> Vec<Other> {
     let base = match std::env::var_os("APHELION_OTHERS").filter(|_| cfg!(feature = "drive")) {
         Some(p) => PathBuf::from(p),
         None if cfg!(windows) => PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()),
+        None if cfg!(target_os = "linux") => linux_dir("XDG_CONFIG_HOME", ".config"),
         None => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support"),
     };
     let mut all: Vec<(std::time::SystemTime, Other)> = OTHERS.iter().filter_map(|&(key, name, mac, pc)| {
-        let dir = last_used(&base.join(if cfg!(windows) { pc } else { mac }))?;
+        let dir = last_used(&base.join(if cfg!(windows) { pc } else if cfg!(target_os = "linux") { on_linux(key, mac) } else { mac }))?;
         let when = ["History"].iter().chain(&MARKS).filter_map(|f| dir.join(f).metadata().ok()?.modified().ok()).max()?;
         Some((when, Other { key, name, dir }))
     }).collect();

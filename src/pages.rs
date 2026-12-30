@@ -97,7 +97,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, bare: bo
         // The window tells it about its own tabs.
         "groups" => ("Groups", include_str!("pages/groups.html"), json!({})),
         // Only a frame: what is in it comes from chat.rs, which knows which window it stands in.
-        "chat" => ("Chat", include_str!("pages/chat.html"), json!({"mac": cfg!(target_os = "macos")})),
+        "chat" => ("Chat", include_str!("pages/chat.html"), json!({"mac": cfg!(target_os = "macos"), "linux": cfg!(target_os = "linux")})),
         // Private windows see none of what normal ones keep.
         _ if private => return None,
         "devices" => ("Your devices", include_str!("pages/list.html"), {
@@ -118,7 +118,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, bare: bo
             "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "accents": ui::ACCENTS.iter().map(|a| json!([a.0, hex(a.1)])).collect::<Vec<_>>(),
             "profiles": store.profiles().iter().map(|p| profile_json(store, p)).collect::<Vec<_>>(), "fixes": store.fixes().ok()?,
             "logins": store.all_accounts().ok()?, "allowed": store.all_allowed().ok()?, "open": store.open_sites().ok()?, "menus": app::MENUS, "keys": crate::keys::opening(),
-            "browsers": crate::store::browsers().iter().map(|o| json!([o.0, o.1])).collect::<Vec<_>>(), "version": crate::update::words(VERSION), "home": SOURCE, "mac": cfg!(target_os = "macos"), "locks": plat::locks(), "vault": plat::VAULT, "passkeys": passkeys(), "update": crate::update::look(), "default": plat::is_default(), "show": plat::SHOW_FILE,
+            "browsers": crate::store::browsers().iter().map(|o| json!([o.0, o.1])).collect::<Vec<_>>(), "version": crate::update::words(VERSION), "home": SOURCE, "mac": cfg!(target_os = "macos"), "linux": cfg!(target_os = "linux"), "locks": plat::locks(), "vault": plat::VAULT, "passkeys": passkeys(), "update": crate::update::look(), "default": plat::is_default(), "show": plat::SHOW_FILE,
         })),
         "wrapped" => ("Wrapped", include_str!("pages/wrapped.html"), json!({"year": store.year(), "you": crate::me::look(store), "galaxy": store.pref("home_galaxy"), "h24": store.pref("clock") != "12"})),
         "journey" => ("Journey", include_str!("pages/journey.html"), json!({"playing": playing, "was": store.pref("journey_was"), "beat": store.pref("home_beat"), "self": app::windows().iter().any(|w| w.on_journey() && w.alone.get())})),
@@ -128,7 +128,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, bare: bo
             "browsers": crate::store::browsers().iter().map(|o| json!([o.0, o.1])).collect::<Vec<_>>(), "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "engine": store.pref("engine"), "favs": store.favorites(), "side": store.pref("tabs_at") == "side", "phone": app::phone_json(),
             // In another order for everybody, or the first ones would be chosen more often.
             "heard": crate::heard::asks(store), "mix": !cfg!(feature = "drive"),
-            "default": plat::is_default(), "mac": cfg!(target_os = "macos"), "vault": plat::VAULT, "light": store.on("light"), "you": crate::me::look(store),
+            "default": plat::is_default(), "mac": cfg!(target_os = "macos"), "linux": cfg!(target_os = "linux"), "vault": plat::VAULT, "light": store.on("light"), "you": crate::me::look(store),
         })),
         "new" => ("What’s new", include_str!("pages/new.html"), {
             OPENED.store(true, Ordering::Relaxed);
@@ -150,7 +150,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, bare: bo
         "profile" => ("Profile", include_str!("pages/profile.html"), json!({"you": crate::me::look(store), "type": store.year_type(), "cards": store.cards()})),
         // Every card that came out of a pack at the end of Wrapped. `soon`: there is one to open.
         "cards" => ("Your cards", include_str!("pages/cards.html"), json!({"cards": store.cards(), "soon": store.year_button()})),
-        "dev" => ("Developer Tools", include_str!("pages/dev.html"), json!({"right": app::is_right(store), "mac": cfg!(target_os = "macos")})),
+        "dev" => ("Developer Tools", include_str!("pages/dev.html"), json!({"right": app::is_right(store), "mac": cfg!(target_os = "macos"), "linux": cfg!(target_os = "linux")})),
         _ => return None,
     };
     Some(shell(title, body, &data, &hex(ui::accent(&store.pref("accent")))))
@@ -199,7 +199,7 @@ pub fn shut(url: &str, left: i64) -> String { said("Closed for now", url, &forma
 /// A page that stopped several times in a row.
 pub fn stopped(url: &str) -> String { said("This page keeps stopping", url, "It stopped several times in a row. It may need more memory than this computer has free.", "Try again", "btn primary", HELP) }
 /// The page here was the answer to a form, and is gone. The button is a link to the same address, which sends nothing.
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 pub fn sent(url: &str) -> String { said("This page came after a form", url, "Aphelion doesn’t send the form again by itself, because you could order something twice.", "Open without sending", "btn", "") }
 /// An address of Aphelion's own that leads nowhere. Never for a picture that isn't there.
 pub fn nowhere(name: &str) -> Option<String> { (name != "picture" && name != "font").then(|| said("There is no page here", &format!("aphelion://{name}"), "Aphelion has no page at this address.", "Try again", "btn", "")) }
@@ -240,7 +240,7 @@ pub fn sites(l: &[String]) -> String {
 }
 /// Offers to save a password you type. Part of own_js, and all there is on a page where you sign in.
 pub fn login_js(private: bool) -> String { if private { String::new() } else { fill_in(&crate::vault::page_js()) } }
-const LEFT_JS: &str = if cfg!(target_os = "macos") { concat!(include_str!("pages/hide.js"), "\n;{", include_str!("pages/left.js"), "\n;if(TOP){", include_str!("pages/place.js"), "}}") } else { include_str!("pages/hide.js") };
+const LEFT_JS: &str = if cfg!(not(windows)) { concat!(include_str!("pages/hide.js"), "\n;{", include_str!("pages/left.js"), "\n;if(TOP){", include_str!("pages/place.js"), "}}") } else { include_str!("pages/hide.js") };
 /// Runs in Aphelion's own isolated world where the system has one: websites can't see it.
 pub fn own_js(private: bool) -> String {
     let perms: serde_json::Map<String, Value> = if private || !app::pref_on("notify") { Default::default() } else {
@@ -267,7 +267,7 @@ fn tor_js() -> String {
     format!("if(location.protocol==='aphelion:'){{{}}}else{{{}\n;{}}}", include_str!("pages/here.js").replace("%ZONE%", &plat::zone()), tor::GUARD_JS, include_str!("pages/cloak.js"))
 }
 /// Makes this computer harder to recognize, where the engine doesn't do that itself.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn prints_js(seed: &str, tor: bool) -> String {
     // Through Tor there is no way out of it.
     let not: Vec<String> = if tor { vec![] } else { app::with(|a| a.store.borrow().fixes()).unwrap_or_default().into_iter().filter(|f| f.1 > 0).map(|f| f.0).collect() };
@@ -300,11 +300,11 @@ return head+'\n'+one([m('article:section'),say,m('keywords')].join(' ')).slice(0
 /// Whether nothing would be lost if this page went to sleep. True, or where you are on it: place.js. left.js knows more, where pages really go: on Windows they rest in place.
 pub const IDLE_JS: &str = "(()=>{if(typeof __left==='function'&&__left())return false;if([...document.querySelectorAll('video,audio')].some(m=>!m.paused&&!m.ended))return false;if(typeof __left==='function')return __place();if([...document.querySelectorAll('input,textarea')].some(i=>!['hidden','checkbox','radio','submit','button'].includes(i.type)&&i.value!==i.defaultValue))return false;return ![...document.querySelectorAll('[contenteditable=true],[contenteditable=\"\"]')].some(e=>e.innerText.trim())})()";
 /// Puts back what a site kept in a tab that slept, before its own code looks for it. `kept`: its origin, and every name with what it says.
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 pub fn kept_js(kept: &Value) -> String { format!("(([o,l])=>{{try{{if(location.origin===o&&!sessionStorage.length)for(const[k,v]of l)sessionStorage.setItem(k,v)}}catch{{}}}})({kept})") }
 /// Find marks every match alike, so the one you are at gets a line under it: it is the text that is selected. The marks themselves lie over any
 /// background a page could give it.
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 pub fn now_js(on: bool) -> String { format!("(on=>{{const d=document;globalThis.__now?.();if(!on||!globalThis.Highlight)return;const s=getSelection();if(!s.rangeCount||s.isCollapsed)return;const c=new CSSStyleSheet();c.replaceSync('::highlight(aphelion-now){{color:#000;text-decoration:underline max(3px,.2em) #f2660a;text-decoration-skip-ink:none}}');\
 globalThis.__now=()=>{{globalThis.__now=null;CSS.highlights.delete('aphelion-now');d.adoptedStyleSheets=[...d.adoptedStyleSheets].filter(q=>q!==c)}};d.adoptedStyleSheets=[...d.adoptedStyleSheets,c];CSS.highlights.set('aphelion-now',new Highlight(s.getRangeAt(0).cloneRange()))}})({on})") }
 pub const ICON_JS: &str = "(()=>{const l=[...document.querySelectorAll('link[rel~=icon],link[rel=apple-touch-icon]')].filter(l=>!/svg/.test(l.type+l.href));const s=l=>parseInt(l.sizes?.value)||16;l.sort((a,b)=>Math.abs(s(a)-64)-Math.abs(s(b)-64));return l[0]?.href||location.origin+'/favicon.ico'})()";
@@ -320,6 +320,7 @@ pub fn reader_js() -> String {
     fill_in(include_str!("pages/reader.js")).replace("%ARTICLE%", include_str!("pages/article.js")).replace("%LOOK%", &look.to_string().replace('<', "\\u003c")).replace("%ACCENT%", &hex(app::accent()))
 }
 /// Takes the video you are most likely watching out of the page, or puts it back. `want`: which of the two; without it, the other one.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn pop_js(want: Option<bool>) -> String {
     let want = want.map_or("null".into(), |w| w.to_string());
     format!("(w=>{{const out=v=>v.webkitPresentationMode==='picture-in-picture'||document.pictureInPictureElement===v,all=[...document.querySelectorAll('video')],now=all.find(out),area=v=>{{const b=v.getBoundingClientRect();return b.width*b.height}};if(now){{if(w===true)return 1;if(now.webkitSetPresentationMode)now.webkitSetPresentationMode('inline');else document.exitPictureInPicture();return 0}}if(w===false)return 0;const v=all.filter(v=>v.readyState>0&&area(v)>0).sort((a,b)=>(a.paused-b.paused)||area(b)-area(a))[0];if(!v)return -1;v.removeAttribute('disablepictureinpicture');if(v.webkitSetPresentationMode)v.webkitSetPresentationMode('picture-in-picture');else v.requestPictureInPicture().catch(()=>{{}});return 1}})({want})")

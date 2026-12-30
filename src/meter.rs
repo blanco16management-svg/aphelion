@@ -245,7 +245,7 @@ impl Verdict {
     }
 }
 /// The page every computer of this kind asks for to see whether a network works, and what it says then.
-const KNOWN: (&str, &str, &str) = if cfg!(windows) { ("www.msftconnecttest.com", "/connecttest.txt", "Microsoft Connect Test") } else { ("captive.apple.com", "/hotspot-detect.html", "Success") };
+const KNOWN: (&str, &str, &str) = if cfg!(windows) { ("www.msftconnecttest.com", "/connecttest.txt", "Microsoft Connect Test") } else if cfg!(target_os = "linux") { ("nmcheck.gnome.org", "/check_network_status.txt", "NetworkManager is online") } else { ("captive.apple.com", "/hotspot-detect.html", "Success") };
 
 fn judge(page: Option<&str>, plain: bool) -> Verdict {
     match page { Some(p) if p.contains(KNOWN.2) => Verdict::Site, Some(_) => Verdict::SignIn, None if plain => Verdict::Names, None => Verdict::Silent }

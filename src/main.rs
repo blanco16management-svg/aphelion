@@ -55,7 +55,7 @@ mod ui;
 mod update;
 mod vault;
 mod weather;
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", target_os = "linux", test))]
 mod webkit;
 mod win;
 mod wrapped;
@@ -65,6 +65,9 @@ mod wrapped;
 mod plat;
 #[cfg(windows)]
 #[path = "pc/mod.rs"]
+mod plat;
+#[cfg(target_os = "linux")]
+#[path = "linux/mod.rs"]
 mod plat;
 
 fn main() {

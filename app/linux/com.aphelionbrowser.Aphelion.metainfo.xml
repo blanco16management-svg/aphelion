@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.aphelionbrowser.Aphelion</id>
+  <name>Aphelion</name>
+  <summary>A fast, quiet browser</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer id="com.aphelionbrowser"><name>Aphelion</name></developer>
+  <description>
+    <p>Aphelion stops ads and trackers, keeps private windows apart, and has Tor built in. This is a beta for Linux.</p>
+  </description>
+  <launchable type="desktop-id">com.aphelionbrowser.Aphelion.desktop</launchable>
+  <url type="homepage">https://aphelionbrowser.com</url>
+  <url type="bugtracker">https://github.com/wavy-dev12/aphelion/issues</url>
+  <content_rating type="oars-1.1"/>
+</component>

@@ -153,7 +153,7 @@ fn login_row(a: &vault::Saved, url: &str) -> (String, String) {
 fn small_name(t: &Tab, url: &str) -> String {
     let host = host_of(url);
     let name = if host.is_empty() { "Sign in".into() } else if url.starts_with("http:") && !net::is_onion(&host) { format!("Not secure: {host}") } else { host };
-    if t.peek.get() { format!("{name}, {} keeps it as a tab", if cfg!(windows) { "Ctrl+O" } else { "⌘O" }) } else { name }
+    if t.peek.get() { format!("{name}, {} keeps it as a tab", if cfg!(target_os = "macos") { "⌘O" } else { "Ctrl+O" }) } else { name }
 }
 
 /// The chat is never narrower or wider than this.
@@ -380,7 +380,7 @@ impl Win {
     /// The page in the small window you are in.
     pub fn small_front(&self) -> Option<Rc<Tab>> { self.small.borrow().iter().find(|s| s.frame.as_ref().is_some_and(|f| f.is_front())).map(|s| s.tab.clone()) }
     /// Every website that is open, also in small windows.
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     pub fn views(&self) -> Vec<View> { self.tabs.borrow().iter().chain(self.small.borrow().iter().map(|s| &s.tab)).filter_map(|t| t.view.borrow().clone()).collect() }
     pub fn dev_of(&self, v: &View) -> Option<Rc<Tab>> { self.tabs.borrow().iter().find(|t| t.dev.borrow().as_ref().is_some_and(|x| x.same(v))).cloned() }
     pub fn web(&self) -> Option<View> { self.current().and_then(|t| t.view.borrow().clone()) }
@@ -635,7 +635,7 @@ impl Win {
         let at = tab.url.borrow().clone();
         let v = self.shell.view_for(&at, self.tor.get(), &profile::get(tab.profile.get()));
         *tab.view.borrow_mut() = Some(v.clone());
-        #[cfg(target_os = "macos")]
+        #[cfg(not(windows))]
         v.behind(&at);
         if tab.muted.get() { v.set_muted(true) }
         if tab.web() {
@@ -649,7 +649,7 @@ impl Win {
                 }
             });
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(not(windows))]
         if let Some(s) = tab.place.borrow().as_ref().map(|p| p.1["s"].clone()).filter(Value::is_array) { v.first(&pages::kept_js(&s)) }
         // The engine reports the new address while these run, so nothing may stay borrowed.
         let (saved, url) = (tab.saved.take(), tab.url.borrow().clone());
@@ -3112,7 +3112,7 @@ impl Win {
         if on && std::env::var_os("APHELION_FILL").is_none() { return }
         // Behind the lock screen nothing can fill it.
         if on && plat::away() && !(cfg!(feature = "drive") && std::env::var("APHELION_FILL").is_ok_and(|v| v == "locked")) { return }
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         if on != self.filled.get() && (!on || !self.shell.is_full()) { self.filled.set(on); self.shell.fullscreen(on) }
         #[cfg(target_os = "macos")]
         if on && !self.filled.get() && self.current().is_some_and(|t| [JOURNEY, WRAPPED].contains(&t.url.borrow().as_str())) { if let Some(v) = self.web() { v.fill() } }

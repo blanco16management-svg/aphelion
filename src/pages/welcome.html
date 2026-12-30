@@ -106,7 +106,7 @@ let sown=false,changed=false;const KNOWN=[...D.favs],host1=u=>new URL(u).hostnam
 const chosen=new Set(D.favs.map((_,i)=>i));KNOWN.forEach((f,i)=>{const b=choice(f[1],'checkbox',chosen.has(i),siteBrand(f[0])||f[1],30);b.onclick=()=>{changed=true;chosen.has(i)?chosen.delete(i):chosen.add(i);b.setAttribute('aria-checked',chosen.has(i));chosen.has(i)?fly(b,i):fly(null,i)};$('sites').append(b)});
 const keepFavorites=()=>{if(changed)send('favs',JSON.stringify(KNOWN.filter((_,i)=>chosen.has(i))));changed=false};function icon(){}
 // ── where you heard about it: every place has the same chance to be seen first, and the last two stay last ──
-let heard='';{const PLACES=['X','Google','Reddit','YouTube','TikTok','Instagram','GitHub','Hacker News','App Store','Microsoft Store','An AI','A friend','Elsewhere'].filter(p=>p!==(D.mac?'Microsoft Store':'App Store')),last=PLACES.splice(-2);if(D.mix)for(let i=PLACES.length;i>1;){const j=Math.random()*i--|0;[PLACES[i],PLACES[j]]=[PLACES[j],PLACES[i]]}
+let heard='';{const PLACES=['X','Google','Reddit','YouTube','TikTok','Instagram','GitHub','Hacker News','App Store','Microsoft Store','An AI','A friend','Elsewhere'].filter(p=>p!==(D.mac?'Microsoft Store':'App Store')&&!(D.linux&&/Store$/.test(p))),last=PLACES.splice(-2);if(D.mix)for(let i=PLACES.length;i>1;){const j=Math.random()*i--|0;[PLACES[i],PLACES[j]]=[PLACES[j],PLACES[i]]}
 for(const p of[...PLACES,...last]){const b=choice(p,'radio',false,p,30);b.onclick=()=>{heard=p;$('tell').disabled=false;for(const x of $('places').children)x.setAttribute('aria-checked',x===b);G?.ring(.8)};$('places').append(b)}}
 $('untold').onclick=()=>{heard='';for(const x of $('places').children)x.setAttribute('aria-checked',false);$('tell').disabled=true;next()};
 // ── import ──
@@ -140,7 +140,7 @@ return{open(){if(part!=='done')app()},leave}})();
 // ── your @handle ──
 const H=D.you.me?null:handle($('hs'),G,{last:'Continue',by:D.you.by,grains:()=>DUST?.D,seat:handleSeat,over(how){const on=()=>{dressed=false;show(at+1)};if(how!=='mine'||!D.you.me||D.you.me.face)return on();dressed=dressing($('ps'),{G,wear:m=>send('me',JSON.stringify(['wear',m.face||'',(m.badges||[]).join(','),m.type||''])),over:on})||true}});let dressed=false;window.me=(d,what,r)=>{if(what==='wear'){if(r.error&&$('named'))$('named').textContent='That wasn’t saved. '+why(r.error,'');return}D.you=d;H?.me(d,what,r)};window.named=(n,r)=>H?.named(n,r);
 // ── default browser: a quiet offer at the end ──
-let asks=0;$('be').onclick=()=>{send('default');$('be').textContent=D.mac?'Your Mac asks you to confirm':'Choose Aphelion in the settings that opened';clearInterval(asks);asks=setInterval(()=>send('isdefault'),900)};
+let asks=0;$('be').onclick=()=>{send('default');$('be').textContent=D.mac?'Your Mac asks you to confirm':D.linux?'Telling your system':'Choose Aphelion in the settings that opened';clearInterval(asks);asks=setInterval(()=>send('isdefault'),900)};
 function isdefault(y){if(y){clearInterval(asks);$('be').disabled=true;$('be').textContent='Aphelion is your default browser'}}
 // ── start and end ──
 function ending(){$('be').hidden=D.default}

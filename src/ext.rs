@@ -32,7 +32,7 @@ pub struct Ext {
     pub icon: Option<Rc<Vec<u8>>>,
     pub face: Option<plat::Icon>,
     /// Its small window, its settings, and whether its button does something without a window.
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub popup: Option<String>,
     pub options: Option<String>,
     pub button: bool,
@@ -57,6 +57,7 @@ pub fn here(private: bool) -> Vec<Ext> { ALL.with(|a| a.borrow().iter().filter(|
 /// A page of an extension, like its settings.
 pub fn is_page(url: &str) -> bool { url.strip_prefix(plat::ext::SCHEME).is_some_and(|r| r.starts_with("://")) }
 /// Whose page this is.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn owner(url: &str) -> Option<Ext> { get(url.strip_prefix(plat::ext::SCHEME)?.strip_prefix("://")?.split(['/', '?', '#']).next()?) }
 
 // ── the package ──

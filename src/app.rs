@@ -299,6 +299,9 @@ pub fn toggle_shield(w: &Win) {
     if let Some(v) = w.web() { v.load(&url) }
     w.shell.redraw();
 }
+/// The lists stop everything from here.
+#[cfg(target_os = "linux")]
+pub fn stops(host: &str) -> bool { with(|a| block::is_blocked(a.hosts.get_or_init(block::hosts), host)) }
 /// Aphelion leaves this site's pages exactly as they are: you asked for it, or it is where you sign in.
 #[cfg(windows)]
 pub fn hands_off(host: &str) -> bool { crate::net::signs_in(host) || fix(host) > 0 }
@@ -440,6 +443,7 @@ pub fn guessed(url: &str) -> Option<String> {
 }
 /// A router or a server at home vouches for itself. You said that this one is yours, which counts until Aphelion closes.
 pub fn trust(url: &str, private: bool) { with(|a| a.plain.borrow_mut().insert((private, false, door(url)))); }
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub fn trusted(url: &str, private: bool) -> bool { own_device(url) && with(|a| a.plain.borrow().contains(&(private, false, door(url)))) }
 /// Only on your own network. Everywhere else a certificate nobody vouches for can mean that someone sits in between.
 pub fn own_device(url: &str) -> bool { url.starts_with("https:") && url::Url::parse(url).is_ok_and(|u| u.host_str().is_some_and(crate::net::is_local)) }
@@ -1028,6 +1032,7 @@ fn favorite_icons(w: &Win, view: &View) {
 
 // ── commands ──
 
+#[cfg_attr(target_os = "linux", derive(Clone))]
 pub enum Item { Act { title: String, cmd: String, on: bool, check: bool }, Sub(String, Vec<Item>), Line }
 impl Item {
     pub fn act(title: &str, cmd: &str) -> Item { Item::pick(title, cmd, false) }

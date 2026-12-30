@@ -1,6 +1,7 @@
 name: Mac
 on:
   push:
+    branches-ignore: [aphelion-linux]
     paths: ["src/**", "sounds/**", "app/**", "test/server.py", "test/mac/**", "test/win/you*", "Cargo.*", "build.rs", ".github/workflows/mac.yml"]
   workflow_dispatch:
     inputs:

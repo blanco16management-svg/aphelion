@@ -68,7 +68,7 @@ pub fn usual(tag: i32) -> Option<Keys> {
     Some(match HERE.with_borrow(|h| h.get(&k.key).cloned()) { Some(key) => Keys { how: k.how, key }, None => k })
 }
 /// What the menu bar gets. A Mac moves it to the right key by itself, also when you switch to another keyboard.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn in_menu(tag: i32) -> Option<Keys> { let k = now(tag); if k == usual(tag) { plain(tag) } else { k } }
 fn plain(tag: i32) -> Option<Keys> {
     if !MAC && let Some(k) = ON_WINDOWS.iter().find(|k| k.0 == tag) { return Some(Keys::new(k.1, k.2)) }

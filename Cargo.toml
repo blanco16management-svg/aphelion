@@ -64,6 +64,17 @@ features = [
     "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging",
 ]
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+gtk4 = { version = "0.11.5", features = ["v4_14"] }
+gdk4-wayland = { version = "0.11", features = ["v4_10"] }
+gdk4-x11 = { version = "0.11", features = ["v4_10"] }
+webkit6 = { version = "0.6.1", features = ["v2_50"] }
+soup3 = "0.9"
+javascriptcore6 = "0.6"
+pangocairo = "0.22"
+libsecret = "0.9"
+
 [build-dependencies]
 winresource = "0.1"
 

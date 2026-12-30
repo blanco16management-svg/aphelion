@@ -66,7 +66,7 @@ pub fn hear(from: u32, line: &str) {
     }
 }
 /// An agent has left: nobody waits for its answers.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn left(from: u32) { CREW.with(|c| c.asked.borrow_mut().retain(|k| k.0 != from)) }
 /// Nobody asked for a while, so the engine goes and its memory with it. The next question starts it again.
 fn rest() { if CREW.with(|c| c.asked.borrow().is_empty() && c.last.get().is_some_and(|t| t.elapsed().as_secs_f64() >= REST)) { close() } }
