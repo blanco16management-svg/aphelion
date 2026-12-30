@@ -1030,6 +1030,13 @@ define_class!(
         }
         #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
         unsafe fn choose(&self, _v: &WKWebView, o: &WKOpenPanelParameters, _f: &WKFrameInfo, done: &DynBlock<dyn Fn(*mut NSArray<NSURL>)>) {
+            // A test has chosen already. It takes a while over it, as anyone does.
+            #[cfg(feature = "drive")]
+            if let Some(f) = crate::drive::CHOSEN.take() {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                let u = NSArray::from_retained_slice(&[NSURL::fileURLWithPath(&NSString::from_str(&f))]);
+                return done.call((Retained::as_ptr(&u).cast_mut(),));
+            }
             let p = NSOpenPanel::openPanel(self.mtm());
             p.setAllowsMultipleSelection(unsafe { o.allowsMultipleSelection() });
             p.setCanChooseDirectories(unsafe { o.allowsDirectories() });
@@ -1484,6 +1491,7 @@ impl Delegate {
         let doc = req.mainDocumentURL().and_then(|u| u.scheme()).is_none_or(|s| s.to_string() == "aphelion");
         let name = url.host().map(|h| h.to_string()).unwrap_or_default();
         let (private, tor, bare, stopped) = win.map_or((true, false, false, 0), |w| (w.private && name != "dev", w.tor.get(), w.bare_pages.get(), w.stopped.get()));
+        if doc && !private && let Some(data) = pages::portrait(&name) { return Self::answer(t, &url, "image/webp", data) }
         if doc && name == "font" { return Self::answer(t, &url, "font/ttf", crate::ui::FONT) }
         if doc && name == "picture" && !private && let Ok(d) = std::fs::read(pages::picture_at()) { return Self::answer(t, &url, "image/jpeg", &d) }
         let playing = if matches!(&*name, "newtab" | "journey") { app::playing_json(private) } else { Value::Null };

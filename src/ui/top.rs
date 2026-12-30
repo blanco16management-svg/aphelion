@@ -350,7 +350,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         // One that sleeps has a dim picture, until you come near.
         if t.asleep { p.dim(life * (0.45 + 0.55 * hover.max(front))) }
         if t.home {
-            p.sign("aphelion", pic, size.min(14.5), blend(GREY, INK, front));
+            p.sign(t.sign, pic, size.min(14.5), blend(GREY, INK, front));
         } else if let Some(i) = &t.icon {
             site_icon(p, i, pic);
         } else {
@@ -644,7 +644,7 @@ mod tests {
     use crate::ui::tests::Blank;
 
     fn look(n: u32, pins: u32, active: u32) -> BarLook {
-        let tabs = (1..=n).map(|id| TabLook { id, name: format!("Tab {id}"), group: None, icon: None, home: false, asleep: false, loud: false, muted: false, pinned: id <= pins, fav: false, space: 1, profile: None }).collect();
+        let tabs = (1..=n).map(|id| TabLook { id, name: format!("Tab {id}"), group: None, icon: None, home: false, sign: "", asleep: false, loud: false, muted: false, pinned: id <= pins, fav: false, space: 1, profile: None }).collect();
         BarLook { tabs, active, start: 88.0, web: true, ..Default::default() }
     }
     fn spot(hits: &[(R, Hit)], h: Hit) -> R { hits.iter().find(|x| x.1 == h).unwrap_or_else(|| panic!("{h:?}")).0 }

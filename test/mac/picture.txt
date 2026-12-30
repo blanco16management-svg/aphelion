@@ -1,0 +1,25 @@
+size 1280 800
+wait 3
+js window.trash=[];setInterval(()=>{trash=[];for(let i=0;i<60;i++)trash.push(document.createElement('canvas'),new Array(20000).fill(i))},30);window.tile=()=>[...document.querySelectorAll('.scene')].at(-1);window.N=()=>P.scene+' shown '+$('p').classList.contains('on')+' tile '+tile().textContent+' '+tile().getAttribute('aria-pressed');choose(true);0
+wait 1
+say 1 a file that is no picture says so
+file nopicture.jpg this is no picture
+js tile().click();0
+wait 4.5
+js N()
+wait 3.5
+js N()
+say 2 a picture, while memory is being tidied
+chosen /System/Library/CoreServices/DefaultDesktop.heic
+js tile().click();0
+wait 8
+js N()
+js 'light '+P.picture.light.every(x=>x>=0&&x<=1)+' fields left '+document.querySelectorAll('input[type=file]').length
+shot picture-1.png
+say 3 it is still there
+go aphelion://newtab
+wait 2.5
+js P.scene+' shown '+$('p').classList.contains('on')
+shot picture-2.png
+wait .5
+quit

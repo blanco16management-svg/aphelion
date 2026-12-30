@@ -1310,7 +1310,7 @@ impl Win {
         let marks = self.marks();
         let tabs: Vec<ui::TabLook> = self.order().iter().map(|t| ui::TabLook {
             id: t.id, profile: marks.iter().find(|m| m.id == t.profile.get()).map(|m| ui::accent(&m.color)), name: if t.icon.borrow().is_some() { crate::store::short_title(&t.name(), &t.host()) } else { t.name() }, group: t.group.borrow().clone(), icon: t.icon.borrow().clone(),
-            home: t.url.borrow().starts_with("aphelion:"), asleep: t.asleep.get(), loud: t.loud(), muted: t.muted.get(), pinned: t.pinned.get(), fav: t.fav.get(), space: t.space.get(),
+            home: t.url.borrow().starts_with("aphelion:"), sign: ui::own_sign(&t.url.borrow()), asleep: t.asleep.get(), loud: t.loud(), muted: t.muted.get(), pinned: t.pinned.get(), fav: t.fav.get(), space: t.space.get(),
         }).collect();
         let mut groups: Vec<ui::GroupLook> = vec![];
         for g in self.tabs.borrow().iter().filter_map(|t| t.group.borrow().clone()) { if !groups.iter().any(|q| q.key == g) { groups.push(crate::groups::look(&g, self.private)) } }

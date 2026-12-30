@@ -169,6 +169,14 @@ impl Hit {
     }
 }
 
+/// The icon a tab has while it shows one of Aphelion's own pages.
+pub fn own_sign(url: &str) -> &'static str {
+    match url.strip_prefix("aphelion://").unwrap_or("").split(['/', '?', '#']).next().unwrap_or("") {
+        "settings" => "gear", "history" => "clock", "downloads" => "download", "bookmarks" => "starred", "devices" => "phone",
+        "profile" | "handle" => "person", "cards" => "picture", "speed" => "speed", "dev" => "code", _ => "aphelion",
+    }
+}
+
 #[derive(Clone)]
 pub struct TabLook {
     pub id: u32,
@@ -176,6 +184,8 @@ pub struct TabLook {
     pub group: Option<String>,
     pub icon: Option<crate::plat::Icon>,
     pub home: bool,
+    /// The icon of one of Aphelion's own pages.
+    pub sign: &'static str,
     pub asleep: bool,
     pub loud: bool,
     pub muted: bool,
@@ -1768,5 +1778,11 @@ mod tests {
     fn sizes_and_times_read_well() {
         assert_eq!([512.0, 12_400.0, 12_400_000.0, 480_000_000.0, 2_100_000_000.0].map(bytes), ["512 bytes", "12 KB", "12.4 MB", "480 MB", "2.10 GB"]);
         assert_eq!([0.2, 20.0, 90.0, 4000.0].map(left), ["1 s left", "20 s left", "2 min left", "1 h 6 min left"]);
+    }
+
+    #[test]
+    fn own_pages_have_their_icon() {
+        for (u, s) in [("aphelion://settings", "gear"), ("aphelion://settings?privacy", "gear"), ("aphelion://history", "clock"), ("aphelion://newtab", "aphelion"), ("https://settings/", "aphelion")] { assert_eq!(super::own_sign(u), s, "{u}") }
+        for u in ["settings", "history", "downloads", "bookmarks", "devices", "profile", "handle", "cards", "speed", "dev", "newtab"] { assert!(crate::icons::has(super::own_sign(&format!("aphelion://{u}"))), "{u}") }
     }
 }

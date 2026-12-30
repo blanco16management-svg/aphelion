@@ -876,8 +876,11 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         "open" if matches!(v, "settings" | "history" | "bookmarks" | "downloads" | "devices" | "welcome" | "speed" | "new" | "tour" | "profile" | "handle" | "wrapped" | "cards") => w.page(v),
         // The wheels of your @handle, each of which clicks into place.
         "click" => sound::hit(v.parse().unwrap_or(1.0)),
+        "soon" => sound::soon(),
         // Another one of several is chosen: nothing to hear, but on a Mac's trackpad you feel it.
         "feel" => plat::tap(),
+        // The end of the introduction.
+        "chime" => sound::done(Sound::Ready),
         "policy" => drop(w.new_tab("https://aphelionbrowser.com/privacy", true)),
         "media" => media(w.private, v),
         // A private window changes nothing outside itself.

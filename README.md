@@ -143,7 +143,7 @@ Elements, console, network, sources, storage and a page report, made for Aphelio
 
 ## What Aphelion knows about you
 
-What you do in Aphelion is not collected. There is no account and there are no statistics. A small server knows your @handle and what you show on its page, but only if you choose one. The setup asks where you heard about Aphelion. You can skip it, and if you answer, only the place is sent. These are the only things Aphelion fetches by itself:
+What you do in Aphelion is not collected. There is no account and there are no statistics. A small server knows your @handle and what you show on its page, but only if you choose one. The home screen asks once where you heard about Aphelion. You can send that away, and if you answer, only the place is sent. These are the only things Aphelion fetches by itself:
 
 - new block lists, once a day, from the people who make them
 - a new version of Aphelion, every six hours, from aphelionbrowser.com. It is checked before it goes in, and you can turn it off

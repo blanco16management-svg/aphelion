@@ -16,6 +16,15 @@ main .part{padding-top:60px}.codes b{font-weight:510;color:var(--dim)}.codes .ra
 .cards{margin-top:64px;text-align:center}.cards .shelf{justify-content:center}.cards .note{margin-top:18px}
 /*PICKSCSS*/
 /*CARDSCSS*/
+/* Keep the current picture, collection and Done in view together. */
+@media(max-height:840px){
+  main:has(#pick){padding-top:clamp(20px,5vh,40px);padding-bottom:32px}
+  main:has(#pick) #pic{width:clamp(84px,16vh,128px);height:auto;aspect-ratio:1}
+  main:has(#pick) h1{margin-top:8px;font-size:clamp(32px,6vh,52px)}
+  main:has(#pick) h1.long{font-size:clamp(24px,4.5vh,36px)}
+  main #pick{padding-top:20px}
+  main #pick #named,main #pick .end{margin-top:14px}
+}
 </style>
 <canvas id=g aria-hidden=true></canvas><div id=veil></div><div id=deep></div><main id=m></main>
 <script>/*GALAXY*/</script><script>/*FILM*/</script><script>/*DIAL*/</script><script>/*NAMES*/</script><script>/*WORDS*/</script><script>/*ROWS*/</script><script>/*FACES*/</script><script>/*PICKS*/</script><script>/*CARDS*/</script>

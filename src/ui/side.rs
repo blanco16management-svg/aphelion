@@ -378,7 +378,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, w: f64, h: f64, over: Option<&Hit>, m: &M
         let pic = if t.fav { at.mid(size, size) } else { r(at.x + 11.0, at.y + (at.h - size) / 2.0, size, size) };
         // One that sleeps has a dim picture, until you come near.
         if t.asleep { p.dim(life * (0.5 + 0.5 * hover.max(front))) }
-        if t.home { p.sign("aphelion", pic, size - 1.0, blend(GREY, INK, front)) } else if let Some(i) = &t.icon { site_icon(p, i, pic) } else { p.letter(&t.name, pic) }
+        if t.home { p.sign(t.sign, pic, size - 1.0, blend(GREY, INK, front)) } else if let Some(i) = &t.icon { site_icon(p, i, pic) } else { p.letter(&t.name, pic) }
         p.dim(life);
         if let Some(c) = t.profile { mark(p, pic, c) }
         let loud = t.loud || t.muted;
@@ -658,7 +658,7 @@ mod tests {
     use crate::ui::tests::Blank;
 
     fn look(n: u32, favs: u32, pins: u32, active: u32) -> BarLook {
-        let tabs = (1..=n).map(|id| TabLook { id, name: format!("Tab {id}"), group: None, icon: None, home: false, asleep: false, loud: false, muted: false, pinned: id <= pins, fav: id <= favs, space: 1, profile: None }).collect();
+        let tabs = (1..=n).map(|id| TabLook { id, name: format!("Tab {id}"), group: None, icon: None, home: false, sign: "", asleep: false, loud: false, muted: false, pinned: id <= pins, fav: id <= favs, space: 1, profile: None }).collect();
         let space = |id: u32| SpaceLook { id, name: format!("Space {id}"), icon: "home".into(), mark: None };
         BarLook { beside: true, tabs, active, start: 84.0, web: true, space: 1, spaces: vec![space(1), space(2)], ..Default::default() }
     }

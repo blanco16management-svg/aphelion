@@ -408,6 +408,8 @@ fn run(line: &str) {
             std::fs::write(files().join(name), text).unwrap();
             CHOSEN.set(Some(files().join(name).to_string_lossy().into()))
         }
+        // chosen /a/picture.heic: the next file you choose, also on a page.
+        "chosen" => CHOSEN.set(Some(arg.into())),
         "files" => println!("files {}", std::fs::read_dir(files()).unwrap().count()),
         "blocked" => println!("blocked {} rules {}", app::with(|a| a.store.borrow().blocked(crate::pages::today())), hands::rules()),
         "js" => if let Some(v) = v { v.js(arg, false, say("js")) },

@@ -2,28 +2,25 @@ size 1280 800
 wait 2.5
 go aphelion://welcome
 wait 4
-js hurry();0
-wait 1.5
-js $('on').click();0
+js 'setup '+STEPS.join(' ')
+js show(STEPS.indexOf('done'));0
 wait 3
-js 'on '+STEPS[at]
-js show(STEPS.indexOf('heard'));0
-wait 2.5
-say 1 it asks, and nothing is chosen for you
-js [STEPS[at],$('tell').disabled,$('places').children.length,[...$('places').children].map(b=>b.textContent).join('/')].join(' ')
-js 'marks '+[...$('places').children].every(b=>b.querySelector('.brand svg path'))+' wide '+(document.documentElement.scrollWidth<=innerWidth)
+js $('start').click();0
+wait 3
+say 1 it asks on the home screen, and in nobody's way
+js [!$('asks').hidden,$('asks').innerText.trim()].join(' ')
+js (()=>{const a=$('asks').getBoundingClientRect(),f=$('favs').getBoundingClientRect();return a.top>=f.bottom&&a.bottom<=innerHeight?'below everything':'WRONG: in the way '+a.top+' '+f.bottom})()
 shot heard-1.png
-say 2 you choose, change your mind and go on
-js $('places').children[4].click();$('places').children[2].click();0
-wait 1
-js 'chosen '+[...$('places').children].filter(b=>b.getAttribute('aria-checked')==='true').map(b=>b.textContent)
+js $('asks').firstElementChild.click();$('menu').innerText.trim().replace(/\n+/g,'/')
+wait .5
 shot heard-2.png
-js $('tell').click();0
+say 2 you choose
+js [...$('menu').children].find(b=>b.textContent==='Reddit').click();0
 wait 2.5
-js 'then '+STEPS[at]
+js 'gone '+$('asks').hidden
 say 3 it is never asked again
-go aphelion://welcome
-wait 3
-js 'again '+STEPS.includes('heard')
+go aphelion://newtab
+wait 2.5
+js 'again '+!$('asks').hidden
 wait .3
 quit
