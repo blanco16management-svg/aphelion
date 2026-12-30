@@ -139,6 +139,8 @@ pub fn cramped() -> bool {
 }
 
 /// The day a week begins with on this computer. 0 is Sunday.
+/// Where this Mac is, as the time zones are called.
+pub fn zone() -> String { objc2_foundation::NSTimeZone::localTimeZone().name().to_string() }
 pub fn week_starts() -> u32 { objc2_foundation::NSCalendar::currentCalendar().firstWeekday() as u32 - 1 }
 pub fn later(secs: f64, f: impl FnOnce() + 'static) {
     let f = Cell::new(Some(f));

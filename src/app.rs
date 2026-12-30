@@ -47,7 +47,8 @@ pub struct App {
     /// Sites a private window let through (or not), which is forgotten with it.
     loose: RefCell<HashMap<String, bool>>,
     /// Sites without a secure connection that may open anyway until Aphelion closes. True: in private windows.
-    plain: RefCell<HashSet<(bool, String)>>,
+    /// Sites that may open without a secure connection: from a private window or not, through Tor or not, and which.
+    plain: RefCell<HashSet<(bool, bool, String)>>,
     /// Closed tabs and windows, for "Reopen Closed Tab". Only what was open in normal windows.
     pub shut: RefCell<Vec<Shut>>,
     /// The clipboard's number when you came to a private window, and the one it had after you copied something there.
@@ -413,7 +414,7 @@ pub fn private_gone(w: &Win) {
         a.loose.borrow_mut().clear();
         kit::private_gone();
         crate::groups::private_gone();
-        a.plain.borrow_mut().retain(|p| !p.0);
+        a.plain.borrow_mut().retain(|p| { if p.0 && p.1 { crate::tor::plainly(&p.2, false) } !p.0 });
         crate::net::rules_changed(&a.store.borrow());
         a.store.borrow().forget_answers();
         a.downloads.borrow().iter().filter(|d| d.private && d.state != State::Running).map(|d| d.id).collect()
@@ -422,10 +423,11 @@ pub fn private_gone(w: &Win) {
     if let (_, Some(n)) = with(|a| a.clip.replace((0, None))) { if pref_on("private_clip") && plat::clip() == n { plat::empty_clip() } }
 }
 /// The secure address to try first, unless you turned that off or the site has none and may open anyway.
-pub fn secure_first(url: &str, private: bool) -> Option<String> {
-    let to = crate::net::secure(url).filter(|_| pref_on("https"))?;
+/// Through Tor nothing turns it off, because there somebody could wait for just that.
+pub fn secure_first(url: &str, private: bool, tor: bool) -> Option<String> {
+    let to = crate::net::secure(url).filter(|_| tor || pref_on("https"))?;
     let host = crate::store::host_of(url);
-    if fix(&host) > 0 || with(|a| a.plain.borrow().contains(&(private, host))) { None } else { Some(to) }
+    if !tor && fix(&host) > 0 || with(|a| a.plain.borrow().contains(&(private, tor, host))) { None } else { Some(to) }
 }
 thread_local!(static GUESS: RefCell<Option<String>> = const { RefCell::new(None) });
 /// You typed an address without saying how. Aphelion tries the secure one, and this is the one it goes to when there is none.
@@ -437,13 +439,17 @@ pub fn guessed(url: &str) -> Option<String> {
     GUESS.with(|g| { let mut g = g.borrow_mut(); if g.as_ref().is_some_and(same) { g.take() } else { None } })
 }
 /// A router or a server at home vouches for itself. You said that this one is yours, which counts until Aphelion closes.
-pub fn trust(url: &str, private: bool) { with(|a| a.plain.borrow_mut().insert((private, door(url)))); }
-pub fn trusted(url: &str, private: bool) -> bool { own_device(url) && with(|a| a.plain.borrow().contains(&(private, door(url)))) }
+pub fn trust(url: &str, private: bool) { with(|a| a.plain.borrow_mut().insert((private, false, door(url)))); }
+pub fn trusted(url: &str, private: bool) -> bool { own_device(url) && with(|a| a.plain.borrow().contains(&(private, false, door(url)))) }
 /// Only on your own network. Everywhere else a certificate nobody vouches for can mean that someone sits in between.
 pub fn own_device(url: &str) -> bool { url.starts_with("https:") && url::Url::parse(url).is_ok_and(|u| u.host_str().is_some_and(crate::net::is_local)) }
 /// The device and the port, because two servers on one device are two things.
 fn door(url: &str) -> String { url::Url::parse(url).ok().map(|u| format!("https://{}:{}", u.host_str().unwrap_or_default(), u.port_or_known_default().unwrap_or(443))).unwrap_or_default() }
-pub fn let_plain(url: &str, private: bool) { with(|a| a.plain.borrow_mut().insert((private, crate::store::host_of(url)))); }
+pub fn let_plain(url: &str, private: bool, tor: bool) {
+    let host = crate::store::host_of(url);
+    if tor { crate::tor::plainly(&host, true) }
+    with(|a| a.plain.borrow_mut().insert((private, tor, host)));
+}
 /// You came to a private window, or left it. What was copied in between came from there.
 pub fn came(w: &Win) { crate::listen::look(); if w.private { with(|a| a.clip.set((plat::clip(), a.clip.get().1))) } }
 pub fn left(w: &Win) {
@@ -556,13 +562,13 @@ impl Download {
             State::Running => {
                 let mut s = if self.all > 0.0 { format!("{} of {}", ui::bytes(self.got), ui::bytes(self.all)) } else { ui::bytes(self.got) };
                 if self.speed > 0.0 {
-                    s += &format!(" · {}/s", ui::bytes(self.speed));
-                    if self.all > self.got { s += &format!(" · {}", ui::left((self.all - self.got) / self.speed)) }
+                    s += &format!(", {}/s", ui::bytes(self.speed));
+                    if self.all > self.got { s += &format!(", {}", ui::left((self.all - self.got) / self.speed)) }
                 }
                 s
             }
             _ if gone => "Moved or deleted".into(),
-            State::Done => { let size = std::fs::metadata(&self.path).map_or(self.got, |m| m.len() as f64); format!("{} · {}", ui::bytes(size), ui::file_kind(self.name())) }
+            State::Done => { let size = std::fs::metadata(&self.path).map_or(self.got, |m| m.len() as f64); format!("{}, {}", ui::file_kind(self.name()), ui::bytes(size)) }
             State::Stopped => "Stopped".into(),
             _ => self.why.clone(),
         };
@@ -853,6 +859,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
             plat::later(0.0, move || w.set_tor(on));
         }
         "toragain" => crate::tor::again(),
+        "bare" => w.set_bare(v == "on"),
         "startover" => { let w = w.clone(); plat::later(0.0, move || w.start_over()) }
         "groups" => w.groups_act(v),
         "chat" => crate::chat::act(w, v),
@@ -979,6 +986,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
             let p = profile::add("Bank", "Green", Route::Normal);
             if v.contains('.') && v.len() < 254 { profile::put(v, Some(p.id)) }
         },
+        "heard" => crate::heard::answer(v),
         "isdefault" => view.run(&format!("isdefault({})", plat::is_default()), false),
         "start" => w.go(HOME),
         // The note about the new version has been read, or sent away.

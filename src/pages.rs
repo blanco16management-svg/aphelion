@@ -74,7 +74,7 @@ pub fn found(store: &Store, find: &str) -> Option<(Value, Value)> {
     for h in rows.iter().map(|r| crate::store::host_of(&r.url)) { if icons.len() < 80 && !icons.contains_key(&h) { if let Some(i) = store.icon(&h) { icons.insert(h, data_url(&i).into()); } } }
     Some((json!(rows), icons.into()))
 }
-pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped: u32, playing: Value) -> Option<String> {
+pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, bare: bool, stopped: u32, playing: Value) -> Option<String> {
     let icon = |url: &str| store.icon(&crate::store::host_of(url)).map(|d| data_url(&d));
     let rows = |kind: &str, rows: Vec<crate::store::Page>| {
         let mut icons = serde_json::Map::new();
@@ -85,7 +85,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
         json!({"kind": kind, "rows": rows, "icons": icons, "most": MOST})
     };
     let (title, body, data) = match name {
-        "newtab" if private => ("New tab", include_str!("pages/private.html"), json!({"tor": with_tor, "always": !with_tor && crate::profile::get(0).route == crate::profile::Route::Tor, "state": tor::state(), "engine": if with_tor { "DuckDuckGo".into() } else { crate::store::engine(store, true) }, "stopped": stopped})),
+        "newtab" if private => ("New tab", include_str!("pages/private.html"), json!({"tor": with_tor, "bare": bare, "always": !with_tor && crate::profile::get(0).route == crate::profile::Route::Tor, "state": tor::state(), "engine": if with_tor { "DuckDuckGo".into() } else { crate::store::engine(store, true) }, "stopped": stopped})),
         "newtab" => ("New tab", include_str!("pages/home.html"), json!({
             "favs": store.favorites().iter().map(|(u, t)| json!({"url": u, "title": t, "icon": icon(u)})).collect::<Vec<_>>(), "mine": store.get("favs").is_some(),
             "blocked": store.blocked(today()), "engine": store.pref("engine"), "playing": playing, "first": !OPENED.swap(true, Ordering::Relaxed),
@@ -126,6 +126,8 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
         // It opens the logo itself.
         "welcome" => ("Welcome", include_str!("pages/welcome.html"), json!({ "first": !OPENED.swap(true, Ordering::Relaxed),
             "browsers": crate::store::browsers().iter().map(|o| json!([o.0, o.1])).collect::<Vec<_>>(), "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "engine": store.pref("engine"), "favs": store.favorites(), "side": store.pref("tabs_at") == "side", "phone": app::phone_json(),
+            // In another order for everybody, or the first ones would be chosen more often.
+            "heard": crate::heard::asks(store), "mix": !cfg!(feature = "drive"),
             "default": plat::is_default(), "mac": cfg!(target_os = "macos"), "vault": plat::VAULT, "light": store.on("light"), "you": crate::me::look(store),
         })),
         "new" => ("What’s new", include_str!("pages/new.html"), {
@@ -250,13 +252,19 @@ fn hello_js(tor: bool, private: bool) -> String {
 pub fn page_js(tor: bool, private: bool) -> String { format!("{}\n;{}", scripts_js(tor, private), hello_js(tor, private)) }
 fn scripts_js(tor: bool, private: bool) -> String {
     // copy.js before page.js: the other half stops listening when it has met page.js.
-    format!("{}\n;if(!{}){{{}\n{}\n;{}\n}}", if tor { tor::GUARD_JS } else { "" }, crate::net::door_js(), app::fixes_js(), crate::kit::copy(private).unwrap_or_default(), fill_in(include_str!("pages/page.js")).replace("%NOTIFY%", if plat::NOTIFY_SHIM { "true" } else { "false" }))
+    format!("{}\n;if(!{}){{{}\n{}\n;{}\n}}", if tor { tor_js() } else { String::new() }, crate::net::door_js(), app::fixes_js(), crate::kit::copy(private).unwrap_or_default(), fill_in(include_str!("pages/page.js")).replace("%NOTIFY%", if plat::NOTIFY_SHIM { "true" } else { "false" }))
+}
+/// What every page gets that comes through Tor, also where you sign in and whatever else is off for a site: nothing of its own
+/// that could go around Tor, and as little as possible that tells this computer from another.
+fn tor_js() -> String {
+    format!("if(location.protocol==='aphelion:'){{{}}}else{{{}\n;{}}}", include_str!("pages/here.js").replace("%ZONE%", &plat::zone()), tor::GUARD_JS, include_str!("pages/cloak.js"))
 }
 /// Makes this computer harder to recognize, where the engine doesn't do that itself.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn prints_js(seed: &str) -> String {
-    let not: Vec<String> = app::with(|a| a.store.borrow().fixes()).unwrap_or_default().into_iter().filter(|f| f.1 > 0).map(|f| f.0).collect();
-    include_str!("pages/prints.js").replace("%NOT%", &sites(&not)).replace("%SEED%", seed)
+pub fn prints_js(seed: &str, tor: bool) -> String {
+    // Through Tor there is no way out of it.
+    let not: Vec<String> = if tor { vec![] } else { app::with(|a| a.store.borrow().fixes()).unwrap_or_default().into_iter().filter(|f| f.1 > 0).map(|f| f.0).collect() };
+    include_str!("pages/prints.js").replace("/*CLOAK*/", if tor { include_str!("pages/cloak.js") } else { "" }).replace("%NOT%", &sites(&not)).replace("%SEED%", seed)
 }
 pub fn agent_js() -> String { fill_in(include_str!("pages/agent.js")) }
 
@@ -344,7 +352,7 @@ mod tests {
     fn only_our_own_scripts_run() {
         let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
         store.pretend();
-        let made = |name: &str| if name == "offline" { super::without_net("https://a.com/", "why", 1, "abc", "#5e6ad2") } else { super::render(name, &store, false, false, 0, serde_json::Value::Null).unwrap() };
+        let made = |name: &str| if name == "offline" { super::without_net("https://a.com/", "why", 1, "abc", "#5e6ad2") } else { super::render(name, &store, false, false, false, 0, serde_json::Value::Null).unwrap() };
         let mark = |p: &str| p.split_once("script-src 'nonce-").unwrap().1.split_once('\'').unwrap().0.to_string();
         for name in ["history", "bookmarks", "downloads", "tour", "wrapped", "cards", "profile", "handle", "dev", "offline"] {
             let (p, again) = (made(name), made(name)); let m = mark(&p);
@@ -358,13 +366,13 @@ mod tests {
     #[test]
     fn the_walkthrough_is_whole() {
         let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
-        let p = super::render("tour", &store, false, false, 0, serde_json::Value::Null).unwrap();
+        let p = super::render("tour", &store, false, false, false, 0, serde_json::Value::Null).unwrap();
         assert!(!p.contains("{{") && !["GALAXY", "FILM", "FILMCSS", "NAMES", "WORDS"].iter().any(|n| p.contains(&format!("/*{n}*/"))));
         assert!(p.contains(&crate::update::words(super::VERSION)));
         // Every step it names is there.
         for id in ["hello", "talk", "out", "card", "edges", "again", "channel", "done"] { assert_eq!(p.matches(&format!("<section id={id}")).count(), 1, "{id}") }
         if let Ok(to) = std::env::var("TOUR_FILE") { std::fs::write(to, p).unwrap() }
-        assert!(super::render("tour", &store, true, false, 0, serde_json::Value::Null).is_none());
+        assert!(super::render("tour", &store, true, false, false, 0, serde_json::Value::Null).is_none());
     }
     /// Every page that shows what you did, with something on it. PAGES_DIR: written there, to look at.
     #[test]
@@ -372,10 +380,10 @@ mod tests {
         let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
         store.pretend();
         for name in ["history", "bookmarks", "downloads"] {
-            let p = super::render(name, &store, false, false, 0, serde_json::Value::Null).unwrap();
+            let p = super::render(name, &store, false, false, false, 0, serde_json::Value::Null).unwrap();
             assert!(!p.contains("{{") && !p.contains("/*ROWS*/"), "{name}");
             if let Ok(to) = std::env::var("PAGES_DIR") { std::fs::write(format!("{to}/{name}.html"), p).unwrap() }
-            assert!(super::render(name, &store, true, false, 0, serde_json::Value::Null).is_none(), "{name}");
+            assert!(super::render(name, &store, true, false, false, 0, serde_json::Value::Null).is_none(), "{name}");
         }
     }
     /// Wrapped, the album and the profile share their parts. Each has all of them, and private windows have none of these pages.
@@ -383,11 +391,11 @@ mod tests {
     fn wrapped_and_its_cards_are_whole() {
         let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
         for (name, has) in [("wrapped", &["const TIERS=", "const PACK=", "const NUMBERS=", "const CINEMA=", "function printer("][..]), ("cards", &["const TIERS=", "const PACK=", "const CINEMA=", "const ALBUM=", "function printer("]), ("profile", &["const TIERS=", "function shelf("])] {
-            let p = super::render(name, &store, false, false, 0, serde_json::Value::Null).unwrap();
+            let p = super::render(name, &store, false, false, false, 0, serde_json::Value::Null).unwrap();
             assert!(!p.contains("{{"), "{name}");
             for tag in ["GALAXY", "HOLE", "FILM", "NAMES", "WORDS", "HANDLE", "FACES", "PICKS", "PICKSCSS", "CARDS", "CARDSCSS", "SHOWLIBS", "CINEMA", "NUMBERS", "PRINT", "PACK", "ALBUM"] { assert!(!p.contains(&format!("/*{tag}*/")), "{name} {tag}") }
             for h in has { assert_eq!(p.matches(h).count(), 1, "{name} {h}") }
-            assert!(super::render(name, &store, true, false, 0, serde_json::Value::Null).is_none(), "{name}");
+            assert!(super::render(name, &store, true, false, false, 0, serde_json::Value::Null).is_none(), "{name}");
         }
     }
     /// Settings with made-up values: what the app knows needs the app.

@@ -28,6 +28,14 @@ P['/signin']="""<!doctype html><title>Sign in here</title><style>button{position
 <button style=top:140px onclick="window.open('/white','c','width=500,height=500')">Something else</button><button style=top:210px onclick="window.open('http://login.localhost:8931/door','d')">Without a size</button>
 <button style=top:280px onclick="setTimeout(()=>location='aphtest://again',50)">Open the app</button><script>onmessage=e=>document.title=e.data</script>"""
 P['/door']="<!doctype html><title>I am your bank</title><h1>Sign in</h1><script>function done(){opener.postMessage('signed in','*');close()}</script>"
+# Everything a page can find out about this computer: from the page, a script in the background, and a frame of another site.
+SEES="""const zone=()=>Intl.DateTimeFormat().resolvedOptions().timeZone,all=()=>{const n=navigator,has=k=>k in n||k in globalThis,o={zone:zone(),offset:new Date(2026,6,1).getTimezoneOffset(),language:n.language,languages:[...n.languages].join(),said:Intl.DateTimeFormat().resolvedOptions().locale,cores:n.hardwareConcurrency,left:['getBattery','connection','keyboard','gpu','mediaDevices','credentials','userAgentData','deviceMemory','getGamepads','speechSynthesis','RTCPeerConnection','WebTransport','PublicKeyCredential','queryLocalFonts','ApplePaySession','DeviceMotionEvent'].filter(has).join()};
+try{o.gl=['webgl','webgl2'].map(k=>!!new OffscreenCanvas(9,9).getContext(k)).join()}catch(e){o.gl='none'}return o};"""
+P['/sees']="<!doctype html><title>Sees</title><pre id=p>-</pre><script>"+SEES+"""const me=all();me.gl2=['webgl','webgl2'].map(k=>!!document.createElement('canvas').getContext(k)).join();me.dark=matchMedia('(prefers-color-scheme:dark)').matches;me.page=innerWidth+'x'+innerHeight;me.screen=screen.width+'x'+screen.height;
+const sum=()=>{const c=document.createElement('canvas');c.width=220;c.height=40;const x=c.getContext('2d');x.font='18px serif';x.fillStyle='#f60';x.fillRect(90,2,60,20);x.fillStyle='#069';x.fillText('How this one draws',2,20);let h=0;for(const v of x.getImageData(0,0,220,40).data)h=h*31+v|0;return h};me.draws=sum()===sum()?'steady':'changes';
+window.S={page:me,head:HEAD};const w=new Worker(URL.createObjectURL(new Blob([`"""+SEES.replace('\\','\\\\').replace('`','\\`').replace('${','\\${')+"""postMessage(all())`])));w.onmessage=e=>S.worker=e.data;onmessage=e=>S.frame=e.data;const f=document.createElement('iframe');f.src='http://frame.example.org:8931/seesframe';document.body.append(f);
+window.told=()=>{const w=[],want=(n,a,b)=>{if(a!==b)w.push(n+' '+a)};for(const k of['page','worker','frame']){const s=S[k];if(!s){w.push('no '+k);continue}want(k+' zone',s.zone,'UTC');want(k+' offset',s.offset,0);want(k+' language',s.language,'en-US');if(!/^en-US(,en)?$/.test(s.languages)||s.languages!==S.page.languages)w.push(k+' languages '+s.languages);want(k+' locale',s.said,'en-US');want(k+' has',s.left,'');if(s.gl!=='none')want(k+' gl',s.gl,'false,false')}want('gl',S.page.gl2,'false,false');want('dark',S.page.dark,false);want('header',S.head,'en-US,en;q=0.9');want('draws',S.page.draws,'steady');return w.length?'WRONG '+w.join('; '):'nobody in particular'};</script>"""
+P['/seesframe']="<!doctype html><script>"+SEES+"parent.postMessage(all(),'*')</script>"
 # Compares the headers with what scripts see, and with the visit before.
 LAST=''
 WHO=""";const u=navigator.userAgentData,m=s=>+(/Chrome\\/(\\d+)/.exec(s)||[])[1]||0,brands=(H['sec-ch-ua']||'').split(/,\\s*(?=")/).filter(Boolean).map(b=>b.replace(/";v="/,' ').replace(/"/g,'')).sort(),mine=(u?u.brands:[]).map(b=>b.brand+' '+b.version).sort(),core=+(mine.find(b=>b.startsWith('Chromium '))||'').split(' ')[1]||0;
@@ -160,6 +168,8 @@ class H(http.server.BaseHTTPRequestHandler):
             else:d=open(os.path.join(e,'hello2.crx' if 'two=1' in s.path else 'hello.crx'),'rb').read() if n in s.path else b''
             s.send_response(200 if d else 404);s.send_header('Content-Length',str(len(d)));s.end_headers();s.wfile.write(d);return
         # What the browser says about itself, to the server and to the page. /was gives back what the visit before it said. test/win/who.txt
+        if s.path=='/sees':
+            d=P['/sees'].replace('HEAD}',json.dumps(s.headers.get('Accept-Language',''))+'}').encode();s.send_response(200);s.send_header('Content-Type','text/html; charset=utf-8');s.send_header('Cache-Control','no-store');s.send_header('Content-Length',str(len(d)));s.end_headers();s.wfile.write(d);return
         if s.path=='/who':
             h={k.lower():v for k,v in s.headers.items() if k.lower() in('user-agent','sec-ch-ua','sec-ch-ua-mobile','sec-ch-ua-platform')}
             d=("<!doctype html><title>Who</title><pre id=p></pre><script>const H="+json.dumps(h)+WHO).encode();s.send_response(200);s.send_header('Content-Type','text/html; charset=utf-8');s.send_header('Cache-Control','no-store');s.send_header('Content-Length',str(len(d)));s.end_headers();s.wfile.write(d);return
@@ -194,7 +204,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(s):
         b=s.rfile.read(int(s.headers['Content-Length']))
         if s.path=='/order':ORDERS.append(b);P['/orders']=f'<!doctype html><title>{len(ORDERS)} in all</title>';b=f'<!doctype html><title>Order {len(ORDERS)}</title><p>Thank you'.encode();s.send_response(200);s.send_header('Content-Type','text/html');s.send_header('Content-Length',str(len(b)));s.end_headers();return s.wfile.write(b)
-        if s.path!='/sent':return s.out()
+        if s.path not in('/sent','/crash','/heard'):return s.out()
         # Says what it got, so a form that arrives empty shows.
         b=b'sent: '+b;s.send_response(200);s.send_header('Content-Type','text/plain');s.send_header('Content-Length',str(len(b)));s.end_headers();s.wfile.write(b)
     def log_message(s,*a):pass

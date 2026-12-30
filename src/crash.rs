@@ -15,7 +15,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 const RUNS: &str = "running";
 /// What the last moment left behind.
 const LEFT: &str = "stopped";
-const WHERE: &str = if cfg!(feature = "drive") { "http://127.0.0.1:8931/sent" } else { "https://aphelionbrowser.com/crash" };
 /// From here on it would only happen again: the tabs come back asleep.
 const TOO_OFTEN: u32 = 2;
 
@@ -79,7 +78,7 @@ fn say() {
 }
 fn send(s: Story) {
     let body = json!({"version": s.version, "system": if cfg!(windows) { "Windows" } else { "Mac" }, "place": s.place}).to_string();
-    plat::ask("POST", WHERE, None, Some(body), |got| if cfg!(feature = "drive") { println!("report {:?}", got.map(|g| (g.0, String::from_utf8_lossy(&g.1).to_string()))) });
+    plat::ask("POST", &crate::net::ours("crash"), None, Some(body), |got| if cfg!(feature = "drive") { println!("report {:?}", got.map(|g| (g.0, String::from_utf8_lossy(&g.1).to_string()))) });
 }
 
 // ── the last moment ──

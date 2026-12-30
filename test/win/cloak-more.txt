@@ -1,0 +1,29 @@
+pref private_hide 0
+pref lock_idle 0
+pref lock 0
+cmd 3
+size 1280 800
+wait 2.5
+tor on
+wait 2
+say 1 without encryption only when you say so
+go http://plain.example.edu/white
+wait 6
+js 'says '+document.body.innerText.slice(0,300).replace(/\n+/g,' ')
+shot cloak-2.png
+say 2 no scripts at all
+new
+wait 1.5
+bare on
+wait 0.5
+shot cloak-3.png
+go http://one.example.com:8931/sees
+wait 3
+own 'pre '+document.getElementById('p').textContent
+shot cloak-4.png
+say 3 and back again
+bare off
+wait 3
+js told()
+wait 0.4
+quit

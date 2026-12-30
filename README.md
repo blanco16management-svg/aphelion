@@ -66,7 +66,7 @@ Profiles have their own logins, in the same window. Tell Aphelion which sites be
 
 ### Private windows, with Tor
 
-History and logins are not saved, and everything is deleted when you close the window. Lock it with Touch ID or Windows Hello.<br>Screenshots don't show it, and sites have a harder time recognizing your computer.<br>Tor is built in. If it can't connect, pages wait. They never use your own connection instead.
+History and logins are not saved, and everything is deleted when you close the window. Lock it with Touch ID or Windows Hello.<br>Screenshots don't show it, and sites have a harder time recognizing your computer.<br>Tor is built in, and every site gets a route of its own. If it can't connect, pages wait. They never use your own connection instead.<br>If your safety depends on Tor, use [Tor Browser](https://www.torproject.org/download/). What Aphelion does and doesn't do is in [SECURITY.md](SECURITY.md).
 
 <br>
 
@@ -142,7 +142,7 @@ Elements, console, network, sources, storage and a page report, made for Aphelio
 
 ## What Aphelion knows about you
 
-What you do in Aphelion is not collected. There is no account and there are no statistics. A small server knows your @handle and what you show on its page, but only if you choose one. These are the only things Aphelion fetches by itself:
+What you do in Aphelion is not collected. There is no account and there are no statistics. A small server knows your @handle and what you show on its page, but only if you choose one. The setup asks where you heard about Aphelion. You can skip it, and if you answer, only the place is sent. These are the only things Aphelion fetches by itself:
 
 - new block lists, once a day, from the people who make them
 - a new version of Aphelion, every six hours, from aphelionbrowser.com. It is checked before it goes in, and you can turn it off

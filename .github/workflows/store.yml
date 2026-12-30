@@ -10,7 +10,7 @@ permissions: { contents: read }
 jobs:
   package:
     runs-on: windows-latest
-    env: { CARGO_INCREMENTAL: "0", AWS_LC_SYS_PREBUILT_NASM: "1", RUSTFLAGS: "-C target-feature=+crt-static" }
+    env: { CARGO_INCREMENTAL: "0", AWS_LC_SYS_PREBUILT_NASM: "1", RUSTFLAGS: "-C target-feature=+crt-static -C control-flow-guard" }
     steps:
       - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2

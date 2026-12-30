@@ -147,6 +147,14 @@ pub fn local_filters() -> Vec<String> {
     hosts.into_iter().map(|h| format!("^[a-z]+://([^/@]*@)?{h}[:/]")).collect()
 }
 
+/// Aphelion's own server, for the two things it can be told. Tests have theirs on this computer.
+pub fn ours(what: &str) -> String {
+    #[cfg(feature = "drive")]
+    return format!("http://127.0.0.1:{}/{what}", crate::drive::port());
+    #[cfg(not(feature = "drive"))]
+    format!("https://aphelionbrowser.com/{what}")
+}
+
 // ── pages where you sign in ──
 
 /// One account for many sites. These pages look closely at the browser, and say it isn't safe when anything in them was
@@ -156,10 +164,11 @@ pub const DOORS: &[&str] = &[
     "login.microsoftonline.com", "login.microsoft.com", "login.live.com", "account.live.com",
     "appleid.apple.com", "idmsa.apple.com", "account.apple.com",
 ];
+/// The test server plays these two.
+const PLAYED: &[&str] = &["login.localhost", "signin.example.org"];
 pub fn signs_in(host: &str) -> bool {
     // Google has one for every country as well: accounts.google.se.
-    // The test server plays one of them.
-    if cfg!(feature = "drive") && host == "login.localhost" { return true }
+    if cfg!(feature = "drive") && PLAYED.contains(&host) { return true }
     DOORS.contains(&host) || host.strip_prefix("accounts.").is_some_and(|s| s.starts_with("google.") && site(host) == s)
 }
 /// Google said no to signing in: "This browser or app may not be secure" has an address of its own. Gives the number of its reason, and
@@ -181,7 +190,7 @@ pub fn may_sign_in(url: &str, by: &str) -> bool {
 }
 /// The same for scripts: the page around everything, or this frame itself, is one of them.
 pub fn door_js() -> String {
-    format!("(()=>{{const l={},is=h=>!!l[h]||/^accounts\\.google\\.[a-z]{{2,3}}(\\.[a-z]{{2}})?$/.test(h),a=location.ancestorOrigins;let t='';try{{t=a&&a.length?new URL(a[a.length-1]).hostname:''}}catch{{}}return is(location.hostname)||is(t)}})()", crate::pages::sites(&DOORS.iter().copied().chain(cfg!(feature = "drive").then_some("login.localhost")).map(String::from).collect::<Vec<_>>()))
+    format!("(()=>{{const l={},is=h=>!!l[h]||/^accounts\\.google\\.[a-z]{{2,3}}(\\.[a-z]{{2}})?$/.test(h),a=location.ancestorOrigins;let t='';try{{t=a&&a.length?new URL(a[a.length-1]).hostname:''}}catch{{}}return is(location.hostname)||is(t)}})()", crate::pages::sites(&DOORS.iter().copied().chain(PLAYED.iter().copied().filter(|_| cfg!(feature = "drive"))).map(String::from).collect::<Vec<_>>()))
 }
 
 // ── links that open another app ──

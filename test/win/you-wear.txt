@@ -17,11 +17,11 @@ wait 2
 js 'five quick ones '+B()
 js document.getElementById('pic').click();0
 wait .6
-js P('Cat');0
+js P('Shiba');0
 wait 1
-js P('Moon');0
+js P('Robot');0
 wait 1
-js P('Cat');P('Moon');P('Satellite');0
+js P('Shiba');P('Robot');P('Rocket');0
 wait 1.5
 js document.querySelector('#pick .end button').click();0
 wait .5

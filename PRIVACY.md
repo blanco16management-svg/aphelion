@@ -1,8 +1,8 @@
 # Privacy policy
 
-This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: December 28, 2026.
+This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: December 30, 2026.
 
-**What you do in Aphelion is not collected.** You need no account, and there are no statistics about it. Aphelion has a small server for a few things you can choose to use: an @handle, and on Mac and Windows the weather, the chat with us and reports when Aphelion closed by itself. If you use none of them, it hears nothing from you. This page says exactly what it keeps.
+**What you do in Aphelion is not collected.** You need no account, and there are no statistics about it. Aphelion has a small server for a few things you can choose to use: an @handle, and on Mac and Windows the weather, the chat with us, reports when Aphelion closed by itself, and one question in the setup. If you use none of them, it hears nothing from you. This page says exactly what it keeps.
 
 ## Who is responsible
 
@@ -79,7 +79,7 @@ The server runs at Cloudflare, a company in the USA with computers in many count
 
 We keep what belongs to your @handle because you asked for a name, and it doesn't work without it. We keep reports, removed names and the hash from a computer's number, and count the last day a computer was used, because we have a fair reason to: to keep the names decent, the counting honest, and to know if anyone uses Aphelion. You can object to that.
 
-We keep a chat because you wrote to us and want an answer, and count how often an address writes for the same fair reason. A name is on the Thanks page because you said yes, and you can take that back.
+We keep a chat because you wrote to us and want an answer, and count how often an address writes for the same fair reason. We count the answers to the question in the setup because we have a fair reason to know where people find Aphelion, and nobody can tell from them who you are. A name is on the Thanks page because you said yes, and you can take that back.
 
 You can ask to see what we have about you, to get a copy, to correct it or to have it deleted. Most of it you can do yourself in the app. We don't know who you are, so we may ask you to show that a name is yours. If you think we do something wrong, you can complain to the authority in your country. In Sweden it is [Integritetsskyddsmyndigheten](https://www.imy.se).
 
@@ -120,6 +120,12 @@ The key to your chat is kept in the Mac keychain or in Windows Credential Manage
 If you helped to fix something, you can choose to be thanked for it at aphelionbrowser.com/thanks. That is off until you turn it on, and only for people who are 16 or older. The server then keeps the nickname you typed, the version, a few words from us about what you helped with, and when you said yes. Anyone can see the name, the version and the words as soon as we have looked at them. Until then, Aphelion asks once a day if your name is there. The page asks search engines not to list it.
 
 You can take your name off at any time, in the menu of the chat in Aphelion. Then it is deleted at once.
+
+## One question in the setup, on Mac and Windows
+
+From version 2.7 on, the setup asks where you heard about us. You can skip it, and then nothing is sent. It is asked once.
+
+If you answer, only the place you chose is sent, such as "Reddit". The server counts how many people chose each place that day, and that number is all it keeps. So that nobody can answer a thousand times, it makes a code from your IP address that only works for that day, and deletes it the day after. The code isn't kept together with your answer, and the address itself isn't kept.
 
 ## Weather, on Mac and Windows
 
@@ -179,6 +185,7 @@ On the pages where you sign in to Google, Microsoft or Apple, Aphelion for Mac a
 | @handles and weather | Aphelion's own server (api.aphelionbrowser.com) | Only if you use them, as it says above |
 | The chat with us, and the problems we know about | Aphelion's own server (aphelionbrowser.com) | Only when you open the chat, while you have one, and once a day if you pressed "Me too" or wait for your name on the Thanks page |
 | A report when Aphelion closed by itself | Aphelion's own server (aphelionbrowser.com) | Only when you press Send report. It says the version, Mac or Windows, and the place in the code where it stopped. It has nothing about you, your websites or what you typed, and the server doesn't keep your IP address |
+| Where you heard about us | Aphelion's own server (aphelionbrowser.com) | Once, only if you answer that question in the setup. Only the place you chose is sent |
 | Extensions you added | Google (clients2.google.com) | When you add one, and once a day for new versions. Google sees which ones you have. You can turn the daily check off |
 
 They see your IP address, like any site does. Except for your @handle on Aphelion's own server, Aphelion doesn't tell them who you are.
@@ -221,6 +228,12 @@ On Mac and Windows, the home screen, the player and the music journey can move w
 - They can't be seen in screenshots or when you share your screen. You can turn that off in Settings.
 - They make your computer harder to recognize, by giving sites slightly different answers each time.
 - Aphelion asks before it opens a site without a secure connection.
+
+## Tor on Mac and Windows
+
+In private windows and profiles that use Tor, every site gets a route of its own through the Tor network. Sites see the same time zone and the same language from everybody, a page size in steps, and nothing about your battery, your devices, your graphics chip or your saved keys. A page without an encrypted connection only opens if you say so.
+
+Tor hides where you are. It doesn't hide who you are from a site where you log in. Aphelion uses the engine of your system, so a site may still see that you use a Mac or Windows, and sometimes more. If your safety depends on it, use [Tor Browser](https://www.torproject.org/download/). Aphelion is made without the Tor Project, and the Tor Project gives no guarantee for it.
 
 ## Face ID, Touch ID and Windows Hello
 

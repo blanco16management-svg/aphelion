@@ -158,8 +158,8 @@ fn run(line: &str) {
         "cost" => {
             fn t<T>(what: &str, f: impl FnOnce() -> T) { let a = std::time::Instant::now(); let _ = f(); println!("cost {what} {:.1}", a.elapsed().as_secs_f64() * 1000.0) }
             t("default", crate::plat::is_default); t("browsers", crate::store::others); t("locks", crate::plat::can_unlock); t("extensions", crate::ext::json); t("update", crate::update::look); t("you", || app::with(|a| crate::me::look(&a.store.borrow())));
-            for _ in 0..2 { t("whole page", || app::with(|a| crate::pages::render("settings", &a.store.borrow(), false, false, 0, serde_json::Value::Null))) }
-            return t("home", || app::with(|a| crate::pages::render("newtab", &a.store.borrow(), false, false, 0, serde_json::Value::Null)));
+            for _ in 0..2 { t("whole page", || app::with(|a| crate::pages::render("settings", &a.store.borrow(), false, false, false, 0, serde_json::Value::Null))) }
+            return t("home", || app::with(|a| crate::pages::render("newtab", &a.store.borrow(), false, false, false, 0, serde_json::Value::Null)));
         }
         _ => {}
     }
@@ -167,7 +167,7 @@ fn run(line: &str) {
     let v = w.web();
     let say = |tag: &'static str| { let asked = Asked::new(); move |r: Result<serde_json::Value, String>| { println!("{tag} {}", match r { Ok(v) => v.to_string(), Err(e) => format!("error {e}") }); drop(asked) } };
     match cmd {
-        "new" => drop(w.new_tab(arg, true)),
+        "new" => drop(w.new_tab(if arg.is_empty() { crate::win::HOME } else { arg }, true)),
         "bg" => drop(w.new_tab(arg, false)),
         "go" => { w.end_typing(); w.go_typed(arg) }
         "type" => { w.focus_address(); hands::write(&w, arg); w.all_found(); println!("picks {:?}", w.picks.borrow().iter().map(|p| (&p.to, &p.row.title)).collect::<Vec<_>>()) }
@@ -214,6 +214,9 @@ fn run(line: &str) {
         // pace 120: how evenly the bar gets drawn, and how long it takes.
         "pace" => pace(&w, arg.parse().unwrap_or(120), vec![], std::time::Instant::now()),
         "tor" => w.set_tor(arg == "on"),
+        "bare" => w.set_bare(arg == "on"),
+        // How many routes through Tor there are, and how large the page in front is.
+        "routes" => println!("routes {} page {:?}", crate::tor::ROUTES.load(std::sync::atomic::Ordering::Relaxed), w.current().map(|t| { let a = t.at.get(); (a.w, a.h) })),
         "torstate" => println!("tor {} names {} addresses {}", crate::tor::state(), crate::tor::NAMES.load(std::sync::atomic::Ordering::Relaxed), crate::tor::ADDRESSES.load(std::sync::atomic::Ordering::Relaxed)),
         "features" => println!("features off: {}", hands::hardened()),
         "lists" => app::update_lists(),
@@ -385,7 +388,7 @@ fn run(line: &str) {
         "js" => if let Some(v) = v { v.js(arg, false, say("js")) },
         "own" => if let Some(v) = v { v.js(arg, true, say("own")) },
         // page newtab home.html: one of Aphelion's own pages as a file, to look at in another engine.
-        "page" => { let (n, to) = arg.split_once(' ').unwrap(); let p = app::playing_json(w.private); let html = if n == "offline" { Some(crate::pages::offline("https://example.com/", "This computer isn’t connected to Wi-Fi or a cable right now.", 0, "a")) } else if n == "plain" { Some(crate::pages::plain("http://neverssl.com/")) } else if n == "error" { Some(crate::pages::error("https://nowhere.invalid/", "There is no site at this address, or you are offline.", true)) } else { app::with(|a| crate::pages::render(n, &a.store.borrow(), w.private, w.tor.get(), w.stopped.get(), p)) }; std::fs::write(to, html.unwrap()).unwrap() }
+        "page" => { let (n, to) = arg.split_once(' ').unwrap(); let p = app::playing_json(w.private); let html = if n == "offline" { Some(crate::pages::offline("https://example.com/", "This computer isn’t connected to Wi-Fi or a cable right now.", 0, "a")) } else if n == "plain" { Some(crate::pages::plain("http://neverssl.com/")) } else if n == "error" { Some(crate::pages::error("https://nowhere.invalid/", "There is no site at this address, or you are offline.", true)) } else { app::with(|a| crate::pages::render(n, &a.store.borrow(), w.private, w.tor.get(), w.bare_pages.get(), w.stopped.get(), p)) }; std::fs::write(to, html.unwrap()).unwrap() }
         "say" => println!("{arg}"),
         _ => println!("unknown {cmd}"),
     }
@@ -414,3 +417,6 @@ fn pace(w: &Rc<Win>, left: usize, mut all: Vec<(f64, f64)>, last: std::time::Ins
         pace(&w, left - 1, all, now);
     });
 }
+
+/// Where the test server listens. Another one when somebody else is testing on this computer at the same time.
+pub fn port() -> u16 { std::env::var("APHELION_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8931) }
