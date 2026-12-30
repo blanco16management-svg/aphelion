@@ -53,7 +53,8 @@ const tri=g.createBuffer(),made={},shader=(p,t,s)=>{const o=g.createShader(t);if
 g.bindBuffer(g.ARRAY_BUFFER,tri);g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);g.enableVertexAttribArray(0);
 g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL,1);g.bindTexture(g.TEXTURE_2D,g.createTexture());g.texImage2D(g.TEXTURE_2D,0,g.RGBA,1,1,0,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array(4));g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR);for(const w of[g.TEXTURE_WRAP_S,g.TEXTURE_WRAP_T])g.texParameteri(g.TEXTURE_2D,w,g.CLAMP_TO_EDGE);
 return{
-use(name,then){let m=made[name];if(!m){const p=g.createProgram();shader(p,g.VERTEX_SHADER,'attribute vec2 a;void main(){gl_Position=vec4(a,0,1);}');shader(p,g.FRAGMENT_SHADER,HEAD+GLSL[name]);g.bindAttribLocation(p,0,'a');g.linkProgram(p);m=made[name]={p,U:null}}
+// A graphics chip that is away for a moment makes nothing. Then this one stays dark, and everything else goes on.
+use(name,then){let m=made[name];if(!m){const p=g.createProgram();if(!p)return then(false);shader(p,g.VERTEX_SHADER,'attribute vec2 a;void main(){gl_Position=vec4(a,0,1);}');shader(p,g.FRAGMENT_SHADER,HEAD+GLSL[name]);g.bindAttribLocation(p,0,'a');g.linkProgram(p);m=made[name]={p,U:null}}
 const ready=()=>{if(!m.U){if(ext&&!g.getProgramParameter(m.p,ext.COMPLETION_STATUS_KHR))return setTimeout(ready,12);if(!g.getProgramParameter(m.p,g.LINK_STATUS)){console.error(name,g.getProgramInfoLog(m.p));return then(false)}m.U={};for(const k of['R','M','O','T','E','I','A','B','C','V','W','K','Q','F'])m.U[k]=g.getUniformLocation(m.p,k)}then(true)};
 this.pick=()=>{on=m;g.useProgram(m.p);g.vertexAttribPointer(0,2,g.FLOAT,false,0,0)};ready()},
 ink(q){g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,q);g.generateMipmap(g.TEXTURE_2D);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR_MIPMAP_LINEAR)},
