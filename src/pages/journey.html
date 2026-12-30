@@ -27,7 +27,7 @@ const WAYS=['in','out','rose','through'];
 /// Not one of the last few again, also not the next time you open it.
 let had={};try{had=JSON.parse(D.was)||{}}catch{}
 const other=(what,l,n)=>{const old=Array.isArray(had[what])?had[what]:[],v=any(l.filter(x=>!old.includes(x)));had[what]=[v,...old].slice(0,n);send('set',JSON.stringify(['journey_was',JSON.stringify(had)]));return v};
-function plan(){const ink=other('ink',Object.keys(INKS),6),arms=any([2,3,4,4,5]);return{shape:{arms,wind:roll(1.35,2.25),at:[Math.floor(roll(-90,90))+.5,Math.floor(roll(-90,90))+.5],ink:INKS[ink].map((c,i)=>{const v=c.map(x=>held(x*roll(.88,1.12),.03,1)),l=v[0]*.21+v[1]*.72+v[2]*.07,most=[.46,.72,.42][i];return l>most?v.map(x=>x*most/l):v})},
+function plan(){const ink=other('ink',Object.keys(INKS).filter(k=>k!=='newyear'),6),arms=any([2,3,4,4,5]);return{shape:{arms,wind:roll(1.35,2.25),at:[Math.floor(roll(-90,90))+.5,Math.floor(roll(-90,90))+.5],ink:INKS[ink].map((c,i)=>{const v=c.map(x=>held(x*roll(.88,1.12),.03,1)),l=v[0]*.21+v[1]*.72+v[2]*.07,most=[.46,.72,.42][i];return l>most?v.map(x=>x*most/l):v})},
 way:other('way',WAYS,2),dir:any([1,-1]),tilt:roll(0,.20),lean:roll(0,2*PI),turns:any([1.5,2,2.5]),shift:roll(0,2*PI),a:roll(0,2*PI)}}
 let trip=plan(),after=null;
 // ── where in the song it is ──

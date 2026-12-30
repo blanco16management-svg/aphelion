@@ -3,7 +3,7 @@ use crate::app;
 use crate::sound::{self, Sound};
 use crate::spaces;
 use crate::ui::{self, BAR, Hit, R, r};
-use crate::win::{Float, HOME, JOURNEY, Tab, WRAPPED, Win};
+use crate::win::{Float, HOME, JOURNEY, NEWYEAR, Tab, WRAPPED, Win};
 use std::rc::Rc;
 
 /// What happens with it when you let go here.
@@ -31,7 +31,7 @@ fn lands(at: (f64, f64), size: (f64, f64), bar: (f64, f64), other: bool, alone: 
 
 impl Win {
     /// Private windows each have an engine of their own, and a page can't leave that. The two shows fill the window they are in.
-    fn may_leave(&self, t: &Tab) -> bool { !self.private && !self.locked.get() && ![JOURNEY, WRAPPED].contains(&&**t.url.borrow()) }
+    fn may_leave(&self, t: &Tab) -> bool { !self.private && !self.locked.get() && ![JOURNEY, WRAPPED, NEWYEAR].contains(&&**t.url.borrow()) }
     fn window_under(&self, x: f64, y: f64) -> Option<(Rc<Win>, (f64, f64))> {
         app::windows().into_iter().filter(|w| !w.private && !w.locked.get() && !std::ptr::eq(&**w, self) && w.shell.seen()).find_map(|w| {
             let at = self.shell.point_in(&w.shell, x, y);

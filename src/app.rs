@@ -109,7 +109,7 @@ pub fn started() {
         let again = with(|a| { let s = a.store.borrow(); let y = s.get("resume").is_some_and(|r| r == "1"); if y { s.set("resume", "0").ok(); } y }) || crate::crash::bad();
         if new_here() { crate::update::news(); window(false).new_tab(WELCOME, true); } else {
             if !restore(again || pref("start") == "tabs") { fresh() }
-            if let Some(p) = crate::update::news() && let Some(w) = windows().into_iter().find(|w| !w.private) { w.page(p) }
+            if let Some(p) = crate::update::news() && let Some(w) = windows().into_iter().find(|w| !w.private) { w.page(p) } else { crate::newyear::at_start() }
         }
     }
     crate::crash::started();
@@ -189,7 +189,7 @@ pub fn away() { if pref_on("lock") || pref("lock_idle") != "0" { for w in window
 fn calm() -> bool {
     let still = |t: &crate::win::Tab| {
         let u = t.url.borrow();
-        !(*u == WELCOME || u.starts_with(crate::update::PAGE) || ["handle", "speed", "journey", "try", "example"].iter().any(|p| u.strip_prefix("aphelion://").is_some_and(|u| u.starts_with(p))) || t.loud())
+        !(*u == WELCOME || u.starts_with(crate::update::PAGE) || ["handle", "speed", "journey", "try", "example", "newyear"].iter().any(|p| u.strip_prefix("aphelion://").is_some_and(|u| u.starts_with(p))) || t.loud())
     };
     // Tests don't wait for a pause in somebody else's typing.
     (cfg!(feature = "drive") || plat::idle() >= 4.0) && windows().iter().all(|w| w.current().is_none_or(|t| still(&t)))
@@ -884,6 +884,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         "getapp" => drop(w.new_tab(GET_APP, true)),
         "phone" => { let view = view.clone(); crate::sync::ask_open(true, move |y| if y { view.run(&format!("globalThis.phoneopen?.({})", phone_json()), false) }) }
         "wrapped" => crate::wrapped::act(w, view, v),
+        "newyear" => crate::newyear::act(w, view, v),
         "weather" => crate::weather::look(),
         "cities" => view.run(&format!("cities({},{})", Value::from(v), Value::from(crate::weather::cities(v))), false),
         "hearing" => { plat::hear::allow(); crate::listen::again() }

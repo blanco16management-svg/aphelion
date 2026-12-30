@@ -1,0 +1,9 @@
+size 1280 800
+# The next start in the same week. It was there already, so a home screen stays one.
+wait 5
+js location.href+' due '+D.newyear.due+' ink '+own.ink
+js location.href='aphelion://newyear';'by hand'
+wait 3
+js location.href+' again'
+wait .5
+quit

@@ -1,0 +1,26 @@
+size 1280 800
+# It is January 1 and somebody opens Aphelion. The film comes by itself. A click goes on to the pack.
+wait 7
+js location.href+' '+D.year+(D.eve?' eve':' day')
+shot newyear-film.png
+js dispatchEvent(new PointerEvent('pointerdown'));'skip'
+wait 5
+js [location.href,'ask '+document.querySelector('#ask')?.className,'after '+document.querySelector('#after')?.className].join(' ')
+shot newyear-pack.png
+js document.querySelector('#ask button').click();'open'
+wait 11
+js [location.href,'ask '+document.querySelector('#ask')?.className,'after '+document.querySelector('#after')?.className].join(' ')
+shot newyear-card.png
+js [...document.querySelectorAll('#after button')].map(b=>b.textContent).join(', ')
+js document.querySelector('#after button').click();document.querySelector('#after button').textContent
+wait .5
+js [...document.querySelectorAll('#after button')].at(-1).click();'done'
+wait 5
+js location.href+' ink '+own.ink+' due '+D.newyear.due+' own '+D.newyear.own
+shot newyear-home.png
+js location.href='aphelion://cards';'cards'
+wait 4
+js location.href+' '+D.cards.map(c=>[c.id,c.kind,c.year,c.clock.length,c.picture.length>9000].join(' ')).join(', ')+' '+document.querySelector('h1').textContent
+shot newyear-cards.png
+wait .5
+quit

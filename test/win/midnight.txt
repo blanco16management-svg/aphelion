@@ -1,0 +1,12 @@
+size 1280 800
+# The last minute of the year, with a home screen open. It counts, and at midnight the new year is there.
+wait 4
+js location.href+' '+document.querySelector('#time').getAttribute('aria-label')
+wait 19
+js location.href+' '+(D.eve?'eve':'day')+' counts '+/^([1-9]|10)$/.test([...document.querySelectorAll('#was>b:not(.off)')].map(b=>b.children.length).join(''))
+shot midnight-count.png
+wait 9
+js location.href+' '+document.querySelector('#name').className+' '+document.querySelector('h1').textContent
+shot midnight-new.png
+wait .5
+quit
