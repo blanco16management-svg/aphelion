@@ -78,6 +78,16 @@ pub fn lead_session(id: u32, c: &NSURLSessionConfiguration) {
     ways(|w| if let Some(y) = w.all.borrow().get(&id).filter(|y| y.route != Route::Normal) { tor::lead(c, y.door.as_ref()) });
 }
 
+/// The way of Everyday, for a connection that isn't WebKit's.
+pub fn road() -> crate::sync::wire::Road {
+    use crate::sync::wire::Road;
+    data(0);
+    ways(|w| match w.all.borrow().get(&0) {
+        Some(y) if y.route != Route::Normal => y.door.as_ref().map_or(Road::Shut, |d| Road::Door { port: d.port, who: Some((d.name.clone(), d.secret.clone())) }),
+        _ => Road::Straight,
+    })
+}
+
 /// The profile's route may be another one now. What was open the old way is cut, and nothing new starts there.
 pub fn changed(id: u32) {
     let route = profile::get(id).route;

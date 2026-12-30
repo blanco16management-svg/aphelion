@@ -60,7 +60,7 @@ const ALSO: &[(i32, u8, &str)] = &[(10, 0, "f5"), (10, MAIN, "f5"), (10, MAIN | 
 const SETTINGS: i32 = 60;
 /// The first tab, the second… These stay together.
 fn fixed(tag: i32) -> bool { (51..=58).contains(&tag) }
-fn all() -> impl Iterator<Item = (&'static str, i32)> { MENUS.iter().flat_map(|m| m.1).map(|i| (i.0, i.3)).chain([("Settings", SETTINGS)]) }
+fn all() -> impl Iterator<Item = (&'static str, i32)> { MENUS.iter().flat_map(|m| m.1).map(|i| (i.0, i.3)).chain([("Settings", SETTINGS)]).filter(|a| app::offers(a.1)) }
 
 /// The keys a command has when nobody changed anything, on this keyboard: ⌘[ is ⌘Ö on a Swedish one, where [ takes three keys.
 pub fn usual(tag: i32) -> Option<Keys> {
@@ -74,7 +74,7 @@ fn plain(tag: i32) -> Option<Keys> {
     if !MAC && let Some(k) = ON_WINDOWS.iter().find(|k| k.0 == tag) { return Some(Keys::new(k.1, k.2)) }
     if tag == SETTINGS { return Some(Keys::new(MAIN, ",")) }
     let i = MENUS.iter().flat_map(|m| m.1).find(|i| i.3 == tag && !i.1.is_empty())?;
-    Some(Keys::new(match i.2 { 0 => MAIN, 2 if MAC => MAIN | ALT, _ => MAIN | SHIFT }, if i.1 == "\u{8}" { "back" } else { i.1 }))
+    Some(Keys::new(match i.2 { 0 => MAIN, 2 if MAC => MAIN | ALT, _ => MAIN | SHIFT }, match i.1 { "\u{8}" => "back", "\u{f702}" => "left", "\u{f703}" => "right", k => k }))
 }
 
 thread_local! {
@@ -92,7 +92,7 @@ pub fn start() {
     // Before your own ones are in the menu bar: afterwards it can't tell any more.
     look();
     let kept = app::with(|a| a.store.borrow().get("keys")).and_then(|t| serde_json::from_str::<HashMap<i32, String>>(&t).ok()).unwrap_or_default();
-    if kept.is_empty() { return }
+    if kept.is_empty() { return plat::keys_changed() }
     CHOSEN.set(kept.into_iter().filter(|k| changeable(k.0)).filter_map(|(tag, k)| if k.is_empty() { Some((tag, None)) } else { Keys::read(&k).map(|k| (tag, Some(k))) }).collect());
     plat::keys_changed();
 }
@@ -101,7 +101,7 @@ pub fn changed(tag: i32) -> bool { CHOSEN.with_borrow(|c| c.contains_key(&tag)) 
 /// The keys a command has now.
 pub fn now(tag: i32) -> Option<Keys> { CHOSEN.with_borrow(|c| c.get(&tag).cloned()).unwrap_or_else(|| usual(tag).filter(|k| yours(k).is_none())) }
 /// The command you gave these keys to.
-pub fn yours(k: &Keys) -> Option<i32> { CHOSEN.with_borrow(|c| c.iter().find(|c| c.1.as_ref() == Some(k)).map(|c| *c.0)) }
+pub fn yours(k: &Keys) -> Option<i32> { CHOSEN.with_borrow(|c| c.iter().find(|c| c.1.as_ref() == Some(k) && app::offers(*c.0)).map(|c| *c.0)) }
 /// The command that has them, whoever gave them to it.
 pub fn holder(k: &Keys) -> Option<i32> { yours(k).or_else(|| all().map(|a| a.1).find(|t| now(*t).as_ref() == Some(k))) }
 

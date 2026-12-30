@@ -1,0 +1,9 @@
+1 it asks
+heard true 12 X/Google/Reddit/YouTube/TikTok/Instagram/GitHub/Hacker News/
+marks true wide true
+2 you choose
+chosen Reddit
+heard Some((200, "sent: {\"from\":\"Reddit\"}"))
+3 it is never
+again false
+exit 0

@@ -1,0 +1,3 @@
+// What the introduction and Settings show while a phone connects: the code, and the six numbers both have.
+function codeOf(to,svg){let c=to.querySelector('#code');if(!c){to.innerHTML='<div id=code></div>';c=to.firstChild}const old=c.firstElementChild;c.innerHTML=svg;if(old&&!matchMedia('(prefers-reduced-motion:reduce)').matches){c.classList.add('over');requestAnimationFrame(()=>requestAnimationFrame(()=>c.classList.remove('over')))}}
+function sixOf(to,t){to.innerHTML='<div id=digits></div>';to.firstChild.setAttribute('aria-label',t);[...t.replace(/ /g,'')].forEach((d,n)=>{const b=document.createElement('b');b.textContent=d;b.style.setProperty('--n',n);to.firstChild.append(b)})}

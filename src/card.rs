@@ -1,4 +1,4 @@
-//! The card under a tab while the mouse rests on it: its full name, its site, and how much memory it uses.
+//! The card beside a tab while the mouse rests on it: its full name, its site, and how much memory it uses.
 use crate::plat;
 use crate::profile;
 use crate::ui::{self, Hit, R, Slot, Weight, r};
@@ -20,8 +20,8 @@ pub struct Card {
     memory: Cell<Memory>,
     /// Counts what the mouse did, so something that waited knows it is too late.
     turn: Cell<u64>,
-    /// Where it is on its way to the next tab, and how fast.
-    x: Cell<Option<(f64, f64)>>,
+    /// How far along the tabs it is on its way to the next one, and how fast.
+    at: Cell<Option<(f64, f64)>>,
     ticking: Cell<bool>,
 }
 
@@ -64,7 +64,7 @@ impl Win {
         let id = id.filter(|id| !busy && self.tab(*id).is_some());
         let was = self.card.tab.replace(id);
         if was == id { return }
-        if was.is_none() { self.card.x.set(None) }
+        if was.is_none() { self.card.at.set(None) }
         if id.is_some() { self.card.memory.set(Memory::Asking); self.card_ask() }
         self.show(Float::Card);
     }
@@ -87,27 +87,34 @@ impl Win {
         let t = self.tab(self.card.tab.get()?)?;
         let title = ui::two_lines(&t.name(), ui::CARD - 32.0, |s| plat::draw::wide(s, 13.5, Weight::Medium));
         let site = if t.web() { t.host() } else { "Aphelion".into() };
-        let site = match profile::get(t.profile.get()) { p if p.id == 0 => site, p => format!("{site} · {}", p.name) };
+        let site = match profile::get(t.profile.get()) { p if p.id == 0 => site, p => format!("{site}, {}", p.name) };
         Some((title, site, uses(&t, self.card.memory.get())))
     }
     pub fn card_at(&self) -> R {
-        let (w, _) = self.shell.stage();
         let Some((title, _, uses)) = self.card_says() else { return self.card_last() };
         let tab = self.card.tab.get().and_then(|id| self.motion.places.borrow().iter().find(|q| q.0 == Slot::Tab(id)).map(|q| q.1)).or_else(|| self.hits.borrow().iter().find(|q| self.card.tab.get().is_some_and(|id| q.1 == Hit::Tab(id))).map(|q| q.0));
-        let x = tab.map_or(8.0, |t| t.x).clamp(8.0, (w - ui::CARD - 8.0).max(8.0));
-        r(x, ui::ROW1, ui::CARD, ui::card_height(title.len(), uses.is_some()))
+        let high = ui::card_height(title.len(), uses.is_some());
+        if !self.beside() { return r(tab.map_or(8.0, |t| t.x).clamp(8.0, (self.shell.whole().0 - ui::CARD - 8.0).max(8.0)), ui::ROW1, ui::CARD, high) }
+        let y = tab.map_or(ui::UNDER, |t| t.y).min(self.shell.whole().1 - high - 12.0).max(8.0);
+        r(self.card_x(), y.round(), ui::CARD, high)
     }
-    fn card_last(&self) -> R { r(self.card.x.get().map_or(8.0, |x| x.0), ui::ROW1, ui::CARD, ui::card_height(1, true)) }
+    fn card_last(&self) -> R {
+        let (at, high) = (self.card.at.get().map(|a| a.0), ui::card_height(1, true));
+        if self.beside() { r(self.card_x(), at.unwrap_or(ui::UNDER), ui::CARD, high) } else { r(at.unwrap_or(8.0), ui::ROW1, ui::CARD, high) }
+    }
+    /// Beside the sidebar, so it never covers another tab.
+    fn card_x(&self) -> f64 { (self.shell.wide() + 6.0).min(self.shell.whole().0 - ui::CARD - 8.0).max(8.0) }
     /// From one tab to the next it glides along.
     pub fn card_glide(&self, at: R) -> R {
-        let (mut x, mut v) = self.card.x.get().unwrap_or((at.x, 0.0));
-        if self.shell.calm() { (x, v) = (at.x, 0.0) } else { ui::swing(&mut x, &mut v, at.x, (520.0, 0.9), 1.0 / 60.0) }
-        if (x - at.x).abs() < 0.4 && v.abs() < 8.0 { (x, v) = (at.x, 0.0) } else if !self.card.ticking.replace(true) {
+        let to = self.along(at.x, at.y);
+        let (mut a, mut v) = self.card.at.get().unwrap_or((to, 0.0));
+        if self.shell.calm() { (a, v) = (to, 0.0) } else { ui::swing(&mut a, &mut v, to, (520.0, 0.9), 1.0 / 60.0) }
+        if (a - to).abs() < 0.4 && v.abs() < 8.0 { (a, v) = (to, 0.0) } else if !self.card.ticking.replace(true) {
             let me = self.me.clone();
             plat::frame(0.012, move || if let Some(w) = me.upgrade() { w.card.ticking.set(false); if w.is_on(Float::Card) { w.shell.float(Float::Card, true) } });
         }
-        self.card.x.set(Some((x, v)));
-        R { x: x.round(), ..at }
+        self.card.at.set(Some((a, v)));
+        if self.beside() { R { y: a.round(), ..at } } else { R { x: a.round(), ..at } }
     }
     pub fn card_draw(&self, p: &dyn ui::Paint) { if let Some((title, site, uses)) = self.card_says() { ui::card(p, &title, &site, uses.as_deref()) } }
     /// For the tests: what it says.

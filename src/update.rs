@@ -171,7 +171,7 @@ fn settings(w: &crate::win::Win) -> bool { w.current().is_some_and(|t| t.url.bor
 fn show(v: &str) {
     let part = std::rc::Rc::new(Cell::new(0.0));
     if let Some(w) = plat::key_win().filter(|w| !w.private).or_else(|| app::windows().into_iter().find(|w| !w.private)).filter(|w| !settings(w)) {
-        w.ask(crate::win::Ask { bar: Some(part.clone()), title: format!("Downloading Aphelion {}", words(v)), sub: "You can go on browsing.".into(), acts: vec![("Hide", Box::new(|_| {}))], tab: None, skip: None });
+        w.ask(crate::win::Ask { page: false, bar: Some(part.clone()), title: format!("Downloading Aphelion {}", words(v)), sub: "You can go on browsing.".into(), acts: vec![("Hide", Box::new(|_| {}))], tab: None, skip: None });
     }
     follow(part, 0);
 }
@@ -194,7 +194,7 @@ pub fn say() {
     let seen = |v: &str| { SHOWN.set(false); app::with(|a| a.store.borrow().set("update_said", v).ok()); };
     let (a, b) = (v.clone(), v.clone());
     let first: (&str, crate::win::Act) = if by_hand { ("Download", Box::new(move |w| { seen(&a); w.new_tab(&self::by_hand(&a), true); })) } else { ("Restart now", Box::new(|_| restart())) };
-    w.ask(crate::win::Ask {
+    w.ask(crate::win::Ask { page: false,
         bar: None, title: format!("Aphelion {} is {}", words(&v), if by_hand { "out" } else { "ready" }), sub: if by_hand { "This copy can’t update itself." } else { "It installs the next time you open Aphelion." }.into(),
         acts: vec![first, ("Later", Box::new(move |_| seen(&b)))], tab: None, skip: Some(Box::new(|| if SHOWN.try_with(|s| s.set(false)).is_ok() { plat::later(1.0, say) })),
     });

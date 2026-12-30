@@ -2,7 +2,8 @@
 // A card has eight goals, each [its name, how far you came, what it takes]. Every two you reach make it one tier rarer, and it takes all eight for the last.
 //   TIERS[card.tier]   its name and its color   reached(card)   how many goals   nextOne(card)   what the next tier takes
 //   shelf(cards,{open,mark,none})   the row   skyOf(own,small,then)   a sharp picture of a galaxy, which is printed on the card   poster({art,H,card})   the picture to share
-const TIERS=[['Common','#c6ccd8'],['Uncommon','#74d99f'],['Rare','#6cb0ff'],['Epic','#b78bff'],['Legendary','#f7c862']],tierOf=c=>TIERS[c.tier]||TIERS[0],reached=c=>(c.goals||[]).filter(g=>g[1]>=g[2]).length,
+const TIERS=[['Common','#c6ccd8'],['Uncommon','#74d99f'],['Rare','#6cb0ff'],['Epic','#b78bff'],['Legendary','#f7c862']],// The card of a new year has no goals. Everybody who was there has the same one, in gold.
+NEWCARD=['New Year','#f7c862'],tierOf=c=>c.kind==='newyear'?NEWCARD:TIERS[c.tier]||TIERS[0],reached=c=>(c.goals||[]).filter(g=>g[1]>=g[2]).length,
 nextOne=c=>{const t=(c.tier||0)+1;return t>4?'It can’t get any rarer.':(t===4?'All 8':t*2)+' goals make it '+TIERS[t][0].toLowerCase()+'.'};
 /// A card you can tilt with the mouse. The picture is the one from the day it came out of its pack.
 function shelf(cards,{open=()=>{},mark='',none=null,on=''}={}){const make=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e},box=make('div','shelf');

@@ -4,6 +4,7 @@
 (()=>{'use strict';if(%NOT%[location.hostname.replace(/^www\./,'')])return;
 // `text` is this same function as text, for the scripts a page runs in the background.
 const all=(host,text)=>{
+/*CLOAK*/
 let seed=2166136261;for(const c of '%SEED%'+host.split('.').slice(-2).join('.'))seed=Math.imul(seed^c.charCodeAt(0),16777619)>>>0;
 const mix=n=>{n=Math.imul(n^n>>>16^seed,0x45d9f3b);n=Math.imul(n^n>>>15,0x2c1b3c6d);return(n^n>>>14)>>>0},own=Reflect.apply,was=new WeakMap(),as=(f,h)=>{const p=new Proxy(f,h);was.set(p,f);return p},wrap=(o,k,f)=>{const d=o&&Object.getOwnPropertyDescriptor(o,k);if(d&&typeof d.value==='function')Object.defineProperty(o,k,{...d,value:as(d.value,{apply:f})})},
 give=(o,k,v)=>{const d=o&&Object.getOwnPropertyDescriptor(o,k);if(d?.get)Object.defineProperty(o,k,{...d,get:as(d.get,{apply(t,s,a){const n=own(t,s,a);return typeof v==='function'?v(n,s):v}})})};

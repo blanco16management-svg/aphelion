@@ -55,7 +55,7 @@ pub fn plain(t: &str) -> String {
 }
 
 /// At the mouse, or under a button of the bar with its right side there. In points of the window.
-pub enum Place { Mouse, Under(f64, f64), At(POINT) }
+pub enum Place { Mouse, Under(f64, f64), Over(f64, f64), At(POINT) }
 type Done = Box<dyn FnOnce(Option<What>)>;
 
 struct Sheet {
@@ -96,18 +96,20 @@ pub fn open(w: &Rc<Win>, lines: Vec<Line>, place: Place, done: impl FnOnce(Optio
         let _ = GetWindowRect(owner, &mut a);
         let _ = SetWindowPos(catcher, Some(HWND_TOP), a.left, a.top, a.right - a.left, a.bottom - a.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         let mut p = POINT::default();
-        let under = matches!(place, Place::Under(..));
+        // From a button: at the top the menu hangs under it, at the foot of the sidebar it stands on it.
+        let (under, over) = (matches!(place, Place::Under(..)), matches!(place, Place::Over(..)));
         match place {
             Place::Mouse => { let _ = GetCursorPos(&mut p); }
             Place::Under(x, y) => { let k = w.shell.scale(); p = POINT { x: (x * k).round() as i32, y: (y * k).round() as i32 }; let _ = ClientToScreen(owner, &mut p); }
+            Place::Over(x, y) => { let k = w.shell.scale(); p = POINT { x: (x * k).round() as i32, y: (y * k).round() as i32 }; let _ = ClientToScreen(owner, &mut p); }
             Place::At(q) => p = q,
         }
-        let o = Rc::new(Open { win: Rc::downgrade(w), owner, catcher, under, sheets: RefCell::default(), done: RefCell::new(Some(Box::new(done))), turn: Cell::new(0), mouse: Cell::new(p) });
+        let o = Rc::new(Open { win: Rc::downgrade(w), owner, catcher, under: under || over, sheets: RefCell::default(), done: RefCell::new(Some(Box::new(done))), turn: Cell::new(0), mouse: Cell::new(p) });
         OPEN.with(|n| *n.borrow_mut() = Some(o.clone()));
         let s = Sheet::new(owner, p, lines, |w, h, room| {
             // To the other side, or up, where it would leave the screen.
             let left = if under { p.x - w } else if p.x + w > room.right { p.x - w } else { p.x };
-            let up = p.y + h > room.bottom && p.y - h >= room.top;
+            let up = (over || p.y + h > room.bottom) && p.y - h >= room.top;
             (left, if up { p.y - h } else { p.y }, (if left < p.x { 1.0 } else { 0.0 }, up as u8 as f64))
         });
         if let Some(s) = s { o.sheets.borrow_mut().push(s.clone()); s.show() } else { return close() }

@@ -13,7 +13,7 @@ mod ways;
 pub mod voice;
 pub mod web;
 
-pub use draw::Icon;
+pub use draw::{Icon, small_picture};
 pub use shell::{Shell, Small};
 pub use ways::{changed as route_changed, drop_profile, wipe};
 pub use web::{Saved, View};
@@ -98,6 +98,31 @@ thread_local!(static JOBS: RefCell<HashMap<usize, Job>> = RefCell::default());
 fn hub() -> HWND { HWND(HUB.load(Ordering::Relaxed) as _) }
 
 /// The day a week begins with on this computer. 0 is Sunday.
+/// How far this computer's clock is from the one in Greenwich: +01:00.
+pub fn zone() -> String {
+    use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+    let mut z = TIME_ZONE_INFORMATION::default();
+    // 2: it is summer time.
+    let summer = unsafe { GetTimeZoneInformation(&mut z) } == 2;
+    let n = -(z.Bias + if summer { z.DaylightBias } else { z.StandardBias });
+    format!("{}{:02}:{:02}", if n < 0 { '-' } else { '+' }, n.abs() / 60, n.abs() % 60)
+}
+/// Libraries come from Windows itself and from nowhere else. Aphelion is often started right from the downloads, and whatever a site
+/// managed to put beside it there would otherwise be let in under the name of a part of Windows. The ones named in the program
+/// itself are looked for the same way: build.rs says so.
+fn own_libraries_only() {
+    use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LOAD_LIBRARY_SEARCH_USER_DIRS, SetDefaultDllDirectories};
+    use windows::Win32::System::SystemServices::PROCESS_MITIGATION_IMAGE_LOAD_POLICY;
+    use windows::Win32::System::Threading::{ProcessImageLoadPolicy, SetProcessMitigationPolicy};
+    let mut p = PROCESS_MITIGATION_IMAGE_LOAD_POLICY::default();
+    // None from another computer, none that a sandboxed program wrote, and the ones of Windows first.
+    p.Anonymous.Flags = 1 | 2 | 4;
+    // SAFETY: both only make this process stricter, and get what they ask for.
+    unsafe {
+        let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_USER_DIRS);
+        let _ = SetProcessMitigationPolicy(ProcessImageLoadPolicy, (&raw const p).cast(), size_of_val(&p));
+    }
+}
 pub fn week_starts() -> u32 {
     use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_IFIRSTDAYOFWEEK};
     let mut b = [0u16; 4];
@@ -311,6 +336,10 @@ pub fn send(method: &'static str, url: &str, key: Option<&str>, kind: &str, body
         Some((status, r.into_body().with_config().limit(most).read_to_vec().ok()?))
     }, done)
 }
+/// What this computer is called.
+pub fn called() -> String { std::env::var("COMPUTERNAME").unwrap_or_default() }
+/// How Everyday reaches the internet, for a connection of Aphelion's own.
+pub fn road() -> crate::sync::wire::Road { ways::env(0).port().map_or(crate::sync::wire::Road::Straight, |port| crate::sync::wire::Road::Door { port, who: None }) }
 /// Windows 11, as everyone with it has.
 pub fn system() -> String {
     let (mut b, mut n) = ([0u16; 32], 64);
@@ -695,7 +724,7 @@ fn command_for(w: Option<&Rc<Win>>, k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt
     let is = typed(k, ctrl, shift, alt);
     // The ones you chose go first. A command with other keys doesn't answer to its usual ones any more.
     if let Some(tag) = is.as_ref().and_then(keys::yours) { return Some(tag) }
-    first_for(w, k, ctrl, shift, alt).filter(|t| !(keys::changed(*t) && is == keys::usual(*t)))
+    first_for(w, k, ctrl, shift, alt).filter(|t| app::offers(*t) && !(keys::changed(*t) && is == keys::usual(*t)))
 }
 /// What a key does as long as nobody changed anything. Several have a second one, like F5.
 fn first_for(w: Option<&Rc<Win>>, k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt: bool) -> Option<i32> {
@@ -729,10 +758,17 @@ fn first_for(w: Option<&Rc<Win>>, k: VIRTUAL_KEY, ctrl: bool, shift: bool, alt: 
         _ => MENUS.iter().flat_map(|m| m.1).find(|i| i.1.len() == 1 && i.1 != "y" && i.1.as_bytes()[0].is_ascii_alphanumeric() && i.1.as_bytes()[0].to_ascii_uppercase() as u16 == k.0 && (i.2 > 0) == shift)?.3,
     })
 }
+thread_local!(static KEY: Cell<Option<(VIRTUAL_KEY, bool)>> = const { Cell::new(None) });
+/// The key that was pressed last is still down, together with Ctrl if that was.
+pub fn key_held() -> bool {
+    let down = |k: VIRTUAL_KEY| unsafe { GetAsyncKeyState(k.0 as i32) } < 0;
+    KEY.get().is_some_and(|(k, ctrl)| down(k) && (!ctrl || down(VK_CONTROL)))
+}
 /// A key was pressed in a window or in a page. True when it was Aphelion's.
 fn pressed(w: Option<Rc<Win>>, key: u32, again: bool) -> bool {
     let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
     let k = VIRTUAL_KEY(key as u16);
+    if !again { KEY.set(Some((k, down(VK_CONTROL)))) }
     // Settings waits for new keys. Esc is for the page: you would rather not.
     if keys::listening() && let Some(w) = &w && k != VK_ESCAPE && let Some(is) = typed(k, down(VK_CONTROL), down(VK_SHIFT), down(VK_MENU)) && keys::hear(w, Some(is), again) { return true }
     if menu::is_open() && menu::key(k) { return true }
@@ -829,6 +865,7 @@ fn mark(_what: &str) {
 }
 
 pub fn main() {
+    own_libraries_only();
     // An AI agent started it, and talks through a pipe instead of a window.
     if std::env::args().nth(1).as_deref() == Some("--mcp") { return agents::main() }
     #[cfg(feature = "drive")]

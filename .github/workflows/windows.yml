@@ -13,7 +13,7 @@ permissions: { contents: read, actions: read }
 jobs:
   build:
     runs-on: windows-latest
-    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "1", CARGO_INCREMENTAL: "0", AWS_LC_SYS_PREBUILT_NASM: "1" }
+    env: { CARGO_PROFILE_DEV_DEBUG: "0", CARGO_PROFILE_DEV_OPT_LEVEL: "1", CARGO_INCREMENTAL: "0", AWS_LC_SYS_PREBUILT_NASM: "1", RUSTFLAGS: "-C target-feature=+crt-static -C control-flow-guard" }
     steps:
       - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        names: ${{ fromJSON(inputs.names || '["home again-home keys", "dev side", "music logins", "split news", "tor big", "speed more", "kit", "ext ext-more", "smooth", "offline journey", "panels", "calm wrong", "names frames", "crowd", "place you you-boss you-wear you-set", "two", "two-soft", "look load", "read scenes", "profiles", "routes", "beat menu", "alone leave", "update update-bad update-beta update-forged update-chat", "signin who logins popin", "bring bring-fill", "shortcuts again-shortcuts", "fields steps", "onion", "peek peekform", "feel perf", "travel fingers still", "newtab pages", "typing quick", "hog", "does repair shield", "panic again-panic fault again-fault", "tour again-tour", "year", "chat", "stress1 stress2", "stress3 stress4", "menus card hide small", "tear glide"]') }}
+        names: ${{ fromJSON(inputs.names || '["home again-home keys", "dev side", "music logins", "split news", "tor big", "speed more", "kit", "ext ext-more", "smooth", "offline journey", "panels", "calm wrong", "names frames", "crowd", "place you you-boss you-wear you-set", "two", "two-soft", "look load", "read scenes", "profiles", "routes", "beat menu", "alone leave", "update update-bad update-beta update-forged update-chat", "signin who logins popin", "bring bring-fill", "shortcuts again-shortcuts", "fields steps", "onion", "peek peekform", "feel perf", "travel fingers still", "newtab pages", "typing quick", "hog", "does repair shield", "panic again-panic fault again-fault", "tour again-tour", "year", "chat", "stress1 stress2", "stress3 stress4", "menus card hide small", "tear glide", "cloak cloak-more start heard first", "newyear again-newyear midnight"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5

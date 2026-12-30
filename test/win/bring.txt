@@ -21,6 +21,7 @@ files
 js [...document.querySelectorAll('#s-passwords button')].find(b=>b.textContent==='Delete the file').click()
 wait 0.6
 js document.querySelector('#s-passwords [role=status]').textContent
+wait 1
 files
 say 4 the same once more: nothing changes
 file Passwords.csv url,username,password\nhttps://a.example/login,nova,other\n

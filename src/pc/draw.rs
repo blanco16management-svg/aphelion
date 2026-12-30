@@ -181,6 +181,12 @@ impl Icon {
         })
     }
     pub fn dark(&self) -> bool { self.0.dark }
+    /// From points: red, green, blue and how solid, row by row, `side` in a row and as many rows.
+    pub fn points(p: &[u8], side: u32) -> Option<Icon> {
+        if p.len() < (side * side * 4) as usize { return None }
+        let data = p.chunks_exact(4).flat_map(|c| [c[2], c[1], c[0], c[3]]).collect();
+        Some(Icon(Rc::new(Pix { w: side, h: side, data, dark: false, sized: RefCell::default() })))
+    }
     fn at(&self, w: u32, h: u32) -> Option<()> {
         if (w, h) == (self.0.w, self.0.h) || self.0.sized.borrow().contains_key(&(w, h)) { return Some(()) }
         kit(|k| unsafe {
@@ -192,6 +198,29 @@ impl Icon {
             self.0.sized.borrow_mut().insert((w, h), out);
             Some(())
         })
+    }
+}
+
+/// A square out of the middle of a picture in a file, `side` points wide: red, green, blue and how solid. Not on the main thread, a large one takes a while.
+pub fn small_picture(path: &str, side: u32) -> Option<Vec<u8>> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let d = wic.CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand).ok()?;
+        let f = d.GetFrame(0).ok()?;
+        let (mut w, mut h) = (0, 0);
+        f.GetSize(&mut w, &mut h).ok()?;
+        if w == 0 || h == 0 || w > 20000 || h > 20000 { return None }
+        let k = side as f64 / w.min(h) as f64;
+        let (nw, nh) = (((w as f64 * k).round() as u32).clamp(side, 8192), ((h as f64 * k).round() as u32).clamp(side, 8192));
+        let s = wic.CreateBitmapScaler().ok()?;
+        s.Initialize(&f, nw, nh, WICBitmapInterpolationModeFant).ok()?;
+        let c = wic.CreateBitmapClipper().ok()?;
+        c.Initialize(&s, &WICRect { X: ((nw - side) / 2) as i32, Y: ((nh - side) / 2) as i32, Width: side as i32, Height: side as i32 }).ok()?;
+        let src = WICConvertBitmapSource(&GUID_WICPixelFormat32bppPRGBA, &c).ok()?;
+        let mut out = vec![0; (side * side * 4) as usize];
+        src.CopyPixels(std::ptr::null(), side * 4, &mut out).ok()?;
+        Some(out)
     }
 }
 
@@ -620,7 +649,7 @@ mod tests {
     fn the_light_by_hand_looks_like_the_drawn_one() {
         for scale in [1.0, 1.25, 1.5, 2.0] {
             for (part, lit, flash) in [(0.1, 1.0, 0.0), (0.45, 1.0, 0.0), (0.8, 1.0, 0.0), (1.0, 1.0, 1.0), (1.0, 0.6, 0.1)] {
-                let l = ui::Light { body: R { x: 40.0, y: 20.0, w: 260.0, h: 32.0 }, part, lit, flash, spark: part * 0.6, gold: false, edge: 0.0 };
+                let l = ui::Light { body: R { x: 40.0, y: 20.0, w: 260.0, h: 32.0 }, round: 16.0, part, lit, flash, spark: part * 0.6, gold: false, edge: 0.0 };
                 let (w, h) = ((340.0 * scale) as i32, (72.0 * scale) as i32);
                 let all = R { x: 0.0, y: 0.0, w: 400.0, h: 100.0 };
                 let bed = |b: &Brush| b.fill(all, 0.0, (0.05, 0.05, 0.06, 1.0));

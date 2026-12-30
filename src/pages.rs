@@ -74,7 +74,7 @@ pub fn found(store: &Store, find: &str) -> Option<(Value, Value)> {
     for h in rows.iter().map(|r| crate::store::host_of(&r.url)) { if icons.len() < 80 && !icons.contains_key(&h) { if let Some(i) = store.icon(&h) { icons.insert(h, data_url(&i).into()); } } }
     Some((json!(rows), icons.into()))
 }
-pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped: u32, playing: Value) -> Option<String> {
+pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, bare: bool, stopped: u32, playing: Value) -> Option<String> {
     let icon = |url: &str| store.icon(&crate::store::host_of(url)).map(|d| data_url(&d));
     let rows = |kind: &str, rows: Vec<crate::store::Page>| {
         let mut icons = serde_json::Map::new();
@@ -85,14 +85,14 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
         json!({"kind": kind, "rows": rows, "icons": icons, "most": MOST})
     };
     let (title, body, data) = match name {
-        "newtab" if private => ("New tab", include_str!("pages/private.html"), json!({"tor": with_tor, "always": !with_tor && crate::profile::get(0).route == crate::profile::Route::Tor, "state": tor::state(), "engine": if with_tor { "DuckDuckGo".into() } else { crate::store::engine(store, true) }, "stopped": stopped})),
+        "newtab" if private => ("New tab", include_str!("pages/private.html"), json!({"tor": with_tor, "bare": bare, "always": !with_tor && crate::profile::get(0).route == crate::profile::Route::Tor, "state": tor::state(), "engine": if with_tor { "DuckDuckGo".into() } else { crate::store::engine(store, true) }, "stopped": stopped})),
         "newtab" => ("New tab", include_str!("pages/home.html"), json!({
             "favs": store.favorites().iter().map(|(u, t)| json!({"url": u, "title": t, "icon": icon(u)})).collect::<Vec<_>>(), "mine": store.get("favs").is_some(),
             "blocked": store.blocked(today()), "engine": store.pref("engine"), "playing": playing, "first": !OPENED.swap(true, Ordering::Relaxed),
             "prefs": {"scene": store.pref("scene"), "h24": store.pref("clock") != "12", "motion": store.on("home_motion"), "beat": store.pref("home_beat"), "count": store.on("home_count"), "me": store.on("home_me"), "music": store.on("home_music"), "favs": store.on("home_favs"),
                 "galaxy": store.pref("home_galaxy"), "picture": picture(store), "place": store.pref("home_place"), "size": store.pref("home_clock"), "say": store.pref("home_say"), "words": store.pref("home_words"),
                 "day": store.on("home_day"), "dates": store.pref("home_dates"), "weather": store.on("home_weather"), "city": store.pref("weather_place"), "unit": store.pref("weather_unit"), "nums": store.on("home_nums"), "sizes": store.pref("home_sizes")},
-            "nums": nums(store), "year": store.year_button(), "note": store.get("note").is_some_and(|n| n == crate::update::NEWS), "weather": crate::weather::last(store), "week": plat::week_starts(), "you": crate::me::look(store),
+            "nums": nums(store), "year": store.year_button(), "note": store.get("note").is_some_and(|n| n == crate::update::NEWS), "weather": crate::weather::last(store), "week": plat::week_starts(), "you": crate::me::look(store), "newyear": store.new_year_home(),
         })),
         // The window tells it about its own tabs.
         "groups" => ("Groups", include_str!("pages/groups.html"), json!({})),
@@ -100,14 +100,20 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
         "chat" => ("Chat", include_str!("pages/chat.html"), json!({"mac": cfg!(target_os = "macos")})),
         // Private windows see none of what normal ones keep.
         _ if private => return None,
+        "devices" => ("Your devices", include_str!("pages/list.html"), {
+            let far = crate::sync::far_tabs();
+            let rows: Vec<Value> = far.as_array().into_iter().flatten().flat_map(|d| d["tabs"].as_array().into_iter().flatten().map(|t| json!({"url": t["url"], "title": t["title"], "last": t["last"], "group": t["group"], "far": d["name"], "at": d["at"]})).collect::<Vec<_>>()).collect();
+            let icons: serde_json::Map<String, Value> = rows.iter().filter_map(|r| r["url"].as_str()).filter_map(|u| Some((crate::store::host_of(u), Value::from(icon(u)?)))).collect();
+            json!({"kind": "devices", "far": true, "most": MOST, "icons": icons, "rows": rows})
+        }),
         "history" => ("History", include_str!("pages/list.html"), rows("history", store.history("", MOST).ok()?)),
         "bookmarks" => ("Bookmarks", include_str!("pages/list.html"), rows("bookmarks", store.bookmarks().ok()?)),
-        "downloads" => ("Downloads", include_str!("pages/list.html"), json!({"kind": "downloads", "icons": {}, "most": MOST, "rows": store.downloads().ok()?.into_iter().map(|d| {
+        "downloads" => ("Downloads", include_str!("pages/list.html"), json!({"kind": "downloads", "far": crate::sync::on(), "live": app::live_downloads(), "icons": {}, "most": MOST, "rows": store.downloads().ok()?.into_iter().map(|d| {
             let name = d.title.rsplit(['/', '\\']).next().unwrap_or("");
             let size = std::fs::metadata(&d.title).ok().map(|m| m.len());
-            json!({"path": d.title, "name": name, "url": d.url, "last": d.last, "size": size.map(|s| ui::bytes(s as f64))})
-        }).collect::<Vec<_>>()})),
-        "settings" => ("Settings", include_str!("pages/settings.html"), json!({ "thanked": store.get("thanks").is_some_and(|t| t == "2"), "you": crate::me::look(store), "year": store.year_button(), "counted": store.year_any(), "cards": store.cards(), "type": store.year_type(), "picture": picture_at().exists(), "more": plat::PROFILES, "except": crate::kit::excepted(), "exts": crate::ext::json(), "extable": if plat::ext::works() { "" } else { plat::ext::NEEDS }, "extprivate": plat::ext::PRIVATE, "agents": plat::agents(),
+            json!({"path": d.title, "name": name, "url": d.url, "last": d.last, "kind": ui::file_kind(name), "size": size.map(|s| ui::bytes(s as f64))})
+        }).filter(|r| !app::is_coming(r["path"].as_str().unwrap_or(""))).collect::<Vec<_>>()})),
+        "settings" => ("Settings", include_str!("pages/settings.html"), json!({ "sync": if app::there() { crate::sync::look() } else { json!({"open": true, "on": false, "devices": []}) }, "thanked": store.get("thanks").is_some_and(|t| t == "2"), "you": crate::me::look(store), "year": store.year_button(), "counted": store.year_any(), "cards": store.cards(), "type": store.year_type(), "picture": picture_at().exists(), "more": plat::PROFILES, "except": crate::kit::excepted(), "exts": crate::ext::json(), "extable": if plat::ext::works() { "" } else { plat::ext::NEEDS }, "extprivate": plat::ext::PRIVATE, "agents": plat::agents(),
             "prefs": PREFS.iter().map(|p| (p.0.to_string(), Value::from(store.pref(p.0)))).collect::<serde_json::Map<_, _>>(),
             "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "accents": ui::ACCENTS.iter().map(|a| json!([a.0, hex(a.1)])).collect::<Vec<_>>(),
             "profiles": store.profiles().iter().map(|p| profile_json(store, p)).collect::<Vec<_>>(), "fixes": store.fixes().ok()?,
@@ -119,13 +125,22 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, stopped:
         "speed" => ("Speed test", include_str!("pages/speed.html"), json!({"now": crate::meter::look(), "tor": crate::profile::get(0).route == crate::profile::Route::Tor})),
         // It opens the logo itself.
         "welcome" => ("Welcome", include_str!("pages/welcome.html"), json!({ "first": !OPENED.swap(true, Ordering::Relaxed),
-            "browsers": crate::store::browsers().iter().map(|o| json!([o.0, o.1])).collect::<Vec<_>>(), "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "engine": store.pref("engine"), "favs": store.favorites(), "bank": !plat::PROFILES || store.profiles().iter().any(|p| p.name == "Bank"),
+            "browsers": crate::store::browsers().iter().map(|o| json!([o.0, o.1])).collect::<Vec<_>>(), "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "engine": store.pref("engine"), "favs": store.favorites(), "side": store.pref("tabs_at") == "side", "phone": app::phone_json(),
+            // In another order for everybody, or the first ones would be chosen more often.
+            "heard": crate::heard::asks(store), "mix": !cfg!(feature = "drive"),
             "default": plat::is_default(), "mac": cfg!(target_os = "macos"), "vault": plat::VAULT, "light": store.on("light"), "you": crate::me::look(store),
         })),
         "new" => ("What’s new", include_str!("pages/new.html"), {
             OPENED.store(true, Ordering::Relaxed);
             json!({"version": VERSION.strip_suffix(".0").unwrap_or(VERSION), "you": crate::me::look(store), "galaxy": store.pref("home_galaxy"), "h24": store.pref("clock") != "12", "favs": store.favorites().iter().map(|(u, t)| json!({"title": t, "icon": icon(u)})).collect::<Vec<_>>()})
         }),
+        // What you try yourself after the introduction: a new tab, and what is in it.
+        "try" | "example" => ("Try it", include_str!("pages/try.html"), {
+            let first = crate::first::letters(store);
+            json!({"part": name, "galaxy": store.pref("home_galaxy"), "side": store.pref("tabs_at") == "side", "keys": crate::keys::now(1).map(|k| k.signs()).unwrap_or_default(), "letters": first.map(|f| f.0), "enter": if cfg!(windows) { "Enter" } else { "↩" }})
+        }),
+        // Once a year, in the first days of January.
+        "newyear" => ("Happy New Year", include_str!("pages/newyear.html"), store.new_year_page()),
         "tour" => ("What’s new", include_str!("pages/tour.html"), {
             OPENED.store(true, Ordering::Relaxed);
             json!({"version": crate::update::words(VERSION), "galaxy": store.pref("home_galaxy"), "channel": store.pref("channel"), "store": plat::update::elsewhere(), "seen": crate::update::seen(store)})
@@ -156,7 +171,7 @@ pub fn hex(c: ui::Rgb) -> String {
 pub const SUPPORT: &str = "aphelion-support";
 /// Data is JSON in a non-script element with `<` escaped, so a page title can't become code here.
 fn shell(title: &str, body: &str, data: &Value, accent: &str) -> String {
-    let body = crate::icons::fill_in(&body.replace("{{mark}}", include_str!("../design/mark.svg").trim()).replace("/*PICKSCSS*/", include_str!("pages/picks.css")).replace("/*CARDSCSS*/", include_str!("pages/cards.css")).replace("/*CARDS*/", include_str!("pages/cards.js")).replace("/*BUBBLESCSS*/", include_str!("pages/bubbles.css")).replace("/*BUBBLES*/", include_str!("pages/bubbles.js")).replace("/*CHAT*/", include_str!("pages/chat.js")).replace("/*SCENES*/", include_str!("pages/scenes.js")).replace("/*BRING*/", include_str!("pages/bring.js")).replace("/*SHOT*/", include_str!("pages/shot.js")).replace("/*MUSIC*/", include_str!("pages/music.js")).replace("/*DIAL*/", include_str!("pages/dial.js")).replace("/*WIDGETS*/", include_str!("pages/widgets.js")).replace("/*CLOCK*/", include_str!("pages/clock.js")).replace("/*NAMES*/", include_str!("pages/names.js")).replace("/*HANDLE*/", include_str!("pages/handle.js")).replace("/*HANDLECSS*/", include_str!("pages/handle.css")).replace("/*FACES*/", include_str!("pages/faces.js")).replace("/*FACECSS*/", include_str!("pages/faces.css")).replace("/*ROWS*/", include_str!("pages/rows.js")).replace("/*HOLE*/", include_str!("pages/hole.js")).replace("/*SHOWLIBS*/", include_str!("pages/libs/show.js")).replace("/*CINEMA*/", include_str!("pages/cinema.js")).replace("{{little}}", &data_url(include_bytes!("pages/little.webp"))).replace("/*ALBUM*/", include_str!("pages/album.js")).replace("/*PACK*/", include_str!("pages/pack.js")).replace("{{foil}}", &data_url(include_bytes!("pages/foil.webp"))).replace("{{sealed}}", &data_url(include_bytes!("pages/sealed.webp"))).replace("/*PRINT*/", include_str!("pages/print.js")).replace("/*NUMBERS*/", include_str!("pages/numbers.js")).replace("/*PICKS*/", include_str!("pages/picks.js")).replace("/*BRANDS*/", include_str!("pages/brands.js")).replace("/*WORDS*/", include_str!("pages/words.js")).replace("/*FILM*/", include_str!("pages/film.js")).replace("/*FILMCSS*/", include_str!("pages/film.css")).replace("/*GALAXY*/", &galaxy()));
+    let body = crate::icons::fill_in(&body.replace("{{mark}}", include_str!("../design/mark.svg").trim()).replace("/*AURA*/", include_str!("pages/aura.js")).replace("/*LOOKSCSS*/", include_str!("pages/looks.css")).replace("/*LOOKS*/", include_str!("pages/looks.js")).replace("/*PAIRCSS*/", include_str!("pages/pair.css")).replace("/*PAIR*/", include_str!("pages/pair.js")).replace("/*PICKSCSS*/", include_str!("pages/picks.css")).replace("/*FIRE*/", include_str!("pages/fire.js")).replace("/*CARDSCSS*/", include_str!("pages/cards.css")).replace("/*CARDS*/", include_str!("pages/cards.js")).replace("/*BUBBLESCSS*/", include_str!("pages/bubbles.css")).replace("/*BUBBLES*/", include_str!("pages/bubbles.js")).replace("/*CHAT*/", include_str!("pages/chat.js")).replace("/*SCENES*/", include_str!("pages/scenes.js")).replace("/*BRING*/", include_str!("pages/bring.js")).replace("/*SHOT*/", include_str!("pages/shot.js")).replace("/*MUSIC*/", include_str!("pages/music.js")).replace("/*DIAL*/", include_str!("pages/dial.js")).replace("/*WIDGETS*/", include_str!("pages/widgets.js")).replace("/*CLOCK*/", include_str!("pages/clock.js")).replace("/*NAMES*/", include_str!("pages/names.js")).replace("/*HANDLE*/", include_str!("pages/handle.js")).replace("/*HANDLECSS*/", include_str!("pages/handle.css")).replace("/*FACES*/", include_str!("pages/faces.js")).replace("/*FACECSS*/", include_str!("pages/faces.css")).replace("/*ROWS*/", include_str!("pages/rows.js")).replace("/*HOLE*/", include_str!("pages/hole.js")).replace("/*SHOWLIBS*/", include_str!("pages/libs/show.js")).replace("/*CINEMA*/", include_str!("pages/cinema.js")).replace("{{little}}", &data_url(include_bytes!("pages/little.webp"))).replace("/*ALBUM*/", include_str!("pages/album.js")).replace("/*PACK*/", include_str!("pages/pack.js")).replace("{{foil}}", &data_url(include_bytes!("pages/foil.webp"))).replace("{{sealed}}", &data_url(include_bytes!("pages/sealed.webp"))).replace("/*PRINT*/", include_str!("pages/print.js")).replace("/*NUMBERS*/", include_str!("pages/numbers.js")).replace("/*PICKS*/", include_str!("pages/picks.js")).replace("/*BRANDS*/", include_str!("pages/brands.js")).replace("/*WORDS*/", include_str!("pages/words.js")).replace("/*FILM*/", include_str!("pages/film.js")).replace("/*FILMCSS*/", include_str!("pages/film.css")).replace("/*GALAXY*/", &galaxy()));
     // A test may take a computer for one with less motion.
     #[cfg(feature = "drive")]
     let body = if std::env::var("APHELION_CALM").is_ok() { body.replace("matchMedia('(prefers-reduced-motion:reduce)').matches", "true") } else { body };
@@ -244,13 +259,19 @@ fn hello_js(tor: bool, private: bool) -> String {
 pub fn page_js(tor: bool, private: bool) -> String { format!("{}\n;{}", scripts_js(tor, private), hello_js(tor, private)) }
 fn scripts_js(tor: bool, private: bool) -> String {
     // copy.js before page.js: the other half stops listening when it has met page.js.
-    format!("{}\n;if(!{}){{{}\n{}\n;{}\n}}", if tor { tor::GUARD_JS } else { "" }, crate::net::door_js(), app::fixes_js(), crate::kit::copy(private).unwrap_or_default(), fill_in(include_str!("pages/page.js")).replace("%NOTIFY%", if plat::NOTIFY_SHIM { "true" } else { "false" }))
+    format!("{}\n;if(!{}){{{}\n{}\n;{}\n}}", if tor { tor_js() } else { String::new() }, crate::net::door_js(), app::fixes_js(), crate::kit::copy(private).unwrap_or_default(), fill_in(include_str!("pages/page.js")).replace("%NOTIFY%", if plat::NOTIFY_SHIM { "true" } else { "false" }))
+}
+/// What every page gets that comes through Tor, also where you sign in and whatever else is off for a site: nothing of its own
+/// that could go around Tor, and as little as possible that tells this computer from another.
+fn tor_js() -> String {
+    format!("if(location.protocol==='aphelion:'){{{}}}else{{{}\n;{}}}", include_str!("pages/here.js").replace("%ZONE%", &plat::zone()), tor::GUARD_JS, include_str!("pages/cloak.js"))
 }
 /// Makes this computer harder to recognize, where the engine doesn't do that itself.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn prints_js(seed: &str) -> String {
-    let not: Vec<String> = app::with(|a| a.store.borrow().fixes()).unwrap_or_default().into_iter().filter(|f| f.1 > 0).map(|f| f.0).collect();
-    include_str!("pages/prints.js").replace("%NOT%", &sites(&not)).replace("%SEED%", seed)
+pub fn prints_js(seed: &str, tor: bool) -> String {
+    // Through Tor there is no way out of it.
+    let not: Vec<String> = if tor { vec![] } else { app::with(|a| a.store.borrow().fixes()).unwrap_or_default().into_iter().filter(|f| f.1 > 0).map(|f| f.0).collect() };
+    include_str!("pages/prints.js").replace("/*CLOAK*/", if tor { include_str!("pages/cloak.js") } else { "" }).replace("%NOT%", &sites(&not)).replace("%SEED%", seed)
 }
 pub fn agent_js() -> String { fill_in(include_str!("pages/agent.js")) }
 
@@ -338,9 +359,9 @@ mod tests {
     fn only_our_own_scripts_run() {
         let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
         store.pretend();
-        let made = |name: &str| if name == "offline" { super::without_net("https://a.com/", "why", 1, "abc", "#5e6ad2") } else { super::render(name, &store, false, false, 0, serde_json::Value::Null).unwrap() };
+        let made = |name: &str| if name == "offline" { super::without_net("https://a.com/", "why", 1, "abc", "#5e6ad2") } else { super::render(name, &store, false, false, false, 0, serde_json::Value::Null).unwrap() };
         let mark = |p: &str| p.split_once("script-src 'nonce-").unwrap().1.split_once('\'').unwrap().0.to_string();
-        for name in ["history", "bookmarks", "downloads", "tour", "wrapped", "cards", "profile", "handle", "dev", "offline"] {
+        for name in ["history", "bookmarks", "downloads", "tour", "newyear", "wrapped", "cards", "profile", "handle", "dev", "offline"] {
             let (p, again) = (made(name), made(name)); let m = mark(&p);
             assert!(m.len() == 24 && m != mark(&again), "{name}");
             let json = p.matches("<script type=application/json").count();
@@ -352,13 +373,13 @@ mod tests {
     #[test]
     fn the_walkthrough_is_whole() {
         let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
-        let p = super::render("tour", &store, false, false, 0, serde_json::Value::Null).unwrap();
+        let p = super::render("tour", &store, false, false, false, 0, serde_json::Value::Null).unwrap();
         assert!(!p.contains("{{") && !["GALAXY", "FILM", "FILMCSS", "NAMES", "WORDS"].iter().any(|n| p.contains(&format!("/*{n}*/"))));
         assert!(p.contains(&crate::update::words(super::VERSION)));
         // Every step it names is there.
         for id in ["hello", "talk", "out", "card", "edges", "again", "channel", "done"] { assert_eq!(p.matches(&format!("<section id={id}")).count(), 1, "{id}") }
         if let Ok(to) = std::env::var("TOUR_FILE") { std::fs::write(to, p).unwrap() }
-        assert!(super::render("tour", &store, true, false, 0, serde_json::Value::Null).is_none());
+        assert!(super::render("tour", &store, true, false, false, 0, serde_json::Value::Null).is_none());
     }
     /// Every page that shows what you did, with something on it. PAGES_DIR: written there, to look at.
     #[test]
@@ -366,22 +387,22 @@ mod tests {
         let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
         store.pretend();
         for name in ["history", "bookmarks", "downloads"] {
-            let p = super::render(name, &store, false, false, 0, serde_json::Value::Null).unwrap();
+            let p = super::render(name, &store, false, false, false, 0, serde_json::Value::Null).unwrap();
             assert!(!p.contains("{{") && !p.contains("/*ROWS*/"), "{name}");
             if let Ok(to) = std::env::var("PAGES_DIR") { std::fs::write(format!("{to}/{name}.html"), p).unwrap() }
-            assert!(super::render(name, &store, true, false, 0, serde_json::Value::Null).is_none(), "{name}");
+            assert!(super::render(name, &store, true, false, false, 0, serde_json::Value::Null).is_none(), "{name}");
         }
     }
     /// Wrapped, the album and the profile share their parts. Each has all of them, and private windows have none of these pages.
     #[test]
     fn wrapped_and_its_cards_are_whole() {
         let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
-        for (name, has) in [("wrapped", &["const TIERS=", "const PACK=", "const NUMBERS=", "const CINEMA=", "function printer("][..]), ("cards", &["const TIERS=", "const PACK=", "const CINEMA=", "const ALBUM=", "function printer("]), ("profile", &["const TIERS=", "function shelf("])] {
-            let p = super::render(name, &store, false, false, 0, serde_json::Value::Null).unwrap();
+        for (name, has) in [("wrapped", &["const TIERS=", "const PACK=", "const NUMBERS=", "const CINEMA=", "function printer("][..]), ("cards", &["const TIERS=", "const PACK=", "const CINEMA=", "const ALBUM=", "function printer("]), ("newyear", &["const TIERS=", "const PACK=", "const NUMBERS=", "const CINEMA=", "const fire=", "function printer("]), ("profile", &["const TIERS=", "function shelf("])] {
+            let p = super::render(name, &store, false, false, false, 0, serde_json::Value::Null).unwrap();
             assert!(!p.contains("{{"), "{name}");
-            for tag in ["GALAXY", "HOLE", "FILM", "NAMES", "WORDS", "HANDLE", "FACES", "PICKS", "PICKSCSS", "CARDS", "CARDSCSS", "SHOWLIBS", "CINEMA", "NUMBERS", "PRINT", "PACK", "ALBUM"] { assert!(!p.contains(&format!("/*{tag}*/")), "{name} {tag}") }
+            for tag in ["GALAXY", "HOLE", "FILM", "NAMES", "WORDS", "HANDLE", "FACES", "PICKS", "PICKSCSS", "CARDS", "CARDSCSS", "FIRE", "CLOCK", "SHOWLIBS", "CINEMA", "NUMBERS", "PRINT", "PACK", "ALBUM"] { assert!(!p.contains(&format!("/*{tag}*/")), "{name} {tag}") }
             for h in has { assert_eq!(p.matches(h).count(), 1, "{name} {h}") }
-            assert!(super::render(name, &store, true, false, 0, serde_json::Value::Null).is_none(), "{name}");
+            assert!(super::render(name, &store, true, false, false, 0, serde_json::Value::Null).is_none(), "{name}");
         }
     }
     /// Settings with made-up values: what the app knows needs the app.

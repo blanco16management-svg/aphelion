@@ -229,7 +229,7 @@ fn without(what: &str) -> bool { cfg!(feature = "drive") && std::env::var("APHEL
 #[allow(deprecated)]
 fn pool(tor: bool, mtm: MainThreadMarker) -> Retained<WKProcessPool> {
     thread_local!(static POOLS: [std::cell::OnceCell<Retained<WKProcessPool>>; 2] = const { [const { std::cell::OnceCell::new() }; 2] });
-    POOLS.with(|p| p[tor as usize].get_or_init(|| unsafe { WKProcessPool::new(mtm) }).clone())
+    POOLS.with(|p| p[tor as usize].get_or_init(|| tor.then(|| super::tor::pool(mtm)).flatten().unwrap_or_else(|| unsafe { WKProcessPool::new(mtm) })).clone())
 }
 impl Info {
     /// False when another list has said the same about this request already.
@@ -254,7 +254,7 @@ fn one_request_counts_once() {
 
 impl View {
     /// There is no secure connection, so without one after all. Only in normal windows: private ones ask first.
-    fn go_plain(&self) { if let Some(url) = self.info.plain.take() { app::let_plain(&url, false); self.load(&url) } }
+    fn go_plain(&self) { if let Some(url) = self.info.plain.take() { app::let_plain(&url, false, false); self.load(&url) } }
     /// `popup`: the settings WebKit hands over when a page opens a window; they keep the two connected. `ext`: they are for the
     /// pages of an extension, where Aphelion's own scripts and block lists have no business.
     pub fn make(shell: &Shell, tor: bool, profile: &Profile, popup: Option<&WKWebViewConfiguration>, ext: bool) -> View {
@@ -294,6 +294,7 @@ impl View {
                 if p.respondsToSelector(sel!(_setAllowsPictureInPictureMediaPlayback:)) {
                     let _: () = msg_send![&p, _setAllowsPictureInPictureMediaPlayback: true];
                 }
+                if tor || shell.private { super::tor::plain_fonts(&p) }
                 match route { Route::Tor => super::tor::harden(&p), Route::Lookups => super::tor::no_lookups(&p), Route::Normal => 0 };
             }
             let web = WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), shell.stage.bounds(), c);
@@ -302,6 +303,8 @@ impl View {
             web.setAllowsMagnification(true);
             web.setInspectable(true);
             web.setUnderPageBackgroundColor(Some(&super::draw::color((0.035, 0.04, 0.052, 1.0))));
+            // Whether this Mac is dark is one more thing to know you by.
+            if tor { web.setAppearance(NSAppearance::appearanceNamed(NSAppearanceNameAqua).as_deref()) }
             tie(&web, d);
             let v = View { web, info };
             v.scripts();
@@ -373,8 +376,8 @@ impl View {
     pub fn load(&self, url: &str) {
         let (web, Some(u)) = (self.web.clone(), NSURL::URLWithString(&s(url))) else { return };
         // Also when the shield or "Fix this page" asks for it again: right after launch the block lists may not be there yet.
-        let me = self.clone();
-        app::when_ready(url, move || { me.calm(&u.absoluteString().map(|t| t.to_string()).unwrap_or_default(), move || unsafe { web.loadRequest(&NSURLRequest::requestWithURL(&u)); }) });
+        let (me, tor, to) = (self.clone(), self.tor(), url.to_string());
+        app::when_ready(url, move || { me.calm(&u.absoluteString().map(|t| t.to_string()).unwrap_or_default(), move || { if tor { crate::tor::soon(&to) } unsafe { web.loadRequest(&NSURLRequest::requestWithURL(&u)); } }) });
     }
     /// Until the page has painted itself, the window's own dark shows and not WebKit's white. Only for a page that has a color of its own.
     pub fn dark(&self) { if self.web.respondsToSelector(sel!(_setDrawsBackground:)) { let _: () = unsafe { msg_send![&self.web, _setDrawsBackground: false] }; } }
@@ -436,7 +439,7 @@ impl View {
         let Some((w, tab)) = app::windows().into_iter().find_map(|w| w.tab_of(self).map(|t| (w, t.id))) else { return };
         let (v, url) = (self.clone(), url.to_string());
         w.unask(|a| a.tab == Some(tab) && a.title == AGAIN);
-        w.ask(crate::win::Ask { bar: None, title: AGAIN.into(), sub: "You could order something twice.".into(), tab: Some(tab), skip: None, acts: vec![
+        w.ask(crate::win::Ask { page: false, bar: None, title: AGAIN.into(), sub: "You could order something twice.".into(), tab: Some(tab), skip: None, acts: vec![
             ("Don’t send", Box::new(|_| ())),
             ("Send again", Box::new(move |_| unsafe {
                 v.info.again.set(true);
@@ -451,6 +454,23 @@ impl View {
     /// The same, for a page that goes on until it is closed.
     pub fn keep(&self) -> Option<Saved> { self.rest() }
     pub fn reload(&self) { unsafe { self.web.reload() }; }
+    /// All of the site comes from the site again. What was kept to load it faster goes, but not that you are signed in.
+    pub fn start_over(&self, site: &str) {
+        let (web, site) = (self.web.clone(), site.to_string());
+        unsafe {
+            let data = self.web.configuration().websiteDataStore();
+            let kinds = NSSet::from_slice(&[WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeFetchCache, WKWebsiteDataTypeServiceWorkerRegistrations]);
+            let (d, k) = (data.clone(), kinds.clone());
+            let found = RcBlock::new(move |all: NonNull<NSArray<WKWebsiteDataRecord>>| {
+                let its: Vec<_> = all.as_ref().iter().filter(|r| crate::net::site(&r.displayName().to_string()) == site).collect();
+                #[cfg(feature = "drive")]
+                println!("fresh {:?}", its.iter().map(|r| r.displayName().to_string()).collect::<Vec<_>>());
+                let web = web.clone();
+                d.removeDataOfTypes_forDataRecords_completionHandler(&k, &NSArray::from_retained_slice(&its), &RcBlock::new(move || { web.reloadFromOrigin(); }));
+            });
+            data.fetchDataRecordsOfTypes_completionHandler(&kinds, &found);
+        }
+    }
     pub fn stop(&self) { unsafe { self.web.stopLoading() } }
     pub fn back(&self) { unsafe { self.web.goBack() }; }
     pub fn forward(&self) { unsafe { self.web.goForward() }; }
@@ -771,7 +791,7 @@ define_class!(
         #[unsafe(method(_webView:requestGeolocationPermissionForOrigin:initiatedByFrame:decisionHandler:))]
         unsafe fn place_(&self, v: &WKWebView, o: &WKSecurityOrigin, _f: &WKFrameInfo, done: &DynBlock<dyn Fn(WKPermissionDecision)>) {
             let done = done.copy();
-            let Some(w) = self.win().filter(|w| !w.private) else { return done.call((WKPermissionDecision::Deny,)) };
+            let Some(w) = self.win().filter(|w| !w.private && !self.view(v).tor()) else { return done.call((WKPermissionDecision::Deny,)) };
             let tab = w.tab_of(&self.view(v)).map(|t| t.id);
             w.permission(tab, unsafe { o.host() }.to_string().trim_start_matches("www."), "location", Box::new(move |yes| done.call((if yes { WKPermissionDecision::Grant } else { WKPermissionDecision::Deny },))));
         }
@@ -911,7 +931,8 @@ define_class!(
             let me = self.view(v);
             let host = crate::store::host_of(&url);
             let ends = matches!(e.code(), -1009 | -1003 | -1006 | 104);
-            if !ends && !me.info.private && me.info.plain.borrow().is_some() { return me.go_plain() }
+            // Through Tor the last computer on the way could make the secure address fail just for this, so there you decide.
+            if !ends && !me.info.private && !me.tor() && me.info.plain.borrow().is_some() { return me.go_plain() }
             if let Some(url) = me.info.plain.take().filter(|_| !ends) {
                 if let Some(t) = self.win().and_then(|w| w.tab_of(&me)) { t.failed.set(true); *t.plain.borrow_mut() = host }
                 unsafe { v.loadHTMLString_baseURL(&s(&pages::plain(&url)), NSURL::URLWithString(&s(&url)).as_deref()); }
@@ -1150,6 +1171,7 @@ impl Delegate {
         if net::for_app(&url).is_some() { self.to_app(&w, v, a, url, true); return None }
         // Links in Aphelion's own pages and tools open as normal tabs.
         if old.url().starts_with("aphelion:") || old.info.ext { w.new_tab(&url, true); return None }
+        if old.tor() { crate::tor::soon(&url) }
         let from = crate::profile::get(old.info.profile);
         // One that comes with a size isn't meant to be a tab.
         let size = match unsafe { (f.width(), f.height()) } { (None, None) => None, (w, h) => Some((w.map_or(500.0, |n| n.as_f64()), h.map_or(650.0, |n| n.as_f64()))) };
@@ -1195,15 +1217,15 @@ impl Delegate {
         let short = host.trim_start_matches("www.");
         let me = self.view(v);
         let web = text.starts_with("http");
-        if main && web { net::opened(&host) }
+        if main && web { net::opened(&host); if me.tor() { crate::tor::opens(&host) } }
         let tab = self.win().and_then(|w| w.tab_of(&me));
         if main {
             // "Open anyway" on the page that says there is no secure connection.
             let again = unsafe { a.navigationType() } == WKNavigationType::LinkActivated && tab.is_some_and(|t| !text.starts_with("https") && *t.plain.borrow() == short && unsafe { v.URL() }.and_then(|u| u.host()).is_some_and(|h| h.to_string().trim_start_matches("www.") == short));
-            if again { app::let_plain(&text, me.info.private) }
+            if again { app::let_plain(&text, me.info.private, me.tor()) }
             // The same on the page about a device that vouches for itself.
             if unsafe { a.navigationType() } == WKNavigationType::LinkActivated && me.info.own.take().is_some_and(|o| o == text) && unsafe { v.URL() }.and_then(|u| u.absoluteString()).is_some_and(|u| u.to_string() == text) { app::trust(&text, me.info.private) }
-            let plain = app::secure_first(&text, me.info.private).filter(|_| p.respondsToSelector(sel!(setPreferredHTTPSNavigationPolicy:)));
+            let plain = app::secure_first(&text, me.info.private, me.tor()).filter(|_| p.respondsToSelector(sel!(setPreferredHTTPSNavigationPolicy:)));
             // 3: an error when there is no secure connection. WebKit's own way back (1) hangs on sites that send you back themselves.
             let how = if plain.is_none() { 0 } else { 3isize };
             if p.respondsToSelector(sel!(setPreferredHTTPSNavigationPolicy:)) { let _: () = unsafe { msg_send![p, setPreferredHTTPSNavigationPolicy: how] }; }
@@ -1212,12 +1234,22 @@ impl Delegate {
             if !me.info.asked_same(&text) || back.is_some() {
                 *me.info.plain.borrow_mut() = back.clone();
                 // Some sites never answer at all on the secure address.
-                if let Some(to) = back.filter(|_| !me.info.private) { let v = me.clone(); super::later(7.0, move || if v.info.plain.borrow().as_deref() == Some(&to) { v.go_plain() }) }
+                if let Some(to) = back.filter(|_| !me.info.private && !me.tor()) { let v = me.clone(); super::later(7.0, move || if v.info.plain.borrow().as_deref() == Some(&to) { v.go_plain() }) }
             }
         }
         let (open, fix) = (app::site_open(&host), if net::signs_in(short) { net::FIX_MAX } else { app::with(|a| a.store.borrow().fix(short)) });
         // Drawings, sound and what this Mac looks like come out a little different on every site, as in Safari's private windows.
-        if me.info.private && fix == 0 && app::pref_on("private_prints") && p.respondsToSelector(sel!(_setNetworkConnectionIntegrityPolicy:)) { let _: () = unsafe { msg_send![p, _setNetworkConnectionIntegrityPolicy: PRINTS] }; }
+        // Through Tor always, whatever else is off for this site.
+        if (me.tor() || me.info.private && fix == 0 && app::pref_on("private_prints")) && p.respondsToSelector(sel!(_setNetworkConnectionIntegrityPolicy:)) { let _: () = unsafe { msg_send![p, _setNetworkConnectionIntegrityPolicy: PRINTS] }; }
+        if me.tor() && main {
+            if let Some(w) = self.win() { w.boxes(&me, web) }
+            super::tor::graphics(&*unsafe { v.configuration().preferences() }, !web);
+            let bare = web && self.win().is_some_and(|w| w.tor.get() && w.bare_pages.get());
+            // The part that turns scripts into programs is where most break-ins begin, and Tor is slow enough for nobody to miss it.
+            if p.respondsToSelector(sel!(setSecurityRestrictionMode:)) { let _: () = unsafe { msg_send![p, setSecurityRestrictionMode: if !web { 0isize } else if bare { 2 } else { 1 }] }; }
+            else if p.respondsToSelector(sel!(setLockdownModeEnabled:)) && bare { let _: () = unsafe { msg_send![p, setLockdownModeEnabled: true] }; }
+            unsafe { p.setAllowsContentJavaScript(!bare) };
+        }
         let clean = app::pref_on("clean") && fix == 0;
         let signal = app::pref_on("signal") && fix == 0;
         let home = net::is_local(&host) || text.starts_with("file:") || text.starts_with("aphelion:");
@@ -1244,7 +1276,8 @@ impl Delegate {
             }
             // Lists that change a request instead of stopping it only work where they are asked to.
             if p.respondsToSelector(sel!(_setActiveContentRuleListActionPatterns:)) {
-                let on: Vec<_> = rules.iter().filter(|r| ([CLEAN, SIGNAL].contains(&r.0) || BLOCK.contains(&r.0)) && !off(r.0)).map(|r| r.1.clone()).collect();
+                let mut on: Vec<_> = rules.iter().filter(|r| ([CLEAN, SIGNAL].contains(&r.0) || BLOCK.contains(&r.0)) && !off(r.0)).map(|r| r.1.clone()).collect();
+                if me.tor() { on.extend(app::with(|a| a.plat.guard.borrow().as_ref().map(|g| g.identifier()))) }
                 let all = NSSet::from_retained_slice(&[s("*://*/*")]);
                 let keys: Vec<&NSString> = on.iter().map(|k| &**k).collect();
                 let map = NSDictionary::from_retained_objects(&keys, &vec![all; keys.len()]);
@@ -1310,6 +1343,12 @@ impl Delegate {
                 if main {
                     let me = self.view(v);
                     me.info.sending.set(unsafe { a.request() }.HTTPMethod().is_some_and(|m| m.to_string() != "GET"));
+                    // Before macOS 15.2 WebKit doesn't look for the secure address itself, and through Tor nothing goes without.
+                    if me.tor() && scheme == "http" && !class!(WKWebpagePreferences).instance_method(sel!(setPreferredHTTPSNavigationPolicy:)).is_some() && let Some(to) = app::secure_first(&text, me.info.private, true) {
+                        *me.info.plain.borrow_mut() = Some(text.clone());
+                        super::later(0.0, move || me.load(&to));
+                        return P::Cancel;
+                    }
                     // Reload, or a page in a tab that wakes up, that you closed, or whose engine stopped.
                     let woken = me.info.woken.take();
                     if (woken || kind == WKNavigationType::FormResubmitted) && !me.info.again.take() {
@@ -1429,11 +1468,11 @@ impl Delegate {
         let Some(url) = req.URL() else { return };
         let doc = req.mainDocumentURL().and_then(|u| u.scheme()).is_none_or(|s| s.to_string() == "aphelion");
         let name = url.host().map(|h| h.to_string()).unwrap_or_default();
-        let (private, tor, stopped) = win.map_or((true, false, 0), |w| (w.private && name != "dev", w.tor.get(), w.stopped.get()));
+        let (private, tor, bare, stopped) = win.map_or((true, false, false, 0), |w| (w.private && name != "dev", w.tor.get(), w.bare_pages.get(), w.stopped.get()));
         if doc && name == "font" { return Self::answer(t, &url, "font/ttf", crate::ui::FONT) }
         if doc && name == "picture" && !private && let Ok(d) = std::fs::read(pages::picture_at()) { return Self::answer(t, &url, "image/jpeg", &d) }
         let playing = if matches!(&*name, "newtab" | "journey") { app::playing_json(private) } else { Value::Null };
-        let html = if doc { app::with(|a| pages::render(&name, &a.store.borrow(), private, tor, stopped, playing)).or_else(|| pages::nowhere(&name)) } else { None };
+        let html = if doc { app::with(|a| pages::render(&name, &a.store.borrow(), private, tor, bare, stopped, playing)).or_else(|| pages::nowhere(&name)) } else { None };
         unsafe {
             let Some(html) = html else {
                 let e = NSError::errorWithDomain_code_userInfo(NSURLErrorDomain, -1100, None);

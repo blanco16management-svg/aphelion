@@ -14,7 +14,6 @@ impl Route {
     pub const ALL: [Route; 3] = [Route::Normal, Route::Lookups, Route::Tor];
     pub fn key(self) -> &'static str { match self { Route::Normal => "normal", Route::Lookups => "lookups", Route::Tor => "tor" } }
     pub fn from_key(k: &str) -> Route { Route::ALL.into_iter().find(|r| r.key() == k).unwrap_or_default() }
-    pub fn name(self) -> &'static str { match self { Route::Normal => "Normal", Route::Lookups => "Encrypted lookups", Route::Tor => "Tor" } }
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -51,4 +50,4 @@ pub fn add(name: &str, color: &str, route: Route) -> Profile {
     save(&p);
     p
 }
-pub fn save(p: &Profile) { app::with(|a| a.store.borrow().save_profile(p).ok()); }
+pub fn save(p: &Profile) { app::with(|a| a.store.borrow().save_profile(p).ok()); crate::sync::nudge() }

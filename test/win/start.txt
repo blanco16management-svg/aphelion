@@ -1,0 +1,13 @@
+size 1280 800
+wait 6
+say 1 the introduction has the window to itself
+go aphelion://welcome
+wait 2.5
+where
+say 2 and the bar is there again after it
+go aphelion://newtab
+wait 1
+where
+shot start-1.png
+wait 0.4
+quit

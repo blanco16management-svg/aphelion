@@ -45,7 +45,7 @@ css.replaceSync(`*{box-sizing:border-box}
 article{max-width:36em;margin:0 auto;padding:92px 28px 140px;overflow-wrap:break-word}
 .site{font:400 13px/1.4 system-ui;color:var(--dim);margin:0 0 14px}
 h1{font:600 2.05em/1.16 var(--face);letter-spacing:-.018em;color:var(--head);margin:0 0 16px;text-wrap:balance}
-.by{font:400 14px/1.5 system-ui;color:var(--dim);margin:0;padding:0 0 10px}
+.by{font:400 14px/1.5 system-ui;color:var(--dim);margin:0;padding:0 0 10px;display:flex;flex-wrap:wrap;gap:0 16px}
 .text{margin-top:30px}.text>:first-child{margin-top:0}
 p,ul,ol,blockquote,pre,figure,dl,.wide{margin:0 0 1.15em}
 h2,h3,h4,h5,h6{font-family:var(--face);color:var(--head);line-height:1.28;letter-spacing:-.01em;margin:1.9em 0 .6em;text-wrap:balance}h2{font-size:1.42em}h3{font-size:1.2em}h4,h5,h6{font-size:1.02em}
@@ -65,7 +65,7 @@ code,kbd,pre{font-family:ui-monospace,"SF Mono",Consolas,monospace;font-size:.84
 root.adoptedStyleSheets=[css];
 const wrap=make('div'),page=make('div','page'),bar=make('div','bar'),far=make('div','far'),art=make('article');page.tabIndex=0;
 const site=meta('og:site_name')||location.hostname.replace(/^www\./,'');
-art.append(make('p','site',site),make('h1','',title),make('p','by',[by,when,mins+' min read'].filter(Boolean).join(' · ')),text,make('p','end','From '+location.hostname.replace(/^www\./,'')));art.lang=D.documentElement.lang||'';art.dir=getComputedStyle(from).direction;
+art.append(make('p','site',site),make('h1','',title),(()=>{const p=make('p','by');for(const x of[by,when,mins+' min read'])if(x)p.append(make('span','',x));return p})(),text,make('p','end','From '+location.hostname.replace(/^www\./,'')));art.lang=D.documentElement.lang||'';art.dir=getComputedStyle(from).direction;
 const save=()=>post(JSON.stringify({size:look.size,serif:look.serif,theme:look.theme})),
 wear=()=>{wrap.className='all '+look.theme;wrap.style.setProperty('--size',look.size+'px');wrap.style.setProperty('--face',look.serif?'ui-serif,"New York",Charter,Georgia,serif':'system-ui,"Segoe UI",sans-serif');font.textContent=look.serif?'Serif':'Sans';for(const d of dots)d.setAttribute('aria-pressed',d.dataset.t===look.theme)};
 const btn=(x,label,f,c)=>{const b=make('button',c||'',x);b.type='button';b.title=label;b.setAttribute('aria-label',label);b.onclick=()=>{f(b);wear();save()};bar.append(b);return b},gap=()=>bar.append(make('i'));

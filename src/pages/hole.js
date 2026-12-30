@@ -58,7 +58,7 @@ for(let j=0;j<NP;j++){U[j*NB+i]=end?end:u;if(end)continue;for(let s=0;s<2&&!end;
 if(u>1.3)end=1.3;else if(u<0){whole[i]=(j+s/2)*2*h+h*was/(was-u);end=-.3}}}}done(U,whole)})()}
 return{EDGE,MOST,NB,NP,FULL,FULLV,DISC,SKY,SHOW,table}})();
 function hole(canvas,{ready=()=>{}}={}){if(!chip())return null;const g=canvas.getContext('webgl2',{antialias:false,alpha:true,depth:false,powerPreference:'low-power'});if(!g)return null;const T=g.TEXTURE_2D,X=HOLE,{NB,NP}=X,par=g.getExtension('KHR_parallel_shader_compile');
-const make=f=>{const p=g.createProgram();for(const[t,s]of[[g.VERTEX_SHADER,X.FULLV],[g.FRAGMENT_SHADER,f]]){const o=g.createShader(t);g.shaderSource(o,s);g.compileShader(o);g.attachShader(p,o)}g.linkProgram(p);return p},P=[make(X.DISC),make(X.SKY),make(X.SHOW)];
+const make=f=>{const p=g.createProgram();for(const[t,s]of[[g.VERTEX_SHADER,X.FULLV],[g.FRAGMENT_SHADER,f]]){const o=g.createShader(t);if(!o)continue;g.shaderSource(o,s);g.compileShader(o);g.attachShader(p,o)}g.linkProgram(p);return p},P=[make(X.DISC),make(X.SKY),make(X.SHOW)];
 let up=false,dead=false,at={},U,whole,W=1,H=1,k=1,was=0;const first=new Float32Array(NB*4);
 const tex=(n,t,a,b)=>{g.activeTexture(g.TEXTURE0+n);g.bindTexture(T,t);g.texParameteri(T,g.TEXTURE_MIN_FILTER,a);g.texParameteri(T,g.TEXTURE_MAG_FILTER,a===g.NEAREST?a:g.LINEAR);g.texParameteri(T,g.TEXTURE_WRAP_S,b);g.texParameteri(T,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE)};
 const paint=(p,w,h,t)=>{const f=g.createFramebuffer();g.bindFramebuffer(g.FRAMEBUFFER,f);g.framebufferTexture2D(g.FRAMEBUFFER,g.COLOR_ATTACHMENT0,T,t,0);g.viewport(0,0,w,h);g.useProgram(p);g.drawArrays(g.TRIANGLES,0,3);g.bindFramebuffer(g.FRAMEBUFFER,null);g.deleteFramebuffer(f)};
