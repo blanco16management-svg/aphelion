@@ -1,0 +1,32 @@
+size 1366 768
+wait 8
+new https://example.com/watch?v=nBQaYt1FjZs&list=somewhat-longer
+wait 4
+say 1 you press the address, and all of it is there
+click 683 59
+wait 1
+begins
+field
+shot address-1.png
+press esc
+wait .5
+say 2 with the keyboard as well
+cmd 4
+wait 1
+begins
+press esc
+wait .5
+say 3 a narrow window shows how it begins, and more of it when there is room
+size 620 700
+wait .6
+cmd 4
+wait 1
+begins
+shot address-2.png
+size 1366 768
+wait .8
+begins
+shot address-3.png
+press esc
+wait .3
+quit

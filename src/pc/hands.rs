@@ -6,7 +6,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::*;
-use windows::Win32::UI::Controls::EM_GETSEL;
+use windows::Win32::UI::Controls::{EM_GETSEL, EM_POSFROMCHAR};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::HSTRING;
@@ -29,6 +29,8 @@ pub fn field(w: &Win) -> String {
     let of = |a: usize, b: usize| String::from_utf16_lossy(&t[a.min(t.len())..b.min(t.len())]);
     format!("{}[{}]{}", of(0, a as usize), of(a as usize, b as usize), of(b as usize, t.len()))
 }
+/// Its first letter is where the field begins, and not scrolled out of it.
+pub fn begins(w: &Win) -> bool { unsafe { SendMessageW(w.shell.edit, EM_POSFROMCHAR, Some(WPARAM(0)), None) }.0 as i16 >= 0 }
 pub fn hardened() -> String { "-".into() }
 pub fn rules() -> usize { super::engine(|_| 1).unwrap_or(0) }
 
