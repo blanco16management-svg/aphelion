@@ -19,13 +19,13 @@ wait 3
 js 'five quick ones '+B('Early')+' '+(document.activeElement===Q('Early')?'still there':'WRONG: the focus is gone')
 js document.getElementById('pic').click();0
 wait .6
-js pick_('Cat');0
+js pick_('Shiba');0
 wait 2.5
 js send('me','["look"]');0
 wait 1
-js pick_('Moon');0
+js pick_('Robot');0
 wait 2.5
-js pick_('Cat');pick_('Moon');pick_('Satellite');0
+js pick_('Shiba');pick_('Robot');pick_('Rocket');0
 wait 2.5
 js document.querySelector('#pick .end button').click();0
 wait .5

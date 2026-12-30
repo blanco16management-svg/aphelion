@@ -98,6 +98,31 @@ thread_local!(static JOBS: RefCell<HashMap<usize, Job>> = RefCell::default());
 fn hub() -> HWND { HWND(HUB.load(Ordering::Relaxed) as _) }
 
 /// The day a week begins with on this computer. 0 is Sunday.
+/// How far this computer's clock is from the one in Greenwich: +01:00.
+pub fn zone() -> String {
+    use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+    let mut z = TIME_ZONE_INFORMATION::default();
+    // 2: it is summer time.
+    let summer = unsafe { GetTimeZoneInformation(&mut z) } == 2;
+    let n = -(z.Bias + if summer { z.DaylightBias } else { z.StandardBias });
+    format!("{}{:02}:{:02}", if n < 0 { '-' } else { '+' }, n.abs() / 60, n.abs() % 60)
+}
+/// Libraries come from Windows itself and from nowhere else. Aphelion is often started right from the downloads, and whatever a site
+/// managed to put beside it there would otherwise be let in under the name of a part of Windows. The ones named in the program
+/// itself are looked for the same way: build.rs says so.
+fn own_libraries_only() {
+    use windows::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LOAD_LIBRARY_SEARCH_USER_DIRS, SetDefaultDllDirectories};
+    use windows::Win32::System::SystemServices::PROCESS_MITIGATION_IMAGE_LOAD_POLICY;
+    use windows::Win32::System::Threading::{ProcessImageLoadPolicy, SetProcessMitigationPolicy};
+    let mut p = PROCESS_MITIGATION_IMAGE_LOAD_POLICY::default();
+    // None from another computer, none that a sandboxed program wrote, and the ones of Windows first.
+    p.Anonymous.Flags = 1 | 2 | 4;
+    // SAFETY: both only make this process stricter, and get what they ask for.
+    unsafe {
+        let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_USER_DIRS);
+        let _ = SetProcessMitigationPolicy(ProcessImageLoadPolicy, (&raw const p).cast(), size_of_val(&p));
+    }
+}
 pub fn week_starts() -> u32 {
     use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_IFIRSTDAYOFWEEK};
     let mut b = [0u16; 4];
@@ -840,6 +865,7 @@ fn mark(_what: &str) {
 }
 
 pub fn main() {
+    own_libraries_only();
     // An AI agent started it, and talks through a pipe instead of a window.
     if std::env::args().nth(1).as_deref() == Some("--mcp") { return agents::main() }
     #[cfg(feature = "drive")]

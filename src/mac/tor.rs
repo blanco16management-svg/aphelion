@@ -55,7 +55,50 @@ fn set(to: &AnyObject, proxy: Option<(u16, &str, &str)>) {
 pub fn harden(p: &WKPreferences) -> usize {
     // Checks addresses with Apple's service, straight from this Mac.
     unsafe { p.setFraudulentWebsiteWarningEnabled(false) };
-    off(p, &["PeerConnectionEnabled", "WebRTCEnabled", "WebTransportEnabled", "DNSPrefetchingEnabled", "LinkPrefetchEnabled", "MediaDevicesEnabled"])
+    // First what could leave another way. A passkey on a phone and Apple Pay both talk to someone else. Then what only tells this Mac from another.
+    off(p, &["PeerConnectionEnabled", "WebRTCEnabled", "WebTransportEnabled", "DNSPrefetchingEnabled", "LinkPrefetchEnabled", "LinkPreconnect", "LinkPreconnectEnabled", "MediaDevicesEnabled", "WebAuthenticationEnabled", "ApplePayEnabled",
+        "WebGPUEnabled", "GamepadsEnabled", "SpeechSynthesisAPIEnabled", "SpeechRecognitionEnabled", "MediaCapabilitiesEnabled", "DeviceOrientationEventEnabled", "WebXREnabled", "BeaconAPIEnabled"])
+}
+/// Only the fonts every Mac has. The ones you put in are often enough to know you by.
+pub fn plain_fonts(p: &WKPreferences) {
+    use objc2::{runtime::NSObjectProtocol, sel};
+    // SAFETY: a private WebKit call with one yes or no, checked before use.
+    if p.respondsToSelector(sel!(_setShouldAllowUserInstalledFonts:)) { let _: () = unsafe { msg_send![p, _setShouldAllowUserInstalledFonts: false] }; }
+}
+/// Drawing with the graphics chip says much about it. Aphelion's own pages keep it.
+pub fn graphics(p: &WKPreferences, on: bool) {
+    use objc2::{runtime::NSObjectProtocol, sel};
+    // SAFETY: as above.
+    if p.respondsToSelector(sel!(_setWebGLEnabled:)) { let _: () = unsafe { msg_send![p, _setWebGLEnabled: on] }; }
+}
+/// The engine for everything that goes through Tor: it is in Greenwich and speaks American English, like everyone's.
+/// None where this WebKit can't be told, and then cloak.js does what it can.
+#[allow(deprecated)]
+pub fn pool(mtm: objc2::MainThreadMarker) -> Option<Retained<objc2_web_kit::WKProcessPool>> {
+    use objc2::{ClassType, MainThreadOnly, runtime::{AnyClass, NSObjectProtocol}, sel};
+    use objc2_web_kit::WKProcessPool;
+    type Ref = *const AnyObject;
+    unsafe extern "C" {
+        fn dlsym(from: *mut std::ffi::c_void, name: *const c_char) -> *mut std::ffi::c_void;
+    }
+    let find = |n: &std::ffi::CStr| Some(unsafe { dlsym(-2isize as *mut _, n.as_ptr()) }).filter(|p| !p.is_null());
+    // SAFETY: private calls, each looked up before use. The functions are WebKit's own way to set the languages, with the same object behind it.
+    unsafe {
+        let conf: Retained<objc2::runtime::NSObject> = msg_send![AnyClass::get(c"_WKProcessPoolConfiguration")?, new];
+        if !conf.respondsToSelector(sel!(setTimeZoneOverride:)) || WKProcessPool::class().instance_method(sel!(_initWithConfiguration:)).is_none() { return None }
+        let _: () = msg_send![&conf, setTimeZoneOverride: &*super::s("UTC")];
+        if let (Some(word), Some(list), Some(set), Some(drop)) = (find(c"WKStringCreateWithUTF8CString"), find(c"WKArrayCreate"), find(c"WKContextConfigurationSetOverrideLanguages"), find(c"WKRelease")) {
+            let word: unsafe extern "C" fn(*const c_char) -> Ref = std::mem::transmute(word);
+            let list: unsafe extern "C" fn(*const Ref, usize) -> Ref = std::mem::transmute(list);
+            let set: unsafe extern "C" fn(Ref, Ref) = std::mem::transmute(set);
+            let drop: unsafe extern "C" fn(Ref) = std::mem::transmute(drop);
+            let words = [word(c"en-US".as_ptr()), word(c"en".as_ptr())];
+            let all = list(words.as_ptr(), words.len());
+            set(Retained::as_ptr(&conf).cast(), all);
+            for w in words.into_iter().chain([all]) { drop(w) }
+        }
+        msg_send![WKProcessPool::alloc(mtm), _initWithConfiguration: &*conf]
+    }
 }
 /// With encrypted lookups only what would ask the system for an address has to go.
 pub fn no_lookups(p: &WKPreferences) -> usize { off(p, &["WebTransportEnabled", "DNSPrefetchingEnabled"]) }

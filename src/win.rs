@@ -123,6 +123,8 @@ pub struct Tab {
     pub dev: RefCell<Option<View>>,
     /// A pretend screen size, from the developer tools.
     pub device: Cell<Option<(f64, f64)>>,
+    /// A website that comes through Tor, whose page only has sizes that many have.
+    pub boxed: Cell<bool>,
 }
 
 impl Tab {
@@ -150,7 +152,7 @@ fn login_row(a: &vault::Saved, url: &str) -> (String, String) {
 fn small_name(t: &Tab, url: &str) -> String {
     let host = host_of(url);
     let name = if host.is_empty() { "Sign in".into() } else if url.starts_with("http:") && !net::is_onion(&host) { format!("Not secure: {host}") } else { host };
-    if t.peek.get() { format!("{name}   ·   {} keeps it as a tab", if cfg!(windows) { "Ctrl+O" } else { "⌘O" }) } else { name }
+    if t.peek.get() { format!("{name}, {} keeps it as a tab", if cfg!(windows) { "Ctrl+O" } else { "⌘O" }) } else { name }
 }
 
 /// The chat is never narrower or wider than this.
@@ -164,6 +166,11 @@ const FIND_TAB: &str = "Search tabs";
 fn tor_says(on: bool) -> Option<&'static str> {
     match crate::tor::state() { crate::tor::ON => on.then_some("Tor is on"), crate::tor::FAILED => Some("Can’t connect to Tor"), _ => Some("Connecting to Tor") }
 }
+
+/// The steps Tor Browser takes for the size of a page.
+fn even(n: f64) -> f64 { let step = match n { n if n <= 500.0 => 50.0, n if n <= 1600.0 => 100.0, _ => 200.0 }; ((n / step).floor() * step).max(step) }
+#[test]
+fn sizes_go_in_steps() { assert_eq!([1264.0, 733.0, 499.0, 1601.0, 2543.0, 20.0].map(even), [1200.0, 700.0, 450.0, 1600.0, 2400.0, 50.0]) }
 
 /// A question or message in the corner. `skip` runs if it goes away without an answer.
 pub struct Ask {
@@ -231,6 +238,8 @@ pub struct Win {
     pub shell: Shell,
     pub private: bool,
     pub tor: Cell<bool>,
+    /// No scripts on the pages of this Tor window.
+    pub bare_pages: Cell<bool>,
     pub tabs: RefCell<Vec<Rc<Tab>>>,
     pub small: RefCell<Vec<Small>>,
     pub active: Cell<u32>,
@@ -347,7 +356,7 @@ pub struct Win {
 impl Win {
     pub fn new(shell: Shell, private: bool) -> Rc<Win> {
         Rc::new_cyclic(|me| Win {
-            me: me.clone(), shell, private, tor: Cell::new(false), tabs: RefCell::default(), small: RefCell::default(), active: Cell::new(0), split: Cell::new(None), comes: Cell::new(0.0), came: Cell::new((0, 0)), right: Cell::new(false), ratio: Cell::new(0.5), notch: Cell::new(0), travel: Default::default(),
+            me: me.clone(), shell, private, tor: Cell::new(false), bare_pages: Cell::new(false), tabs: RefCell::default(), small: RefCell::default(), active: Cell::new(0), split: Cell::new(None), comes: Cell::new(0.0), came: Cell::new((0, 0)), right: Cell::new(false), ratio: Cell::new(0.5), notch: Cell::new(0), travel: Default::default(),
             sorted: Cell::new(0), dotted: RefCell::default(), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), past: Default::default(), wrote: RefCell::default(), adding: Cell::new(false), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), heard: RefCell::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
             touch: Default::default(), tall: Default::default(), card: Default::default(), chat: RefCell::default(), talks: Cell::new(0.0), coming: Cell::new(false), glowing: Cell::new(false), reloads: Cell::new(false), held: Cell::new(None), asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), fold: RefCell::default(), fields: RefCell::default(), telling: Cell::new(false), space: Cell::new(if private { 0 } else { spaces::first() }), lasts: RefCell::default(), folded: RefCell::default(), titled: Cell::new(false), side: Default::default(), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
         })
@@ -392,7 +401,7 @@ impl Win {
             id: app::next_id(), view: RefCell::default(), url: RefCell::new(url.into()), title: RefCell::new(title.into()), unnamed: RefCell::default(),
             about: RefCell::default(), fixed: RefCell::default(), rests: RefCell::default(), group: RefCell::default(), from: cur.as_ref().filter(|t| near && t.web()).map_or(0, |t| t.id), strayed: Cell::new(false),
             used: Cell::new(now()), saved: RefCell::default(), place: RefCell::default(), left: RefCell::default(), asleep: Cell::new(false), tint: Cell::new(None), icon: RefCell::default(), loading: Cell::new(false), progress: Cell::new(0.0), login: RefCell::default(), called: RefCell::default(),
-            noise: Cell::new(false), muted: Cell::new(false), media: RefCell::default(), art: RefCell::default(), heard: Cell::new(0), pinned: Cell::new(false), fav: Cell::new(false), space: Cell::new(self.space.get()), reader: Cell::new(None), video: Cell::new(false), empty: Cell::new(true), died: Cell::new(false), falls: Cell::new((0, 0)), patient: Cell::new(0), failed: Cell::new(false), broken: Cell::new(false), plain: RefCell::default(), bare: Cell::new(false), peek: Cell::new(false), dots: RefCell::default(), at: Cell::default(), fixing: Cell::new(false), made: RefCell::default(), tuned: Default::default(), profile: Cell::new(0), report: RefCell::default(), tried: RefCell::default(), wanted: Cell::new(None), dev: RefCell::default(), device: Cell::new(None),
+            boxed: Cell::new(false), noise: Cell::new(false), muted: Cell::new(false), media: RefCell::default(), art: RefCell::default(), heard: Cell::new(0), pinned: Cell::new(false), fav: Cell::new(false), space: Cell::new(self.space.get()), reader: Cell::new(None), video: Cell::new(false), empty: Cell::new(true), died: Cell::new(false), falls: Cell::new((0, 0)), patient: Cell::new(0), failed: Cell::new(false), broken: Cell::new(false), plain: RefCell::default(), bare: Cell::new(false), peek: Cell::new(false), dots: RefCell::default(), at: Cell::default(), fixing: Cell::new(false), made: RefCell::default(), tuned: Default::default(), profile: Cell::new(0), report: RefCell::default(), tried: RefCell::default(), wanted: Cell::new(None), dev: RefCell::default(), device: Cell::new(None),
         };
         // Aphelion's own pages belong to no profile, so they start in Everyday.
         // A new tab in a space with a profile opens there.
@@ -1017,6 +1026,19 @@ impl Win {
 
     // ── layout ──
 
+    /// Through Tor a website is as wide and as high as many others. The exact size of your window would tell it apart from them.
+    /// Known before the page comes, so it never sees the real one.
+    pub fn boxes(&self, v: &View, web: bool) {
+        let Some(t) = self.tab_of(v) else { return };
+        if t.boxed.replace(web) != web { self.place() }
+    }
+    /// Whether scripts run on the pages of this Tor window. What is open loads again, so it counts for everything at once.
+    pub fn set_bare(&self, on: bool) {
+        if !self.tor.get() || self.bare_pages.replace(on) == on { return }
+        let open: Vec<(View, String)> = self.tabs.borrow().iter().filter(|t| t.web()).filter_map(|t| Some((t.view.borrow().clone()?, t.url.borrow().clone()))).collect();
+        for (v, url) in open { v.load(&url) }
+    }
+
     /// Nothing but the page: the introduction has the whole window to itself.
     pub fn look_alone(&self) -> bool { self.tabs.borrow().len() == 1 && !self.shell.typing() && self.current().is_some_and(|t| *t.url.borrow() == WELCOME) }
     /// Puts every page where it belongs. Coordinates start at the top left, beside the sidebar.
@@ -1066,6 +1088,7 @@ impl Win {
             let on = t.id == self.active.get();
             let at = if on { Some(if split.is_some() { half(self.right.get()) } else { area }) } else if split.as_ref().is_some_and(|x| x.id == t.id) { Some(half(!self.right.get())) } else { None };
             let at = at.map(|a| match t.device.get() {
+                None if t.boxed.get() && !self.shell.bare() => { let (bw, bh) = (even(a.w), even(a.h)); r((a.x + (a.w - bw) / 2.0).round(), a.y, bw, bh) }
                 Some((dw, dh)) => { let (dw, dh) = (dw.min(a.w), dh.min(a.h)); r((a.x + (a.w - dw) / 2.0).round(), (a.y + (a.h - dh) / 2.0).round(), dw, dh) }
                 None => a,
             });
@@ -1824,7 +1847,7 @@ impl Win {
         self.order().iter().filter(|t| {
             let all = format!("{} {} {} {}", t.name(), t.url.borrow(), t.group.borrow().as_deref().map(|g| crate::groups::look(g, self.private).name).unwrap_or_default(), name(t).unwrap_or_default()).to_lowercase();
             words.iter().all(|w| all.contains(w))
-        }).map(|t| Pick { to: To::Tab(t.id), row: ui::Row { side: [name(t), t.web().then(|| t.host())].into_iter().flatten().collect::<Vec<_>>().join(" · "), dot: t.group.borrow().as_deref().map(|g| crate::groups::look(g, self.private).color), here: t.id == self.active.get(), close: true, ..self.tab_row(t) } }).collect()
+        }).map(|t| Pick { to: To::Tab(t.id), row: ui::Row { side: [name(t), t.web().then(|| t.host())].into_iter().flatten().collect::<Vec<_>>().join(", "), dot: t.group.borrow().as_deref().map(|g| crate::groups::look(g, self.private).color), here: t.id == self.active.get(), close: true, ..self.tab_row(t) } }).collect()
     }
     fn tab_row(&self, t: &Tab) -> ui::Row {
         let icon = t.icon.borrow().clone();
@@ -2356,9 +2379,9 @@ impl Win {
     fn about<T>(&self, f: impl FnOnce(&ui::Site) -> T) -> Option<T> {
         let t = self.current().filter(|t| t.web())?;
         let (host, report) = (t.host(), t.report.borrow());
-        let line = if self.private { if self.tor.get() { "Private window · Tor".into() } else { "Private window".to_string() } } else {
+        let line = if self.private { if self.tor.get() { "Private window through Tor".into() } else { "Private window".to_string() } } else {
             let p = profile::get(t.profile.get());
-            format!("{} · {}", p.name, if p.route == Route::Normal { "Normal connection" } else { p.route.name() })
+            match p.route { Route::Normal => format!("{}, normal connection", p.name), Route::Lookups => format!("{}, encrypted lookups", p.name), Route::Tor => format!("{} through Tor", p.name) }
         };
         let all = report.parties(&host);
         let room = (((self.shell.stage().1 - 270.0) / ui::PARTY) as usize).clamp(ui::FEW, 14);
@@ -2492,7 +2515,10 @@ impl Win {
         if self.reroute(&t, url) { return }
         self.wake(&t);
         if !t.web() || t.host() != host_of(url) { t.strayed.set(true) }
+        let alone = self.look_alone();
         *t.url.borrow_mut() = url.into();
+        // The introduction has the window to itself. After it the bar comes back.
+        if alone != self.look_alone() { self.place() }
         if let Some(v) = self.web() {
             let u = url.to_string();
             app::when_ready(url, move || v.load(&u));
@@ -2596,7 +2622,9 @@ impl Win {
             if (v.zoom() - z).abs() > 0.01 { v.set_zoom(z) }
         }
         if !self.private && !self.via_tor(&t) && *t.url.borrow() != url && let Some(n) = net::refused(&url) { app::sign_in_refused(&n, t.profile.get()) }
+        let alone = self.look_alone();
         *t.url.borrow_mut() = url;
+        if alone != self.look_alone() { self.place() }
         plat::ext::changed(&t, What::Url);
         if t.id == self.active.get() { self.show_address(); crate::chat::moved(self) }
         self.shell.redraw();
@@ -3115,6 +3143,7 @@ impl Win {
         if let Some(v) = self.chat.take() { v.close(&self.shell) }
         let was = crate::chat::way(self);
         self.tor.set(tor);
+        if !tor { self.bare_pages.set(false) }
         crate::chat::private_gone(self, was);
         self.stopped.set(0);
         self.new_tab(HOME, true);

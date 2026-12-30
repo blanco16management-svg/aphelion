@@ -89,10 +89,16 @@ impl Env {
             args = format!("--proxy-server=socks5://127.0.0.1:{port} --proxy-bypass-list=<-loopback> --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1\" --disable-quic --disable-background-networking --disable-component-update --dns-prefetch-disable");
         }
         // Two fingers to the side move the page itself (pages/drag.js). The engine would draw an arrow for the same thing.
+        // Only the last list of these counts, so there is one. The headers that describe this computer stay out of Tor.
         args += " --disable-features=TouchpadOverscrollHistoryNavigation";
+        if route == Route::Tor { args += ",UserAgentClientHint,WebGPUService" }
         // A test can try out more of these.
         if cfg!(feature = "drive") && let Ok(a) = std::env::var("APHELION_ARGS") { args += &a }
-        if route == Route::Tor { args += " --force-webrtc-ip-handling-policy=disable_non_proxied_udp --webrtc-ip-handling-policy=disable_non_proxied_udp" }
+        if route == Route::Tor { args += " --force-webrtc-ip-handling-policy=disable_non_proxied_udp --webrtc-ip-handling-policy=disable_non_proxied_udp";
+            // Every computer is in Greenwich and draws without its own graphics chip, also in scripts that run in the background where
+            // cloak.js doesn't come. And scripts aren't turned into programs of their own, which is where most break-ins begin.
+            args += " --time-zone-for-testing=UTC --disable-3d-apis --js-flags=--disable-optimizing-compilers --disable-speech-api --disable-speech-synthesis-api --no-pings --disable-domain-reliability";
+        }
         if cfg!(feature = "drive") { args += " --autoplay-policy=no-user-gesture-required --mute-audio" }
         e.start(args, 0);
         e
@@ -117,6 +123,7 @@ impl Env {
             let o = CoreWebView2EnvironmentOptions::default();
             o.set_additional_browser_arguments(args.to_string());
             o.set_are_browser_extensions_enabled(self.takes_exts());
+            if self.route == Route::Tor { o.set_language("en-US".into()) }
             let own = CoreWebView2CustomSchemeRegistration::new("aphelion".into());
             own.set_treat_as_secure(true);
             own.set_has_authority_component(true);
@@ -399,7 +406,7 @@ impl View {
             if let Ok(s) = s.cast::<ICoreWebView2Settings4>() { s.SetIsPasswordAutosaveEnabled(false)?; s.SetIsGeneralAutofillEnabled(false)? }
             // Microsoft's warning for dangerous sites sends addresses to Microsoft. Never from a private window or through Tor.
             if let Ok(s) = s.cast::<ICoreWebView2Settings8>() { s.SetIsReputationCheckingRequired(!self.0.private && !self.tor())? }
-            if let Ok(p) = web.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()) { p.SetPreferredColorScheme(COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK)? }
+            if let Ok(p) = web.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()) { p.SetPreferredColorScheme(if self.tor() { COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT } else { COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK })? }
             if self.0.private { if let Ok(p) = web.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile3>()) { let _ = p.SetPreferredTrackingPreventionLevel(COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_STRICT); } }
             if crate::silent() { web.cast::<ICoreWebView2_8>()?.SetIsMuted(true)? }
 
@@ -497,9 +504,11 @@ impl View {
         self.0.round.set(n);
         let signal = signal_js();
         // Another one for every private window. Its engine leaves with it, so the number does too.
-        let prints = if self.0.private && app::pref_on("private_prints") { pages::prints_js(&format!("{}{:p}", crate::tor::token(), Rc::as_ptr(&self.0.env))) } else { String::new() };
+        let mut prints = if self.tor() || self.0.private && app::pref_on("private_prints") { pages::prints_js(&format!("{}{:p}", crate::tor::token(), Rc::as_ptr(&self.0.env)), self.tor()) } else { String::new() };
+        // Through Tor that goes for the pages where you sign in as well.
+        let always = if self.tor() { std::mem::take(&mut prints) } else { String::new() };
         // Where you sign in nothing is added but the offer to save the password.
-        let mut js = format!("if({door}){{{}\n}}else{{{}\n}}\n;{}\n;{}\n;if(!{door}){{{}\n;{signal}\n;{prints}\n}}", pages::login_js(self.0.private), pages::own_js(self.0.private), pages::page_js(self.tor(), self.0.private), if self.0.env.route == Route::Lookups { lookup::GUARD_JS } else { "" }, EXTRA_JS.replace("%POST%", super::POST_JS) + ";" + &DRAG_JS.replace("%POST%", super::POST_JS), door = net::door_js());
+        let mut js = format!("{always}\n;if({door}){{{}\n}}else{{{}\n}}\n;{}\n;{}\n;if(!{door}){{{}\n;{signal}\n;{prints}\n}}", pages::login_js(self.0.private), pages::own_js(self.0.private), pages::page_js(self.tor(), self.0.private), if self.0.env.route == Route::Lookups { lookup::GUARD_JS } else { "" }, EXTRA_JS.replace("%POST%", super::POST_JS) + ";" + &DRAG_JS.replace("%POST%", super::POST_JS), door = net::door_js());
         took!("scripts sent");
         *self.0.signal.borrow_mut() = signal;
         if self.0.agent.get() { js += &format!("\n;if(top===window){{{}}}", pages::agent_js()) }
@@ -1052,12 +1061,22 @@ impl View {
                 return;
             }
             if url.starts_with("http") { self.0.shut.borrow_mut().clear() }
+            // A Tor window without scripts. The engine only looks at this before it starts, so it starts once more when that changed.
+            if self.tor() && let Some(s) = self.0.live.borrow().as_ref().and_then(|l| l.web.Settings().ok()) {
+                let runs = !(url.starts_with("http") && w.tor.get() && w.bare_pages.get());
+                if flag(|p| s.IsScriptEnabled(p)) != runs && s.SetIsScriptEnabled(runs).is_ok() {
+                    let _ = a.SetCancel(true);
+                    let v = self.clone();
+                    later(0.0, move || if !v.0.closed.get() { v.load(&url) });
+                    return;
+                }
+            }
             if url.starts_with("http:") && kind == COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT && !sends(a) && *self.0.warn.borrow() != url {
                 // "Open anyway" on the page that says there is no secure connection.
                 let here = host(&url);
                 let again = flag(|p| a.IsUserInitiated(p)) && host(&now) == here && w.tab_of(self).is_some_and(|t| *t.plain.borrow() == here);
-                if again { app::let_plain(&url, w.private) }
-                if let Some(to) = app::secure_first(&url, w.private) {
+                if again { app::let_plain(&url, w.private, self.tor()) }
+                if let Some(to) = app::secure_first(&url, w.private, self.tor()) {
                     let _ = a.SetCancel(true);
                     // The secure address sent it straight back here, so there is no page behind it.
                     let back = self.0.plain.borrow().as_ref().is_some_and(|p| host(&p.0) == here && (flag(|p| a.IsRedirected(p)) || p.0 == url && p.1.elapsed().as_secs() < 4));
@@ -1074,7 +1093,12 @@ impl View {
             if let Some(plain) = app::guessed(&url).filter(|_| !self.tor()) { self.may_go_back(plain) }
             if url.starts_with("http") { w.heads(self, &url) }
             if *self.0.warn.borrow() != url { self.0.warn.borrow_mut().clear() }
-            if url.starts_with("http") { net::opened(&url::Url::parse(&url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default()) }
+            if url.starts_with("http") {
+                let host = url::Url::parse(&url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
+                net::opened(&host);
+                if self.tor() { crate::tor::opens(&host) }
+            }
+            if self.tor() { let (w, v, web) = (w.clone(), self.clone(), url.starts_with("http")); later(0.0, move || if !v.0.closed.get() { w.boxes(&v, web) }) }
             self.0.wants_home.set(false);
             self.0.send.set(app::pref_on("signal") && !app::hands_off(&host(&url)));
             self.0.stopped.borrow_mut().clear();
@@ -1171,7 +1195,8 @@ impl View {
     fn no_secure(&self, url: String) {
         self.0.plain.borrow_mut().take();
         if self.0.closed.get() { return }
-        if !self.0.private { app::let_plain(&url, false); return self.load(&url) }
+        // Through Tor the last computer on the way could make the secure address fail just for this, so there you decide.
+        if !self.0.private && !self.tor() { app::let_plain(&url, false, false); return self.load(&url) }
         if let Some(t) = self.win().and_then(|w| w.tab_of(self)) { *t.plain.borrow_mut() = host(&url) }
         *self.0.warn.borrow_mut() = url.clone();
         self.load(&url);
@@ -1265,6 +1290,8 @@ impl View {
     /// Camera and microphone: Aphelion asks once per site and remembers.
     fn permission(&self, a: ICoreWebView2PermissionRequestedEventArgs) -> Result<()> {
         unsafe {
+            // Through Tor a site gets nothing that this computer would have to be asked for.
+            if self.tor() { return a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY) }
             let kind = match num(|p| a.PermissionKind(p)) {
                 COREWEBVIEW2_PERMISSION_KIND_CAMERA => "camera",
                 COREWEBVIEW2_PERMISSION_KIND_MICROPHONE => "microphone",
@@ -1371,7 +1398,7 @@ impl View {
                     let r = l.CreateWebResourceResponse(SHCreateMemStream(Some(&d)).as_ref(), 200, w!("OK"), w!("Content-Type: image/jpeg\r\nCache-Control: max-age=86400"))?;
                     return a.SetResponse(&r);
                 }
-                let html = app::with(|x| pages::render(&name, &x.store.borrow(), private, w.tor.get(), w.stopped.get(), playing));
+                let html = app::with(|x| pages::render(&name, &x.store.borrow(), private, w.tor.get(), w.bare_pages.get(), w.stopped.get(), playing));
                 let (code, body) = html.map_or_else(|| (404, pages::nowhere(&name).unwrap_or_default()), |h| (200, h));
                 let Some(l) = self.env() else { return Ok(()) };
                 let r = l.CreateWebResourceResponse(SHCreateMemStream(Some(body.as_bytes())).as_ref(), code, if code == 200 { w!("OK") } else { w!("Not Found") }, w!("Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store"))?;

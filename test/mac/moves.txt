@@ -77,14 +77,14 @@ wait 1.2
 js 'front '+location.pathname
 wait 3
 say 4 the card
-hover tab2 22
+hover tab2
 wait 1.2
-hover tab3 22
+hover tab3
 wait 1.2
 hover 640 400
 wait 0.6
 say 5 into a window of its own
-grip tab3 20 640 400
+grip tab3 640 400
 wait 0.6
 let 640 400
 wait 0.05

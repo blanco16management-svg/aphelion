@@ -9,6 +9,7 @@
 Everything is deleted when you close this window.</p>
 <form id=f><input id=q aria-label="Search or type a site" autocomplete=off spellcheck=false autofocus></form>
 <div class=tor><div><b>Use Tor</b><p id=why>Hides your location from sites, and the sites you visit from your internet provider. Pages load slower.</p></div><button id=again type=button hidden>Try again</button><button class=sw id=t role=switch aria-label="Use Tor"></button></div>
+<div class=tor id=strict hidden><div><b>Block scripts</b><p>The strictest setting. Many sites don’t work without scripts.</p></div><button class=sw id=bare role=switch aria-label="Block scripts"></button></div>
 <div class=tor><div><b>Delete everything</b><p id=what></p></div><button id=over type=button>Delete</button></div>
 <p id=esc>Press Esc three times to delete everything and close.
 Downloaded files are kept.</p></main>
@@ -16,10 +17,11 @@ Downloaded files are kept.</p></main>
 <script>
 const $=i=>document.getElementById(i);$('q').placeholder='Search '+D.engine+' or type a site';$('f').onsubmit=e=>{e.preventDefault();if($('q').value.trim())send('go',$('q').value)};
 $('t').setAttribute('aria-checked',D.tor);$('t').onclick=()=>send('tor',D.tor?'off':'on');$('over').onclick=()=>send('startover');
+if(D.tor){const b=$('bare');$('strict').hidden=false;b.setAttribute('aria-checked',D.bare);b.onclick=()=>{D.bare=!D.bare;b.setAttribute('aria-checked',D.bare);send('bare',D.bare?'on':'off')}}
 // What was kept away in this window so far. Told again each time you come back to this page.
 window.stopped=n=>{$('what').textContent=(n?n.toLocaleString('en')+(n===1?' ad or tracker':' ads and trackers')+' stopped so far. ':'')+(D.tor?'Closes all tabs in this window and starts over, with another route through Tor.':'Closes all tabs in this window and starts over.')};stopped(D.stopped);
 $('again').onclick=()=>{send('toragain');tor(1)};
-const SAY={1:['Connecting to Tor','Pages load when Tor is ready.'],2:['Connected to Tor','Sites can’t see where you are.\nFor the strongest protection, use Tor Browser.'],3:['Can’t connect to Tor','Aphelion keeps trying.\nPages don’t load until it works.']};
+const SAY={1:['Connecting to Tor','Pages load when Tor is ready.'],2:['Connected to Tor','Sites can’t see where you are, and every site gets a route of its own.\nFor the strongest protection, use Tor Browser.'],3:['Can’t connect to Tor','Aphelion keeps trying.\nPages don’t load until it works.']};
 let was=-1;
 // Low as a horizon and without its colors. While Tor connects it is dim and turns quickly, and it lights up when Tor is ready.
 const G=galaxy($('g'),{ready:()=>$('g').classList.add('on')}),seat=()=>{const z=seats(innerWidth,innerHeight).quiet;return!D.tor||was===2?z:{...z,gas:.03,stars:was===3?.12:.24}};

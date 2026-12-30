@@ -49,7 +49,7 @@ const HOURS=[[0,[.022,.085,.20],[.040,.150,.360],[.030,.018,.060]],[5,[.05,.07,.
 function hue(d=new Date()){const h=d.getHours()+d.getMinutes()/60;let i=0;while(HOURS[i+1][0]<h)i++;const f=(h-HOURS[i][0])/(HOURS[i+1][0]-HOURS[i][0]);return[1,2,3].map(j=>{const c=HOURS[i][j].map((v,k)=>v+(HOURS[i+1][j][k]-v)*f),g=.3*c[0]+.59*c[1]+.11*c[2];return c.map(v=>g*1.15+(v-g)*.2)})}
 // One canvas that can show any of them. Nothing comes back when the graphics chip can't.
 function stage(c){const g=c.getContext('webgl',{antialias:false,alpha:false,powerPreference:'low-power',preserveDrawingBuffer:true});if(!g)return null;
-const tri=g.createBuffer(),made={},shader=(p,t,s)=>{const o=g.createShader(t);g.shaderSource(o,s);g.compileShader(o);g.attachShader(p,o)},ext=g.getExtension('KHR_parallel_shader_compile');let on=null,light=hue(),off=[0,0],spot=[0,1];
+const tri=g.createBuffer(),made={},shader=(p,t,s)=>{const o=g.createShader(t);if(!o)return;g.shaderSource(o,s);g.compileShader(o);g.attachShader(p,o)},ext=g.getExtension('KHR_parallel_shader_compile');let on=null,light=hue(),off=[0,0],spot=[0,1];
 g.bindBuffer(g.ARRAY_BUFFER,tri);g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),g.STATIC_DRAW);g.enableVertexAttribArray(0);
 g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL,1);g.bindTexture(g.TEXTURE_2D,g.createTexture());g.texImage2D(g.TEXTURE_2D,0,g.RGBA,1,1,0,g.RGBA,g.UNSIGNED_BYTE,new Uint8Array(4));g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR);for(const w of[g.TEXTURE_WRAP_S,g.TEXTURE_WRAP_T])g.texParameteri(g.TEXTURE_2D,w,g.CLAMP_TO_EDGE);
 return{

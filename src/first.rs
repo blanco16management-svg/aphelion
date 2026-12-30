@@ -40,8 +40,6 @@ pub fn start(w: &Win, how: &str) {
     if new && app::with(|a| a.store.borrow().get("began")).is_none() { set("began", &crate::store::now().to_string()) }
     STEP.set(if how == "try" { Step::Tab } else { Step::None });
     w.go(if how == "try" { TRY } else { HOME });
-    // The introduction had the whole window for itself. From here on there are tabs.
-    w.place();
 }
 /// What a new tab opens with. The first one, while you are trying things, is the page with the ads.
 pub fn opens<'a>(w: &Win, url: &'a str, front: bool) -> &'a str {

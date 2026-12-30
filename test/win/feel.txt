@@ -36,7 +36,7 @@ wait 2
 sounds
 say 5 a tab trades places, and the middle of two pages can be felt
 dump
-drag tab2 20 tab3 20
+drag tab2 tab3
 wait .8
 dump
 sounds

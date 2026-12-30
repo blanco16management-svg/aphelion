@@ -1,0 +1,14 @@
+1 a Tor window
+tor 2
+routes 0
+nobody in particular
+page 0 0
+routes 1
+2 another site
+nobody in particular
+routes 2
+3 where you sign in
+nobody in particular
+4 its own pages
+own page
+exit 0

@@ -6,6 +6,8 @@
 //   A.at   where it is now. A.stop()   for good
 const aura=c=>{const g=c.getContext('webgl',{alpha:true,premultipliedAlpha:true,antialias:false,powerPreference:'low-power'});if(!g)return null;
 const make=(k,t)=>{const s=g.createShader(k);g.shaderSource(s,t);g.compileShader(s);return s},p=g.createProgram();
+// A context that is lost gives no shaders, and no program either.
+if(g.isContextLost()||!p)return null;
 g.attachShader(p,make(g.VERTEX_SHADER,'attribute vec2 a;void main(){gl_Position=vec4(a,0,1);}'));
 g.attachShader(p,make(g.FRAGMENT_SHADER,`precision highp float;uniform vec2 size,mid;uniform float t,open,show,unit;
 // One soft cloud of color.

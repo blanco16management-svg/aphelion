@@ -1,5 +1,5 @@
 1 shift and a click
-small [("127.0.0.1", Some(("Not secure: 127.0.0.1   ·   
+small [("127.0.0.1", Some(("Not secure: 127.0.0.1, 
 sounds [Down]
 ] Links | http://127.0.0.1:8931/links
 2 esc closes it
