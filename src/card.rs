@@ -87,7 +87,7 @@ impl Win {
         let t = self.tab(self.card.tab.get()?)?;
         let title = ui::two_lines(&t.name(), ui::CARD - 32.0, |s| plat::draw::wide(s, 13.5, Weight::Medium));
         let site = if t.web() { t.host() } else { "Aphelion".into() };
-        let site = match profile::get(t.profile.get()) { p if p.id == 0 => site, p => format!("{site} · {}", p.name) };
+        let site = match profile::get(t.profile.get()) { p if p.id == 0 => site, p => format!("{site}, {}", p.name) };
         Some((title, site, uses(&t, self.card.memory.get())))
     }
     pub fn card_at(&self) -> R {

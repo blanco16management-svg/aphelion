@@ -1298,7 +1298,7 @@ pub fn site(p: &dyn Paint, s: &Site, accent: Rgb, over: At) -> Vec<Spot> {
 fn fix_row(p: &dyn Paint, s: &Site, y: f64, over: At, hits: &mut Vec<Spot>) {
     const X: f64 = 18.0;
     let (w, wide) = (SITE, SITE - X * 2.0);
-    p.text(match s.fix { 0 => "Page not working?", _ if s.further => "Still not working?", _ => "Protection is off here" }, r(X, y, wide, 38.0), 13.0, Regular, INK, Left);
+    p.text(match s.fix { 0 => "Page not working?", _ if s.further => "Still not working?", _ => "The blocker is off here" }, r(X, y, wide, 38.0), 13.0, Regular, INK, Left);
     let mut right = w - X;
     if s.fix == 0 || s.further {
         let b = small_pill(p, if s.fix == 0 { "Fix this page" } else { "Try more" }, right, y, over);

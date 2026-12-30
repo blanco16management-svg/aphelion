@@ -649,7 +649,7 @@ mod tests {
     fn the_light_by_hand_looks_like_the_drawn_one() {
         for scale in [1.0, 1.25, 1.5, 2.0] {
             for (part, lit, flash) in [(0.1, 1.0, 0.0), (0.45, 1.0, 0.0), (0.8, 1.0, 0.0), (1.0, 1.0, 1.0), (1.0, 0.6, 0.1)] {
-                let l = ui::Light { body: R { x: 40.0, y: 20.0, w: 260.0, h: 32.0 }, part, lit, flash, spark: part * 0.6, gold: false, edge: 0.0 };
+                let l = ui::Light { body: R { x: 40.0, y: 20.0, w: 260.0, h: 32.0 }, round: 16.0, part, lit, flash, spark: part * 0.6, gold: false, edge: 0.0 };
                 let (w, h) = ((340.0 * scale) as i32, (72.0 * scale) as i32);
                 let all = R { x: 0.0, y: 0.0, w: 400.0, h: 100.0 };
                 let bed = |b: &Brush| b.fill(all, 0.0, (0.05, 0.05, 0.06, 1.0));

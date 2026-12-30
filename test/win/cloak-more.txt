@@ -25,5 +25,16 @@ say 3 and back again
 bare off
 wait 3
 js told()
+say 4 the blocker switched off for this site, and the page fixed as far as it goes
+shield
+wait 2.5
+js told()
+shield
+wait 1
+fix
+wait 1.5
+fix
+wait 2.5
+js told()
 wait 0.4
 quit

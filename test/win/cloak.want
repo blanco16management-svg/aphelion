@@ -1,14 +1,24 @@
 1 a Tor window
 tor 2
 routes 0
+tor asked one.example.com:8931 for example.com
+tor asked frame.example.org:8931 for example.com
 nobody in particular
 page 0 0
 routes 1
 2 another site
+tor asked two.example.net:8931 for example.net
+tor asked frame.example.org:8931 for example.net
 nobody in particular
 routes 2
-3 where you sign in
+3 a link
+tor asked three.example.edu:8931 for example.edu
+tor asked frame.example.org:8931 for example.edu
 nobody in particular
-4 its own pages
+routes 3
+4 where you sign in
+tor asked signin.example.org:8931 for example.org
+nobody in particular
+5 its own pages
 own page
 exit 0

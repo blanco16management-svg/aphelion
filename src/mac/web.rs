@@ -376,8 +376,8 @@ impl View {
     pub fn load(&self, url: &str) {
         let (web, Some(u)) = (self.web.clone(), NSURL::URLWithString(&s(url))) else { return };
         // Also when the shield or "Fix this page" asks for it again: right after launch the block lists may not be there yet.
-        let me = self.clone();
-        app::when_ready(url, move || { me.calm(&u.absoluteString().map(|t| t.to_string()).unwrap_or_default(), move || unsafe { web.loadRequest(&NSURLRequest::requestWithURL(&u)); }) });
+        let (me, tor, to) = (self.clone(), self.tor(), url.to_string());
+        app::when_ready(url, move || { me.calm(&u.absoluteString().map(|t| t.to_string()).unwrap_or_default(), move || { if tor { crate::tor::soon(&to) } unsafe { web.loadRequest(&NSURLRequest::requestWithURL(&u)); } }) });
     }
     /// Until the page has painted itself, the window's own dark shows and not WebKit's white. Only for a page that has a color of its own.
     pub fn dark(&self) { if self.web.respondsToSelector(sel!(_setDrawsBackground:)) { let _: () = unsafe { msg_send![&self.web, _setDrawsBackground: false] }; } }
@@ -1171,6 +1171,7 @@ impl Delegate {
         if net::for_app(&url).is_some() { self.to_app(&w, v, a, url, true); return None }
         // Links in Aphelion's own pages and tools open as normal tabs.
         if old.url().starts_with("aphelion:") || old.info.ext { w.new_tab(&url, true); return None }
+        if old.tor() { crate::tor::soon(&url) }
         let from = crate::profile::get(old.info.profile);
         // One that comes with a size isn't meant to be a tab.
         let size = match unsafe { (f.width(), f.height()) } { (None, None) => None, (w, h) => Some((w.map_or(500.0, |n| n.as_f64()), h.map_or(650.0, |n| n.as_f64()))) };
