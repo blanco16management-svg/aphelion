@@ -837,8 +837,8 @@ fn chosen(w: &Win, kinds: &[&str]) -> Option<String> {
 
 /// Where the mobile app is.
 pub const GET_APP: &str = "https://apps.apple.com/app/id6850816559";
-/// What the introduction shows of the phone, once phones can connect.
-pub fn phone_json() -> Value { if there() && crate::sync::open() && !crate::sync::on() { json!({"app": crate::sync::pair::picture(GET_APP)}) } else { Value::Null } }
+/// What the introduction shows of the phone. `ready`: phones can connect by now. Before that it only shows where the app is.
+pub fn phone_json() -> Value { if there() && !crate::sync::on() { json!({"app": crate::sync::pair::picture(GET_APP), "ready": crate::sync::open()}) } else { Value::Null } }
 /// Other favorites came from another device.
 pub fn favorites_changed() {
     for w in windows() { for t in w.tabs.borrow().iter().filter(|t| *t.url.borrow() == HOME) { if let Some(v) = t.view.borrow().clone() { v.run(&format!("globalThis.favored?.({})", with(|a| json!(a.store.borrow().favorites()))), false) } } }
@@ -917,7 +917,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         "pairyes" => crate::sync::pair::yes(),
         "unpair" => crate::sync::pair::stop(true),
         "getapp" => drop(w.new_tab(GET_APP, true)),
-        "phone" => { let view = view.clone(); crate::sync::ask_open(true, move |y| if y { view.run(&format!("globalThis.phoneopen?.({})", phone_json()), false) }) }
+        "phone" => { let view = view.clone(); crate::sync::ask_open(true, move |_| view.run(&format!("globalThis.phoneopen?.({})", phone_json()), false)) }
         "wrapped" => crate::wrapped::act(w, view, v),
         "newyear" => crate::newyear::act(w, view, v),
         "weather" => crate::weather::look(),
