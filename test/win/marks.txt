@@ -1,0 +1,78 @@
+size 1280 800
+wait 2.5
+say 1 without bookmarks there is no bar, and the first one brings it
+marks
+go http://127.0.0.1:8931/white
+wait 1.5
+choose run:30
+wait 0.6
+marks
+choose run:30
+wait 0.6
+marks
+say 2 a file from another browser keeps its folders
+file saved.html <DL><p><DT><H3 PERSONAL_TOOLBAR_FOLDER="true">Bar</H3><DL><p><DT><A HREF="http://127.0.0.1:8931/white">Aaa</A><DT><H3>Work</H3><DL><p><DT><A HREF="https://w.example/">Www</A></DL><p><DT><A HREF="https://b.example/">Bbb</A><DT><A HREF="https://c.example/">Ccc</A><DT><A HREF="https://d.example/">Ddd</A></DL><p></DL>
+take saved.html
+wait 0.6
+marks
+shot marks-top.png
+say 3 dragged: past two others, and into the folder
+hold mark1
+carry mark4
+wait 0.6
+drop mark4
+wait 0.6
+marks
+hold mark5
+carry mark1
+wait 0.6
+drop mark1
+wait 0.6
+marks
+say 4 the page itself, by its shield
+hold tab1
+carry mark2
+wait 0.6
+drop mark2
+wait 0.6
+marks
+say 5 a new folder with a name
+choose marknew:0:phttps://b.example/
+wait 0.8
+naming Reading
+wait 0.3
+key 36
+wait 0.6
+marks
+say 6 put away, and back
+choose run:32
+wait 0.6
+marks
+choose run:32
+wait 0.6
+marks
+say 7 in the sidebar, open and folded up
+set tabs_at side
+wait 1
+marks
+shot marks-side.png
+hit Shelf
+wait 0.8
+marks
+hit Shelf
+wait 0.8
+set tabs_at top
+wait 0.8
+say 8 the page with all of them
+new aphelion://bookmarks
+wait 2
+js [...document.querySelectorAll('h3,.row b')].map(h=>h.textContent).join('|')
+say 9 the buttons beside the address
+choose button:1:kit
+wait 0.4
+choose button:2:split
+wait 0.4
+set buttons home,kit,settings
+wait 0.4
+hits
+quit

@@ -16,6 +16,7 @@ const ALL: &[Do] = &[
     page(19, "Mute tab", "unmute sound silence quiet", "mute"),
     page(30, "Bookmark this page", "save favorite favourite star remove", "star"),
     any(31, "Show bookmarks", "saved favorites favourites", "starred"),
+    any(32, "Hide or show bookmarks bar", "toolbar favorites favourites", "starred"),
     any(22, "Show history", "visited", "clock"),
     any(23, "Show downloads", "files", "download-tray"),
     any(80, "Delete data", "clear history cookies cache remove erase wipe", "trash"),

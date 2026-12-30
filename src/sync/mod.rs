@@ -2,7 +2,8 @@
 //! See sync/PROTOCOL.md beside the server.
 //!
 //! `nudge` says that something may be different. Then what is there is compared with the book, what changed goes out, and what others
-//! changed comes in. Nothing of private windows, or of profiles that use Tor, is ever looked at.
+//! changed comes in. Nothing of private windows is ever looked at. Of profiles that use Tor neither they themselves, nor their tabs, nor the
+//! groups that only have such tabs. Favorites and bookmarks belong to no profile, so one you add there goes along like any other.
 
 pub mod book;
 pub mod lock;
@@ -25,6 +26,8 @@ const SETTINGS: &[&str] = &[
     "home_clock", "home_place", "home_say", "home_words", "home_sizes", "home_dates", "weather_place", "weather_unit", "shield", "blocking", "groups", "clean", "signal", "https",
     "sounds", "sound_style", "sound_volume", "x_dark", "x_copy", "x_calm", "x_calm_shorts", "x_calm_next", "x_calm_talk", "tabs_at",
 ];
+/// What protects you. Another device can turn these on here, and never off. Turned off, that stays on the device where you did it.
+const PROTECTS: [&str; 4] = ["shield", "https", "clean", "signal"];
 const GROUP_COLORS: [&str; 8] = ["Pink", "Blue", "Green", "Orange", "Violet", "Teal", "Yellow", "Coral"];
 const PLACE: (&str, &str) = ("aphelion", "sync");
 
@@ -86,6 +89,11 @@ struct State {
     tries: u32,
     turn: u32,
     waiting: bool,
+    /// Something went wrong, and there is one look later on. Until then nothing that changes here asks the server. `slow`: it said so itself.
+    resting: bool,
+    slow: bool,
+    /// Goes up with every such look, so only the last one counts.
+    retry: u32,
     devices: Vec<Value>,
     support: String,
     removed: bool,
@@ -156,6 +164,7 @@ fn begin(k: Keys, joining: bool) {
     s(|s| {
         s.book = Book { items: rows.iter().filter_map(|(id, v)| Some((id.clone(), Entry::from(&serde_json::from_str(v).ok()?)?))).collect(), rev, newest, me: k.device.clone(), changed: HashSet::new() };
         (s.keys, s.how, s.joining, s.support, s.removed) = (Some(k), How::Fine, joining || rev == 0, support, false);
+        (s.resting, s.slow, s.retry) = (false, false, s.retry + 1);
     });
     set("sync_on", "1");
     ring_then(|| { read_devices(); kick(true) });
@@ -167,7 +176,7 @@ fn write_down() {
 }
 /// This computer goes on alone. Everything that is here stays here.
 fn forget(removed: bool) {
-    s(|s| { let turn = s.turn + 1; *s = State { removed, turn, ..Default::default() } });
+    s(|s| { let (turn, retry) = (s.turn + 1, s.retry + 1); *s = State { removed, turn, retry, ..Default::default() } });
     keep(None);
     app::with(|a| { let t = a.store.borrow(); t.sync_forget().ok(); for k in ["sync_on", "sync_rev", "sync_newest", "sync_support"] { t.set(k, "").ok(); } });
     if removed { tell("Sync is off", "This computer was removed on another device, or everything was deleted there. What you have here stays.") }
@@ -186,7 +195,8 @@ pub fn leaving() { if on() { look_over(); write_down() } let live = s(|s| { s.tu
 /// Something may have changed here.
 pub fn nudge() {
     if !on() || s(|s| std::mem::replace(&mut s.waiting, true)) { return }
-    plat::later(2.0, || { s(|s| s.waiting = false); kick(false) });
+    // While it rests, the look that comes then takes this along.
+    plat::later(2.0, || if !s(|s| { s.waiting = false; s.resting }) { kick(false) });
 }
 /// You changed a setting yourself.
 pub fn setting(k: &str) { if SETTINGS.contains(&k) && on() { s(|s| s.touched.insert(k.into())); nudge() } }
@@ -211,20 +221,25 @@ fn done(how: How) {
     write_down();
     let again = s(|s| { s.busy = false; s.how = how; s.again.take() });
     show();
-    match (how, again) {
-        (How::Fine | How::Busy, Some(p)) => kick(p),
-        (How::Away | How::Full, _) => { let wait = s(|s| { s.tries = (s.tries + 1).min(7); 5.0 * f64::from(1u32 << s.tries.min(6)) }); let turn = s(|s| s.turn); plat::later(wait.min(600.0), move || if s(|s| s.turn == turn && matches!(s.how, How::Away | How::Full)) { kick(true) }) }
-        _ => s(|s| s.tries = 0),
-    }
+    if matches!(how, How::Away | How::Full) { return rest() }
+    s(|s| (s.tries, s.resting, s.slow, s.retry) = (0, false, false, s.retry + 1));
+    if let (How::Fine | How::Busy, Some(p)) = (how, again) { kick(p) }
+}
+/// One look later on, however many things went wrong. Every time in a row it takes longer.
+fn rest() {
+    let (wait, mine) = s(|s| { s.tries = (s.tries + 1).min(7); s.retry += 1; s.resting = true; (5.0 * f64::from(1u32 << s.tries.min(6)), s.retry) });
+    #[cfg(feature = "drive")]
+    println!("sync rests {wait}");
+    plat::later(wait, move || if s(|s| s.resting && s.retry == mine) { kick(true) });
 }
 /// What to do when the server says no.
 fn no(e: (u16, String), then: impl FnOnce() + 'static) {
     match (e.0, e.1.as_str()) {
         (401, _) => forget(true),
         (409, "epoch") => ring_then(then),
-        (429, _) => { s(|s| s.tries = s.tries.max(4)); done(How::Away) }
-        (507, _) => done(How::Full),
-        _ => done(How::Away),
+        (429, _) => { s(|s| (s.tries, s.slow) = (s.tries.max(4), true)); done(How::Away) }
+        (507, _) => { s(|s| s.slow = true); done(How::Full) }
+        _ => { s(|s| s.slow = false); done(How::Away) }
     }
 }
 /// `all`: everything from the beginning, after a very long time away.
@@ -307,7 +322,14 @@ fn look_over() {
             for m in &m { b.put(&ring, "bookmark", &m.url, json!({"url": m.url, "title": m.title, "added": m.last}), now) }
             for id in b.missing("bookmark", &ids) { b.delete(&id, now) }
         }
-        for p in profiles.iter().filter(|p| p.id != 0 && !p.key.is_empty()) { if !b.items.get(&ring.item("profile", &p.key)).is_some_and(|e| e.gone) { b.put(&ring, "profile", &p.key, json!({"id": p.key, "name": p.name, "color": p.color}), now) } }
+        // Everyday is always there, so without it the list couldn't be read, and nothing was deleted.
+        if profiles.iter().any(|p| p.id == 0) {
+            let l: Vec<(String, &profile::Profile)> = profiles.iter().filter(|p| p.id != 0 && !p.key.is_empty() && p.route != profile::Route::Tor).map(|p| (ring.item("profile", &p.key), p)).collect();
+            // One that was deleted on another device stays here, with its logins, but goes nowhere from here. If it was this one that took it away, by Tor, it is back.
+            for (id, p) in &l { if b.items.get(id).is_none_or(|e| !e.gone || e.d == b.me) { b.put(&ring, "profile", &p.key, json!({"id": p.key, "name": p.name, "color": p.color}), now) } }
+            let ids: HashSet<String> = l.into_iter().map(|p| p.0).collect();
+            for id in b.missing("profile", &ids) { b.delete(&id, now) }
+        }
         for g in groups {
             if !b.items.get(&ring.item("group", &g.0)).is_some_and(|e| e.gone) { 
                 // The phone gives them no color, and it isn't for us to send one back.
@@ -316,7 +338,8 @@ fn look_over() {
                 b.put(&ring, "group", &g.0, v, now)
             }
         }
-        for (k, v) in touched { if !(k == "shield" && v != "1") { b.put(&ring, "setting", &k, json!({"key": k, "value": v}), now) } }
+        // What says "on" goes when you turn a protection off here. Otherwise the next news would turn it on again.
+        for (k, v) in touched { if PROTECTS.contains(&&*k) && v != "1" { b.delete(&ring.item("setting", &k), now) } else { b.put(&ring, "setting", &k, json!({"key": k, "value": v}), now) } }
         let me = b.me.clone();
         b.put(&ring, "card", &me, card, now);
         // Only having looked at another one isn't news.
@@ -394,7 +417,11 @@ fn put_in(kinds: &[String]) {
         s(|s| for (id, e) in all { s.book.is_here(&id, !e.gone && web(&e.name)) });
         if any { app::bookmarks_changed() }
     }
-    if is("group") { let l: Vec<(String, String, Option<usize>)> = s(|s| s.book.of("group").filter(|e| !e.1.name.is_empty() && !e.1.text("name").is_empty()).map(|e| (e.1.name.clone(), e.1.text("name").chars().take(40).collect(), GROUP_COLORS.iter().position(|c| *c == e.1.text("color")))).collect()); crate::groups::from_far(&l) }
+    if is("group") { let l: Vec<(String, String, Option<usize>)> = s(|s| s.book.of("group").filter(|e| !e.1.name.is_empty() && !e.1.text("name").is_empty()).map(|e| (e.1.name.clone(), e.1.text("name").chars().take(40).collect(), GROUP_COLORS.iter().position(|c| *c == e.1.text("color")))).collect());
+        let left = crate::groups::from_far(&l);
+        // Two devices made the same group at the same time. The number that isn't used any more goes, if it came from here.
+        s(|s| { let Some(ring) = s.keys.as_ref().map(|k| k.ring.clone()) else { return }; for id in left { let id = ring.item("group", &id); if s.book.items.get(&id).is_some_and(|e| e.d == s.book.me) { s.book.delete(&id, millis()) } } });
+    }
     if is("profile") {
         let l: Vec<(String, String, String)> = s(|s| s.book.of("profile").map(|e| (e.1.name.clone(), e.1.text("name").chars().take(24).collect(), e.1.text("color").to_string())).collect());
         let mut all = profile::all();
@@ -402,12 +429,15 @@ fn put_in(kinds: &[String]) {
             if key.len() != 32 || !key.bytes().all(|b| b.is_ascii_hexdigit()) || name.trim().is_empty() || !plat::PROFILES { continue }
             let color = if ui::ACCENTS.iter().any(|a| a.0 == color) { color } else { "Silver".into() };
             match all.iter().find(|p| p.key == key) {
-                Some(p) if p.name == name && p.color == color => {}
+                // One that goes through Tor here is none of the others' business, and theirs none of its.
+                Some(p) if p.route == profile::Route::Tor || p.name == name && p.color == color => {}
                 Some(p) => profile::save(&profile::Profile { name, color, ..p.clone() }),
                 // Its own empty place here. How it connects is never passed on.
                 None => { let p = profile::Profile { id: all.iter().map(|p| p.id).max().unwrap_or(0) + 1, name, color, route: Default::default(), key }; profile::save(&p); all.push(p) }
             }
         }
+        // They are here now, so when one is missing later, you deleted it.
+        s(|s| { let Some(ring) = s.keys.as_ref().map(|k| k.ring.clone()) else { return }; for p in all.iter().filter(|p| p.id != 0 && p.route != profile::Route::Tor) { s.book.is_here(&ring.item("profile", &p.key), true) } });
         for w in app::windows() { w.shell.redraw() }
     }
     if is("setting") {
@@ -425,7 +455,7 @@ fn put_in(kinds: &[String]) {
 fn fits(k: &str, v: &str) -> bool {
     let of = |l: &[&str]| l.contains(&v);
     match k {
-        "shield" => v == "1",
+        k if PROTECTS.contains(&k) => v == "1",
         "blocking" => v == "strict" || v == "standard" && get("blocking_hand").is_none_or(|h| h != "strict"),
         "engine" => crate::store::ENGINES.iter().any(|e| e.0 == v),
         "accent" => ui::ACCENTS.iter().any(|a| a.0 == v),
@@ -490,18 +520,20 @@ fn listen() {
     let w = Wire::open(socket(&format!("1/space/{space}/live?after={rev}")), Some(token), plat::road(), move |n| {
         if s(|s| s.turn != turn) { return }
         match n {
-            News::Open => { s(|s| s.tries = 0); if s(|s| s.how == How::Away) { kick(true) } }
+            // The internet is back. That says nothing about a server that wanted to be left alone.
+            News::Open => if !s(|s| s.slow) { s(|s| s.tries = 0); if s(|s| s.how == How::Away) { kick(true) } },
             News::Text(t) => {
                 let v: Value = serde_json::from_str(&t).unwrap_or(Value::Null);
                 if v["removed"] == true { return plat::later(0.0, || forget(true)) }
                 // In the middle of a round, or with a key we don't have yet: the next round gets it.
-                if v["items"].is_array() && !s(|s| s.busy || s.joining || v["epoch"].as_u64().unwrap_or(0) as u32 > s.keys.as_ref().map_or(0, |k| k.ring.epoch())) { bring(&v); write_down(); if s(|s| s.book.items.values().any(|e| e.fresh)) { nudge() } } else { kick(true) }
+                if v["items"].is_array() && !s(|s| s.busy || s.joining || v["epoch"].as_u64().unwrap_or(0) as u32 > s.keys.as_ref().map_or(0, |k| k.ring.epoch())) { bring(&v); write_down(); if s(|s| s.book.items.values().any(|e| e.fresh)) { nudge() } } else if !s(|s| s.slow) { kick(true) }
             }
             News::Gone(4401 | 401) => plat::later(0.0, || forget(true)),
-            News::Gone(1000) => {}
-            News::Gone(_) => {
-                let wait = s(|s| { s.tries = (s.tries + 1).min(7); f64::from(1u32 << (s.tries - 1)).min(60.0) }) + f64::from(random::<1>()[0]) / 64.0;
-                plat::later(wait, move || if s(|s| s.turn == turn) { listen(); kick(true) });
+            News::Gone(why) => {
+                // 1000: the server knows a newer connection of this device. This one is the newest here, so somebody else has the same key, like a copy
+                // of this computer. Without news it would stay behind for good, and too soon the two would throw each other out all the time.
+                let wait = if why == 1000 { 60.0 } else { s(|s| { s.tries = (s.tries + 1).min(7); f64::from(1u32 << (s.tries - 1)).min(60.0) }) } + f64::from(random::<1>()[0]) / 64.0;
+                plat::later(wait, move || if s(|s| s.turn == turn) { listen(); if !s(|s| s.resting) { kick(true) } });
             }
         }
     });
@@ -514,7 +546,7 @@ fn listen() {
 fn ring_then(then: impl FnOnce() + 'static) { ring_then_in(Box::new(then)) }
 fn ring_then_in(then: Box<dyn FnOnce()>) {
     mine("GET", "/ring", None, move |r| {
-        let v = match r { Ok(v) => v, Err((401, _)) => return forget(true), Err(_) => { s(|s| s.busy = false); return done(How::Away) } };
+        let v = match r { Ok(v) => v, Err((401, _)) => return forget(true), Err(e) => { s(|s| { s.busy = false; if e.0 == 429 { (s.tries, s.slow) = (s.tries.max(4), true) } }); return done(How::Away) } };
         let epoch = v["epoch"].as_u64().unwrap_or(0) as u32;
         let good = s(|s| {
             let Some(k) = &mut s.keys else { return false };

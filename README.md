@@ -137,7 +137,8 @@ Elements, console, network, sources, storage and a page report, made for Aphelio
 - **Logins** go in your Mac's keychain or Windows' Credential Manager, not in a file. Aphelion can make a strong password when you create an account.
 - **History can delete itself** after a day, a week or a month.
 - **Downloads you can follow**, stop and continue, right from the bar.
-- **Notifications, bookmarks, history**, all where you expect them.
+- **A bookmarks bar** with folders, and you choose which buttons are beside the address.
+- **Notifications and history**, where you expect them.
 - **A short introduction** the first time, which can bring your bookmarks and history along from Chrome, Edge or Brave.
 
 ## What Aphelion knows about you

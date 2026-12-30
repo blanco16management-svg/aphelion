@@ -85,7 +85,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, bare: bo
         json!({"kind": kind, "rows": rows, "icons": icons, "most": MOST})
     };
     let (title, body, data) = match name {
-        "newtab" if private => ("New tab", include_str!("pages/private.html"), json!({"tor": with_tor, "bare": bare, "always": !with_tor && crate::profile::get(0).route == crate::profile::Route::Tor, "state": tor::state(), "engine": if with_tor { "DuckDuckGo".into() } else { crate::store::engine(store, true) }, "stopped": stopped})),
+        "newtab" if private => ("New tab", include_str!("pages/private.html"), json!({"tor": with_tor, "bare": bare, "always": !with_tor && crate::profile::get(0).route == crate::profile::Route::Tor, "state": tor::state(), "engine": if with_tor || crate::profile::get(0).route == crate::profile::Route::Tor { "DuckDuckGo".into() } else { crate::store::engine(store, true) }, "stopped": stopped})),
         "newtab" => ("New tab", include_str!("pages/home.html"), json!({
             "favs": store.favorites().iter().map(|(u, t)| json!({"url": u, "title": t, "icon": icon(u)})).collect::<Vec<_>>(), "mine": store.get("favs").is_some(),
             "blocked": store.blocked(today()), "engine": store.pref("engine"), "playing": playing, "first": !OPENED.swap(true, Ordering::Relaxed),
@@ -107,7 +107,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, bare: bo
             json!({"kind": "devices", "far": true, "most": MOST, "icons": icons, "rows": rows})
         }),
         "history" => ("History", include_str!("pages/list.html"), rows("history", store.history("", MOST).ok()?)),
-        "bookmarks" => ("Bookmarks", include_str!("pages/list.html"), rows("bookmarks", store.bookmarks().ok()?)),
+        "bookmarks" => { let mut v = rows("bookmarks", store.bookmarks().ok()?); v["shelf"] = crate::marks::for_page(&store.shelf()); ("Bookmarks", include_str!("pages/list.html"), v) }
         "downloads" => ("Downloads", include_str!("pages/list.html"), json!({"kind": "downloads", "far": crate::sync::on(), "live": app::live_downloads(), "icons": {}, "most": MOST, "rows": store.downloads().ok()?.into_iter().map(|d| {
             let name = d.title.rsplit(['/', '\\']).next().unwrap_or("");
             let size = std::fs::metadata(&d.title).ok().map(|m| m.len());
@@ -115,7 +115,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, bare: bo
         }).filter(|r| !app::is_coming(r["path"].as_str().unwrap_or(""))).collect::<Vec<_>>()})),
         "settings" => ("Settings", include_str!("pages/settings.html"), json!({ "sync": if app::there() { crate::sync::look() } else { json!({"open": true, "on": false, "devices": []}) }, "thanked": store.get("thanks").is_some_and(|t| t == "2"), "you": crate::me::look(store), "year": store.year_button(), "counted": store.year_any(), "cards": store.cards(), "type": store.year_type(), "picture": picture_at().exists(), "more": plat::PROFILES, "except": crate::kit::excepted(), "exts": crate::ext::json(), "extable": if plat::ext::works() { "" } else { plat::ext::NEEDS }, "extprivate": plat::ext::PRIVATE, "agents": plat::agents(),
             "prefs": PREFS.iter().map(|p| (p.0.to_string(), Value::from(store.pref(p.0)))).collect::<serde_json::Map<_, _>>(),
-            "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "accents": ui::ACCENTS.iter().map(|a| json!([a.0, hex(a.1)])).collect::<Vec<_>>(),
+            "engines": ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(), "extras": ui::tools::EXTRAS.iter().map(|e| json!([e.key, e.name, crate::icons::svg(e.icon, 18)])).collect::<Vec<_>>(), "accents": ui::ACCENTS.iter().map(|a| json!([a.0, hex(a.1)])).collect::<Vec<_>>(),
             "profiles": store.profiles().iter().map(|p| profile_json(store, p)).collect::<Vec<_>>(), "fixes": store.fixes().ok()?,
             "logins": store.all_accounts().ok()?, "allowed": store.all_allowed().ok()?, "open": store.open_sites().ok()?, "menus": app::MENUS, "keys": crate::keys::opening(),
             "browsers": crate::store::browsers().iter().map(|o| json!([o.0, o.1])).collect::<Vec<_>>(), "version": crate::update::words(VERSION), "home": SOURCE, "mac": cfg!(target_os = "macos"), "locks": plat::locks(), "vault": plat::VAULT, "passkeys": passkeys(), "update": crate::update::look(), "default": plat::is_default(), "show": plat::SHOW_FILE,
@@ -259,7 +259,7 @@ fn hello_js(tor: bool, private: bool) -> String {
 pub fn page_js(tor: bool, private: bool) -> String { format!("{}\n;{}", scripts_js(tor, private), hello_js(tor, private)) }
 fn scripts_js(tor: bool, private: bool) -> String {
     // copy.js before page.js: the other half stops listening when it has met page.js.
-    format!("{}\n;if(!{}){{{}\n{}\n;{}\n}}", if tor { tor_js() } else { String::new() }, crate::net::door_js(), app::fixes_js(), crate::kit::copy(private).unwrap_or_default(), fill_in(include_str!("pages/page.js")).replace("%NOTIFY%", if plat::NOTIFY_SHIM { "true" } else { "false" }))
+    format!("{}\n;if(!{}){{{}\n{}\n;{}\n}}", if tor { tor_js() } else { String::new() }, crate::net::door_js(), app::fixes_js(private), crate::kit::copy(private).unwrap_or_default(), fill_in(include_str!("pages/page.js")).replace("%NOTIFY%", if plat::NOTIFY_SHIM { "true" } else { "false" }))
 }
 /// What every page gets that comes through Tor, also where you sign in and whatever else is off for a site: nothing of its own
 /// that could go around Tor, and as little as possible that tells this computer from another.
@@ -411,7 +411,7 @@ mod tests {
         let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
         let prefs: serde_json::Map<_, _> = super::PREFS.iter().map(|p| (p.0.to_string(), store.pref(p.0).into())).collect();
         let d = serde_json::json!({"you": {"me": null}, "year": null, "counted": false, "cards": [], "type": null, "picture": false, "more": true, "except": [[], []], "exts": [], "extable": null, "extprivate": false, "prefs": prefs, "engines": super::ENGINES.iter().map(|e| e.0).collect::<Vec<_>>(),
-            "accents": crate::ui::ACCENTS.iter().map(|a| serde_json::json!([a.0, super::hex(a.1)])).collect::<Vec<_>>(), "profiles": store.profiles().iter().map(|p| super::profile_json(&store, p)).collect::<Vec<_>>(), "fixes": [], "logins": [], "allowed": [["example.org", "camera", true]], "open": [],
+            "extras": crate::ui::tools::EXTRAS.iter().map(|e| serde_json::json!([e.key, e.name, crate::icons::svg(e.icon, 18)])).collect::<Vec<_>>(), "accents": crate::ui::ACCENTS.iter().map(|a| serde_json::json!([a.0, super::hex(a.1)])).collect::<Vec<_>>(), "profiles": store.profiles().iter().map(|p| super::profile_json(&store, p)).collect::<Vec<_>>(), "fixes": [], "logins": [], "allowed": [["example.org", "camera", true]], "open": [],
             "menus": crate::app::MENUS, "keys": crate::keys::json(), "browsers": [], "version": super::VERSION, "home": "", "mac": false, "locks": true, "vault": "the vault", "passkeys": null, "default": false, "update": {"is": "fresh", "at": 0, "beta": false}, "agents": "aphelion"});
         let p = super::shell("Settings", include_str!("pages/settings.html"), &d, "#0a84ff");
         assert!(!p.contains("{{") && !p.contains("/*ROWS*/"));

@@ -255,6 +255,8 @@ pub fn beside<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, done
 }
 pub fn quit() { NSApplication::sharedApplication(mtm()).terminate(None) }
 
+/// The key for "in a new tab" is down, for a click or for a line of a menu.
+pub fn with_command() -> bool { NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Command) }
 pub fn copy(t: &str) {
     let p = board();
     p.clearContents();

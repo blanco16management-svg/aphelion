@@ -105,12 +105,14 @@ async fn serve(l: std::net::TcpListener, secret: String, mut asked: mpsc::Unboun
     loop {
         tokio::select! {
             s = l.accept() => {
-                let (s, who, reach) = (s?.0, Who::Says(secret.clone()), reach.clone());
+                // One that broke before it began, or no room for another right now. The next one may be fine, so Tor goes on.
+                let Ok((s, _)) = s else { tokio::time::sleep(std::time::Duration::from_millis(50)).await; continue };
+                let (who, reach) = (Who::Says(secret.clone()), reach.clone());
                 tokio::spawn(async move { let _ = socks::connection(s, who, reach).await; });
             }
             Some(o) = asked.recv() => {
                 let (name, routes, reach) = (o.name.clone(), routes.clone(), reach.clone());
-                tokio::spawn(async move { socks::serve(o, reach).await; routes.lock().unwrap().remove(&name); });
+                tokio::spawn(async move { socks::serve(o, reach).await; routes.lock().unwrap().remove(&name); been(|b| b.plain.retain(|p| p.0 != name)); });
             }
         }
     }
@@ -122,7 +124,7 @@ type Routes = Arc<Mutex<HashMap<String, HashMap<String, IsolationToken>>>>;
 async fn reach(client: Client, routes: Routes, who: String, host: String, port: u16) -> std::io::Result<Line<DataStream>> {
     if host.parse::<std::net::IpAddr>().is_err() { &NAMES } else { &ADDRESSES }.fetch_add(1, Ordering::Relaxed);
     let there = (host.clone(), port);
-    along(&host, port, move |to| {
+    along(&who.clone(), &host, port, move |to| {
         let (client, there, mut how) = (client.clone(), there.clone(), StreamPrefs::new());
         how.set_isolation(route(&routes, &who, to));
         async move { client.connect_with_prefs(there, &how).await.map_err(|e| std::io::Error::other(e.to_string())) }
@@ -138,9 +140,10 @@ fn route(routes: &Routes, who: &str, site: String) -> IsolationToken {
 
 // ── which route a connection takes ──
 
-/// The sites opened as pages through Tor, the newest last, and the ones that may be opened without encryption.
+/// The sites opened as pages through Tor, the newest last, and the ones that may be opened without encryption: by which window or
+/// profile, and which site.
 #[derive(Default)]
-struct Been { sites: VecDeque<String>, plain: HashSet<String> }
+struct Been { sites: VecDeque<String>, plain: HashSet<(String, String)> }
 static BEEN: Mutex<Option<Been>> = Mutex::new(None);
 fn been<T>(f: impl FnOnce(&mut Been) -> T) -> T { f(BEEN.lock().unwrap().get_or_insert_default()) }
 impl Been {
@@ -157,39 +160,44 @@ impl Been {
         if self.sites.iter().any(|o| o == s) { s.into() } else { self.sites.back().map_or(s, String::as_str).into() }
     }
     /// The last computer on the way can read and change what isn't encrypted. So that only gets out for a site you opened that
-    /// way on purpose, and for Tor's own sites, which are encrypted all the way anyway.
-    fn may(&self, host: &str, port: u16) -> bool { port != 80 || crate::net::is_onion(host) || self.plain.contains(&self.owner(host)) }
+    /// way on purpose, in the window or profile where you said so, and for Tor's own sites, which are encrypted all the way anyway.
+    fn may(&self, who: &str, host: &str) -> bool { crate::net::is_onion(host) || self.plain.contains(&(who.into(), self.owner(host))) }
 }
 /// A page is being opened through Tor.
 pub fn opens(host: &str) { been(|b| b.open(host)); let _ = NEWS.send(crate::net::site(host).into()); }
 /// The same with a whole address, before the engine hears of it. An engine connects to a site already while it still asks whether the page may
 /// open, and that first connection would go the way of the page before.
 pub fn soon(url: &str) { if url.starts_with("http") && let Some(h) = url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_lowercase)) { opens(&h) } }
-/// You opened this site without a secure connection, though Aphelion said what that means.
-pub fn plainly(host: &str, on: bool) { let s = crate::net::site(host); been(|b| if on { b.plain.insert(s.into()) } else { b.plain.remove(s) }); }
-fn way(host: &str, port: u16) -> std::io::Result<String> {
+/// You opened this site without a secure connection, though Aphelion said what that means. `who`: the name of the way in that this window or profile has.
+pub fn plainly(who: &str, host: &str, on: bool) { let k = (who.to_string(), crate::net::site(host).to_string()); been(|b| if on { b.plain.insert(k) } else { b.plain.remove(&k) }); }
+/// Whether you said so, for a page that is about to open.
+pub fn may(who: &str, host: &str) -> bool { let s = crate::net::site(host).to_string(); crate::net::is_onion(host) || been(|b| b.plain.contains(&(who.into(), s))) }
+/// Which way it goes, and whether it has to be encrypted. The port alone doesn't say that: a site can be without it on any of them.
+fn way(who: &str, host: &str, port: u16) -> std::io::Result<(String, bool)> {
     // Your own network isn't reachable through Tor. Nobody out there needs to hear that something asked for it.
     if crate::net::is_local(host) && !pretends() { return Err(std::io::Error::other("only on your own network")) }
-    been(|b| if b.may(host, port) { Ok(b.owner(host)) } else { Err(std::io::Error::other("not encrypted")) })
+    been(|b| { let may = b.may(who, host); if may || port != 80 { Ok((b.owner(host), !may)) } else { Err(std::io::Error::other("not encrypted")) } })
 }
 
 /// The sites being opened, as it happens.
 static NEWS: LazyLock<broadcast::Sender<String>> = LazyLock::new(|| broadcast::channel(64).0);
 type End = Pin<Box<dyn Future<Output = ()> + Send>>;
-/// A connection, and what cuts it.
-struct Line<S> { s: S, end: Option<End> }
+/// A connection, and what cuts it. `sealed`: nothing was sent yet, and what comes first has to be the beginning of an encrypted one.
+struct Line<S> { s: S, end: Option<End>, sealed: bool }
+/// How every encrypted connection of the web begins: "handshake".
+const HANDSHAKE: u8 = 22;
 /// Connects on the way this host goes. When you click a link, Windows' engine connects before it says where you are going, so that
 /// connection would go the way of the page you leave. Once Aphelion hears that you open this site it is cut, or never finished, and
 /// the engine makes a new one before it sends anything.
-async fn along<S, F: Future<Output = std::io::Result<S>>>(host: &str, port: u16, connect: impl Fn(String) -> F) -> std::io::Result<Line<S>> {
+async fn along<S, F: Future<Output = std::io::Result<S>>>(who: &str, host: &str, port: u16, connect: impl Fn(String) -> F) -> std::io::Result<Line<S>> {
     // Before anything else, so that nothing is missed.
     let news = NEWS.subscribe();
-    let (to, site) = (way(host, port)?, crate::net::site(host).to_string());
-    if to == site { return Ok(Line { s: connect(to).await?, end: None }) }
+    let ((to, sealed), site) = (way(who, host, port)?, crate::net::site(host).to_string());
+    if to == site { return Ok(Line { s: connect(to).await?, end: None, sealed }) }
     let mut end: End = Box::pin(opened(news, site));
     tokio::select! {
-        s = connect(to) => Ok(Line { s: s?, end: Some(end) }),
-        _ = &mut end => Ok(Line { s: connect(way(host, port)?).await?, end: None }),
+        s = connect(to) => Ok(Line { s: s?, end: Some(end), sealed }),
+        _ = &mut end => { let (to, sealed) = way(who, host, port)?; Ok(Line { s: connect(to).await?, end: None, sealed }) }
     }
 }
 /// Comes when this site is opened within a few seconds. After that the connection belongs to the page it came with, for good.
@@ -204,7 +212,13 @@ impl<S: AsyncRead + Unpin> AsyncRead for Line<S> {
     }
 }
 impl<S: AsyncWrite + Unpin> AsyncWrite for Line<S> {
-    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, b: &[u8]) -> Poll<std::io::Result<usize>> { Pin::new(&mut self.s).poll_write(cx, b) }
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, b: &[u8]) -> Poll<std::io::Result<usize>> {
+        if self.sealed && let Some(first) = b.first() {
+            if *first != HANDSHAKE { return Poll::Ready(Err(std::io::Error::other("not encrypted"))) }
+            self.sealed = false;
+        }
+        Pin::new(&mut self.s).poll_write(cx, b)
+    }
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> { Pin::new(&mut self.s).poll_flush(cx) }
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> { Pin::new(&mut self.s).poll_shutdown(cx) }
 }
@@ -217,8 +231,8 @@ async fn pretend(l: std::net::TcpListener, secret: String, mut asked: mpsc::Unbo
     let routes: Routes = Arc::default();
     let reach = move |who: String, host: String, port: u16| { let routes = routes.clone(); async move {
         if host.parse::<std::net::IpAddr>().is_err() { &NAMES } else { &ADDRESSES }.fetch_add(1, Ordering::Relaxed);
-        if way(&host, port).is_err() { println!("tor asked {host}:{port} for nobody") }
-        along(&host, port, |to| {
+        if way(&who, &host, port).is_err() { println!("tor asked {host}:{port} for nobody") }
+        along(&who, &host, port, |to| {
             println!("tor asked {host}:{port} for {to}");
             // How many routes there are by now, all windows together.
             route(&routes, &who, to);
@@ -278,18 +292,18 @@ mod tests {
             let went = || far.lock().unwrap().iter().map(|f| f.0.clone()).collect::<Vec<_>>();
             super::opens("www.first-page.org");
             // It came with the page, and stays when some other site is opened.
-            let mut kept = super::along("cdn.pictures-of-it.net", 443, connect).await.unwrap();
-            let mut early = super::along("second-page.org", 443, connect).await.unwrap();
+            let mut kept = super::along("a", "cdn.pictures-of-it.net", 443, connect).await.unwrap();
+            let mut early = super::along("a", "second-page.org", 443, connect).await.unwrap();
             assert_eq!(went(), ["first-page.org", "first-page.org"]);
             super::opens("second-page.org");
             assert!(early.read_u8().await.is_err());
-            super::along("second-page.org", 443, connect).await.unwrap();
+            super::along("a", "second-page.org", 443, connect).await.unwrap();
             assert_eq!(went()[2], "second-page.org");
-            kept.write_all(b"x").await.unwrap(); far.lock().unwrap()[0].1.write_all(b"y").await.unwrap();
+            kept.write_all(&[super::HANDSHAKE]).await.unwrap(); far.lock().unwrap()[0].1.write_all(b"y").await.unwrap();
             assert_eq!(kept.read_u8().await.unwrap(), b'y');
             // Tor needs a moment to connect. When the site is opened meanwhile, it begins again.
             let slow = |to: String| async move { if to != "third-page.org" { std::future::pending::<()>().await } Ok(tokio::io::duplex(8).0) };
-            let (line, _) = tokio::join!(super::along("third-page.org", 443, slow), async { tokio::task::yield_now().await; super::opens("third-page.org") });
+            let (line, _) = tokio::join!(super::along("a", "third-page.org", 443, slow), async { tokio::task::yield_now().await; super::opens("third-page.org") });
             assert!(line.unwrap().end.is_none());
         });
     }
@@ -297,12 +311,41 @@ mod tests {
     fn nothing_leaves_unencrypted_unless_you_asked() {
         let mut b = super::Been::default();
         b.open("old.example.org");
-        assert!(b.may("old.example.org", 443) && !b.may("old.example.org", 80) && !b.may("pictures.example.com", 80));
-        assert!(b.may("duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion", 80));
-        b.plain.insert("example.org".into());
-        assert!(b.may("old.example.org", 80) && b.may("pictures.example.com", 80));
+        assert!(!b.may("a", "old.example.org") && !b.may("a", "pictures.example.com"));
+        assert!(b.may("a", "duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion"));
+        b.plain.insert(("a".into(), "example.org".into()));
+        assert!(b.may("a", "old.example.org") && b.may("a", "pictures.example.com"));
+        // Another window or profile didn't say so.
+        assert!(!b.may("b", "old.example.org"));
         b.open("other.example.net");
-        assert!(!b.may("other.example.net", 80));
+        assert!(!b.may("a", "other.example.net"));
+    }
+    #[test]
+    fn no_port_lets_it_out_unencrypted() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+            let far = std::sync::Mutex::new(vec![]);
+            let connect = |_: String| { let (a, b) = tokio::io::duplex(64); far.lock().unwrap().push(b); async { Ok(a) } };
+            super::opens("ports.example-of-it.org");
+            let to = |who: &'static str, port: u16| super::along(who, "ports.example-of-it.org", port, connect);
+            assert!(to("one", 80).await.is_err());
+            for port in [8080, 443, 8443] {
+                assert!(to("one", port).await.unwrap().write_all(b"GET / HTTP/1.1\r\n").await.is_err(), "{port}");
+                // Not one letter of it got there.
+                let mut got = vec![];
+                far.lock().unwrap().pop().unwrap().read_to_end(&mut got).await.unwrap();
+                assert!(got.is_empty());
+                let mut safe = to("one", port).await.unwrap();
+                safe.write_all(&[22, 3, 1]).await.unwrap();
+                safe.write_all(b"more").await.unwrap();
+            }
+            super::plainly("one", "ports.example-of-it.org", true);
+            assert!(super::may("one", "ports.example-of-it.org") && !super::may("two", "ports.example-of-it.org"));
+            for port in [80, 8080] { to("one", port).await.unwrap().write_all(b"GET /").await.unwrap() }
+            assert!(to("two", 80).await.is_err() && to("two", 8080).await.unwrap().write_all(b"GET /").await.is_err());
+            super::plainly("one", "ports.example-of-it.org", false);
+            assert!(to("one", 80).await.is_err());
+        });
     }
     /// Needs the internet: cargo test -- --ignored
     #[test]
@@ -317,7 +360,7 @@ mod tests {
         }
         let host = b"check.torproject.org";
         super::opens("check.torproject.org");
-        super::plainly("check.torproject.org", true);
+        super::plainly(&d.name, "check.torproject.org", true);
         s.write_all(&[&[5, 1, 0, 3, host.len() as u8], &host[..], &[0, 80]].concat()).unwrap();
         let mut r = [0; 10];
         s.read_exact(&mut r).unwrap();

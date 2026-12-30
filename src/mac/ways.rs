@@ -28,7 +28,7 @@ impl Way {
 fn open(r: Route) -> Option<Door> { match r { Route::Normal => None, Route::Lookups => lookup::door(), Route::Tor => crate::tor::door() } }
 
 /// Private windows go the way of Everyday, through a door of their own, unless they use Tor.
-const PRIVATE: u32 = u32::MAX;
+pub const PRIVATE: u32 = u32::MAX;
 #[derive(Clone, Copy, PartialEq, Default)]
 enum Step { #[default] Calm, Gathering, Restoring }
 #[derive(Default)]
@@ -72,6 +72,8 @@ pub fn fresh_private(mtm: MainThreadMarker) -> Retained<WKWebsiteDataStore> {
     ways(|w| if let Some(y) = w.all.borrow().get(&PRIVATE).filter(|y| y.route != Route::Normal) { y.lead(&d) });
     d
 }
+/// The name a profile has where it goes in. Another one every time its way changes.
+pub fn who(id: u32) -> String { ways(|w| w.all.borrow().get(&id).and_then(|y| y.door.as_ref()).map(|d| d.name.clone())).unwrap_or_default() }
 /// For Aphelion's own small downloads.
 pub fn lead_session(id: u32, c: &NSURLSessionConfiguration) {
     data(id);

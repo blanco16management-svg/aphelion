@@ -15,6 +15,8 @@ const GAP: f64 = 2.0;
 const HEAD: f64 = 30.0;
 /// How far tabs stand in under the name of their group.
 const DEEP: f64 = 12.0;
+/// And how far from the line around it.
+const EDGED: f64 = 3.0;
 /// A favorite, and the air between two of them.
 const TILE: f64 = 46.0;
 const AIR: f64 = 6.0;
@@ -35,7 +37,8 @@ pub struct Leaf { pub space: u32, pub items: Vec<(Slot, R)>, pub high: f64, /// 
 #[derive(Clone, Debug)]
 pub struct Lay { pub favs: Vec<(Slot, R)>, /// Letting go of a tab in here makes it a favorite.
     pub zone: R, /// What a new favorite would take, while there is none yet and a tab is in your hand.
-    pub hint: Option<R>, head: R, /// The part of the lists that can be seen.
+    pub hint: Option<R>, /// Your bookmarks: all of their part, how many of them can be seen, and whether there are more.
+    pub marks: R, shelf: (usize, bool), head: R, /// The part of the lists that can be seen.
     pub list: R, pub leaves: Vec<Leaf>, tools: f64, dots: f64 }
 
 pub fn lay(l: &BarLook, w: f64, h: f64) -> Lay {
@@ -49,7 +52,10 @@ pub fn lay(l: &BarLook, w: f64, h: f64) -> Lay {
     let top = FIELD.0 + FIELD.1 + 10.0;
     let at = |i: usize| r(IN + (i % cols) as f64 * (tile + AIR), top + (i / cols) as f64 * (TILE + AIR), tile, TILE);
     let rows = n.div_ceil(cols) as f64;
-    let head = r(IN, if n == 0 { top - 2.0 } else { top + rows * (TILE + AIR) + 4.0 }, inner, HEAD);
+    let below = if n == 0 { top - 2.0 } else { top + rows * (TILE + AIR) + 4.0 };
+    let (high, seen, more) = marks::part(l, below, h);
+    let shelf = r(IN, below, inner, high);
+    let head = r(IN, below + high, inner, HEAD);
     let dots = h - 8.0 - TOOL;
     let tools = if one_row(l, w) { dots } else { dots - TOOL - 2.0 };
     let y = head.y + head.h + 2.0;
@@ -58,7 +64,7 @@ pub fn lay(l: &BarLook, w: f64, h: f64) -> Lay {
     let leaves = ids.into_iter().map(|space| {
         let mine: Vec<&TabLook> = l.tabs.iter().filter(|t| !t.fav && t.space == space).collect();
         let (mut items, mut y) = (vec![], 0.0);
-        let mut put = |s: Slot, deep: f64, high: f64, y: &mut f64| { items.push((s, r(IN + deep, *y, inner - deep, high))); *y += high + GAP };
+        let mut put = |s: Slot, deep: f64, high: f64, y: &mut f64| { items.push((s, r(IN + deep, *y, inner - deep - if deep > 0.0 { EDGED } else { 0.0 }, high))); *y += high + GAP };
         for t in mine.iter().filter(|t| t.pinned) { put(Slot::Tab(t.id), 0.0, ROW, &mut y) }
         let from = y;
         let (pins, loose) = (y > 0.0, mine.iter().filter(|t| !t.pinned).count());
@@ -71,8 +77,8 @@ pub fn lay(l: &BarLook, w: f64, h: f64) -> Lay {
         let mut was: Option<&str> = None;
         for t in mine.iter().filter(|t| !t.pinned) {
             let g = t.group.as_deref();
-            // A little air around a group.
-            if g != was && (g.is_some() || was.is_some()) { y += 4.0 }
+            // A little air around a group and its line.
+            if g != was && (g.is_some() || was.is_some()) { y += 7.0 }
             if let Some(g) = g && was != Some(g) { put(Slot::Group(space, g.into()), 0.0, HEAD, &mut y) }
             was = g;
             // In a closed group only the one you are on can be seen.
@@ -81,14 +87,15 @@ pub fn lay(l: &BarLook, w: f64, h: f64) -> Lay {
         }
         Leaf { space, items, high: y + 6.0, pause, clear }
     }).collect();
-    Lay { favs: favs.iter().enumerate().map(|(i, t)| (Slot::Tab(t.id), at(i))).collect(), zone: r(0.0, FIELD.0 + FIELD.1, w, head.y - FIELD.0 - FIELD.1), hint: (favs.is_empty() && n > 0).then(|| at(0)), head, list, leaves, tools, dots }
+    Lay { favs: favs.iter().enumerate().map(|(i, t)| (Slot::Tab(t.id), at(i))).collect(), marks: shelf, shelf: (seen, more), zone: r(0.0, FIELD.0 + FIELD.1, w, below - FIELD.0 - FIELD.1), hint: (favs.is_empty() && n > 0).then(|| at(0)), head, list, leaves, tools, dots }
 }
 
 /// With one space there is nothing to switch to: then all buttons at the bottom share one row, if they fit.
 fn one_row(l: &BarLook, w: f64) -> bool {
-    let more = l.download.is_some() as u8 + l.music.is_some() as u8 + l.talk.is_some() as u8 + l.vpn.is_some() as u8;
-    l.spaces.is_empty() || l.spaces.len() == 1 && IN - 2.0 + TOOL * (4 + more) as f64 <= w
+    l.spaces.is_empty() || l.spaces.len() == 1 && IN - 2.0 + TOOL * (2 + mine(l, w).len() + tools::sometimes(l)) as f64 <= w
 }
+/// The buttons you chose, as far as there is room beside what is only sometimes there.
+fn mine(l: &BarLook, w: f64) -> Vec<&'static tools::Extra> { tools::fitting(l, ((w - IN + 2.0) / TOOL - 2.0 - tools::sometimes(l) as f64).max(0.0) as usize) }
 
 /// The favorites and the tabs of this space, where they are in the sidebar when its list is scrolled this far.
 pub fn places(l: &BarLook, w: f64, h: f64, roll: f64) -> Vec<(Slot, R)> {
@@ -328,6 +335,8 @@ pub fn bar(p: &dyn Paint, l: &BarLook, w: f64, h: f64, over: Option<&Hit>, m: &M
     *m.side.order.borrow_mut() = shown.iter().filter_map(|q| Some((q.slot.clone(), q.tab?.clone(), q.at))).collect();
     *m.side.leaves.borrow_mut() = now;
 
+    marks::section(p, l, d.marks, d.shelf, over, m, &mut hits);
+
     // ── the light behind the active tab, under everything ──
     let zone = r(0.0, d.zone.y, w, d.list.y + d.list.h - d.zone.y);
     let held = m.drag.get().map(|q| q.id);
@@ -406,7 +415,8 @@ pub fn bar(p: &dyn Paint, l: &BarLook, w: f64, h: f64, over: Option<&Hit>, m: &M
         let h = Hit::Group(g.into());
         let shut = l.folded.iter().any(|f| f.0 == space && f.1 == g);
         let glow = if reach.is_some() { lit(&h).max(q.open as u8 as f64) } else { 0.0 };
-        if solid { p.fill(at, CORNER, (0.15, 0.153, 0.162, 1.0)) } else if glow > 0.0 { p.fill(at, CORNER, white(0.055 * glow)) }
+        let bed = R { x: at.x + EDGED, w: at.w - 2.0 * EDGED, ..at };
+        if solid { p.fill(bed, CORNER, (0.15, 0.153, 0.162, 1.0)) } else if glow > 0.0 { p.fill(bed, CORNER, white(0.055 * glow)) }
         let v = part(&at);
         p.dim(if solid { 1.0 } else { v });
         let ink = |v: f64| 0.5 + 0.5 * v;
@@ -439,6 +449,18 @@ pub fn bar(p: &dyn Paint, l: &BarLook, w: f64, h: f64, over: Option<&Hit>, m: &M
         if let Some(up) = on_top(i, q) { top = Some((i, up)); continue }
         if let Some(t) = q.tab { tab(t, q.at, 1.0, 0.0, reach(q), &mut hits) }
     }
+    // A fine line in its color around every group, from its name to its last tab. When tabs come and go, it grows and shrinks with them.
+    let frame = |space: u32, g: &str| {
+        let key = Slot::Group(space, g.into());
+        let Some(head) = shown.iter().find(|q| q.list && q.slot == key) else { return };
+        let end = shown.iter().filter(|q| q.list && q.tab.is_some_and(|t| t.space == space && !t.pinned && t.group.as_deref() == Some(g))).map(|q| q.to.y + q.to.h).fold(head.to.y + head.to.h, f64::max);
+        let high = m.ease(&m.frames, &key, end - head.to.y, end - head.to.y, 20.0);
+        p.line(r(head.at.x + 0.5, head.at.y - 1.5, head.at.w - 1.0, high + 3.0), CORNER + 1.5, 1.0, tone(l.group(g).color, EDGE));
+    };
+    p.clip(d.list);
+    let loose = |q: &&Shown| carried.as_ref().is_none_or(|c| !q.live || !matches!(&q.slot, Slot::Group(_, g) if *g == c.0));
+    for q in shown.iter().filter(|q| q.list).filter(loose) { if let Slot::Group(s, g) = &q.slot { frame(*s, g) } }
+    p.unclip();
     p.clip(d.list);
     for (t, at, k) in gone.iter().filter(|g| !g.0.fav) { tab(t, *at, *k * part(at), 0.0, None, &mut vec![]) }
     let group_held = |q: &Shown| carried.as_ref().is_some_and(|c| q.live && match &q.slot { Slot::Group(_, g) => *g == c.0, _ => q.tab.is_some_and(|t| t.group.as_ref() == Some(&c.0)) });
@@ -464,6 +486,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, w: f64, h: f64, over: Option<&Hit>, m: &M
     for q in shown.iter().filter(|q| group_held(q)) {
         match (&q.slot, q.tab) { (Slot::Group(s, g), _) => name(g, *s, q.at, reach(q), &mut hits, true), (_, Some(t)) => tab(t, q.at, 1.0, if t.id == l.active { 0.6 } else { 0.0 }, reach(q), &mut hits), _ => {} }
     }
+    for q in shown.iter().filter(|q| q.list && group_held(q)) { if let Slot::Group(s, g) = &q.slot { frame(*s, g) } }
     p.unclip();
     for (t, at, k) in gone.iter().filter(|g| g.0.fav) { tab(t, *at, *k, 0.0, None, &mut vec![]) }
     *m.side.gone.borrow_mut() = gone;
@@ -526,12 +549,12 @@ pub fn bar(p: &dyn Paint, l: &BarLook, w: f64, h: f64, over: Option<&Hit>, m: &M
     let tool = |i: f64| r(IN - 2.0 + TOOL * i, d.tools, TOOL, TOOL);
     button("menu", tool(0.0), Hit::Menu, 18.0, GREY);
     if l.update { p.fill(r(tool(0.0).x + 21.0, d.tools + 5.0, 7.0, 7.0), 3.5, tone(l.accent, 1.0)) }
-    button("kit", tool(1.0), Hit::Kit, 17.0, if l.kit { INK } else { GREY });
-    button("split", tool(2.0), Hit::Split, 18.0, if l.half.is_some() { INK } else { GREY });
+    let mine = mine(l, w);
+    for (i, e) in mine.iter().enumerate() { button(e.icon, tool(1.0 + i as f64), e.hit(), e.size, if e.lit(l) { INK } else { GREY }) }
     let alone = l.spaces.len() == 1 && one_row(l, w);
     // What is only sometimes there comes from the right, a little closer together when all of it is there at once.
-    let (end, some) = (w - if alone { TOOL } else { 0.0 }, l.download.is_some() as u8 + l.music.is_some() as u8 + l.talk.is_some() as u8 + l.vpn.is_some() as u8);
-    let step = ((end - tool(3.0).x) / some.max(1) as f64).min(TOOL);
+    let (end, some) = (w - if alone { TOOL } else { 0.0 }, tools::sometimes(l));
+    let step = ((end - tool(1.0 + mine.len() as f64).x) / some.max(1) as f64).min(TOOL);
     let mut x = end - step;
     if let Some(done) = l.download {
         let at = r(x, d.tools, step, TOOL);
@@ -681,6 +704,10 @@ mod tests {
                 }
                 assert_eq!(hits.iter().any(|h| matches!(h.1, Hit::Space(_) | Hit::AddSpace | Hit::Title)), !private);
                 assert!(l.start + TOOL <= spot(&hits, Hit::Back).x + 0.01, "{w}");
+                // Also with every button there is, none lies on another.
+                let l = BarLook { buttons: crate::ui::tools::Buttons::read("kit,split,home,bookmarks,history,downloads,find,private,settings"), ..l };
+                let row: Vec<R> = draw(&l, w, 700.0, None, &still()).iter().filter(|h| matches!(h.1, Hit::Menu | Hit::Kit | Hit::Split | Hit::Extra(_) | Hit::Downloads | Hit::Music | Hit::Vpn)).map(|h| h.0).collect();
+                assert!(row.len() >= 6 && row.iter().enumerate().all(|(i, a)| a.x + a.w <= w + 0.01 && row[i + 1..].iter().all(|b| a.x + a.w <= b.x + 0.01 || b.x + b.w <= a.x + 0.01)), "{w} {row:?}");
             }
         }
     }

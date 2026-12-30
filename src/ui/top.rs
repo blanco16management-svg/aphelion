@@ -9,11 +9,13 @@ const ROW2: f64 = ROW1 + 1.0;
 pub fn address_box(l: &BarLook, full: f64) -> R { let m = address_most(l, full); if l.isle > 0.0 { m.mid(l.isle.min(m.w), m.h) } else { m } }
 /// All the room it can take, in the middle of the window when there is enough for that.
 pub fn address_most(l: &BarLook, full: f64) -> R {
-    let tools = 3.0 + [l.music.is_some(), l.download.is_some(), l.vpn.is_some(), l.talk.is_some()].iter().filter(|b| **b).count() as f64;
+    let tools = (1 + tools::sometimes(l) + mine(l, full).len()) as f64;
     let (left, right) = (10.0 + TOOL * 3.0 + 8.0, full - 10.0 - TOOL * tools - 8.0);
     let half = (full / 2.0 - left).min(right - full / 2.0).min(330.0);
     if half < 210.0 { r(left, ROW2, right - left, 32.0) } else { r(full / 2.0 - half, ROW2, half * 2.0, 32.0) }
 }
+/// The buttons you chose, as far as they leave enough of the address.
+fn mine(l: &BarLook, full: f64) -> Vec<&'static tools::Extra> { tools::fitting(l, ((full - 28.0 - 244.0) / TOOL - 4.0 - tools::sometimes(l) as f64).max(0.0) as usize) }
 /// How many buttons the address has at its right end. The star of an island comes out when you are near.
 fn keys(l: &BarLook, near: f64) -> f64 { if l.web { star(l, near) + [l.reader.is_some(), l.video, l.login].iter().filter(|b| **b).count() as f64 } else { 0.0 } }
 fn star(l: &BarLook, near: f64) -> f64 { if l.private { 0.0 } else if !l.starred { near } else { 1.0 } }
@@ -163,7 +165,7 @@ impl Motion {
 pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion) -> Vec<(R, Hit)> {
     let lit = |h: &Hit| m.lit(h, over);
     let mut hits = vec![];
-    backdrop(p, full, BAR, 0.0, &l.back_drop);
+    backdrop(p, full, tall(l), 0.0, &l.back_drop);
     if l.alone { return if l.caption { caption(p, full, 36.0, l.zoomed, over, m.down.borrow().as_ref()) } else { hits } }
     let blue = tone(l.accent, 1.0);
     m.begin();
@@ -444,7 +446,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     }
     if let Some((t, at)) = seen_pin { tab(t, at, 1.0, &mut vec![], at, at) }
     p.clip(strip);
-    // Every group lies in a tray of its color, from its name to its last tab.
+    // Every group lies in a tray of its color with a fine line around it, from its name to its last tab.
     let tray = |g: usize, solid: bool| {
         let mine = (0..row.len()).filter(|i| row[*i].0 == Some(g) || row[*i].1.is_some_and(|t| t.group.as_deref() == Some(names[g]) && m.drag.get().is_none_or(|d| d.id != t.id))).map(|i| shown[i]);
         let mine = mine.chain(gone.iter().filter(|q| q.0.group.as_deref() == Some(names[g])).map(|q| q.1));
@@ -454,6 +456,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         let round = (PILL + 2.0).min(at.w / 2.0);
         if solid { p.fill(at, round, (0.085, 0.087, 0.093, 1.0)) }
         p.fill(at, round, tone(looks[g].color, 0.13));
+        p.line(at.inset(0.5), round - 0.5, 1.0, tone(looks[g].color, EDGE));
     };
     let last_group = carried.as_ref().and_then(|c| names.iter().position(|n| *n == c.0));
     for g in (0..names.len()).filter(|g| Some(*g) != last_group) { tray(g, false) }
@@ -528,7 +531,8 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     button("down", r(full - end - 30.0, Y, 30.0, H), Hit::Tabs, 15.0, if l.listing { INK } else { GREY });
 
     // Row 2: buttons and address, each on an island of its own.
-    let tools = 3.0 + [l.music.is_some(), l.download.is_some(), l.vpn.is_some(), l.talk.is_some()].iter().filter(|b| **b).count() as f64;
+    let mine = mine(l, full);
+    let tools = (1 + tools::sometimes(l) + mine.len()) as f64;
     for b in [r(8.0, ROW2, TOOL * 3.0 + 4.0, 32.0), r(full - 12.0 - TOOL * tools, ROW2, TOOL * tools + 4.0, 32.0)] { p.fill(b, 16.0, white(0.045)) }
     let dim = |on: bool| if on { GREY } else { FAINT };
     let spot = |i: f64| r(10.0 + TOOL * i, ROW2, TOOL, 32.0);
@@ -542,10 +546,10 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     let mut x = full - 10.0 - TOOL;
     button("menu", r(x, ROW2, TOOL, 32.0), Hit::Menu, 18.0, dim(true));
     if l.update { p.fill(r(x + 21.0, ROW2 + 5.0, 7.0, 7.0), 3.5, blue) }
-    x -= TOOL;
-    button("split", r(x, ROW2, TOOL, 32.0), Hit::Split, 18.0, if l.half.is_some() { INK } else { GREY });
-    x -= TOOL;
-    button("kit", r(x, ROW2, TOOL, 32.0), Hit::Kit, 17.0, if l.kit { INK } else { GREY });
+    for e in mine.iter().rev() {
+        x -= TOOL;
+        button(e.icon, r(x, ROW2, TOOL, 32.0), e.hit(), e.size, if e.lit(l) { INK } else { GREY });
+    }
     if let Some(news) = l.talk {
         x -= TOOL;
         button("talk", r(x, ROW2, TOOL, 32.0), Hit::Talk, 17.0, if news { INK } else { GREY });
@@ -572,6 +576,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         button("", at, Hit::Vpn, 0.0, GREY);
         Swirl::new(6.5, 1.0).paint(p, x + 16.0, ROW2 + 16.0, 6.5, if on { Gather::Whole } else { Gather::Coming }, true);
     }
+    marks::row(p, l, full, over, m, &mut hits);
     // The address: an island that is as black as the one on an iPhone, and as alive.
     // It also opens to show a star you gave with the keyboard.
     // What moves in the rest of the bar, in the island, and the light: each of them is asked for alone.
@@ -837,6 +842,13 @@ mod tests {
                 assert!(t.w > 60.0 && t.x > a.x && t.x + t.w < a.x + a.w, "{full} {t:?}");
                 assert!(spot(&hits, Hit::New).x + 30.0 <= spot(&hits, Hit::Tabs).x + 0.01, "{full}");
                 for (r, h) in &hits { assert!(r.x >= 0.0 && r.x + r.w <= full + 0.01, "{full} {h:?} {r:?}") }
+                // Also with every button there is: the address keeps its room, and those that don't fit wait in the menu.
+                let l = BarLook { buttons: crate::ui::tools::Buttons::read("kit,split,home,bookmarks,history,downloads,find,private,settings"), ..l };
+                let hits = crate::ui::bar(&Blank, &l, full, 0.0, None, &m);
+                let (a, t) = (address_most(&l, full), address_text(&l, full));
+                let first = hits.iter().filter(|h| matches!(h.1, Hit::Vpn | Hit::Kit | Hit::Extra(_))).map(|h| h.0.x).fold(full, f64::min);
+                assert!(a.w >= 240.0 && t.w > 60.0 && a.x + a.w <= first && spot(&hits, Hit::Reload).x + 32.0 <= a.x, "{full} {a:?} {t:?}");
+                if full > 1200.0 { assert_eq!(hits.iter().filter(|h| matches!(h.1, Hit::Extra(_))).count(), 6) }
             }
         }
     }

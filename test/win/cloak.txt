@@ -6,6 +6,10 @@ size 1280 800
 wait 2.5
 tor on
 wait 2
+anyway one.example.com
+anyway two.example.net
+anyway three.example.edu
+anyway signin.example.org
 say 1 a Tor window: what a site can see
 torstate
 routes
