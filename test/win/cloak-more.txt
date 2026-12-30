@@ -18,12 +18,13 @@ bare on
 wait 0.5
 shot cloak-3.png
 go http://one.example.com:8931/sees
-wait 3
+wait 5
 own 'pre '+document.getElementById('p').textContent
+wait 1
 shot cloak-4.png
 say 3 and back again
 bare off
-wait 3
+wait 6
 js told()
 say 4 the blocker switched off for this site, and the page fixed as far as it goes
 shield

@@ -96,8 +96,8 @@ impl Env {
         if cfg!(feature = "drive") && let Ok(a) = std::env::var("APHELION_ARGS") { args += &a }
         if route == Route::Tor { args += " --force-webrtc-ip-handling-policy=disable_non_proxied_udp --webrtc-ip-handling-policy=disable_non_proxied_udp";
             // Every computer is in Greenwich and draws without its own graphics chip, also in scripts that run in the background where
-            // cloak.js doesn't come. And scripts aren't turned into programs of their own, which is where most break-ins begin.
-            args += " --time-zone-for-testing=UTC --disable-3d-apis --js-flags=--disable-optimizing-compilers --disable-speech-api --disable-speech-synthesis-api --no-pings --disable-domain-reliability";
+            // cloak.js doesn't come: no 3D for the page alone isn't enough, a drawing nobody sees still gets it from the chip. And scripts aren't turned into programs of their own, which is where most break-ins begin.
+            args += " --time-zone-for-testing=UTC --disable-3d-apis --disable-gpu --disable-software-rasterizer --js-flags=--disable-optimizing-compilers --disable-speech-api --disable-speech-synthesis-api --no-pings --disable-domain-reliability";
         }
         if cfg!(feature = "drive") { args += " --autoplay-policy=no-user-gesture-required --mute-audio" }
         e.start(args, 0);
@@ -633,7 +633,7 @@ impl View {
             let go = { let (v, web) = (v.clone(), l.web.clone()); move || {
                 took!("sent there");
                 let before = v.0.nav.get();
-                if v.tor() { crate::tor::soon(&url) }
+                if v.tor() { crate::tor::soon(&url); v.runs_scripts(&url); }
                 if web.Navigate(&hstr(&url)).is_err() { return v.failed(&url, "Aphelion can’t open this address.", false) }
                 // The page asks whether to leave, or you chose to stay. The address field shows where you are until it really goes.
                 later(1.5, move || if v.0.nav.get() == before && !v.0.closed.get() && *v.0.asked.borrow() == url { if let Some(w) = v.win() { w.on_url(&v, v.url()) } });
@@ -641,6 +641,14 @@ impl View {
             // Where the signal isn't sent has changed, and scripts have to be there before the page.
             if *v.0.signal.borrow() != signal_js() { v.add_scripts(&l.web, go) } else { go() }
         })
+    }
+    /// Whether scripts run on this page, in a Tor window that can do without them. True: that wasn't so until now.
+    fn runs_scripts(&self, url: &str) -> bool {
+        let (Some(w), Some(s)) = (self.win(), self.0.live.borrow().as_ref().and_then(|l| unsafe { l.web.Settings().ok() })) else { return false };
+        let (runs, did) = (!(url.starts_with("http") && w.tor.get() && w.bare_pages.get()), flag(|p| unsafe { s.IsScriptEnabled(p) }));
+        #[cfg(feature = "drive")]
+        if did != runs { println!("scripts {did} to {runs} for {url}") }
+        did != runs && unsafe { s.SetIsScriptEnabled(runs) }.is_ok()
     }
     pub fn restore(&self, _saved: Saved, url: &str) { self.load(url) }
     /// Only matters where a page is loaded again after sleeping. Here it rests in place.
@@ -1063,14 +1071,13 @@ impl View {
             }
             if url.starts_with("http") { self.0.shut.borrow_mut().clear() }
             // A Tor window without scripts. The engine only looks at this before it starts, so it starts once more when that changed.
-            if self.tor() && let Some(s) = self.0.live.borrow().as_ref().and_then(|l| l.web.Settings().ok()) {
-                let runs = !(url.starts_with("http") && w.tor.get() && w.bare_pages.get());
-                if flag(|p| s.IsScriptEnabled(p)) != runs && s.SetIsScriptEnabled(runs).is_ok() {
-                    let _ = a.SetCancel(true);
-                    let v = self.clone();
-                    later(0.0, move || if !v.0.closed.get() { v.load(&url) });
-                    return;
-                }
+            if self.tor() && self.runs_scripts(&url) {
+                #[cfg(feature = "drive")]
+                println!("once more for {url}");
+                let _ = a.SetCancel(true);
+                let v = self.clone();
+                later(0.0, move || if !v.0.closed.get() { v.load(&url) });
+                return;
             }
             if url.starts_with("http:") && kind == COREWEBVIEW2_NAVIGATION_KIND_NEW_DOCUMENT && !sends(a) && *self.0.warn.borrow() != url {
                 // "Open anyway" on the page that says there is no secure connection.

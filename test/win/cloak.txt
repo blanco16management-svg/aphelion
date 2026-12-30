@@ -10,26 +10,30 @@ say 1 a Tor window: what a site can see
 torstate
 routes
 go http://one.example.com:8931/sees
-wait 4
+wait 6
 js told()
+wait 1
 js JSON.stringify(S)
 js 'page '+innerWidth%100+' '+innerHeight%50
 routes
 shot cloak-1.png
 say 2 another site has another route, and what comes with it goes along
 new http://two.example.net:8931/sees
-wait 3
+wait 5
 js told()
+wait 1
 routes
 say 3 a link to somewhere else
 js location='http://three.example.edu:8931/sees';0
-wait 3
+wait 5
 js told()
+wait 1
 routes
 say 4 where you sign in nothing of it is off
 new http://signin.example.org:8931/sees
-wait 3
+wait 5
 js told()
+wait 1
 say 5 its own pages still know the time here
 new
 wait 1.5

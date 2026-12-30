@@ -9,5 +9,7 @@ gone(globalThis,'queryLocalFonts speechSynthesis SpeechSynthesisUtterance Speech
 gone(globalThis.Performance?.prototype,'memory');gone(globalThis.performance,'memory');
 // One language and one time for everyone. Mostly the engine says so already.
 if(globalThis.navigator&&navigator.language!=='en-US'){says(N,'language','en-US');says(N,'languages',Object.freeze(['en-US','en']))}
+// The name of the graphics chip, and how it draws. The engine only leaves 3D out of what is on the page, not out of drawings nobody sees.
+for(const C of[globalThis.HTMLCanvasElement,globalThis.OffscreenCanvas]){const p=C?.prototype,d=p&&Object.getOwnPropertyDescriptor(p,'getContext');if(d)Object.defineProperty(p,'getContext',{...d,value:new Proxy(d.value,{apply(t,s,a){const k=String(a[0]);return/gl|gpu/i.test(k)?null:Reflect.apply(t,s,[k,...a.slice(1)])}})})}
 // How much room there is on this disk.
 const e=S?.estimate;if(e)Object.defineProperty(S,'estimate',{...Object.getOwnPropertyDescriptor(S,'estimate'),value:new Proxy(e,{apply:(t,s,a)=>Reflect.apply(t,s,a).then(r=>({usage:r.usage,quota:1e10}))})})}

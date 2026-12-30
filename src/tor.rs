@@ -5,8 +5,11 @@ use arti_client::config::TorClientConfigBuilder;
 use arti_client::{BootstrapBehavior, DataStream, IsolationToken, StreamPrefs, TorClient};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
-use tokio::sync::mpsc;
+use std::pin::Pin;
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
+use std::task::{Context, Poll};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::sync::{broadcast, mpsc};
 
 type Client = Arc<TorClient<tor_rt::Rt>>;
 mod tor_rt {
@@ -116,12 +119,14 @@ async fn serve(l: std::net::TcpListener, secret: String, mut asked: mpsc::Unboun
 /// Every window and profile has a name, and every site in it a route of its own. Two of them never share one, so the last
 /// computer on the way never sees that the same person is at both, and neither do the sites.
 type Routes = Arc<Mutex<HashMap<String, HashMap<String, IsolationToken>>>>;
-async fn reach(client: Client, routes: Routes, who: String, host: String, port: u16) -> std::io::Result<DataStream> {
+async fn reach(client: Client, routes: Routes, who: String, host: String, port: u16) -> std::io::Result<Line<DataStream>> {
     if host.parse::<std::net::IpAddr>().is_err() { &NAMES } else { &ADDRESSES }.fetch_add(1, Ordering::Relaxed);
-    let to = way(&host, port)?;
-    let mut how = StreamPrefs::new();
-    how.set_isolation(route(&routes, &who, to));
-    client.connect_with_prefs((host, port), &how).await.map_err(|e| std::io::Error::other(e.to_string()))
+    let there = (host.clone(), port);
+    along(&host, port, move |to| {
+        let (client, there, mut how) = (client.clone(), there.clone(), StreamPrefs::new());
+        how.set_isolation(route(&routes, &who, to));
+        async move { client.connect_with_prefs(there, &how).await.map_err(|e| std::io::Error::other(e.to_string())) }
+    }).await
 }
 fn route(routes: &Routes, who: &str, site: String) -> IsolationToken {
     let mut all = routes.lock().unwrap();
@@ -156,7 +161,7 @@ impl Been {
     fn may(&self, host: &str, port: u16) -> bool { port != 80 || crate::net::is_onion(host) || self.plain.contains(&self.owner(host)) }
 }
 /// A page is being opened through Tor.
-pub fn opens(host: &str) { been(|b| b.open(host)) }
+pub fn opens(host: &str) { been(|b| b.open(host)); let _ = NEWS.send(crate::net::site(host).into()); }
 /// The same with a whole address, before the engine hears of it. An engine connects to a site already while it still asks whether the page may
 /// open, and that first connection would go the way of the page before.
 pub fn soon(url: &str) { if url.starts_with("http") && let Some(h) = url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_lowercase)) { opens(&h) } }
@@ -168,6 +173,42 @@ fn way(host: &str, port: u16) -> std::io::Result<String> {
     been(|b| if b.may(host, port) { Ok(b.owner(host)) } else { Err(std::io::Error::other("not encrypted")) })
 }
 
+/// The sites being opened, as it happens.
+static NEWS: LazyLock<broadcast::Sender<String>> = LazyLock::new(|| broadcast::channel(64).0);
+type End = Pin<Box<dyn Future<Output = ()> + Send>>;
+/// A connection, and what cuts it.
+struct Line<S> { s: S, end: Option<End> }
+/// Connects on the way this host goes. When you click a link, Windows' engine connects before it says where you are going, so that
+/// connection would go the way of the page you leave. Once Aphelion hears that you open this site it is cut, or never finished, and
+/// the engine makes a new one before it sends anything.
+async fn along<S, F: Future<Output = std::io::Result<S>>>(host: &str, port: u16, connect: impl Fn(String) -> F) -> std::io::Result<Line<S>> {
+    // Before anything else, so that nothing is missed.
+    let news = NEWS.subscribe();
+    let (to, site) = (way(host, port)?, crate::net::site(host).to_string());
+    if to == site { return Ok(Line { s: connect(to).await?, end: None }) }
+    let mut end: End = Box::pin(opened(news, site));
+    tokio::select! {
+        s = connect(to) => Ok(Line { s: s?, end: Some(end) }),
+        _ = &mut end => Ok(Line { s: connect(way(host, port)?).await?, end: None }),
+    }
+}
+/// Comes when this site is opened within a few seconds. After that the connection belongs to the page it came with, for good.
+async fn opened(mut news: broadcast::Receiver<String>, site: String) {
+    let comes = async { loop { match news.recv().await { Ok(s) if s == site => return, Err(broadcast::error::RecvError::Closed) => std::future::pending().await, _ => {} } } };
+    if tokio::time::timeout(std::time::Duration::from_secs(3), comes).await.is_err() { std::future::pending().await }
+}
+impl<S: AsyncRead + Unpin> AsyncRead for Line<S> {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, b: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
+        if self.end.as_mut().is_some_and(|e| e.as_mut().poll(cx).is_ready()) { self.end = None; return Poll::Ready(Err(std::io::ErrorKind::ConnectionAborted.into())) }
+        Pin::new(&mut self.s).poll_read(cx, b)
+    }
+}
+impl<S: AsyncWrite + Unpin> AsyncWrite for Line<S> {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, b: &[u8]) -> Poll<std::io::Result<usize>> { Pin::new(&mut self.s).poll_write(cx, b) }
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> { Pin::new(&mut self.s).poll_flush(cx) }
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> { Pin::new(&mut self.s).poll_shutdown(cx) }
+}
+
 /// Test builds can do everything Tor windows do without Tor: APHELION_PRETOR=1. What asks for a site then gets this computer.
 fn pretends() -> bool { cfg!(feature = "drive") && std::env::var_os("APHELION_PRETOR").is_some() }
 #[cfg(feature = "drive")]
@@ -176,13 +217,14 @@ async fn pretend(l: std::net::TcpListener, secret: String, mut asked: mpsc::Unbo
     let routes: Routes = Arc::default();
     let reach = move |who: String, host: String, port: u16| { let routes = routes.clone(); async move {
         if host.parse::<std::net::IpAddr>().is_err() { &NAMES } else { &ADDRESSES }.fetch_add(1, Ordering::Relaxed);
-        let to = way(&host, port);
-        println!("tor asked {host}:{port} for {}", to.as_deref().unwrap_or("nobody"));
-        let to = to?;
-        // How many routes there are by now, all windows together.
-        route(&routes, &who, to);
-        ROUTES.store(routes.lock().unwrap().values().map(|r| r.len() as u32).sum(), Ordering::Relaxed);
-        tokio::net::TcpStream::connect(("127.0.0.1", if port == 80 { crate::drive::port() } else { port })).await
+        if way(&host, port).is_err() { println!("tor asked {host}:{port} for nobody") }
+        along(&host, port, |to| {
+            println!("tor asked {host}:{port} for {to}");
+            // How many routes there are by now, all windows together.
+            route(&routes, &who, to);
+            ROUTES.store(routes.lock().unwrap().values().map(|r| r.len() as u32).sum(), Ordering::Relaxed);
+            tokio::net::TcpStream::connect(("127.0.0.1", if port == 80 { crate::drive::port() } else { port }))
+        }).await
     } };
     loop {
         tokio::select! {
@@ -226,6 +268,30 @@ mod tests {
         let r = super::Routes::default();
         let (one, two) = (super::route(&r, "a", "x.org".into()), super::route(&r, "b", "x.org".into()));
         assert!(one != two && one == super::route(&r, "a", "x.org".into()) && one != super::route(&r, "a", "y.org".into()));
+    }
+    #[test]
+    fn a_connection_that_came_too_early_goes_its_own_way() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+            let far = std::sync::Mutex::new(vec![]);
+            let connect = |to: String| { let (a, b) = tokio::io::duplex(64); far.lock().unwrap().push((to, b)); async { Ok(a) } };
+            let went = || far.lock().unwrap().iter().map(|f| f.0.clone()).collect::<Vec<_>>();
+            super::opens("www.first-page.org");
+            // It came with the page, and stays when some other site is opened.
+            let mut kept = super::along("cdn.pictures-of-it.net", 443, connect).await.unwrap();
+            let mut early = super::along("second-page.org", 443, connect).await.unwrap();
+            assert_eq!(went(), ["first-page.org", "first-page.org"]);
+            super::opens("second-page.org");
+            assert!(early.read_u8().await.is_err());
+            super::along("second-page.org", 443, connect).await.unwrap();
+            assert_eq!(went()[2], "second-page.org");
+            kept.write_all(b"x").await.unwrap(); far.lock().unwrap()[0].1.write_all(b"y").await.unwrap();
+            assert_eq!(kept.read_u8().await.unwrap(), b'y');
+            // Tor needs a moment to connect. When the site is opened meanwhile, it begins again.
+            let slow = |to: String| async move { if to != "third-page.org" { std::future::pending::<()>().await } Ok(tokio::io::duplex(8).0) };
+            let (line, _) = tokio::join!(super::along("third-page.org", 443, slow), async { tokio::task::yield_now().await; super::opens("third-page.org") });
+            assert!(line.unwrap().end.is_none());
+        });
     }
     #[test]
     fn nothing_leaves_unencrypted_unless_you_asked() {
