@@ -82,7 +82,7 @@ The server runs at Cloudflare, a company in the USA with computers in many count
 
 We keep what belongs to your @handle because you asked for a name, and it doesn't work without it. We keep reports, removed names and the hash from a computer's number, and count the last day a computer was used, because we have a fair reason to: to keep the names decent, the counting honest, and to know if anyone uses Aphelion. You can object to that.
 
-We keep a chat because you wrote to us and want an answer, and count how often an address writes for the same fair reason. We count the answers to the question in the setup because we have a fair reason to know where people find Aphelion, and nobody can tell from them who you are. A name is on the Thanks page because you said yes, and you can take that back.
+We keep a chat because you wrote to us and want an answer, and count how often an address writes for the same fair reason. We count the answers to that one question because we have a fair reason to know where people find Aphelion, and nobody can tell from them who you are. A name is on the Thanks page because you said yes, and you can take that back.
 
 You can ask to see what we have about you, to get a copy, to correct it or to have it deleted. Most of it you can do yourself in the app. We don't know who you are, so we may ask you to show that a name is yours. If you think we do something wrong, you can complain to the authority in your country. In Sweden it is [Integritetsskyddsmyndigheten](https://www.imy.se).
 

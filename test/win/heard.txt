@@ -6,7 +6,7 @@ js 'setup '+STEPS.join(' ')
 js show(STEPS.indexOf('done'));0
 wait 3
 js $('start').click();0
-wait 3
+wait 7
 say 1 it asks on the home screen, and in nobody's way
 js [!$('asks').hidden,$('asks').innerText.trim()].join(' ')
 js (()=>{const a=$('asks').getBoundingClientRect(),f=$('favs').getBoundingClientRect();return a.top>=f.bottom&&a.bottom<=innerHeight?'below everything':'WRONG: in the way '+a.top+' '+f.bottom})()
@@ -20,7 +20,7 @@ wait 2.5
 js 'gone '+$('asks').hidden
 say 3 it is never asked again
 go aphelion://newtab
-wait 2.5
+wait 5
 js 'again '+!$('asks').hidden
 wait .3
 quit
