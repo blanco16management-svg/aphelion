@@ -633,6 +633,7 @@ impl View {
             let go = { let (v, web) = (v.clone(), l.web.clone()); move || {
                 took!("sent there");
                 let before = v.0.nav.get();
+                if v.tor() { crate::tor::soon(&url) }
                 if web.Navigate(&hstr(&url)).is_err() { return v.failed(&url, "Aphelion can’t open this address.", false) }
                 // The page asks whether to leave, or you chose to stay. The address field shows where you are until it really goes.
                 later(1.5, move || if v.0.nav.get() == before && !v.0.closed.get() && *v.0.asked.borrow() == url { if let Some(w) = v.win() { w.on_url(&v, v.url()) } });
@@ -1276,6 +1277,7 @@ impl View {
                 later(0.0, move || drop(w.new_tab(&url, !behind || shift)));
                 return Ok(());
             }
+            if self.tor() { crate::tor::soon(&url) }
             // One that comes with a size isn't meant to be a tab.
             let size = a.WindowFeatures().ok().filter(|f| flag(|p| f.HasSize(p))).map(|f| (num::<u32>(|p| f.Width(p)) as f64, num::<u32>(|p| f.Height(p)) as f64));
             let me = self.clone();

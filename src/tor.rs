@@ -157,6 +157,9 @@ impl Been {
 }
 /// A page is being opened through Tor.
 pub fn opens(host: &str) { been(|b| b.open(host)) }
+/// The same with a whole address, before the engine hears of it. An engine connects to a site already while it still asks whether the page may
+/// open, and that first connection would go the way of the page before.
+pub fn soon(url: &str) { if url.starts_with("http") && let Some(h) = url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_lowercase)) { opens(&h) } }
 /// You opened this site without a secure connection, though Aphelion said what that means.
 pub fn plainly(host: &str, on: bool) { let s = crate::net::site(host); been(|b| if on { b.plain.insert(s.into()) } else { b.plain.remove(s) }); }
 fn way(host: &str, port: u16) -> std::io::Result<String> {

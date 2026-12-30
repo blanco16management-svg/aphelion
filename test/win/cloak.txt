@@ -21,11 +21,16 @@ new http://two.example.net:8931/sees
 wait 3
 js told()
 routes
-say 3 where you sign in nothing of it is off
+say 3 a link to somewhere else
+js location='http://three.example.edu:8931/sees';0
+wait 3
+js told()
+routes
+say 4 where you sign in nothing of it is off
 new http://signin.example.org:8931/sees
 wait 3
 js told()
-say 4 its own pages still know the time here
+say 5 its own pages still know the time here
 new
 wait 1.5
 js 'own page '+Intl.DateTimeFormat().resolvedOptions().timeZone+' '+new Date().toLocaleTimeString()+' '+new Date().getHours()
