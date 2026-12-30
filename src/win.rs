@@ -2930,7 +2930,8 @@ impl Win {
         if most && crate::chat::offered() { acts.push(("Tell us", Box::new(|w| w.show_chat(true, "site")))) }
         self.ask(Ask { page: false,
             bar: None, title: "Does the page work now?".into(),
-            sub: if most { "Aphelion’s protection is off on this site now.\nIf it still doesn’t work, the site itself may be broken." } else { "Aphelion no longer changes this page, but still blocks ads." }.into(),
+            sub: if most && t.view.borrow().as_ref().is_some_and(|v| v.tor()) { "Ads and trackers aren’t blocked on this site now. Tor stays on.\nIf it still doesn’t work, the site itself may be broken." }
+                else if most { "Aphelion’s protection is off on this site now.\nIf it still doesn’t work, the site itself may be broken." } else { "Aphelion no longer changes this page, but still blocks ads." }.into(),
             acts, tab: Some(id), skip: None,
         });
     }

@@ -389,7 +389,7 @@ impl View {
     pub fn first(&self, js: &str) { let js = hstr(js); self.when(move |l| unsafe { let _ = l.web.AddScriptToExecuteOnDocumentCreated(&js, &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(())))); }) }
     /// You clicked somewhere else.
     pub fn on_leave(&self, f: impl Fn() + 'static) { self.when(move |l| unsafe { let _ = l.ctl.add_LostFocus(&FocusChangedEventHandler::create(Box::new(move |_, _| { f(); Ok(()) })), &mut 0); }) }
-    fn tor(&self) -> bool { self.0.env.route == Route::Tor }
+    pub fn tor(&self) -> bool { self.0.env.route == Route::Tor }
     pub fn runs_in(&self, e: &Rc<Env>) -> bool { Rc::ptr_eq(&self.0.env, e) }
     fn when(&self, f: impl FnOnce(&Live) + 'static) {
         let l = self.0.live.borrow().clone();

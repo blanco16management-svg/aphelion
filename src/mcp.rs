@@ -179,7 +179,7 @@ pub fn pages(all: &[(String, Result<Page, String>)], find: &str, from: usize, ma
 }
 fn sheet(p: &Page, find: &str, from: usize, max: usize) -> String {
     let (text, next) = fit(&p.text, find, from, max);
-    let mut out = format!("{}{}{}{}\n\n", p.title, if p.title.is_empty() { "" } else { "\n" }, p.url, if p.date.is_empty() { String::new() } else { format!(" · {}", p.date) });
+    let mut out = format!("{}{}{}{}\n\n", p.title, if p.title.is_empty() { "" } else { "\n" }, p.url, if p.date.is_empty() { String::new() } else { format!(", {}", p.date) });
     if !p.note.is_empty() { out += &format!("({})\n\n", p.note) }
     out += if text.is_empty() { "There is no text on this page." } else { &text };
     out.push('\n');
