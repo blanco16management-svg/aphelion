@@ -7,10 +7,10 @@ wait 2.5
 js window.mark=0;setInterval(()=>window.mark++,50);'counting'
 dump
 say 1 in your hand
-grip tab3 20 100 400
+grip tab3 100 400
 shot tear-left.png
-grip tab3 20 1200 400
-grip tab3 20 640 400
+grip tab3 1200 400
+grip tab3 640 400
 wait 0.4
 shot tear-own.png
 say 2 into a window of its own, and the page goes on
@@ -32,7 +32,7 @@ dump
 js 'here '+location.pathname
 shot tear-back.png
 say 4 beside the page
-grip tab2 20 1200 400
+grip tab2 1200 400
 let 1200 400
 wait 1.5
 shot tear-beside.png

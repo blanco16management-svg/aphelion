@@ -358,7 +358,7 @@ fn question(c: &Ctx, list: Vec<String>, done: impl FnOnce(bool) + 'static) {
     let done = Rc::new(Cell::new(Some(done)));
     let say = |yes: bool| { let d = done.clone(); move || if let Some(f) = d.take() { f(yes) } };
     let (yes, no, skip) = (say(true), say(false), say(false));
-    w.ask(Ask { bar: None, title: format!("{} wants more", e.name), sub: if list.is_empty() { "It asks for something it didn’t need before.".into() } else { format!("It asks to:\n{}", list.join("\n")) }, tab: None, skip: Some(Box::new(skip)), acts: vec![("Allow", Box::new(move |_| yes())), ("Don’t allow", Box::new(move |_| no()))] });
+    w.ask(Ask { page: false, bar: None, title: format!("{} wants more", e.name), sub: if list.is_empty() { "It asks for something it didn’t need before.".into() } else { format!("It asks to:\n{}", list.join("\n")) }, tab: None, skip: Some(Box::new(skip)), acts: vec![("Allow", Box::new(move |_| yes())), ("Don’t allow", Box::new(move |_| no()))] });
 }
 
 define_class!(
@@ -429,9 +429,9 @@ define_class!(
         #[unsafe(method(webExtensionController:presentPopupForAction:forExtensionContext:completionHandler:))]
         unsafe fn popup(&self, _a: &WKWebExtensionController, x: &WKWebExtensionAction, _c: &Ctx, done: Said) {
             let (Some(w), Some(p)) = (super::key_win(), unsafe { x.popupPopover() }) else { return no(done) };
-            let at = w.hits.borrow().iter().find(|h| h.1 == Hit::Kit).map_or(r(w.shell.stage().0 - 60.0, 0.0, 30.0, 30.0), |h| h.0);
+            let at = w.hits.borrow().iter().find(|h| h.1 == Hit::Kit).map_or(r(40.0, w.shell.whole().1 - 80.0, 30.0, 30.0), |h| h.0);
             p.setAppearance(NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }).as_deref());
-            p.showRelativeToRect_ofView_preferredEdge(ns(at), &w.shell.bar, NSRectEdge::MaxY);
+            p.showRelativeToRect_ofView_preferredEdge(ns(at), &w.shell.bar, NSRectEdge::MinY);
             with(|a| *a.plat.popup.borrow_mut() = Some(p));
             ok(done)
         }

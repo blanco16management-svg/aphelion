@@ -150,7 +150,7 @@ pub fn wait() {
         if left().is_some() { return wait() }
         with(|a| a.store.borrow().set("focus_until", "0").ok());
         shown();
-        if let Some(w) = app::windows().into_iter().rev().find(|w| !w.private) { w.ask(Ask { bar: None, title: "Focus is over".into(), sub: "Your sites are open again.".into(), acts: vec![("OK", Box::new(|_| {}))], tab: None, skip: None }) }
+        if let Some(w) = app::windows().into_iter().rev().find(|w| !w.private) { w.ask(Ask { page: false, bar: None, title: "Focus is over".into(), sub: "Your sites are open again.".into(), acts: vec![("OK", Box::new(|_| {}))], tab: None, skip: None }) }
     });
 }
 
@@ -185,7 +185,7 @@ impl Win {
         })
     }
     /// Of the extensions you added, how many the panel has room for in this window.
-    pub fn kit_fits(&self, all: usize) -> usize { ui::kit_fits(all, self.shell.stage().1 - ui::BAR - 16.0) }
+    pub fn kit_fits(&self, all: usize) -> usize { ui::kit_fits(all, self.shell.whole().1 - if self.beside() { 112.0 } else { ui::BAR + 24.0 }) }
     pub fn kit_press(&self, i: usize, what: &str) {
         match what {
             "use" => if let Some(e) = crate::ext::here(self.private).get(i) { self.use_ext(&e.id) },

@@ -36,7 +36,11 @@ for n in $@; do
   # "again-x" opens what "x" left behind.
   export APHELION_DATA=$tmp/data-${n#again-} APHELION_DRIVE=$s
   if [[ $n == locked ]]; then export APHELION_SIGN="ada lovelace"; else unset APHELION_SIGN; fi
+  # Another day: the first of January in the morning, and the last minute before it.
+  case $n in *newyear) export APHELION_TODAY=$(date -j -f '%Y-%m-%d %H:%M:%S' '2027-01-01 10:00:00' +%s);; midnight) export APHELION_TODAY=$(date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-31 23:59:30' +%s);; *) unset APHELION_TODAY;; esac
   if [[ $n == again-tour ]]; then export APHELION_NEWS=1; else unset APHELION_NEWS; fi
+  # Everything a Tor window does, without Tor: every site is the test server.
+  if [[ $n == cloak* ]]; then export APHELION_PRETOR=1; else unset APHELION_PRETOR; fi
   # The only one where things move. Pictures of the screen, one after the other: many of them fall into the middle of a movement.
   if [[ $n == moves ]]; then export APHELION_MOVES=1; (cd $out; for i in {100..340}; do screencapture -x -t jpg moves-$i.jpg; [[ -f moves.end ]] && break; done) & else unset APHELION_MOVES; fi
   if [[ $n == (beat|feel) ]]; then export APHELION_SOUND=1; else unset APHELION_SOUND; fi

@@ -165,7 +165,8 @@ fn measure(v: View, n: u32) {
                 let (wide, high) = w.shell.stage();
                 let (a, b) = (a.clamp(25.0, 800.0).min(wide - 24.0), b.clamp(25.0, 600.0).min(high - 24.0));
                 let right = w.hits.borrow().iter().find(|h| h.1 == Hit::Kit).map_or(wide - 12.0, |h| h.0.x + h.0.w + 6.0);
-                let to = r((right - a).clamp(8.0, (wide - a - 12.0).max(8.0)), 8.0, a, b);
+                let foot = w.hits.borrow().iter().find(|h| h.1 == Hit::Kit).map_or(high, |h| h.0.y - w.shell.high());
+                let to = if w.beside() { r(8.0, (foot + 30.0 - b).clamp(8.0, (high - b - 8.0).max(8.0)), a, b) } else { r((right - a).clamp(8.0, (wide - a - 12.0).max(8.0)), 8.0, a, b) };
                 let old = me.spot();
                 if old.is_none_or(|o| (o.w - to.w).abs() > 1.0 || (o.h - to.h).abs() > 1.0 || (o.x - to.x).abs() > 1.0) { me.place(&w.shell, Some((to, 12.0))); me.rise(); if old.is_none() { me.focus() } }
             }

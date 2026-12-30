@@ -27,7 +27,7 @@ wait 4
 js location.href+' '+document.querySelector('.dressing h2').innerText+' '+document.querySelectorAll('.dressing .pics button').length+' '+document.querySelectorAll('.dressing .pics button:disabled').length
 js (()=>{const b=document.querySelector('.dressing .end button').getBoundingClientRect();return b.bottom<=innerHeight&&b.top>0?'the button is in view':'WRONG: the button is out of view '+b.bottom+' '+innerHeight})()
 shot you-pictures.png
-js [...document.querySelectorAll('.dressing .pics button')].find(b=>b.getAttribute('aria-label')==='Cat').click();0
+js [...document.querySelectorAll('.dressing .pics button')].find(b=>b.getAttribute('aria-label')==='Shiba').click();0
 wait 1
 js D.you.me.face+' '+document.querySelector('.dressing .grid [aria-pressed=true]').getAttribute('aria-label')
 shot you-cat.png
@@ -55,7 +55,7 @@ js JSON.stringify(D.you.me.badges)+' '+document.querySelector('[role=switch]').g
 js document.getElementById('pic').click();0
 wait 1
 shot you-choose.png
-js [...document.querySelectorAll('#pick button')].find(b=>b.getAttribute('aria-label')==='Satellite')?.click();document.querySelector('#pick .end button').click();0
+js [...document.querySelectorAll('#pick button')].find(b=>b.getAttribute('aria-label')==='Rocket')?.click();document.querySelector('#pick .end button').click();0
 wait 1.5
 js D.you.me.face+' '+(document.querySelector('#pick')?'WRONG: still choosing':'closed')
 js window.row_=t=>[...document.querySelectorAll('.set')].find(r=>r.innerText.startsWith(t));const f=row_('Rare code').querySelector('form');f.querySelector('input').value='8888-8888-8888-8888';f.querySelector('input').oninput();f.requestSubmit();0

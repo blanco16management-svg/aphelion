@@ -14,7 +14,8 @@ pub mod voice;
 mod web;
 pub mod widgets;
 
-pub use draw::Icon;
+pub use agents::on_main;
+pub use draw::{Icon, small_picture};
 pub use shell::{Shell, Small};
 pub use ways::{changed as route_changed, drop_profile};
 pub use web::{Saved, View};
@@ -138,6 +139,8 @@ pub fn cramped() -> bool {
 }
 
 /// The day a week begins with on this computer. 0 is Sunday.
+/// Where this Mac is, as the time zones are called.
+pub fn zone() -> String { objc2_foundation::NSTimeZone::localTimeZone().name().to_string() }
 pub fn week_starts() -> u32 { objc2_foundation::NSCalendar::currentCalendar().firstWeekday() as u32 - 1 }
 pub fn later(secs: f64, f: impl FnOnce() + 'static) {
     let f = Cell::new(Some(f));
@@ -738,6 +741,14 @@ fn clicked(name: &str) {
     }
 }
 
+thread_local!(static KEY: Cell<Option<(u16, bool)>> = const { Cell::new(None) });
+/// The key that was pressed last is still down, together with the Command key if that was.
+pub fn key_held() -> bool {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" { fn CGEventSourceKeyState(source: i32, key: u16) -> bool; }
+    // SAFETY: it only looks a key up. 0 is what everything plugged in and this session say together.
+    KEY.get().is_some_and(|(key, command)| unsafe { CGEventSourceKeyState(0, key) } && (!command || NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Command)))
+}
 /// APHELION_UNSEEN: a test that shows no window and takes no keys from whoever is using this Mac.
 #[cfg(feature = "drive")]
 pub fn unseen() -> bool { std::env::var_os("APHELION_UNSEEN").is_some() }
@@ -774,6 +785,7 @@ fn start() {
     let keys = RcBlock::new(move |e: NonNull<NSEvent>| -> *mut NSEvent {
         let ev = unsafe { e.as_ref() };
         let flags = ev.modifierFlags();
+        if !ev.isARepeat() { KEY.set(Some((ev.keyCode(), flags.contains(NSEventModifierFlags::Command)))) }
         // Settings waits for new keys. Esc is for the page: you would rather not.
         if crate::keys::listening() && let Some(w) = find(ev) && ev.keyCode() != 53 && crate::keys::hear(&w, typed(ev), ev.isARepeat()) { return std::ptr::null_mut() }
         if ev.keyCode() == 48 && flags.contains(NSEventModifierFlags::Control) {
@@ -814,7 +826,7 @@ fn start() {
     });
     let clicks = RcBlock::new(move |e: NonNull<NSEvent>| -> *mut NSEvent {
         let ev = unsafe { e.as_ref() };
-        if let Some(w) = find(ev).filter(|w| !w.locked.get() && !w.shell.covered(ev.locationInWindow())) {
+        if let Some(w) = find(ev).filter(|w| !w.locked.get() && !w.shell.covered(ev.locationInWindow()) && !shell::inside(w.shell.bar.frame(), ev.locationInWindow())) {
             let p = w.shell.stage.convertPoint_fromView(ev.locationInWindow(), None);
             let hit = w.tabs.borrow().iter().filter_map(|t| t.view.borrow().clone()).find(|v| unsafe { v.web.superview() }.is_some() && shell::inside(v.web.frame(), p));
             if let Some(v) = hit.filter(|_| shell::inside(w.shell.stage.bounds(), p)) { w.page_clicked(&v); w.beside_peek(Some(&v)) }
@@ -857,7 +869,13 @@ fn put_keys(i: &NSMenuItem, k: Option<Keys>) {
 pub fn keys_changed() {
     let Some(bar) = NSApplication::sharedApplication(mtm()).mainMenu() else { return };
     for m in bar.itemArray().iter().filter_map(|i| i.submenu()) {
-        for i in m.itemArray().iter().filter(|i| i.action() == Some(sel!(run:))) { put_keys(&i, keys::in_menu(i.tag() as i32)) }
+        for i in m.itemArray().iter().filter(|i| i.action() == Some(sel!(run:))) {
+            let on = app::offers(i.tag() as i32);
+            i.setHidden(!on);
+            put_keys(&i, keys::in_menu(i.tag() as i32).filter(|_| on));
+        }
+        // A menu with nothing in it isn't there either.
+        if let Some(top) = unsafe { m.supermenu() }.and_then(|b| b.itemArray().iter().find(|i| i.submenu().is_some_and(|s| s == m))) { top.setHidden(m.itemArray().iter().all(|i| i.isHidden())) }
     }
 }
 /// Which keys this Mac uses here for the signs in shortcuts that would take three on some keyboards. Only the lines in the menu bar know: Back and
@@ -985,3 +1003,9 @@ mod classes {
     #[test]
     fn the_system_knows_every_method() { <super::Beat as objc2::ClassType>::class(); <super::AppDelegate as objc2::ClassType>::class(); }
 }
+
+/// What you called this computer.
+#[allow(deprecated)]
+pub fn called() -> String { objc2_foundation::NSHost::currentHost().localizedName().map_or(String::new(), |n| n.to_string()) }
+/// How Everyday reaches the internet, for a connection of Aphelion's own.
+pub fn road() -> crate::sync::wire::Road { ways::road() }

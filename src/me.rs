@@ -162,7 +162,7 @@ fn take(v: &Value, what: &[&str]) {
 fn set(v: &Value) {
     changed();
     let me = json!({"no": v["no"], "name": v["name"], "invited": v["invited"], "joined": v["joined"], "rare": v["rare"] == true, "boss": v["boss"] == true,
-        "face": v["face"].as_str().unwrap_or(""), "badges": v["badges"].as_array().cloned().unwrap_or_default(), "type": v["type"].as_str().unwrap_or("")});
+        "face": v["face"].as_str().unwrap_or(""), "badges": v["badges"].as_array().cloned().unwrap_or_default(), "type": v["type"].as_str().unwrap_or(""), "years": v["years"].as_array().cloned().unwrap_or_default()});
     app::with(|a| { let s = a.store.borrow(); s.set("me", &me.to_string()).ok(); s.set("me_at", &now().to_string()).ok(); s.set("me_by", "").ok(); });
 }
 fn forget() {
@@ -223,7 +223,7 @@ pub fn act(v: &str) {
         "wear" => {
             let badges: Vec<String> = word(2).split(',').filter(|b| !b.is_empty()).map(String::from).collect();
             let kind = badges.iter().any(|b| b == "wrapped").then(|| word(3)).unwrap_or_default();
-            wear(json!({"face": word(1), "badges": badges, "type": kind}), word(4));
+            wear(json!({"face": word(1), "badges": badges, "type": kind, "years": true}), word(4));
         }
         "recover" => {
             let (code, key) = (word(1), hex(&random::<32>()));
@@ -284,6 +284,16 @@ fn refresh(after: i64) {
         Err(e) if e == "key" => { forget(); now_is("look", json!({})) }
         Err(_) => {}
     });
+}
+
+/// You are here in the first days of `year`, so your name gets its badge. The server looks at its own clock. As long as it doesn't know this badge, nothing happens and nothing is shown.
+pub fn new_year(year: i64) {
+    thread_local!(static ASKED: Cell<i64> = const { Cell::new(0) });
+    let needs = app::with(|a| { let me = look(&a.store.borrow())["me"].take(); me.is_object() && !me["years"].as_array().is_some_and(|l| l.iter().any(|y| y.as_i64() == Some(year))) });
+    if !needs || now() - ASKED.get() < 600 { return }
+    let Some((key, _)) = kept() else { return };
+    ASKED.set(now());
+    ask("POST", "me/year", Some(&key), Some(json!({})), |r| if let Ok(v) = r && has() { take(&v, &["years"]); now_is("look", json!({})) });
 }
 
 /// The start of an invite link, which the button on someone's page opens.

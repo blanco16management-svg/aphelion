@@ -173,7 +173,7 @@ pub const PREFS: &[(&str, &str)] = &[
     ("home_nums", "0"), ("home_sizes", "{}"), ("home_day", "0"), ("home_dates", "[]"), ("home_weather", "0"), ("weather_place", ""), ("weather_unit", ""),
     // A Mac asks for permission first, so there it waits until you turn it on.
     ("home_beat", if cfg!(windows) { "1" } else { "" }),
-    ("groups", "1"), ("sleep", "10"), ("shield", "1"), ("blocking", "standard"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
+    ("tabs_at", "top"), ("side_width", "264"), ("side_hidden", "0"), ("groups", "1"), ("sleep", "10"), ("shield", "1"), ("blocking", "standard"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
     ("ask_save", "0"), ("folder", ""), ("quit_clear", "0"), ("dock", "bottom"), ("dock_size", "360"), ("dock_width", "480"), ("chat_width", "384"),
     ("update", "1"),
     // Which new versions it gets. Whoever begins with a beta stays with them.
@@ -192,6 +192,8 @@ pub const PREFS: &[(&str, &str)] = &[
     ("strong", "1"),
     // Counts what the look back in December shows.
     ("wrapped", "1"),
+    // A small tip now and then, in the first two weeks.
+    ("tips", "1"),
     // Short recordings of real things when something opens, closes or is done.
     ("sounds", "1"), ("sound_style", "Deep"), ("sound_volume", "normal"),
     // Older history goes by itself after so many days. 0: never.
@@ -307,6 +309,7 @@ impl Store {
              CREATE TABLE IF NOT EXISTS profile_sites(host TEXT PRIMARY KEY, profile INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS fixes(host TEXT PRIMARY KEY, level INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS extensions(id TEXT PRIMARY KEY, version TEXT NOT NULL, live INTEGER NOT NULL, private INTEGER NOT NULL, web INTEGER NOT NULL, added INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS sync_items(id TEXT PRIMARY KEY, v TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
         )?;
         db.execute_batch(crate::wrapped::TABLE)?;
@@ -519,6 +522,23 @@ impl Store {
         Ok(true)
     }
 
+    /// As another device has it. Nothing: it was deleted there.
+    pub fn set_bookmark(&self, url: &str, is: Option<(&str, i64)>) -> rusqlite::Result<()> {
+        match is {
+            Some((title, added)) => self.db.execute("INSERT OR REPLACE INTO bookmarks VALUES(?1,?2,?3)", params![url, title, added]),
+            None => self.db.execute("DELETE FROM bookmarks WHERE url=?1", [url]),
+        }?;
+        self.forget_answers();
+        Ok(())
+    }
+    // ── what sync saw last ──
+    pub fn sync_rows(&self) -> Vec<(String, String)> { self.db.prepare("SELECT id,v FROM sync_items").and_then(|mut q| q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect()).unwrap_or_default() }
+    pub fn sync_put(&self, rows: &[(String, String)]) -> rusqlite::Result<()> {
+        let t = self.db.unchecked_transaction()?;
+        for (id, v) in rows { t.execute("INSERT OR REPLACE INTO sync_items VALUES(?1,?2)", [id, v])?; }
+        t.commit()
+    }
+    pub fn sync_forget(&self) -> rusqlite::Result<()> { self.db.execute("DELETE FROM sync_items", []).map(|_| ()) }
     pub fn bookmarks(&self) -> rusqlite::Result<Vec<Page>> {
         self.pages("SELECT url,title,added FROM bookmarks ORDER BY added DESC, rowid DESC", [])
     }

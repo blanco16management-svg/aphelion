@@ -158,8 +158,8 @@ fn run(line: &str) {
         "cost" => {
             fn t<T>(what: &str, f: impl FnOnce() -> T) { let a = std::time::Instant::now(); let _ = f(); println!("cost {what} {:.1}", a.elapsed().as_secs_f64() * 1000.0) }
             t("default", crate::plat::is_default); t("browsers", crate::store::others); t("locks", crate::plat::can_unlock); t("extensions", crate::ext::json); t("update", crate::update::look); t("you", || app::with(|a| crate::me::look(&a.store.borrow())));
-            for _ in 0..2 { t("whole page", || app::with(|a| crate::pages::render("settings", &a.store.borrow(), false, false, 0, serde_json::Value::Null))) }
-            return t("home", || app::with(|a| crate::pages::render("newtab", &a.store.borrow(), false, false, 0, serde_json::Value::Null)));
+            for _ in 0..2 { t("whole page", || app::with(|a| crate::pages::render("settings", &a.store.borrow(), false, false, false, 0, serde_json::Value::Null))) }
+            return t("home", || app::with(|a| crate::pages::render("newtab", &a.store.borrow(), false, false, false, 0, serde_json::Value::Null)));
         }
         _ => {}
     }
@@ -167,7 +167,7 @@ fn run(line: &str) {
     let v = w.web();
     let say = |tag: &'static str| { let asked = Asked::new(); move |r: Result<serde_json::Value, String>| { println!("{tag} {}", match r { Ok(v) => v.to_string(), Err(e) => format!("error {e}") }); drop(asked) } };
     match cmd {
-        "new" => drop(w.new_tab(arg, true)),
+        "new" => drop(w.new_tab(if arg.is_empty() { crate::win::HOME } else { arg }, true)),
         "bg" => drop(w.new_tab(arg, false)),
         "go" => { w.end_typing(); w.go_typed(arg) }
         "type" => { w.focus_address(); hands::write(&w, arg); w.all_found(); println!("picks {:?}", w.picks.borrow().iter().map(|p| (&p.to, &p.row.title)).collect::<Vec<_>>()) }
@@ -214,6 +214,9 @@ fn run(line: &str) {
         // pace 120: how evenly the bar gets drawn, and how long it takes.
         "pace" => pace(&w, arg.parse().unwrap_or(120), vec![], std::time::Instant::now()),
         "tor" => w.set_tor(arg == "on"),
+        "bare" => w.set_bare(arg == "on"),
+        // How many routes through Tor there are, and how large the page in front is.
+        "routes" => println!("routes {} page {:?}", crate::tor::ROUTES.load(std::sync::atomic::Ordering::Relaxed), w.current().map(|t| { let a = t.at.get(); (a.w, a.h) })),
         "torstate" => println!("tor {} names {} addresses {}", crate::tor::state(), crate::tor::NAMES.load(std::sync::atomic::Ordering::Relaxed), crate::tor::ADDRESSES.load(std::sync::atomic::Ordering::Relaxed)),
         "features" => println!("features off: {}", hands::hardened()),
         "lists" => app::update_lists(),
@@ -261,16 +264,28 @@ fn run(line: &str) {
         "heard" => println!("heard {}", crate::listen::heard()),
         "playing" => println!("playing {}", { let mut j = app::playing_json(w.private); if j["art"].is_string() { j["art"] = "picture".into() } j }),
         "player" => { w.player.set(arg != "off"); w.show(Float::Player) }
+        "sync" => crate::sync::drive(arg),
         "shelf" => w.show_shelf(arg != "off"),
         "tabs" => { w.list_tabs(arg); println!("picks {:?}", w.picks.borrow().iter().map(|p| (&p.to, &p.row.title)).collect::<Vec<_>>()) }
         "pin" => w.pin(w.active.get(), arg != "off"),
         "find" => { w.find_bar(true); hands::write_find(&w, arg); w.find(false) }
         "group" => match arg.split_once(' ') { Some((k, n)) => { w.show_group(Some(k), true); hands::write_find(&w, n); w.wrote() } None => w.show_group(Some(arg).filter(|a| *a != "off"), false) },
+        // The sidebar: space 2, newspace, clear, fav, side, sideover, wheel dx dy n.
+        "space" => w.go_space(arg.parse().unwrap()),
+        "newspace" => w.new_space(),
+        "clear" => w.clear(),
+        "fav" => { let t = w.current().unwrap(); w.favor(t.id, !t.fav.get()) }
+        // held on, held off: as if the last key was still down.
+        "held" => crate::fresh::PRETEND.set(Some(arg == "on")),
+        "side" => w.toggle_side(),
+        "sideover" => w.side_over(arg != "off"),
+        "where" => println!("where {:?} at {} side {:?} {:?}", w.here().iter().map(|t| (t.id, t.space.get(), t.fav.get(), t.pinned.get(), t.group.borrow().clone())).collect::<Vec<_>>(), w.space.get(), w.side_now(), w.shell.stage()),
+        "wheel" => { let n = nums(arg); w.side_wheel(0.0, 0.0, true, false, false); for _ in 0..n[2] as u32 { w.side_wheel(n[0], n[1], false, false, false) } if n.get(3) != Some(&1.0) { w.side_wheel(0.0, 0.0, false, true, false) } }
         "newgroup" => drop(w.new_group(w.active.get())),
         "groups" => println!("groups {:?}", w.order().iter().map(|t| (t.id, t.group.borrow().as_deref().map(|g| crate::groups::look(g, w.private).name))).collect::<Vec<_>>()),
         // Where the bar says everything is, and whether that is what a drag counted on.
-        "laid" => { let was = w.motion.places.borrow().clone(); w.shell.redraw(); hands::now(&w); let now = w.motion.places.borrow().clone(); let off = was.iter().map(|q| now.iter().find(|n| n.0 == q.0).map_or(999.0, |n| (n.1.x - q.1.x).abs())).fold(0.0, f64::max); println!("laid {} off by {off:.1}", was.len() == now.len()) }
-        "places" => println!("places {:?}", w.motion.places.borrow().iter().map(|(s, r)| format!("{s:?}@{:.0}+{:.0}", r.x, r.w)).collect::<Vec<_>>()),
+        "laid" => { let was = w.motion.places.borrow().clone(); w.shell.redraw(); hands::now(&w); let now = w.motion.places.borrow().clone(); let off = was.iter().map(|q| now.iter().find(|n| n.0 == q.0).map_or(999.0, |n| (n.1.x - q.1.x).abs().max((n.1.y - q.1.y).abs()))).fold(0.0, f64::max); println!("laid {} off by {off:.1}", was.len() == now.len()) }
+        "places" => println!("places {:?}", w.motion.places.borrow().iter().map(|(s, r)| format!("{s:?}@{:.0},{:.0}+{:.0}x{:.0}", r.x, r.y, r.w, r.h)).collect::<Vec<_>>()),
         "read" => w.read(),
         // profile Bank Green tor swedbank.se: a new one, with a site in it.
         "profile" => { let p: Vec<&str> = arg.split(' ').collect(); let new = crate::profile::add(p[0], p[1], crate::profile::Route::from_key(p[2])); for h in &p[3..] { crate::profile::put(h, Some(new.id)) } println!("profile {} {}", new.id, new.name) }
@@ -329,7 +344,7 @@ fn run(line: &str) {
             let (at, z, w) = (t.at.get(), v.zoom(), w.clone());
             v.js(&format!("(()=>{{const r=document.querySelector({}).getBoundingClientRect();return[r.x+r.width/2,r.y+r.height/2]}})()", serde_json::Value::from(arg)), false, move |r| {
                 let n: Vec<f64> = r.ok().and_then(|r| r.as_array().map(|a| a.iter().filter_map(|n| n.as_f64()).collect())).unwrap_or_default();
-                match n[..] { [x, y] => hands::tap(&w, at.x + x * z, crate::ui::BAR + at.y + y * z), _ => println!("on: nothing there") }
+                match n[..] { [x, y] => hands::tap(&w, w.shell.side() + at.x + x * z, w.shell.high() + at.y + y * z), _ => println!("on: nothing there") }
             });
         }
         // fall panic, fall fault: Aphelion itself stops, in one way or the other.
@@ -373,18 +388,18 @@ fn run(line: &str) {
         "js" => if let Some(v) = v { v.js(arg, false, say("js")) },
         "own" => if let Some(v) = v { v.js(arg, true, say("own")) },
         // page newtab home.html: one of Aphelion's own pages as a file, to look at in another engine.
-        "page" => { let (n, to) = arg.split_once(' ').unwrap(); let p = app::playing_json(w.private); let html = if n == "offline" { Some(crate::pages::offline("https://example.com/", "This computer isn’t connected to Wi-Fi or a cable right now.", 0, "a")) } else if n == "plain" { Some(crate::pages::plain("http://neverssl.com/")) } else if n == "error" { Some(crate::pages::error("https://nowhere.invalid/", "There is no site at this address, or you are offline.", true)) } else { app::with(|a| crate::pages::render(n, &a.store.borrow(), w.private, w.tor.get(), w.stopped.get(), p)) }; std::fs::write(to, html.unwrap()).unwrap() }
+        "page" => { let (n, to) = arg.split_once(' ').unwrap(); let p = app::playing_json(w.private); let html = if n == "offline" { Some(crate::pages::offline("https://example.com/", "This computer isn’t connected to Wi-Fi or a cable right now.", 0, "a")) } else if n == "plain" { Some(crate::pages::plain("http://neverssl.com/")) } else if n == "error" { Some(crate::pages::error("https://nowhere.invalid/", "There is no site at this address, or you are offline.", true)) } else { app::with(|a| crate::pages::render(n, &a.store.borrow(), w.private, w.tor.get(), w.bare_pages.get(), w.stopped.get(), p)) }; std::fs::write(to, html.unwrap()).unwrap() }
         "say" => println!("{arg}"),
         _ => println!("unknown {cmd}"),
     }
 }
 
 /// "mid" is the middle of the window, where the divider of a split starts.
-/// mid: halfway. tab2: the middle of the second tab.
+/// mid: halfway. tab2: the middle of the second tab, across and down.
 fn spots(w: &crate::win::Win, s: &str) -> Vec<f64> {
-    let mut s = s.replace("mid", &format!("{:.0}", w.shell.stage().0 / 2.0));
+    let mut s = s.replace("mid", &format!("{:.0}", w.shell.whole().0 / 2.0));
     for (i, t) in w.order().iter().enumerate().rev() {
-        if let Some(q) = w.motion.places.borrow().iter().find(|q| q.0 == crate::ui::Slot::Tab(t.id)) { s = s.replace(&format!("tab{}", i + 1), &format!("{:.0}", q.1.x + q.1.w / 2.0)) }
+        if let Some(q) = w.motion.places.borrow().iter().find(|q| q.0 == crate::ui::Slot::Tab(t.id)) { s = s.replace(&format!("tab{}", i + 1), &format!("{:.0} {:.0}", q.1.x + q.1.w / 2.0, q.1.y + q.1.h / 2.0)) }
     }
     nums(&s)
 }
@@ -402,3 +417,6 @@ fn pace(w: &Rc<Win>, left: usize, mut all: Vec<(f64, f64)>, last: std::time::Ins
         pace(&w, left - 1, all, now);
     });
 }
+
+/// Where the test server listens. Another one when somebody else is testing on this computer at the same time.
+pub fn port() -> u16 { std::env::var("APHELION_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8931) }

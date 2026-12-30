@@ -28,6 +28,18 @@ impl Icon {
         Some(Icon(img, dark))
     }
     pub fn dark(&self) -> bool { self.1 }
+    /// From points: red, green, blue and how solid, row by row, `side` in a row and as many rows.
+    pub fn points(p: &[u8], side: u32) -> Option<Icon> {
+        let n = side as isize;
+        let rep = unsafe { NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(NSBitmapImageRep::alloc(), std::ptr::null_mut(), n, n, 8, 4, true, false, NSDeviceRGBColorSpace, n * 4, 32) }?;
+        let to = rep.bitmapData();
+        if to.is_null() || p.len() < (side * side * 4) as usize { return None }
+        // SAFETY: it was just made this large.
+        unsafe { std::ptr::copy_nonoverlapping(p.as_ptr(), to, (side * side * 4) as usize) }
+        let img = NSImage::initWithSize(NSImage::alloc(), NSSize::new(side as f64, side as f64));
+        img.addRepresentation(&rep);
+        Some(Icon(img, false))
+    }
 }
 
 /// Aphelion's own font. The system's if it can't be read.
@@ -133,5 +145,36 @@ impl Paint for Brush {
         let (w, h) = (s.width * k, s.height * k);
         unsafe { img.0.drawInRect_fromRect_operation_fraction_respectFlipped_hints(rect(at.x + (at.w - w) / 2.0, at.y + (at.h - h) / 2.0, w, h), NSRect::ZERO, NSCompositingOperation::SourceOver, DIM.get(), true, None) };
         NSGraphicsContext::restoreGraphicsState_class();
+    }
+}
+
+#[link(name = "ImageIO", kind = "framework")]
+unsafe extern "C" {
+    fn CGImageSourceCreateWithURL(url: &objc2_core_foundation::CFURL, options: *const std::ffi::c_void) -> Option<std::ptr::NonNull<objc2_core_foundation::CFType>>;
+    fn CGImageSourceCreateThumbnailAtIndex(source: &objc2_core_foundation::CFType, index: usize, options: Option<&objc2_core_foundation::CFDictionary>) -> Option<std::ptr::NonNull<objc2_core_graphics::CGImage>>;
+}
+/// A square out of the middle of a picture in a file, `side` points wide: red, green, blue and how solid. Not on the main thread, a large one takes a while.
+pub fn small_picture(path: &str, side: u32) -> Option<Vec<u8>> {
+    use objc2_core_foundation::{CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType, CFURL, CGPoint, CGRect, CGSize};
+    use objc2_core_graphics::{CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo};
+    let url = CFURL::from_file_path(path)?;
+    // Its longest side: enough for a square out of most pictures, turned the way the camera was held.
+    let (yes, most) = (CFBoolean::new(true), CFNumber::new_i32(side as i32 * 3));
+    let keys = ["kCGImageSourceCreateThumbnailFromImageAlways", "kCGImageSourceCreateThumbnailWithTransform", "kCGImageSourceThumbnailMaxPixelSize"].map(CFString::from_static_str);
+    let set = CFDictionary::<CFString, CFType>::from_slices(&[&*keys[0], &*keys[1], &*keys[2]], &[yes.as_ref(), yes.as_ref(), most.as_ref()]);
+    // SAFETY: both hand over what they made, and the points are ours until the context is gone.
+    unsafe {
+        let source = CFRetained::from_raw(CGImageSourceCreateWithURL(&url, std::ptr::null())?);
+        let img = CFRetained::from_raw(CGImageSourceCreateThumbnailAtIndex(&source, 0, Some(set.as_opaque()))?);
+        let (w, h) = (CGImage::width(Some(&img)) as f64, CGImage::height(Some(&img)) as f64);
+        if w < 1.0 || h < 1.0 { return None }
+        let mut out = vec![0u8; (side * side * 4) as usize];
+        let n = side as usize;
+        let space = CGColorSpace::new_device_rgb()?;
+        let c = CGBitmapContextCreate(out.as_mut_ptr().cast(), n, n, 8, n * 4, Some(&space), CGImageAlphaInfo::PremultipliedLast.0)?;
+        let k = side as f64 / w.min(h);
+        CGContext::draw_image(Some(&c), CGRect::new(CGPoint::new((side as f64 - w * k) / 2.0, (side as f64 - h * k) / 2.0), CGSize::new(w * k, h * k)), Some(&img));
+        drop(c);
+        Some(out)
     }
 }

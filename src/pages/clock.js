@@ -1,36 +1,28 @@
-// The numbers of the clock: each is one thick line with round ends. How wide it is and the way the line goes, in thousandths
-// of the size of the clock, up from the line they stand on.
-const NIB=134,NUMBERS=[
-[578,'M289-668C425-668 480-545 480-363S425-59 289-59 98-182 98-363 153-668 289-668Z'],
-[404,'M104-540 258-661V-66'],
-[562,'M104-512C112-606 184-668 280-668 382-668 456-603 456-510 456-444 424-398 366-338L108-66H466'],
-[566,'M102-560C130-628 192-668 274-668 372-668 440-610 440-526 440-440 374-384 276-384H232 276C392-384 468-320 468-224 468-126 390-59 278-59 180-59 112-104 92-182'],
-[592,'M382-66V-661L90-212H506'],
-[564,'M446-661H158L128-364C166-406 220-430 284-430 394-430 468-354 468-246 468-136 390-59 276-59 184-59 116-104 94-178'],
-[576,'M440-578C412-636 364-668 298-668 164-668 98-552 98-346V-239M288-419C393-419 478-338 478-239S393-59 288-59 98-140 98-239 183-419 288-419Z'],
-[528,'M94-661H444L204-66'],
-[572,'M286-384C190-384 128-444 128-526S190-668 286-668 444-608 444-526 382-384 286-384C176-384 98-318 98-222S176-59 286-59 474-126 474-222 396-384 286-384Z'],
-[576,'M136-149C164-91 212-59 278-59 412-59 478-175 478-381V-488M288-668C393-668 478-587 478-488S393-308 288-308 98-389 98-488 183-668 288-668Z']],
-COLON=[262,'M131-514V-514.1M131-214V-214.1'];
+// The numbers of the clock, the same letters as everywhere in Aphelion: how wide each is and its shape, in thousandths of the size
+// of the clock, up from the line they stand on. Made by design/tools/numbers.swift.
+const NUMBERS=[
+[638,'M319 12Q231 12 168 -34Q104 -80 70 -164Q35 -248 35 -363Q35 -479 70 -563Q104 -647 168 -693Q231 -739 319 -739Q407 -739 471 -693Q534 -647 568 -563Q603 -479 603 -363Q603 -248 568 -164Q534 -80 471 -34Q407 12 319 12ZM319 -95Q369 -95 405 -127Q442 -159 461 -220Q481 -280 481 -363Q481 -447 461 -508Q442 -568 405 -600Q369 -633 319 -633Q269 -633 233 -600Q196 -568 177 -508Q157 -447 157 -363Q157 -280 177 -220Q196 -159 233 -127Q269 -95 319 -95Z'],
+[381,'M320 -728L320 0L196 0L196 -605L195 -605L21 -493L21 -611L201 -728Z'],
+[586,'M40 0L40 -98L304 -329Q341 -362 367 -389Q394 -417 408 -445Q422 -474 422 -509Q422 -547 407 -575Q391 -603 363 -618Q334 -633 294 -633Q252 -633 222 -615Q191 -597 175 -563Q158 -529 158 -482L39 -482Q39 -559 70 -617Q102 -675 159 -707Q217 -739 294 -739Q367 -739 423 -711Q479 -683 511 -633Q543 -582 543 -515Q543 -465 525 -424Q506 -382 471 -342Q435 -302 383 -256L215 -108L215 -107L547 -107L547 0Z'],
+[613,'M309 12Q223 12 163 -21Q103 -54 71 -110Q39 -167 39 -236L164 -236Q164 -191 181 -159Q198 -126 230 -109Q262 -92 307 -92Q350 -92 382 -107Q414 -121 432 -148Q450 -175 450 -211Q450 -244 431 -269Q411 -294 376 -308Q342 -322 295 -322L232 -322L232 -421L295 -421Q337 -421 368 -434Q399 -447 416 -470Q433 -493 433 -524Q433 -559 417 -584Q401 -609 373 -623Q344 -637 306 -637Q266 -637 237 -622Q208 -607 192 -578Q176 -550 176 -511L54 -511Q54 -578 85 -629Q116 -681 173 -710Q230 -739 306 -739Q378 -739 434 -713Q491 -687 523 -641Q555 -595 555 -536Q555 -477 518 -435Q480 -393 419 -378L419 -377Q468 -370 504 -345Q539 -321 558 -285Q578 -248 578 -205Q578 -142 543 -93Q508 -44 448 -16Q387 12 309 12Z'],
+[644,'M27 -163L27 -265L357 -728L438 -728L438 -599L393 -599L157 -268L157 -267L616 -267L616 -163ZM393 0L393 -194L393 -240L393 -728L516 -728L516 0Z'],
+[592,'M296 10Q221 10 163 -19Q105 -48 70 -100Q36 -151 32 -219L156 -219Q158 -183 177 -155Q196 -126 227 -110Q258 -93 297 -93Q338 -93 369 -112Q399 -131 417 -164Q434 -197 434 -240Q434 -284 417 -317Q401 -350 371 -369Q341 -388 301 -388Q249 -388 212 -366Q175 -345 161 -305L42 -305L65 -728L515 -728L515 -621L180 -621L165 -427L166 -427Q196 -459 236 -474Q275 -490 322 -490Q372 -490 414 -472Q457 -453 489 -420Q521 -387 539 -342Q557 -296 557 -243Q557 -169 525 -112Q492 -54 433 -22Q375 10 296 10Z'],
+[606,'M311 12Q245 12 194 -12Q143 -35 107 -81Q72 -126 54 -192Q35 -257 35 -341Q35 -432 53 -505Q71 -578 106 -631Q142 -683 195 -711Q248 -739 318 -739Q388 -739 441 -713Q493 -687 525 -641Q557 -595 564 -535L442 -535Q433 -581 401 -609Q369 -636 319 -636Q264 -636 227 -605Q191 -574 173 -519Q155 -464 155 -391L156 -391Q174 -419 201 -439Q227 -458 261 -469Q295 -479 333 -479Q402 -479 455 -447Q509 -416 540 -361Q571 -306 571 -236Q571 -163 538 -107Q504 -51 446 -20Q387 12 311 12ZM310 -93Q349 -93 380 -112Q411 -131 429 -164Q448 -196 448 -236Q448 -276 430 -308Q412 -340 381 -359Q351 -378 312 -378Q283 -378 257 -367Q232 -356 213 -337Q194 -317 184 -291Q173 -266 173 -236Q173 -196 191 -163Q210 -131 241 -112Q272 -93 310 -93Z'],
+[538,'M73 0L385 -617L385 -618L23 -618L23 -728L516 -728L516 -617L205 0Z'],
+[603,'M302 12Q223 12 163 -14Q103 -41 69 -87Q35 -134 35 -195Q35 -244 57 -283Q78 -323 117 -348Q155 -373 204 -379L204 -379Q140 -389 100 -433Q60 -477 60 -543Q60 -600 91 -644Q122 -689 177 -714Q231 -739 302 -739Q373 -739 427 -714Q481 -689 512 -645Q543 -600 543 -543Q543 -477 503 -433Q464 -389 399 -379L399 -379Q449 -373 487 -348Q525 -322 547 -283Q568 -244 568 -195Q568 -134 534 -87Q501 -41 441 -14Q381 12 302 12ZM302 -87Q343 -87 374 -102Q405 -116 422 -142Q439 -168 439 -203Q439 -238 421 -266Q404 -293 373 -309Q342 -325 302 -325Q262 -325 231 -309Q200 -293 182 -266Q164 -238 164 -203Q164 -168 181 -142Q199 -116 229 -102Q260 -87 302 -87ZM302 -424Q337 -424 363 -437Q389 -451 404 -475Q419 -500 419 -532Q419 -564 404 -588Q390 -612 363 -626Q337 -639 302 -639Q266 -639 240 -626Q214 -612 199 -588Q184 -564 184 -532Q184 -500 199 -475Q214 -451 240 -437Q267 -424 302 -424Z'],
+[606,'M286 12Q217 12 164 -15Q111 -41 79 -87Q47 -133 40 -193L162 -193Q171 -146 203 -119Q235 -92 285 -92Q341 -92 377 -123Q414 -154 432 -209Q450 -264 450 -336L449 -336Q431 -309 405 -290Q378 -271 345 -261Q312 -251 274 -251Q205 -251 151 -282Q97 -314 66 -368Q35 -423 35 -493Q35 -566 68 -622Q102 -677 161 -708Q219 -739 296 -739Q361 -739 412 -716Q463 -692 499 -647Q534 -601 553 -536Q571 -471 571 -386Q571 -296 553 -223Q535 -149 499 -97Q463 -44 410 -16Q357 12 286 12ZM294 -352Q324 -352 349 -363Q374 -374 393 -393Q412 -412 422 -438Q433 -463 433 -493Q433 -533 415 -565Q397 -597 366 -616Q335 -634 296 -634Q258 -634 226 -616Q195 -597 177 -565Q158 -533 158 -493Q158 -452 176 -421Q194 -389 225 -371Q256 -352 294 -352Z']],
+COLON=[236,'M118 -111Q87 -111 65 -133Q42 -155 42 -186Q42 -218 65 -240Q87 -262 118 -262Q150 -262 172 -240Q194 -218 194 -186Q194 -155 172 -133Q150 -111 118 -111ZM118 -466Q87 -466 65 -488Q42 -510 42 -541Q42 -573 65 -595Q87 -617 118 -617Q150 -617 172 -595Q194 -573 194 -541Q194 -510 172 -488Q150 -466 118 -466Z'],
+// How much closer they stand than in a line of text. Large numbers need less air.
+CLOSE=45;
 // Every number is a wheel that rolls on to the next one. It has some weight: it goes a hair too far and settles.
-// They go one after the other, and the dots give way a little. `still`: they are simply there. `done`: all of them stand.
-function wheels(box,still,done){let all=[],shown='',raf=0,then=0;const CLOSE=14,HIGH=1160,LINE=944,
-line=([w,d],y,nib)=>`<path transform="translate(${300-w/2} ${y+LINE})" stroke-width="${nib}" d="${d}"/>`,
-make=(c,i)=>{const s=document.createElement('span'),n=c===':'?1:11;s.innerHTML=`<svg viewBox="0 0 600 ${n*HIGH}" style="height:${n*1.16}em" aria-hidden="true">${n>1?Array.from({length:n},(_,k)=>line(NUMBERS[k%10],k*HIGH,NIB)).join(''):line(COLON,0,160)}</svg>`;
-const w={s,to:n>1?+c+10:-1,v:0,wait:i*.05,firm:.8};w.at=still()?w.to:w.to-3;s.shape=n>1?NUMBERS[+c]:COLON;s.nib=n>1?NIB:160;if(n===1)s.style.width=(COLON[0]-CLOSE)/1000+'em';box.append(s);return w},
+// They go one after the other. `still`: they are simply there. `done`: all of them stand. `arrive`: they roll in the first time.
+function wheels(box,still,done,arrive=false){let all=[],shown='',raf=0,then=0;const HIGH=1160,LINE=944,WIDE=700,
+line=([w,d],y)=>`<path transform="translate(${(WIDE-w)/2} ${y+LINE})" d="${d}"/>`,
+make=(c,i)=>{const s=document.createElement('span'),n=c===':'?1:11;s.innerHTML=`<svg viewBox="0 0 ${WIDE} ${n*HIGH}" style="height:${n*1.16}em" aria-hidden="true">${n>1?Array.from({length:n},(_,k)=>line(NUMBERS[k%10],k*HIGH)).join(''):line(COLON,0)}</svg>`;
+const w={s,to:n>1?+c+10:-1,v:0,wait:i*.06,firm:.86};s.shape=n>1?NUMBERS[+c]:COLON;w.at=still()||!arrive?w.to:w.to-3;if(n===1)s.style.width=(COLON[0]-CLOSE)/1000+'em';box.append(s);return w},
 put=w=>{const p=(w.at%10+10)%10,k=Math.floor(p),f=p-k;w.s.firstChild.style.transform=`translateY(${(-p*1.16).toFixed(4)}em)`;w.s.style.width=((NUMBERS[k][0]*(1-f)+NUMBERS[(k+1)%10][0]*f-CLOSE)/1000).toFixed(4)+'em'},
 go=t=>{const dt=Math.min(.05,Math.max(.001,(t-then)/1000));then=t;let moving=false;for(const w of all)if(w.to>=0&&w.at!==w.to){moving=true;if(w.wait>0){w.wait-=dt;continue}
 const k=9.5,z=w.firm,o=k*Math.sqrt(1-z*z),e=Math.exp(-z*k*dt),c=Math.cos(o*dt),s=Math.sin(o*dt),d=w.at-w.to,b=(w.v+z*k*d)/o;w.at=w.to+e*(d*c+b*s);w.v=e*((b*o-z*k*d)*c-(d*o+z*k*b)*s);
 if(Math.abs(w.at-w.to)<.0015&&Math.abs(w.v)<.02){w.at=w.to;w.v=0}put(w)}raf=moving?requestAnimationFrame(go):0;if(!moving)done()};
-return text=>{if(text===shown)return;const first=text.length!==shown.length;if(first){box.replaceChildren();all=[...text].map(make)}else{let n=0;for(let i=text.length-1;i>=0;i--){const w=all[i],c=text[i];if(c===shown[i])continue;const by=(+c-+shown[i]+10)%10;w.s.shape=NUMBERS[+c];w.to+=by;w.wait=.07*n++;w.firm=Math.min(.86,.62+.05*by);if(still())w.at=w.to}
-if(!still())for(const w of all)if(w.to<0)w.s.firstChild.animate([{transform:'none'},{transform:'scaleY(.8)',offset:.3},{transform:'none'}],{duration:760,easing:'cubic-bezier(.3,.1,.2,1)'})}
+return text=>{if(text===shown)return;const first=text.length!==shown.length;if(first){box.replaceChildren();all=[...text].map(make)}else{let n=0;for(let i=text.length-1;i>=0;i--){const w=all[i],c=text[i];if(c===shown[i])continue;const by=(+c-+shown[i]+10)%10;w.s.shape=NUMBERS[+c];w.to+=by;w.wait=.06*n++;w.firm=Math.min(.9,.72+.04*by);if(still())w.at=w.to}}
 shown=text;for(const w of all)if(w.to>=0)put(w);if(!raf){then=performance.now();raf=requestAnimationFrame(go)}}}
-
-// The same clock made of stardust, for in front of the galaxy: with every minute the dust of the old number flows over into the new one.
-// `D` comes from words.js, `mid` is the light they lie in, `burst` throws them out of it the first time.
-function grains(box,D,mid,burst){let all=[],shown='',light=1;const NS='http://www.w3.org/2000/svg',
-make=()=>{const s=document.createElement('span'),i=document.createElement('i'),v=document.createElementNS(NS,'svg'),p=document.createElementNS(NS,'path');s.className='num';v.setAttribute('viewBox','0 0 600 1160');v.append(p);i.append(v);s.append(i);box.append(s);return{s,i,p,c:''}},
-put=(w,c)=>{const dots=c===':',[wide,d]=dots?COLON:NUMBERS[+c],nib=dots?160:NIB,far=300-wide/2;w.c=c;w.s.style.width=(wide-14)/1000+'em';w.p.setAttribute('transform',`translate(${far} 944)`);w.p.setAttribute('stroke-width',nib);w.p.setAttribute('d',d);w.i.dataset.line=[nib,far,d].join('|')};
-return{say(text){if(text===shown)return;const all_=text.length!==shown.length;shown=text;if(all_){for(const w of all)D.drop(w.i);box.replaceChildren();all=[...text].map(c=>{const w=make();put(w,c);return w});for(const w of all)D.show(w.i,true,burst,mid,0,light,burst?0:innerHeight*.09);burst=null}
-else[...text].forEach((c,i)=>{if(all[i].c!==c){put(all[i],c);D.turn(all[i].i)}})},
-fit(){for(const w of all)D.forget(w.i);D.look()},flow(){for(const w of all)D.turn(w.i)},look(){D.look()},dim(v){light=v;for(const w of all)D.dim(w.i,v)},end(){for(const w of all)D.drop(w.i);box.replaceChildren();all=[];shown=''}}}
