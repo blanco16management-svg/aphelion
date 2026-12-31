@@ -171,6 +171,13 @@ mod tests {
             assert!(v[0].abs() < 0.01 && v[v.len() - 1].abs() < 0.01, "{s:?} {} {}", v[0], v[v.len() - 1]);
         } } }
     }
+    /// Windows plays it itself. It is as long as the film.
+    #[test]
+    fn the_film_has_its_sound() {
+        let (ch, rate, data) = open_wav(include_bytes!("pages/film/opening.wav")).expect("a plain sound file");
+        assert_eq!((ch, rate), (1, 44100));
+        assert!((5.0..6.0).contains(&(data.len() as f64 / 88200.0)));
+    }
     #[test]
     fn the_same_take_never_comes_twice_in_a_row() {
         let mut last = None;
