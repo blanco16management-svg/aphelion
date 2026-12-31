@@ -48,7 +48,6 @@ foreach ($n in $Names -split ' ') {
   $env:APHELION_STORE = if ($n -match '^ext') { 'http://127.0.0.1:8931/' } else { $null }
   if ($n -match '^ext') { $env:APHELION_DRIVE = Join-Path $env:RUNNER_TEMP "$n.txt"; (Get-Content "$here\$n.txt" -Raw).Replace('%ID%', (Get-Content "$here\..\ext\hello.id" -Raw).Trim()) | Set-Content -Encoding ascii $env:APHELION_DRIVE }
   # These are drawn with the graphics chip, which the test computer doesn't have: there the processor does it.
-  # The game is too much for it: the page stopped answering. A computer like that gets the offline page without the game, so that is what is tried.
   $drawn = $n -in 'journey', 'two-soft'
   $env:APHELION_CHIP = if ($drawn) { 'soft' } else { $null }; $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = if ($drawn) { '--enable-unsafe-swiftshader' } else { $null }
   # Pulls the plug, and puts it back in after a while.
@@ -98,7 +97,7 @@ foreach ($n in $Names -split ' ') {
     foreach ($w in Get-Content "$here\$n.want") { while ($at -lt $log.Count -and -not $log[$at].Contains($w)) { $at++ }; if ($at -ge $log.Count) { "WRONG, missing: $w" | Add-Content "$out\$n.log"; $bad++; break }; $at++ }
   }
   # What a page of these says is wrong counts as well, not only a crash.
-  if (($drawn -or $n -in 'crowd', 'place', 'you', 'two', 'chat') -and (Select-String -Quiet -Pattern 'WRONG|js error' "$out\$n.log")) { $bad++ }
+  if (($drawn -or $n -in 'crowd', 'place', 'you', 'two', 'chat', 'offline') -and (Select-String -Quiet -Pattern 'WRONG|js error' "$out\$n.log")) { $bad++ }
   # One of Aphelion's own pages that stops halfway is always wrong.
   if (Select-String -Quiet -Pattern 'js error by itself' "$out\$n.log") { $bad++ }
   "=== $n"; Get-Content "$out\$n.log"; Get-Content "$out\$n.err"

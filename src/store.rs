@@ -190,8 +190,8 @@ pub const PREFS: &[(&str, &str)] = &[
     ("ext_update", "1"),
     // After so many minutes without you, while music plays, the journey begins by itself. 0: only when you start it.
     ("journey", "0"), ("journey_was", ""),
-    // The best score in the game for when there is no internet.
-    ("best", "0"),
+    // The game for when there is no internet: the best score, and what came of every question (fall.rs). ("best" was the one before it, with the ads.)
+    ("fall_best", "0"), ("fall_log", ""), ("best", "0"),
     // Offers a strong password when you make an account.
     ("strong", "1"),
     // Counts what the look back in December shows.

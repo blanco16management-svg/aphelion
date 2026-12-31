@@ -1,19 +1,29 @@
-size 760 520
+size 900 680
 wait 3
-new https://nowhere.invalid/page
-wait 15
-js (document.title!=='You’re offline'?'WRONG title':G&&G.gl?($('go').hidden?'WRONG no game':'ready'):$('go').hidden?'ready, no chip and no game':'WRONG a game without a chip')+' '+[mode,ads.length,G&&G.level].join()
+new https://nowhere.invalid/wait
+wait 12
+js document.title==='You’re offline'&&mode==='wait'&&!$('go').hidden?'ready':'WRONG no game: '+document.title
+new https://nowhere.invalid/play
+wait 12
+js document.title==='You’re offline'&&mode==='wait'&&!$('go').hidden?'ready':'WRONG no game: '+document.title
 shot offline-page.png
-js if(G.gl){window.BOT_=setInterval(()=>{const l=ads.filter(a=>a.hit<0&&a.u>.45).sort((a,b)=>b.u-a.u)[0];if(l)shoot(l.x,l.y)},420);$('go').click();time=60};1
-wait 6
-shot offline-play.png
-js (!G.gl||score>0?'played':'WRONG nothing hit')+' '+[score,mode,G.level].join()
-js clearInterval(BOT_);1
-wait 10
-js (mode==='wait'&&(!G.gl||score>0)&&score===best?'over':'WRONG not over')+' '+[mode,score,best].join()
+js window.say_=t=>{const o=now.of.find(x=>x.tier===t)||now.of[0];$('a').value=o.name.toUpperCase();$('f').requestSubmit();return mode+' '+now.id+' '+score};$('go').click();1
+wait 3
+js mode==='ask'&&now.q===$('q').textContent&&$('kind').textContent===now.kind?'asked '+now.id:'WRONG no question'
+shot offline-ask.png
+js say_(5)
+js mode==='told'&&score===100&&!$('told').hidden?'told':'WRONG not told: '+[mode,score]
+wait 2
+shot offline-told.png
+js for(let i=0;i<6;i++){on();say_(i%5)}on();const ids=new Set(round.map(a=>a.id));mode==='over'&&told.length===7&&ids.size===7&&score===best&&$('total').textContent===String(score)?'over '+score:'WRONG not over: '+[mode,told.length,ids.size,score,best]
+wait 1
 shot offline-over.png
-wait 17
-js document.title==='You’re offline'?'WRONG still waiting':'back: '+document.title
+wait 16
+js $('back').hidden?'WRONG not a word about the internet':'says so'
 shot offline-back.png
-wait 1.5
+js $('back').click();1
+wait 6
+js document.title==='You’re offline'?'WRONG still there':'opened: '+document.title
+dump
+wait 1
 quit
