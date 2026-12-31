@@ -95,7 +95,15 @@ pub fn start() {
         }
     }
     step(steps.into(), 0, std::time::Instant::now(), 0.0, 0);
+    // Another thread watches: a window that stands still can't say so itself.
+    std::thread::spawn(|| loop {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        let Some((line, _)) = LAST.lock().unwrap().take_if(|l| l.1.elapsed().as_secs() > 25) else { continue };
+        println!("standing still since: {line}");
+    });
 }
+/// The line of the script that ran last, and when.
+static LAST: std::sync::Mutex<Option<(String, std::time::Instant)>> = std::sync::Mutex::new(None);
 /// Every line at its time. Before a heading, and before what is printed at once, a slow computer first gives the answers it still owes, and everything after it is that much later.
 /// `held`: how often this heading waited. After four seconds it goes on: some pages never answer, and nothing waits for those again.
 fn step(all: Rc<[(f64, String)]>, i: usize, began: std::time::Instant, late: f64, held: u32) {
@@ -121,6 +129,7 @@ fn stalls(from: std::time::Instant, was: std::time::Instant, over: f64) {
 }
 
 fn run(line: &str) {
+    LAST.lock().unwrap().replace((line.into(), std::time::Instant::now()));
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
     match cmd {
         "quit" => return quit(0),
@@ -178,6 +187,8 @@ fn run(line: &str) {
         "leave" => w.end_typing(),
         "arrow" => { w.pick_step(if arg == "up" { -1 } else { 1 }); println!("arrow {arg} {:?}", w.picked.get().map(|i| w.picks.borrow()[i].row.title.clone())) }
         "field" => println!("field {}", hands::field(&w)),
+        // begins: whether the address in the field is there from its first letter on.
+        "begins" => println!("begins {} of {}", hands::begins(&w), w.shell.address()),
         "submit" => w.submit(),
         // swipe 300 12: two fingers go so far to the side, in so many steps.
         #[cfg(target_os = "macos")]

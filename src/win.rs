@@ -1283,6 +1283,10 @@ impl Win {
     /// Clicking the other half of a split makes it the active one.
     pub fn page_clicked(&self, v: &View) {
         if let Some(t) = self.tab_of(v).filter(|t| Some(t.id) == self.split.get()) { self.select(t.id) }
+        self.page_has_keys()
+    }
+    /// What you type goes to the page now, and what was open over it closes.
+    pub fn page_has_keys(&self) {
         // The page itself says when you leave a field.
         self.close_panels(Some(Float::Fill));
         if let Some((f, ..)) = self.focus.take() { self.show(f) }

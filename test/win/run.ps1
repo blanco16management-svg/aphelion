@@ -76,7 +76,12 @@ foreach ($n in $Names -split ' ') {
   }
   $p = Start-Process $Exe -WorkingDirectory $out -RedirectStandardOutput "$out\$n.log" -RedirectStandardError "$out\$n.err" -PassThru
   $null = $p.Handle
-  if (-not $p.WaitForExit(130000)) { $p.Kill(); "STUCK" | Add-Content "$out\$n.log" }
+  if (-not $p.WaitForExit(130000)) {
+    # Where every thread of it stands, for as long as it can still be asked.
+    $cdb = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\*\Debuggers\x64\cdb.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($cdb) { & $cdb.FullName -p $p.Id -y (Split-Path $Exe) -c '~0kc 70; .echo ----; ~*kc 14; qd' 2>&1 | Out-File "$out\$n.where"; Get-Content "$out\$n.where" | Select-Object -First 260 | Add-Content "$out\$n.log" } else { "no debugger here" | Add-Content "$out\$n.log" }
+    $p.Kill(); "STUCK" | Add-Content "$out\$n.log"
+  }
   "exit $($p.ExitCode)" | Add-Content "$out\$n.log"
   if ($n -match '^update') {
     Start-Sleep 2; $got = if (Test-Path $ran) { Get-Content $ran } else { 'nothing' }
