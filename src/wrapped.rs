@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 /// One row for each hour and thing. `at` counts hours in the time of the clock on the wall, so a day is 24 of them.
-/// page, search, blocked, file: how many. site: how many pages, under its name. song: how many seconds. tabs, score, speed: the most there was.
+/// page, search, blocked, file: how many. site: how many pages, under its name. song: how many seconds. tabs, fell, speed: the most there was. score: the same for the game that was there before.
 pub const TABLE: &str = "CREATE TABLE IF NOT EXISTS year(at INTEGER NOT NULL, what TEXT NOT NULL, name TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(at,what,name)) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS cards(id TEXT PRIMARY KEY, at INTEGER NOT NULL, tier INTEGER NOT NULL, data TEXT NOT NULL, picture BLOB NOT NULL);";
 /// Between who sings, what, and on which site.
@@ -203,7 +203,7 @@ impl Store {
             "late": s.kind == Kind::Year && s.from > day_of(s.year, 1, 14),
             "blocked": blocked, "pages": f.pages, "sites": f.sites, "hours": clock, "busiest": [s.from + busy, most], "row": [row, s.from + row_to],
             "top": sites.iter().take(5).map(|(h, n)| json!({"host": h, "name": site_name(h), "n": n, "icon": self.site_icon(h).map(|d| crate::pages::data_url(&d))})).collect::<Vec<_>>(),
-            "searches": f.searches, "files": self.sum("file", a, b), "tabs": f.tabs, "score": self.top("score", a, b), "speed": self.top("speed", a, b),
+            "searches": f.searches, "files": self.sum("file", a, b), "tabs": f.tabs, "score": match self.top("fell", a, b) { 0 => self.top("score", a, b), n => n }, "speed": self.top("speed", a, b),
             "goals": goals.iter().map(|g| json!([g.0, g.1, g.2])).collect::<Vec<_>>(), "tier": tier(&goals),
             "music": f.music, "artists": best(&songs, |s| s.split(GAP).next().map(|a| (a.to_string(), String::new()))), "songs": best(&songs, |s| { let mut p = s.split(GAP); Some((p.next()?.to_string(), p.next()?.to_string())) }),
             "type": f.kind(),
@@ -448,7 +448,7 @@ pub fn pretend(how: &str) {
             if rnd(4) == 0 { s.add(d * 24 + 12, "file", "", 1 + rnd(3)).unwrap() }
             if how != "thin" { s.db.execute("INSERT OR REPLACE INTO year VALUES(?1,'tabs','',?2)", [d * 24 + 13, 5 + rnd(33)]).unwrap(); }
         }
-        if how == "full" { s.db.execute("INSERT OR REPLACE INTO year VALUES(?1,'score','',412),(?1,'speed','',618)", [last * 24]).unwrap(); }
+        if how == "full" { s.db.execute("INSERT OR REPLACE INTO year VALUES(?1,'fell','',412),(?1,'speed','',618)", [last * 24]).unwrap(); }
         s.db.execute_batch("COMMIT").unwrap();
     });
 }

@@ -1,6 +1,6 @@
 # Privacy policy
 
-This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: December 30, 2026.
+This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: December 31, 2026.
 
 **What you do in Aphelion is not collected.** You need no account, and there are no statistics about it. Aphelion has a small server for a few things you can choose to use: an @handle, and on Mac and Windows the weather, the chat with us, reports when Aphelion closed by itself, and one question on the home screen. If you use none of them, it hears nothing from you. This page says exactly what it keeps.
 
@@ -45,6 +45,7 @@ If you choose one, the server keeps this:
 | The badges you switch on | They are shown on your page. All of them are off until you switch them on |
 | Your type in Aphelion Wrapped, like Night owl, if you switch on that badge | It is shown on your page. When you switch the badge off, it is erased from the server. Nothing else from Wrapped goes there |
 | If you opened Aphelion in the first week of a new year: that year, like 2027 | You get a badge for it. It is on your page only if you switch it on |
+| If you join the leaderboard of the game for when there is no internet: your points, how many questions they took, and your best round | Everyone on the leaderboard sees your @handle, your points and your best round. You are only on it if you join. When you leave it, all of this is erased from the server at once |
 | If you used a rare code: that you did, and which code it was | A rare code gives a short name and a mark, and works once. The person behind Aphelion makes them, and can see which @handle used which |
 | A hash of your recovery code, and a hash of a secret key for each device you use the name on, with the time it was added | To know that the name is yours. The code and the keys themselves can't be read from it |
 | If you lost your @handle and we give it back: a hash of the code we made for you, until when it works, and when you used it. Deleted a month later | So that the code works only once, and only for a week |
@@ -58,11 +59,11 @@ If you choose one, the server keeps this:
 
 The key and the recovery code are kept in the Mac keychain or in Windows Credential Manager.
 
-On a computer, Aphelion contacts the server when you choose, change or look up an @handle, when you change your picture or your badges, when you type a friend's @handle or a rare code, when you open your profile page, in the first week of a new year for its badge, and at most once a day from the home screen to see how many friends have come. If you have no @handle and aren't choosing one, none of this happens.
+On a computer, Aphelion contacts the server when you choose, change or look up an @handle, when you change your picture or your badges, when you type a friend's @handle or a rare code, when you open your profile page, in the first week of a new year for its badge, when you are on the game's leaderboard and have new points or leave it, and at most once a day from the home screen to see how many friends have come. If you have no @handle and aren't choosing one, none of this happens.
 
 ### Deleting it
 
-You can delete your @handle in Settings on iPhone, and on your profile page on a computer. Then everything in the lists above that belongs to it is erased from the server at once: your name, number, invites, picture, badges, the years you were here for, Wrapped type and keys. Your public page is gone too. A rare code you used stays used, but no longer says by whom. The hash from a computer's number stays, because it isn't tied to your name, and without it one computer could count again and again.
+You can delete your @handle in Settings on iPhone, and on your profile page on a computer. Then everything in the lists above that belongs to it is erased from the server at once: your name, number, invites, picture, badges, the years you were here for, Wrapped type, your place on the leaderboard and keys. Your public page is gone too. A rare code you used stays used, but no longer says by whom. The hash from a computer's number stays, because it isn't tied to your name, and without it one computer could count again and again.
 
 Copies that the database makes of itself, to repair mistakes, are gone after 30 days at most.
 

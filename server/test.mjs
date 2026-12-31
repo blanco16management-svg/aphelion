@@ -10,7 +10,7 @@ import worker, { good, needs, typed, page } from './worker.js';
 
 function database() {
   const db = new DatabaseSync(':memory:'); db.exec('PRAGMA foreign_keys = ON'); db.exec(readFileSync(new URL('./schema.sql', import.meta.url), 'utf8'));
-  const st = (sql, args = []) => ({ bind: (...a) => st(sql, a), first: async () => db.prepare(sql).get(...args) ?? null, all: async () => ({ results: db.prepare(sql).all(...args) }), run: async () => ({ meta: { changes: db.prepare(sql).run(...args).changes } }), go: () => ({ meta: { changes: db.prepare(sql).run(...args).changes } }) });
+  const st = (sql, args = []) => ({ bind: (...a) => st(sql, a), first: async () => db.prepare(sql).get(...args) ?? null, all: async () => ({ results: db.prepare(sql).all(...args) }), run: async () => ({ meta: { changes: db.prepare(sql).run(...args).changes } }), go: () => /^\s*SELECT/i.test(sql) ? { results: db.prepare(sql).all(...args), meta: { changes: 0 } } : { results: [], meta: { changes: db.prepare(sql).run(...args).changes } } });
   return { raw: db, prepare: s => st(s), async batch(l) { db.exec('BEGIN'); try { const r = l.map(s => s.go()); db.exec('COMMIT'); return r } catch (e) { db.exec('ROLLBACK'); throw e } } };
 }
 const make = () => ({ DB: database(), API_HOST: 'api.test', PEPPER: 'pepper', AGENT: 'test' }), ctx = { waitUntil() {}, passThroughOnException() {} };
@@ -279,5 +279,28 @@ else if (process.argv[2] === 'serve') {
   test('the page says what is so', () => {
     assert.match(page({ no: 1234, name: 'ab', invited: 1, joined: '2026-12' }), /No\. 1,234 · 1 friend invited</);
     assert.match(page({ no: 1, name: 'ab', invited: 0, joined: '2026-12' }), /No\. 1</);
+  });
+  test('the leaderboard has only who wants to be on it, and nothing counts twice', async () => {
+    const e = make(), key = n => id(n), put_ = (n, points, answers, more = {}) => call(e, 'POST', 'me/fall', { points, answers, tops: 0, best: Math.min(points, 300), ...more }, key(n)), rows = () => e.DB.raw.prepare('SELECT count(*) AS n FROM falls').get().n;
+    for (const [n, name] of [[1, 'nova'], [2, 'maja'], [3, 'lowe']]) await join(e, name, n);
+    assert.equal(rows(), 0); assert.deepEqual(await put_(9, 100, 7), [401, { error: 'key' }]);
+    assert.deepEqual((await put_(1, 300, 7))[1], { points: 300, best: 300, of: 1, place: 1, top: [{ name: 'nova', points: 300, best: 300 }] });
+    // The same again, and then what an older computer has: nothing changes, but its best round counts.
+    await put_(1, 300, 7); assert.equal((await put_(1, 200, 7, { best: 200 }))[1].points, 300); assert.equal((await put_(1, 640, 14, { tops: 2, best: 400 }))[1].points, 640); assert.deepEqual((({ points, best }) => [points, best])((await put_(1, 600, 21, { best: 500 }))[1]), [640, 500]);
+    // As many points with fewer questions is better.
+    assert.equal((await put_(2, 640, 21))[1].place, 2); assert.equal((await put_(3, 640, 13))[1].place, 1); assert.deepEqual((await put_(2, 640, 21))[1].top.map(t => t.name), ['lowe', 'nova', 'maja']);
+    // Another name is there under its new name at once.
+    await call(e, 'POST', 'me/name', { name: 'majken' }, key(2)); assert.equal((await put_(2, 700, 21))[1].top[0].name, 'majken');
+    // Leaving takes everything along, also twice. Deleting the name does too.
+    assert.deepEqual(await call(e, 'DELETE', 'me/fall', null, key(2)), [200, { gone: true }]); assert.deepEqual(await call(e, 'DELETE', 'me/fall', null, key(2)), [200, { gone: true }]); assert.equal(rows(), 2); assert.equal((await call(e, 'GET', 'me', null, key(2)))[1].name, 'majken');
+    await call(e, 'DELETE', 'me', null, key(3)); assert.equal(rows(), 1); assert.deepEqual(await call(e, 'DELETE', 'me/fall', null, key(3)).then(r => r[0]), 401);
+  });
+  test('the leaderboard takes no numbers the game can’t give', async () => {
+    const e = make(); await join(e, 'nova', 1); const ask = b => call(e, 'POST', 'me/fall', b, id(1)).then(r => r[0]), good_ = { points: 700, answers: 7, tops: 7, best: 700 };
+    assert.equal(await ask(good_), 200); assert.equal(await ask({ points: 0, answers: 7, tops: 0, best: 0 }), 200); assert.equal(await ask({ points: 10, answers: 1, tops: 0, best: 10 }), 200);
+    for (const b of [{}, { points: 701 }, { best: 705, points: 705, answers: 9 }, { answers: 6 }, { points: 700, tops: 0 }, { tops: 8 }, { points: '700' }, { points: 1e9, answers: 1e8 }, { answers: 0 }, { points: -5 }, { points: 1.5 }, { best: 300, points: 200, tops: 2 }]) assert.equal(await ask(Object.keys(b).length ? { ...good_, ...b } : b), 400, JSON.stringify(b));
+    // Ten are shown, and everybody hears their own place.
+    for (let n = 2; n < 15; n++) { await join(e, 'player' + n, n); await call(e, 'POST', 'me/fall', { points: n * 5, answers: 7, tops: 0, best: n * 5 }, id(n)) }
+    const r = (await call(e, 'POST', 'me/fall', { points: 10, answers: 7, tops: 0, best: 10 }, id(2)))[1]; assert.deepEqual([r.top.length, r.of, r.place], [10, 14, 14]);
   });
 }

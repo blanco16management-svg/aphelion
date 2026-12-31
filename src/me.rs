@@ -202,7 +202,7 @@ fn set(v: &Value) {
 }
 fn forget() {
     changed();
-    app::with(|a| { let s = a.store.borrow(); s.set("me", "").ok(); s.set("me_by", "").ok(); });
+    app::with(|a| { let s = a.store.borrow(); s.set("me", "").ok(); s.set("me_by", "").ok(); crate::fall::forget(&s); });
     drop_key();
 }
 fn drop_key() {
@@ -281,9 +281,11 @@ pub fn act(v: &str) {
         // The page with your name is open, so its numbers should be right. What is known goes there at once: something may have
         // changed between making the page and showing it.
         "look" => {
-            match key() { Err(e) if has() => failed("look", e), _ => { now_is("look", json!({})); refresh(20) } }
+            match key() { Err(e) if has() => failed("look", e), _ => { now_is("look", json!({})); refresh(20); crate::fall::send(true) } }
         }
-        "home" => refresh(DAY),
+        // On the game's leaderboard, or off it.
+        "fall" => { crate::fall::join(word(1) == "1"); fell(); crate::fall::send(false) }
+        "home" => { refresh(DAY); crate::fall::send(false) }
         _ => {}
     }
 }
@@ -299,7 +301,11 @@ fn recover(t: Typed, loud: bool) {
     });
 }
 /// You were getting a name back when the answer got lost and Aphelion ended. If the server did it, the name is yours, and this finishes it.
-pub fn started() { if has_next() { plat::later(3.0, || if let Some(t) = kept_next(false) { finish(t) } else { drop_next() }) } }
+pub fn started() {
+    // Points from when there was no connection.
+    plat::later(6.0, || crate::fall::send(false));
+    if has_next() { plat::later(3.0, || if let Some(t) = kept_next(false) { finish(t) } else { drop_next() }) }
+}
 fn finish(t: Typed) {
     let then = CHANGES.get();
     ask("GET", "me", Some(&t.1.clone()), None, move |r| match r {
@@ -378,6 +384,14 @@ pub fn new_year(year: i64) {
     ASKED.set(now());
     ask("POST", "me/year", Some(&key), Some(json!({})), |r| if let Ok(v) = r && has() { take(&v, &["years"]); now_is("look", json!({})) });
 }
+
+/// The game's leaderboard: what you have, or nothing to be taken off it. It is asked by itself, so the system isn't asked for the key when it would say a word about it.
+pub fn board(mine: Option<Value>, done: impl FnOnce(Said) + 'static) {
+    let Some((key, _)) = kept_quietly() else { return done(Err("vault".into())) };
+    match mine { Some(m) => ask("POST", "me/fall", Some(&key), Some(m), done), None => ask("DELETE", "me/fall", Some(&key), None, done) }
+}
+/// Something about the leaderboard is new. The profile page shows it.
+pub fn fell() { tell(&format!("window.fell?.({})", crate::fall::seen(false))) }
 
 /// The start of an invite link, which the button on someone's page opens.
 pub const LINK: &str = "aphelion-invite:";

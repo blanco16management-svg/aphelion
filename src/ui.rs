@@ -213,6 +213,8 @@ pub struct BarLook {
     pub active: u32,
     /// The groups you gave a name or a color, and the one whose panel is open.
     pub groups: Vec<GroupLook>,
+    /// Without the fine line around them. You may turn it off.
+    pub unlined: bool,
     pub half: Option<u32>,
     /// The spaces from left to right, the one you are in, and the groups you closed. A private window has none.
     pub spaces: Vec<SpaceLook>,
@@ -1712,6 +1714,33 @@ mod tests {
         fn width(&self, s: &str, size: f64, _: Weight) -> f64 { s.chars().count() as f64 * size * 0.55 }
         fn shape(&self, _: &[Op], _: Option<f64>, _: C) {}
         fn picture(&self, _: &crate::plat::Icon, _: R, _: f64) {}
+    }
+    /// Remembers the color of every line.
+    #[derive(Default)]
+    struct Lines(RefCell<Vec<C>>);
+    impl Paint for Lines {
+        fn fill(&self, _: R, _: f64, _: C) {}
+        fn line(&self, _: R, _: f64, _: f64, c: C) { self.0.borrow_mut().push(c) }
+        fn fade(&self, _: R, _: C, _: C, _: bool) {}
+        fn clip(&self, _: R) {}
+        fn unclip(&self) {}
+        fn dim(&self, _a: f64) {}
+        fn text(&self, _: &str, _: R, _: f64, _: Weight, _: C, _: Align) {}
+        fn width(&self, s: &str, size: f64, _: Weight) -> f64 { s.chars().count() as f64 * size * 0.55 }
+        fn shape(&self, _: &[Op], _: Option<f64>, _: C) {}
+        fn picture(&self, _: &crate::plat::Icon, _: R, _: f64) {}
+    }
+    #[test]
+    fn the_line_around_groups_is_there_until_you_turn_it_off() {
+        let color = COLORS[3];
+        for beside in [false, true] {
+            let tabs = (1..=4).map(|id| TabLook { id, name: format!("Tab {id}"), group: (id > 2).then(|| "Code".into()), icon: None, home: false, sign: "", asleep: false, loud: false, muted: false, pinned: false, fav: false, space: 1, profile: None }).collect();
+            let mut l = BarLook { beside, tabs, active: 1, start: 88.0, web: true, space: 1, spaces: vec![SpaceLook { id: 1, icon: "home".into(), ..Default::default() }], groups: vec![GroupLook { key: "Code".into(), name: "Code".into(), color, open: false }], ..Default::default() };
+            let around = |l: &BarLook| { let p = Lines::default(); bar(&p, l, if beside { 264.0 } else { 1200.0 }, 800.0, None, &Motion::default()); p.0.into_inner().into_iter().filter(|c| *c == tone(color, EDGE)).count() };
+            assert_eq!(around(&l), 1, "beside {beside}");
+            l.unlined = true;
+            assert_eq!(around(&l), 0, "beside {beside}");
+        }
     }
     #[test]
     fn the_light_on_a_panel_runs_to_the_next_row_and_then_rests() {

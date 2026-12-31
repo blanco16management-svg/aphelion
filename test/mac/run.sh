@@ -41,6 +41,8 @@ for n in $@; do
   if [[ $n == again-tour ]]; then export APHELION_NEWS=1; else unset APHELION_NEWS; fi
   # Downloaded again: nothing is left but the key in the keychain, from the one before.
   if [[ $n == you-back ]]; then export APHELION_FIND=1; else unset APHELION_FIND; fi
+  # The leaderboard reads the key by itself. It gets a vault of its own, so it doesn't find the name of the one before.
+  if [[ $n == you-fall ]]; then export APHELION_VAULT=$tmp/$n.vault; else unset APHELION_VAULT; fi
   # Everything a Tor window does, without Tor: every site is the test server.
   if [[ $n == cloak* ]]; then export APHELION_PRETOR=1; else unset APHELION_PRETOR; fi
   # The only one where things move. Pictures of the screen, one after the other: many of them fall into the middle of a movement.

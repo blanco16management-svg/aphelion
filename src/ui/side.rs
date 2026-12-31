@@ -451,6 +451,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, w: f64, h: f64, over: Option<&Hit>, m: &M
     }
     // A fine line in its color around every group, from its name to its last tab. When tabs come and go, it grows and shrinks with them.
     let frame = |space: u32, g: &str| {
+        if l.unlined { return }
         let key = Slot::Group(space, g.into());
         let Some(head) = shown.iter().find(|q| q.list && q.slot == key) else { return };
         let end = shown.iter().filter(|q| q.list && q.tab.is_some_and(|t| t.space == space && !t.pinned && t.group.as_deref() == Some(g))).map(|q| q.to.y + q.to.h).fold(head.to.y + head.to.h, f64::max);

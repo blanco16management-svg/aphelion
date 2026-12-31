@@ -1,0 +1,36 @@
+size 1280 800
+wait 3
+go aphelion://profile
+wait 3
+js send('me',JSON.stringify(['make','stella_1','','']));0
+wait 4
+js 'nothing before a game '+document.getElementById('fall').childElementCount
+set fall_log ..5x.40
+set fall_best 195
+js location.reload();0
+wait 4
+js window.F=()=>document.getElementById('fall').innerText.replace(/\s+/g,' ');window.S=()=>document.querySelector('#fall .sw');'played '+S().getAttribute('aria-checked')+' '+!!document.querySelector('.falls')+' '+/195/.test(F())
+js document.getElementById('fall').scrollIntoView({block:'center'});0
+wait 1
+shot you-fall-off.png
+js S().click();0
+wait 4
+js 'on '+S().getAttribute('aria-checked')+' '+F().match(/No\. \d+ of \d+/)+' '+document.querySelector('.falls .you').innerText.replace(/\s+/g,' ')
+js document.getElementById('fall').scrollIntoView({block:'center'});0
+wait 1
+shot you-fall-on.png
+set fall_log ..5x.405
+set fall_best 295
+js location.reload();0
+wait 5
+js 'more '+document.querySelector('.falls .you').innerText.replace(/\s+/g,' ')
+js window.S=()=>document.querySelector('#fall .sw');S().click();0
+wait 4
+js 'off '+S().getAttribute('aria-checked')+' '+!!document.querySelector('.falls')+' '+D.fall.on
+js S().click();0
+wait 4
+js 'again '+D.fall.on+' '+D.fall.sent+' '+D.fall.board?.top.length
+js send('me',JSON.stringify(['delete']));0
+wait 4
+js 'no name '+!!D.you.me+' '+!!document.getElementById('fall')
+quit
