@@ -13,7 +13,7 @@ ext use aeblfdkhhhdcdjpifhhbdiojplfjncoa
 wait 8
 ext peek
 ext fine 1password aeblfdkhhhdcdjpifhhbdiojplfjncoa
-wait 0.5
+wait 9.5
 shot real-1password.png
 ext photo real-1password-window.png
 new http://127.0.0.1:8931/white
@@ -37,7 +37,7 @@ ext use eiaeiblijfjekdanodkjadfinkhbfgcd
 wait 8
 ext peek
 ext fine nordpass eiaeiblijfjekdanodkjadfinkhbfgcd
-wait 0.5
+wait 9.5
 shot real-nordpass.png
 ext photo real-nordpass-window.png
 new http://127.0.0.1:8931/white

@@ -123,6 +123,17 @@ for(const k of['local','session','sync']){const A=quiet(()=>C.storage?.[k]);if(!
 if(R.sendMessage){const send=R.sendMessage.bind(R);over(R,'sendMessage',(...a)=>a.length>1&&a[0]===ID&&typeof a[1]!=='function'?send(...a.slice(1)):send(...a))}
 /// Chrome says which tab it was opened from, and hands over a tab every time.
 if(C.tabs?.create){const make=C.tabs.create.bind(C.tabs);over(C.tabs,'create',does(async o=>{const w={...o};for(const k of['openerTabId','selected','pinned'])if(w[k]===undefined||k==='openerTabId')delete w[k];return await make(w)??{id:-1,index:0,windowId:-1,url:w.url,active:true}}))}
+/// Its small window is not in a tab, and Chrome says so. WebKit names the tab behind it, and then Proton Pass takes itself for a whole
+/// page: it gives up the size it wanted, and its second button is out of sight.
+const SMALL=()=>!WORKER&&!BACK&&!!quiet(()=>C.extension.getViews({type:'popup'}).includes(globalThis));
+if(!WORKER&&C.tabs?.getCurrent){const own=C.tabs.getCurrent.bind(C.tabs);over(C.tabs,'getCurrent',does(async()=>SMALL()?undefined:await own()))}
+/// WebKit before Safari 26 only lets it use WebAssembly when text may be run as code, too. Chrome doesn't allow that, so it is refused here.
+/// `fit.rs` says when: then there are rules for script elements, and none for scripts in general.
+{const P=String(M.content_security_policy?.extension_pages??'');if(!WORKER&&/(^|;)\s*script-src-elem\s/.test(P)&&!/(^|;)\s*(script|default)-src\s/.test(P)){
+const no=()=>{throw new EvalError("Refused to evaluate a string as JavaScript because 'unsafe-eval' is not an allowed source of script.")};
+over(globalThis,'eval',no);
+for(const F of[Function,(async()=>{}).constructor,(function*(){}).constructor,(async function*(){}).constructor]){const N=function(){no()};N.prototype=F.prototype;over(F.prototype,'constructor',N);if(F===Function)over(globalThis,'Function',N)}
+for(const k of['setTimeout','setInterval']){const real=globalThis[k].bind(globalThis);over(globalThis,k,(f,...a)=>typeof f==='function'?real(f,...a):no())}}}
 // ── the panel beside the page: here it opens where the small window does ──
 if(ASKED.has('sidePanel')&&C.action?.setPopup){let path=M.side_panel?.default_path??'',click=false,own=M.action?.default_popup??'';const set=C.action.setPopup.bind(C.action),now=()=>set({popup:click&&!own?path:own});
 over(C.action,'setPopup',does(o=>{if(o?.tabId!=null)return set(o);own=String(o?.popup??'');return now()}));

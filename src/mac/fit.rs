@@ -111,15 +111,55 @@ fn background(b: &Value, page: bool) -> (Value, Option<(String, String)>) {
     if let Some(l) = out["scripts"].as_array_mut() { if l.first().and_then(Value::as_str) != Some(FILE) { l.insert(0, FILE.into()) } }
     (out, None)
 }
+/// WebKit before Safari 26 (that is macOS 15 and older) doesn't read 'wasm-unsafe-eval' in the rules for scripts of an extension, and
+/// Bitwarden, Proton Pass and the wallets can't do without WebAssembly.
+fn deaf() -> bool {
+    static IS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *IS.get_or_init(|| {
+        // To see on a newer Mac what an older one does.
+        #[cfg(feature = "drive")]
+        if std::env::var("APHELION_DEAF").is_ok_and(|v| v == "1") { return true }
+        let b = unsafe { objc2_foundation::NSBundle::bundleForClass(<objc2_web_kit::WKWebView as objc2::ClassType>::class()) };
+        let v = b.objectForInfoDictionaryKey(objc2_foundation::ns_string!("CFBundleVersion")).and_then(|v| v.downcast::<objc2_foundation::NSString>().ok());
+        v.is_some_and(|v| older(&v.to_string()))
+    })
+}
+/// 20621.3.11: the system comes first, then WebKit's own number.
+fn older(version: &str) -> bool { version.split('.').next().and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| n % 1000 < 622) }
+/// The same rules in words that WebKit does read. It only looks for permission in the rules for scripts in general, and without those there
+/// is nothing to refuse. What may be loaded is said for each kind instead, so nothing more is let in than before. That text can't be run
+/// as code is seen to by `chrome.js`. None: this one doesn't ask for it.
+fn rules(said: &str) -> Option<String> {
+    let mut l: Vec<(String, String)> = said.split(';').filter_map(|d| { let d = d.trim(); let (n, s) = d.split_once(char::is_whitespace).unwrap_or((d, "")); (!n.is_empty()).then(|| (n.to_lowercase(), s.trim().to_string())) }).collect();
+    let framed = l.iter().any(|d| d.0 == "child-src");
+    let get = |l: &[(String, String)], n: &str| l.iter().find(|d| d.0 == n).map(|d| d.1.clone());
+    let all = get(&l, "default-src");
+    let own = get(&l, "script-src").or(all.clone())?;
+    if !own.split_whitespace().any(|s| s.eq_ignore_ascii_case("'wasm-unsafe-eval'")) { return None }
+    let plain = |s: &str| { let s = s.split_whitespace().filter(|s| !["'wasm-unsafe-eval'", "'unsafe-eval'"].iter().any(|k| s.eq_ignore_ascii_case(k))).collect::<Vec<_>>().join(" "); if s.is_empty() { "'none'".into() } else { s } };
+    let script = plain(&own);
+    l.retain(|d| d.0 != "script-src" && d.0 != "default-src");
+    let mut add = |n: &str, s: &str| if !l.iter().any(|d| d.0 == n) { l.push((n.into(), s.into())) };
+    // Workers go by the rules for frames when there are some, and by those for scripts when there are none.
+    if !framed { add("worker-src", &script) }
+    if let Some(all) = all { for n in ["child-src", "connect-src", "font-src", "img-src", "manifest-src", "media-src", "object-src", "style-src"] { add(n, &plain(&all)) } }
+    add("script-src-elem", &script);
+    add("script-src-attr", "'none'");
+    Some(l.iter().map(|(n, s)| format!("{n} {s}").trim_end().to_string()).collect::<Vec<_>>().join("; "))
+}
 /// Gets the folder ready. Quick when it was already.
 pub fn ready(dir: &Path, how: &How) -> Option<()> {
     #[cfg(feature = "drive")]
     if old() { return Some(()) }
     let at = dir.join("manifest.json");
     let mut m = ext::read_json(&std::fs::read(&at).ok()?)?;
-    let stamp = format!("{} {}", stamp_of(JS), how.page);
+    let stamp = format!("{} {}{}", stamp_of(JS), how.page, if deaf() { " rules" } else { "" });
     if m["aphelion"]["fit"] == *stamp { return Some(()) }
     let own = if m["aphelion"].is_object() { m["aphelion"]["background"].clone() } else { m["background"].clone() };
+    let said = if m["aphelion"].is_object() { m["aphelion"]["rules"].clone() } else { m["content_security_policy"].clone() };
+    // The way they were, first: the Mac may have a newer WebKit by now.
+    if !said.is_null() { m["content_security_policy"] = said.clone() }
+    if deaf() && m["manifest_version"] == 3 && let Some(r) = said["extension_pages"].as_str().and_then(rules) { m["content_security_policy"]["extension_pages"] = r.into() }
     std::fs::write(dir.join(FILE), JS).ok()?;
     let sealed: Vec<String> = m["sandbox"]["pages"].as_array().into_iter().flatten().filter_map(clean).collect();
     pages(dir, dir, &sealed);
@@ -128,7 +168,7 @@ pub fn ready(dir: &Path, how: &How) -> Option<()> {
         if let Some((name, js)) = file { std::fs::write(dir.join(name), js).ok()? }
         m["background"] = b;
     }
-    m["aphelion"] = json!({"fit": stamp, "background": own});
+    m["aphelion"] = json!({"fit": stamp, "background": own, "rules": said});
     std::fs::write(at, serde_json::to_vec_pretty(&m).ok()?).ok()
 }
 
@@ -161,6 +201,18 @@ mod tests {
         assert_eq!(background(&json!({"service_worker": "back.js", "type": "module"}), true), (json!({"scripts": ["aphelion-fit.js", "back.js"], "persistent": false, "preferred_environment": ["document"], "type": "module"}), None));
         // The one Firefox has, and older ones.
         assert_eq!(background(&json!({"scripts": ["a.js"]}), false).0, json!({"scripts": ["aphelion-fit.js", "a.js"]}));
+    }
+    #[test]
+    fn an_old_webkit_gets_the_same_rules_in_other_words() {
+        assert_eq!(rules("script-src 'self' 'wasm-unsafe-eval'; object-src 'self';").unwrap(), "object-src 'self'; worker-src 'self'; script-src-elem 'self'; script-src-attr 'none'");
+        // Everything that went by the general rule has one of its own now, and what was said for one kind stays.
+        assert_eq!(rules("default-src 'none'; font-src 'self'; script-src 'self' 'wasm-unsafe-eval'; child-src 'none'; connect-src https://a.example").unwrap(),
+            "font-src 'self'; child-src 'none'; connect-src https://a.example; img-src 'none'; manifest-src 'none'; media-src 'none'; object-src 'none'; style-src 'none'; script-src-elem 'self'; script-src-attr 'none'");
+        assert_eq!(rules("default-src 'self' 'wasm-unsafe-eval'").unwrap(), "worker-src 'self'; child-src 'self'; connect-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; media-src 'self'; object-src 'self'; style-src 'self'; script-src-elem 'self'; script-src-attr 'none'");
+        // Phantom has one for its elements already.
+        assert_eq!(rules("script-src 'self' 'wasm-unsafe-eval'; script-src-elem http://127.0.0.1:1 'self'; worker-src 'self'").unwrap(), "script-src-elem http://127.0.0.1:1 'self'; worker-src 'self'; script-src-attr 'none'");
+        assert_eq!((rules("script-src 'self'; object-src 'self'"), rules("img-src *"), rules("")), (None, None, None));
+        assert!(older("20621.3.11") && older("19620.1") && !older("20622.1.22") && !older("22626.1") && !older("x"));
     }
     #[test]
     fn every_way_is_tried_once() {

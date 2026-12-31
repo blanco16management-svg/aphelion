@@ -13,7 +13,7 @@ ext use hdokiejnpimakedhajhdlcegeplioahd
 wait 8
 ext peek
 ext fine lastpass hdokiejnpimakedhajhdlcegeplioahd
-wait 0.5
+wait 9.5
 shot real-lastpass.png
 ext photo real-lastpass-window.png
 new http://127.0.0.1:8931/white
@@ -37,7 +37,7 @@ ext use fdjamakpfbbddfjaooikfcpapjohcfmg
 wait 8
 ext peek
 ext fine dashlane fdjamakpfbbddfjaooikfcpapjohcfmg
-wait 0.5
+wait 9.5
 shot real-dashlane.png
 ext photo real-dashlane-window.png
 new http://127.0.0.1:8931/white

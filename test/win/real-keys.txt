@@ -13,7 +13,7 @@ ext use ghmbeldphafepmbegfdlkpapadhbakde
 wait 8
 ext peek
 ext fine proton ghmbeldphafepmbegfdlkpapadhbakde
-wait 0.5
+wait 9.5
 shot real-proton.png
 ext photo real-proton-window.png
 new http://127.0.0.1:8931/white
@@ -37,7 +37,7 @@ ext use nngceckbapebfimnlniiiahkandclblb
 wait 8
 ext peek
 ext fine bitwarden nngceckbapebfimnlniiiahkandclblb
-wait 0.5
+wait 9.5
 shot real-bitwarden.png
 ext photo real-bitwarden-window.png
 new http://127.0.0.1:8931/white

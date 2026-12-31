@@ -13,7 +13,7 @@ ext use kbfnbcaeplbcioakkpcpgfkobkghlhen
 wait 8
 ext peek
 ext fine grammarly kbfnbcaeplbcioakkpcpgfkobkghlhen
-wait 0.5
+wait 9.5
 shot real-grammarly.png
 ext photo real-grammarly-window.png
 new http://127.0.0.1:8931/white
@@ -37,7 +37,7 @@ ext use oldceeleldhonbafppcapldpdifcinji
 wait 8
 ext peek
 ext fine languagetool oldceeleldhonbafppcapldpdifcinji
-wait 0.5
+wait 9.5
 shot real-languagetool.png
 ext photo real-languagetool-window.png
 new http://127.0.0.1:8931/white

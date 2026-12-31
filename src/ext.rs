@@ -461,14 +461,22 @@ pub const EMPTY_JS: &str = include_str!("pages/empty.js");
 /// What its window says, for the tests.
 #[cfg(feature = "drive")]
 pub fn says_js() -> String { EMPTY_JS.trim_end().trim_end_matches("()").to_string() + "(1)" }
+#[cfg(feature = "drive")]
+fn has_popup(id: &str) -> bool { get(id).is_some_and(|e| e.popup.is_some()) }
+/// What is wrong with a window that has words in it: they say that it can't run here, or something to press is where nobody can see it.
+#[cfg(feature = "drive")]
+const ODD_JS: &str = "(()=>{if(innerWidth<200)return 'only '+innerWidth+' wide';const t=document.body.innerText.match(/[^.]*(not supported|unsupported|isn.t supported)[^.]*/i);if(t)return t[0].trim().slice(0,160);const o=[...document.querySelectorAll('button,input,a')].filter(e=>{const r=e.getBoundingClientRect();return r.width>1&&r.height>1&&getComputedStyle(e).visibility==='visible'&&(r.x>=innerWidth||r.right<=0)});return o.length?'out of sight: '+o.map(e=>e.innerText||e.tagName).join(', ').slice(0,160):''})()";
 /// Whether you can use it: something is in its window, or in a page of its own that it opened instead. For the tests, which don't care
 /// about the words: those change with every version of it.
 #[cfg(feature = "drive")]
-pub fn fine(name: &str, id: &str) {
-    let (name, id) = (name.to_string(), id.to_string());
+pub fn fine(name: &str, id: &str) { fine_at(name.to_string(), id.to_string(), true) }
+#[cfg(feature = "drive")]
+fn fine_at(name: String, id: String, first: bool) {
     plat::ext::inside(EMPTY_JS, move |r| {
         // A strip that shows half a word is not a window. Bitwarden's was 48 wide on Windows, with everything in it.
-        if r.as_ref().and_then(Value::as_f64) == Some(2.0) { return plat::ext::inside("innerWidth", move |r| { let wide = r.as_ref().and_then(Value::as_f64).unwrap_or(0.0); if wide >= 200.0 { println!("fine {name}: its window") } else { println!("WRONG, the window of {name} is only {wide} wide") } }) }
+        if r.as_ref().and_then(Value::as_f64) == Some(2.0) { return plat::ext::inside(ODD_JS, move |r| match r.as_ref().and_then(Value::as_str) { Some("") => println!("fine {name}: its window"), odd => println!("WRONG, the window of {name}: {odd:?}") }) }
+        // Its welcome page opened as a new tab just then, and the window went away for it, as it does in Chrome. So it is pressed once more.
+        if r.is_none() && first && has_popup(&id) { println!("again {name}"); if let Some(w) = crate::app::windows().first() { w.use_ext(&id) } return crate::plat::later(8.0, move || fine_at(name, id, false)) }
         let page = crate::app::windows().iter().flat_map(|w| w.tabs.borrow().iter().cloned().collect::<Vec<_>>()).find(|t| owner(&t.url.borrow()).is_some_and(|e| e.id == id)).and_then(|t| t.view.borrow().clone());
         let Some(v) = page else { return println!("WRONG, nothing from {name}") };
         v.js(EMPTY_JS, false, move |r| if r.as_ref().ok().and_then(Value::as_f64) == Some(2.0) { println!("fine {name}: its page") } else { println!("WRONG, nothing on the page of {name}: {r:?}") });
