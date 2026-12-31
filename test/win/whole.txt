@@ -1,0 +1,78 @@
+size 1000 700
+wait 2
+new http://127.0.0.1:8931/wide
+wait 2
+say ours-paused
+js 0
+wait 1
+js v.requestFullscreen()
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'where '+JSON.stringify([innerWidth,innerHeight,screen.width,screen.height,getComputedStyle(v).objectFit,v.style.objectFit,...Object.values(v.getBoundingClientRect().toJSON()).slice(0,4)])
+ext photo whole-ours-paused-1.png
+wait 4
+js 'where '+JSON.stringify([innerWidth,innerHeight,screen.width,screen.height,getComputedStyle(v).objectFit,v.style.objectFit,...Object.values(v.getBoundingClientRect().toJSON()).slice(0,4)])
+ext photo whole-ours-paused-2.png
+js document.exitFullscreen()
+wait 3
+new http://127.0.0.1:8931/wide
+wait 2
+say ours-playing
+js v.play().then(()=>0)
+wait 1
+js v.requestFullscreen()
+wait 3
+js 'where '+JSON.stringify([innerWidth,innerHeight,screen.width,screen.height,getComputedStyle(v).objectFit,v.style.objectFit,...Object.values(v.getBoundingClientRect().toJSON()).slice(0,4)])
+ext photo whole-ours-playing-1.png
+wait 4
+js 'where '+JSON.stringify([innerWidth,innerHeight,screen.width,screen.height,getComputedStyle(v).objectFit,v.style.objectFit,...Object.values(v.getBoundingClientRect().toJSON()).slice(0,4)])
+ext photo whole-ours-playing-2.png
+js document.exitFullscreen()
+wait 3
+new http://127.0.0.1:8931/wide
+wait 2
+say theirs-paused
+js v.style.setProperty('object-fit','cover','important')
+wait 1
+js v.requestFullscreen()
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'where '+JSON.stringify([innerWidth,innerHeight,screen.width,screen.height,getComputedStyle(v).objectFit,v.style.objectFit,...Object.values(v.getBoundingClientRect().toJSON()).slice(0,4)])
+ext photo whole-theirs-paused-1.png
+wait 4
+js 'where '+JSON.stringify([innerWidth,innerHeight,screen.width,screen.height,getComputedStyle(v).objectFit,v.style.objectFit,...Object.values(v.getBoundingClientRect().toJSON()).slice(0,4)])
+ext photo whole-theirs-paused-2.png
+js document.exitFullscreen()
+wait 3
+new http://127.0.0.1:8931/wide
+wait 2
+say theirs-playing
+js v.style.setProperty('object-fit','cover','important')
+js v.play().then(()=>0)
+wait 1
+js v.requestFullscreen()
+wait 3
+js 'where '+JSON.stringify([innerWidth,innerHeight,screen.width,screen.height,getComputedStyle(v).objectFit,v.style.objectFit,...Object.values(v.getBoundingClientRect().toJSON()).slice(0,4)])
+ext photo whole-theirs-playing-1.png
+wait 4
+js document.exitFullscreen()
+wait 3
+new http://127.0.0.1:8931/wide
+wait 2
+say whole-paused
+js v.style.objectFit='contain',0
+wait 1
+js v.requestFullscreen()
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'where '+JSON.stringify([innerWidth,innerHeight,screen.width,screen.height,getComputedStyle(v).objectFit,v.style.objectFit,...Object.values(v.getBoundingClientRect().toJSON()).slice(0,4)])
+ext photo whole-whole-paused-1.png
+wait 4
+js 'where '+JSON.stringify([innerWidth,innerHeight,screen.width,screen.height,getComputedStyle(v).objectFit,v.style.objectFit,...Object.values(v.getBoundingClientRect().toJSON()).slice(0,4)])
+ext photo whole-whole-paused-2.png
+js document.exitFullscreen()
+wait 3
+quit
