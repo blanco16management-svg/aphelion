@@ -467,7 +467,8 @@ pub fn says_js() -> String { EMPTY_JS.trim_end().trim_end_matches("()").to_strin
 pub fn fine(name: &str, id: &str) {
     let (name, id) = (name.to_string(), id.to_string());
     plat::ext::inside(EMPTY_JS, move |r| {
-        if r.as_ref().and_then(Value::as_f64) == Some(2.0) { return println!("fine {name}: its window") }
+        // A strip that shows half a word is not a window. Bitwarden's was 48 wide on Windows, with everything in it.
+        if r.as_ref().and_then(Value::as_f64) == Some(2.0) { return plat::ext::inside("innerWidth", move |r| { let wide = r.as_ref().and_then(Value::as_f64).unwrap_or(0.0); if wide >= 200.0 { println!("fine {name}: its window") } else { println!("WRONG, the window of {name} is only {wide} wide") } }) }
         let page = crate::app::windows().iter().flat_map(|w| w.tabs.borrow().iter().cloned().collect::<Vec<_>>()).find(|t| owner(&t.url.borrow()).is_some_and(|e| e.id == id)).and_then(|t| t.view.borrow().clone());
         let Some(v) = page else { return println!("WRONG, nothing from {name}") };
         v.js(EMPTY_JS, false, move |r| if r.as_ref().ok().and_then(Value::as_f64) == Some(2.0) { println!("fine {name}: its page") } else { println!("WRONG, nothing on the page of {name}: {r:?}") });
@@ -478,7 +479,7 @@ pub fn stuck(w: &Rc<Win>, e: &Ext, why: &'static str) {
     let (id, two, three) = (e.id.clone(), e.id.clone(), e.id.clone());
     let version = e.version.clone();
     if cfg!(feature = "drive") { println!("stuck {} {why}", e.name) }
-    w.ask(Ask { page: false, bar: None, title: format!("{} doesn’t work in Aphelion yet", short(&e.name)), sub: "It started, but its window stays empty. A report says which extension it is, its version and yours, and nothing about you.".into(), tab: None, skip: None, acts: vec![
+    w.ask(Ask { page: false, bar: None, title: format!("{} doesn’t work in Aphelion yet", short(&e.name)), sub: "Its window stays empty. A report names the extension and the versions, and nothing about you.".into(), tab: None, skip: None, acts: vec![
         ("Try again", Box::new(move |w: &Rc<Win>| { let (w, id) = (w.clone(), id); plat::ext::retry(&id.clone(), move || w.use_ext(&id)); })),
         ("Report", Box::new(move |_| crate::crash::extension(&two, &version, why))),
         ("Remove", Box::new(move |_| remove(&three))),

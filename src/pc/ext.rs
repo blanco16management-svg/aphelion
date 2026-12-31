@@ -158,8 +158,9 @@ pub fn inside(js: &str, done: impl FnOnce(Option<Value>) + 'static) { match OPEN
 pub fn shown() -> Option<(bool, f64, f64)> { OPEN.with(|o| o.borrow().as_ref().and_then(|o| o.2.spot()).map(|s| (true, s.w, s.h))) }
 /// How big it wants to be, the way Chrome asks: as wide as its words need, up to 800 by 600.
 const SIZE_JS: &str = "(()=>{const h=document.documentElement,b=document.body;if(!b)return null;const was=h.style.cssText;h.style.setProperty('width','max-content','important');h.style.setProperty('min-height','0','important');const r=h.getBoundingClientRect(),w=Math.max(r.width,b.scrollWidth>innerWidth?0:b.offsetWidth),t=Math.max(b.offsetHeight,r.height>=innerHeight?b.scrollHeight:r.height);h.style.cssText=was;return[Math.ceil(w),Math.ceil(t)]})()";
-/// It has no tab of its own to speak of, so "the tab you are in" is the page behind it.
-fn here_js(url: &str) -> String { format!("(()=>{{const t=globalThis.chrome?.tabs,q=t?.query;if(!q)return;const u={};t.query=function(o,f){{const p=(async()=>{{const r=await q.call(t,o);if(!o||!o.active)return r;const l=(await q.call(t,{{}})).filter(t=>t.url===u);return l.length?[l[0]]:r}})();if(f)p.then(f);else return p}}}})()", Value::from(url).to_string().replace('<', "\\u003c")) }
+/// It has no tab of its own to speak of, so "the tab you are in" is the page behind it. And it is the window of the extension, not a tab:
+/// Bitwarden only makes itself wide enough when it hears that.
+fn here_js(url: &str) -> String { format!("(()=>{{const x=globalThis.chrome?.extension,g=x?.getViews;if(g)x.getViews=function(f){{const l=g.apply(x,arguments);return f?.type==='popup'?[...new Set([...l,window])]:f?.type==='tab'?l.filter(v=>v!==window):l}};const t=globalThis.chrome?.tabs,q=t?.query;if(!q)return;const u={};t.query=function(o,f){{const p=(async()=>{{const r=await q.call(t,o);if(!o||!o.active)return r;const l=(await q.call(t,{{}})).filter(t=>t.url===u);return l.length?[l[0]]:r}})();if(f)p.then(f);else return p}}}})()", Value::from(url).to_string().replace('<', "\\u003c")) }
 pub fn press(w: &Rc<Win>, e: &Ext) {
     let again = OPEN.with(|o| o.borrow().as_ref().is_some_and(|o| ext::owner(&o.2.url()).is_some_and(|x| x.id == e.id)));
     shut();
