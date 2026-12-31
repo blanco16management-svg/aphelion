@@ -3,12 +3,54 @@
  "name": "Guest",
  "version": "1.0",
  "key": "YXBoZWxpb24gdGVzdCBHdWVzdA==",
- "background": { "service_worker": "back.js" },
+ "background": {
+  "service_worker": "back.js"
+ },
  "content_scripts": [
-  { "matches": ["<all_urls>"], "js": ["js/page.js"], "run_at": "document_end" },
-  { "matches": ["<all_urls>"], "js": ["js/main.js"], "run_at": "document_start", "world": "MAIN" }
+  {
+   "matches": [
+    "<all_urls>"
+   ],
+   "js": [
+    "js/page.js"
+   ],
+   "run_at": "document_end",
+   "exclude_matches": [
+    "*://*/white*",
+    "*://*/wide*"
+   ]
+  },
+  {
+   "matches": [
+    "<all_urls>"
+   ],
+   "js": [
+    "js/main.js"
+   ],
+   "run_at": "document_start",
+   "world": "MAIN",
+   "exclude_matches": [
+    "*://*/white*",
+    "*://*/wide*"
+   ]
+  }
  ],
- "web_accessible_resources": [{ "resources": ["js/part.js"], "matches": ["<all_urls>"] }],
- "permissions": ["storage", "scripting"],
- "host_permissions": ["<all_urls>"]
+ "web_accessible_resources": [
+  {
+   "resources": [
+    "js/part.js"
+   ],
+   "matches": [
+    "<all_urls>"
+   ]
+  }
+ ],
+ "permissions": [
+  "storage",
+  "scripting",
+  "tabs"
+ ],
+ "host_permissions": [
+  "<all_urls>"
+ ]
 }

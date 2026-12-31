@@ -7,3 +7,5 @@ chrome.runtime.onMessage.addListener((m, from, say) => {
 chrome.runtime.onMessageExternal.addListener((m, from, say) => say('outside'));
 chrome.runtime.onConnect.addListener(p => p.onMessage.addListener(m => p.postMessage(p.name + ' ' + m)));
 chrome.runtime.onConnectExternal.addListener(p => p.postMessage('outside'));
+chrome.runtime.onInstalled.addListener(() => chrome.scripting.registerContentScripts([{id: 'later', matches: ['*://*/white*'], js: ['js/later.js'], runAt: 'document_end'}]));
+chrome.tabs.onUpdated.addListener((id, how, tab) => { if (how.status === 'complete' && tab.url?.includes('/wide')) chrome.scripting.executeScript({target: {tabId: id}, files: ['js/later.js']}) });

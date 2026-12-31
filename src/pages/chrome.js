@@ -87,6 +87,11 @@ if(globalThis.Element){const shut=new WeakMap(),attach=Element.prototype.attachS
 if(!C.dom)over(C,'dom',{});HELD.push(C.dom);over(C.dom,'openOrClosedShadowRoot',e=>e?.shadowRoot??shut.get(e)??null)}
 fill(C.contextMenus,{ContextType:names('all page frame selection link editable image video audio launcher browser_action page_action action'),ItemType:names('normal checkbox radio separator')});
 fill(C.scripting,{ExecutionWorld:{ISOLATED:'ISOLATED',MAIN:'MAIN'},StyleOrigin:{AUTHOR:'AUTHOR',USER:'USER'}});
+/// What it puts into a website later on needs `guest.js` before it, just like what the manifest puts there.
+if(C.scripting){const S=C.scripting,G='aphelion-guest.js',[run,put,change,list]=['executeScript','registerContentScripts','updateContentScripts','getRegisteredContentScripts'].map(k=>S[k]?.bind(S)),led=l=>Array.isArray(l)?l.map(s=>s?.js?.length&&s.world!=='MAIN'?{...s,js:[G,...s.js.filter(f=>f!==G)]}:s):l;
+if(run)over(S,'executeScript',does(async o=>{if(o?.target&&o.world!=='MAIN')try{await Promise.race([run({target:o.target,files:[G],injectImmediately:true}),new Promise(r=>setTimeout(r,500))])}catch{}return run(o)}));
+if(put)over(S,'registerContentScripts',does(l=>put(led(l))));if(change)over(S,'updateContentScripts',does(l=>change(led(l))));
+if(list)over(S,'getRegisteredContentScripts',does(async(...a)=>(await list(...a)).map(s=>s.js?{...s,js:s.js.filter(f=>f.replace(/^\//,'')!==G)}:s)))}
 fill(C.tabs,{discard:does(()=>{}),group:says(-1),ungroup:does(()=>{}),highlight:does(async o=>{const t=(await C.tabs.query({windowId:o?.windowId??C.windows.WINDOW_ID_CURRENT}))[[].concat(o?.tabs)[0]];if(t)await C.tabs.update(t.id,{active:true});return C.windows.getCurrent()}),getZoomSettings:says({mode:'automatic',scope:'per-origin',defaultZoomFactor:1}),setZoomSettings:does(()=>{}),onZoomChange:event(),onHighlightChanged:event(),TabStatus:names('unloaded loading complete'),MutedInfoReason:names('user capture extension'),WindowType:names('normal popup panel app devtools'),TAB_INDEX_NONE:-1});
 fill(C.windows,{onBoundsChanged:event(),WindowType:names('normal popup panel app devtools'),WindowState:names('normal minimized maximized fullscreen locked-fullscreen'),CreateType:names('normal popup panel')});
 fill(C.webRequest,{handlerBehaviorChanged:does(()=>{}),MAX_HANDLER_BEHAVIOR_CHANGED_CALLS_PER_10_MINUTES:20,ResourceType:names('main_frame sub_frame stylesheet script image font object xmlhttprequest ping csp_report media websocket webbundle other'),OnBeforeRequestOptions:names('blocking requestBody extraHeaders'),...Object.fromEntries('OnBeforeSendHeadersOptions OnSendHeadersOptions OnHeadersReceivedOptions OnAuthRequiredOptions OnResponseStartedOptions OnBeforeRedirectOptions OnCompletedOptions'.split(' ').map(n=>[n,n.includes('Send')?names('blocking requestHeaders extraHeaders'):{...names('blocking responseHeaders extraHeaders'),ASYNC_BLOCKING:'asyncBlocking'}])),OnErrorOccurredOptions:{EXTRA_HEADERS:'extraHeaders'}});
@@ -125,6 +130,7 @@ if(R.sendMessage){const send=R.sendMessage.bind(R);over(R,'sendMessage',(...a)=>
 if(C.tabs?.create){const make=C.tabs.create.bind(C.tabs);over(C.tabs,'create',does(async o=>{const w={...o};for(const k of['openerTabId','selected','pinned'])if(w[k]===undefined||k==='openerTabId')delete w[k];return await make(w)??{id:-1,index:0,windowId:-1,url:w.url,active:true}}))}
 /// Its small window is not in a tab, and Chrome says so. WebKit names the tab behind it, and then Proton Pass takes itself for a whole
 /// page: it gives up the size it wanted, and its second button is out of sight.
+if(!WORKER&&!BACK)fill(globalThis,{requestIdleCallback:f=>setTimeout(()=>{const t=performance.now();f({didTimeout:false,timeRemaining:()=>Math.max(0,50-performance.now()+t)})},1),cancelIdleCallback:n=>clearTimeout(n)});
 const SMALL=()=>!WORKER&&!BACK&&!!quiet(()=>C.extension.getViews({type:'popup'}).includes(globalThis));
 if(!WORKER&&C.tabs?.getCurrent){const own=C.tabs.getCurrent.bind(C.tabs);over(C.tabs,'getCurrent',does(async()=>SMALL()?undefined:await own()))}
 /// WebKit before Safari 26 only lets it use WebAssembly when text may be run as code, too. Chrome doesn't allow that, so it is refused here.
@@ -132,7 +138,9 @@ if(!WORKER&&C.tabs?.getCurrent){const own=C.tabs.getCurrent.bind(C.tabs);over(C.
 {const P=String(M.content_security_policy?.extension_pages??'');if(!WORKER&&/(^|;)\s*script-src-elem\s/.test(P)&&!/(^|;)\s*(script|default)-src\s/.test(P)){
 const no=()=>{throw new EvalError("Refused to evaluate a string as JavaScript because 'unsafe-eval' is not an allowed source of script.")};
 over(globalThis,'eval',no);
-for(const F of[Function,(async()=>{}).constructor,(function*(){}).constructor,(async function*(){}).constructor]){const N=function(){no()};N.prototype=F.prototype;over(F.prototype,'constructor',N);if(F===Function)over(globalThis,'Function',N)}
+// MetaMask goes through these before anything else and stops at one that isn't built like the real one.
+let top;for(const F of[Function,(async()=>{}).constructor,(function*(){}).constructor,(async function*(){}).constructor]){const N=function(){no()},own=Object.getOwnPropertyDescriptor(F.prototype,'constructor');Object.defineProperties(N,{name:{value:F.name},length:{value:1},prototype:{value:F.prototype,writable:false}});
+if(top)Object.setPrototypeOf(N,top);else{top=N;Object.defineProperty(globalThis,'Function',{...Object.getOwnPropertyDescriptor(globalThis,'Function'),value:N})}Object.defineProperty(F.prototype,'constructor',{...own,value:N})}
 for(const k of['setTimeout','setInterval']){const real=globalThis[k].bind(globalThis);over(globalThis,k,(f,...a)=>typeof f==='function'?real(f,...a):no())}}}
 // ── the panel beside the page: here it opens where the small window does ──
 if(ASKED.has('sidePanel')&&C.action?.setPopup){let path=M.side_panel?.default_path??'',click=false,own=M.action?.default_popup??'';const set=C.action.setPopup.bind(C.action),now=()=>set({popup:click&&!own?path:own});

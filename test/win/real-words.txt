@@ -35,6 +35,8 @@ answer 0
 wait 6
 ext use oldceeleldhonbafppcapldpdifcinji
 wait 8
+js (()=>{const b=[...document.querySelectorAll('button,a')].find(b=>/got it/i.test(b.textContent));b?.click();return b?'said yes to its privacy page':'no privacy page'})()
+wait 4
 ext peek
 ext fine languagetool oldceeleldhonbafppcapldpdifcinji
 wait 9.5

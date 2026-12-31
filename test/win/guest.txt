@@ -12,6 +12,12 @@ new http://127.0.0.1:8931/dark
 wait 12
 js 'guest '+document.documentElement.dataset.guest
 js 'main '+document.documentElement.dataset.main
+new http://127.0.0.1:8931/white
+wait 3
+js 'registered '+document.documentElement.dataset.later
+new http://127.0.0.1:8931/wide
+wait 4
+js 'put there '+document.documentElement.dataset.later
 wait 0.5
 quit
 

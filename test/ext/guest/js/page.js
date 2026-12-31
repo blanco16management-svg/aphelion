@@ -10,5 +10,8 @@ globalThis.mine = 'here';
   await ask('part', async () => (await import(C.runtime.getURL('js/part.js'))).where());
   await ask('late', () => C.runtime.sendMessage('late'));
   await ask('kept', async () => { await C.storage.local.set({a: 1, b: undefined}); return (await C.storage.local.get('a')).a });
+  await ask('idle', () => new Promise(r => requestIdleCallback(d => r(d.timeRemaining() > 0))));
+  await ask('managed', async () => typeof await C.storage.managed.get('x'));
+  await ask('shadow', async () => { const d = document.createElement('div'); d.attachShadow({mode: 'open'}); return C.dom.openOrClosedShadowRoot(d) === d.shadowRoot });
   document.documentElement.dataset.guest = JSON.stringify(out);
 })();

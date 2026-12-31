@@ -8,6 +8,9 @@ use std::path::Path;
 
 const JS: &str = include_str!("../pages/chrome.js");
 const FILE: &str = "aphelion-fit.js";
+/// The same for its part inside websites.
+const GUEST_JS: &str = include_str!("../pages/guest.js");
+const GUEST: &str = "aphelion-guest.js";
 const BACK: &str = "aphelion-back.js";
 const NOTE: &str = "how.json";
 /// NordPass, Tampermonkey and Phantom: known to stand still as a worker, Phantom from the second start on. Others are found out by trying.
@@ -147,13 +150,21 @@ fn rules(said: &str) -> Option<String> {
     add("script-src-attr", "'none'");
     Some(l.iter().map(|(n, s)| format!("{n} {s}").trim_end().to_string()).collect::<Vec<_>>().join("; "))
 }
+/// `guest.js` before every script it puts into websites, except for those that run as part of the website itself.
+fn guests(m: &mut Value) {
+    // Asked for with `get_mut`: the other way writes down what isn't there.
+    for c in m.get_mut("content_scripts").and_then(Value::as_array_mut).into_iter().flatten() {
+        if c["world"].as_str().is_some_and(|w| w.eq_ignore_ascii_case("main")) { continue }
+        if let Some(l) = c.get_mut("js").and_then(Value::as_array_mut) { if !l.is_empty() && l.first().and_then(Value::as_str) != Some(GUEST) { l.insert(0, GUEST.into()) } }
+    }
+}
 /// Gets the folder ready. Quick when it was already.
 pub fn ready(dir: &Path, how: &How) -> Option<()> {
     #[cfg(feature = "drive")]
     if old() { return Some(()) }
     let at = dir.join("manifest.json");
     let mut m = ext::read_json(&std::fs::read(&at).ok()?)?;
-    let stamp = format!("{} {}{}", stamp_of(JS), how.page, if deaf() { " rules" } else { "" });
+    let stamp = format!("{} {}{}", stamp_of(&[JS, GUEST_JS].concat()), how.page, if deaf() { " rules" } else { "" });
     if m["aphelion"]["fit"] == *stamp { return Some(()) }
     let own = if m["aphelion"].is_object() { m["aphelion"]["background"].clone() } else { m["background"].clone() };
     let said = if m["aphelion"].is_object() { m["aphelion"]["rules"].clone() } else { m["content_security_policy"].clone() };
@@ -161,6 +172,8 @@ pub fn ready(dir: &Path, how: &How) -> Option<()> {
     if !said.is_null() { m["content_security_policy"] = said.clone() }
     if deaf() && m["manifest_version"] == 3 && let Some(r) = said["extension_pages"].as_str().and_then(rules) { m["content_security_policy"]["extension_pages"] = r.into() }
     std::fs::write(dir.join(FILE), JS).ok()?;
+    std::fs::write(dir.join(GUEST), GUEST_JS).ok()?;
+    guests(&mut m);
     let sealed: Vec<String> = m["sandbox"]["pages"].as_array().into_iter().flatten().filter_map(clean).collect();
     pages(dir, dir, &sealed);
     if own.is_object() {
@@ -175,6 +188,15 @@ pub fn ready(dir: &Path, how: &How) -> Option<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_part_inside_websites_gets_its_file_once() {
+        let mut m = json!({"content_scripts": [{"js": ["a.js"]}, {"js": ["b.js"], "world": "MAIN"}, {"css": ["c.css"]}, {"js": []}]});
+        for _ in 0..2 { guests(&mut m) }
+        assert_eq!(m, json!({"content_scripts": [{"js": [GUEST, "a.js"]}, {"js": ["b.js"], "world": "MAIN"}, {"css": ["c.css"]}, {"js": []}]}));
+        let mut none = json!({"name": "x"});
+        guests(&mut none);
+        assert_eq!(none, json!({"name": "x"}));
+    }
     #[test]
     fn our_script_comes_first() {
         let s = |h: &str| with_script(h.as_bytes()).map(|b| String::from_utf8(b).unwrap());
