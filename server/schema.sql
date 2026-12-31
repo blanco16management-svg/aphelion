@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS codes (
   boss INTEGER NOT NULL DEFAULT 0,      -- the one code that is for the owner
   used INTEGER                          -- the member number of the one who used it, or 0 when they have deleted their name
 );
--- The leaderboard of Cosmillion, the game for when there is no internet. Only people who chose to be on it, and gone when they leave it or delete their name.
+-- The leaderboard of Voidillion, the game for when there is no internet. Only people who chose to be on it, and gone when they leave it or delete their name.
 CREATE TABLE IF NOT EXISTS falls (
   no INTEGER PRIMARY KEY REFERENCES people(no) ON DELETE CASCADE,
   points INTEGER NOT NULL,              -- all of them together. Of two computers, the better one

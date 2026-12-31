@@ -126,7 +126,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, bare: bo
         json!({"kind": kind, "rows": rows, "icons": icons, "most": MOST})
     };
     // In a private window too: nothing of it is written down there.
-    if name == "cosmillion" { return Some(without_net("", "", &crate::fall::call(), &crate::fall::look(store, private), &hex(ui::accent(&store.pref("accent"))))) }
+    if name == "voidillion" { return Some(without_net("", "", &crate::fall::call(), &crate::fall::look(store, private), &hex(ui::accent(&store.pref("accent"))))) }
     let (title, body, data) = match name {
         "newtab" if private => ("New tab", include_str!("pages/private.html"), json!({"tor": with_tor, "bare": bare, "always": !with_tor && crate::profile::get(0).route == crate::profile::Route::Tor, "state": tor::state(), "engine": if with_tor || crate::profile::get(0).route == crate::profile::Route::Tor { "DuckDuckGo".into() } else { crate::store::engine(store, true) }, "stopped": stopped})),
         "newtab" => ("New tab", include_str!("pages/home.html"), json!({
@@ -269,7 +269,7 @@ pub fn offline(url: &str, why: &str, name: &str, game: &Value) -> String { witho
 fn without_net(url: &str, why: &str, name: &str, game: &Value, accent: &str) -> String {
     let (page, csp, _) = marked(&include_str!("pages/offline.html").replace("/*ASK*/", include_str!("pages/trivia/ask.js")).replace("/*SKY*/", include_str!("pages/trivia/sky.js")));
     let text = |s: &str| Value::from(s).to_string().replace('<', "\\u003c");
-    page.replace("%CSP%", &csp).replace("%TITLE%", if url.is_empty() { "Cosmillion" } else { "You’re offline" }).replace("%ANY%", if url.is_empty() { "true" } else { "false" }).replace("%POST%", plat::POST_JS).replace("%PIXEL%", &base64::engine::general_purpose::STANDARD.encode(include_bytes!("pages/trivia/pixel.woff2"))).replace("%ASKS%", &text(ASKS)).replace("%ROWS%", &text(include_str!("pages/trivia/tables.txt"))).replace("%GAME%", &game.to_string().replace('<', "\\u003c")).replace("%FONT%", &own_font()).replace("%CSS%", CSS)
+    page.replace("%CSP%", &csp).replace("%TITLE%", if url.is_empty() { "Voidillion" } else { "You’re offline" }).replace("%ANY%", if url.is_empty() { "true" } else { "false" }).replace("%POST%", plat::POST_JS).replace("%PIXEL%", &base64::engine::general_purpose::STANDARD.encode(include_bytes!("pages/trivia/pixel.woff2"))).replace("%ASKS%", &text(ASKS)).replace("%ROWS%", &text(include_str!("pages/trivia/tables.txt"))).replace("%GAME%", &game.to_string().replace('<', "\\u003c")).replace("%FONT%", &own_font()).replace("%CSS%", CSS)
         .replace("%ACCENT%", accent).replace("%NAME%", name).replace("%WHY%", &esc(why)).replace("%HOST%", &esc(&crate::store::host_of(url))).replace("%URL%", &esc(url))
 }
 fn esc(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;") }
@@ -437,7 +437,7 @@ mod tests {
         store.pretend();
         let made = |name: &str| if name == "offline" { super::without_net("https://a.com/", "why", "abc", &serde_json::json!({}), "#5e6ad2") } else { super::render(name, &store, false, false, false, 0, serde_json::Value::Null).unwrap() };
         let mark = |p: &str| p.split_once("script-src 'nonce-").unwrap().1.split_once('\'').unwrap().0.to_string();
-        for name in ["history", "bookmarks", "downloads", "tour", "newyear", "wrapped", "cards", "profile", "handle", "dev", "offline", "cosmillion"] {
+        for name in ["history", "bookmarks", "downloads", "tour", "newyear", "wrapped", "cards", "profile", "handle", "dev", "offline", "voidillion"] {
             let (p, again) = (made(name), made(name)); let m = mark(&p);
             assert!(m.len() == 24 && m != mark(&again), "{name}");
             let json = p.matches("<script type=application/json").count();
