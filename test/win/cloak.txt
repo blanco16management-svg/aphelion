@@ -19,6 +19,7 @@ js told()
 wait 1
 js JSON.stringify(S)
 js 'page '+innerWidth%100+' '+innerHeight%50
+wait 1
 routes
 shot cloak-1.png
 say 2 another site has another route, and what comes with it goes along

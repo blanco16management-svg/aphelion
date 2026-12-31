@@ -17,7 +17,13 @@ const bare=()=>{const s=getComputedStyle(D.documentElement).colorScheme;return/d
 const at=(x,y)=>{for(const e of D.elementsFromPoint(x,y)){if(e===D.documentElement&&worn('bare'))break;if(/^(img|video|canvas|iframe|embed|object)$/i.test(e.tagName))return null;const s=getComputedStyle(e),n=number(s.backgroundColor);if(s.backgroundImage.includes('url('))return null;if(n!=null)return n}
 // Where nothing else is, the color of the body goes on.
 const b=getComputedStyle(D.body);if(b.backgroundImage.includes('url('))return null;return number(b.backgroundColor)??bare()};
-const light=()=>{if(!D.body)return null;let yes=0,all=0;for(const x of[.03,.5,.97])for(const y of[.1,.5,.9]){const v=at(innerWidth*x,innerHeight*y);if(v!=null){all++;if(v>.5)yes++}}
+// A page that says it is dark, and only dark, is taken at its word.
+const says=()=>{const s=getComputedStyle(D.documentElement).colorScheme;return/dark|light/.test(s)?s:D.querySelector('meta[name="color-scheme" i]')?.content||''},sworn=()=>{const s=says();return/dark/.test(s)&&!/light/.test(s)};
+// What is behind everything. While the page is turned, the white below it can be Aphelion's own.
+const ground=()=>{const b=getComputedStyle(D.body),h=getComputedStyle(D.documentElement);return/url\(/.test(b.backgroundImage+h.backgroundImage)?null:number(b.backgroundColor)??(worn('bare')?null:number(h.backgroundColor))};
+const light=()=>{if(!D.body)return null;if(sworn())return false;let yes=0,all=0;for(const x of[.03,.5,.97])for(const y of[.1,.5,.9]){const v=at(innerWidth*x,innerHeight*y);if(v!=null){all++;if(v>.5)yes++}}
+// Pictures everywhere and only a button or two that count: a dark page with one white button is still dark, also while you scroll.
+if(all<4){const g=ground();if(g!=null)return g>.5}
 if(all)return yes/all>.5;const t=number(getComputedStyle(D.body).color);return t==null||t<.5};
 let owns,turned=null,outer=false,began=0,raf=0,until=0,tick=0,looked=0;
 const dim=()=>TOP&&S.dark;
