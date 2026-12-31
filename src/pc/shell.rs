@@ -563,10 +563,13 @@ impl Shell {
         unsafe {
             let _ = ShowWindow(self.edit, SW_SHOW);
             let _ = SetFocus(Some(self.edit));
-            // From its end to its beginning. The island is still as narrow as its few words and only opens now: the other way round the
-            // field would scroll to the end of the address, and stay there when it is wide.
-            SendMessageW(self.edit, EM_SETSEL, Some(WPARAM(GetWindowTextLengthW(self.edit) as usize)), Some(LPARAM(0)));
+            // The island is still as narrow as its few words and only opens now. Selecting all of a longer address scrolls the field to its
+            // end, whichever way round, and it never scrolls back when there is room. So for that moment it is wider than any address.
+            let _ = SetWindowPos(self.edit, None, 0, 0, 32_000, self.line.get().max(1), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+            SendMessageW(self.edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(0)));
+            SendMessageW(self.edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
         }
+        self.place_edit();
     }
     fn write(&self, e: HWND, t: &str) {
         self.quiet.set(true);
@@ -871,8 +874,11 @@ impl Shell {
     fn paint_bar(&self, w: &Rc<Win>, dc: HDC, dirty: RECT) {
         took!("bar drawn");
         let (pw, ph) = client(self.bar);
-        // All else stood still the last time, and whatever changed since then has asked for all of it.
-        let part = (w.motion.isle.get().is_some() && (dirty.left > 0 || dirty.right < pw) && dirty.right > dirty.left && dirty.bottom > dirty.top).then_some(dirty);
+        // All else stood still the last time, and whatever changed since then has asked for all of it. A bar of another size is always
+        // drawn whole: while the window reaches past the edge of the screen Windows only ever asks for the part you see, so waiting
+        // for it to ask for all of it would never end.
+        let calm = self.bare.borrow().as_ref().is_some_and(|b| (b.w, b.h) == (pw, ph));
+        let part = (calm && w.motion.isle.get().is_some() && (dirty.left > 0 || dirty.right < pw) && dirty.right > dirty.left && dirty.bottom > dirty.top).then_some(dirty);
         let (scale, width) = (self.scale(), self.width());
         let high = ph as f64 / scale;
         let (mut look, mut light) = (ui::BarLook::default(), None);
@@ -895,11 +901,10 @@ impl Shell {
             }
         }
         let mut bare = self.bare.borrow_mut();
-        let calm = bare.as_ref().is_some_and(|b| (b.w, b.h) == (pw, ph));
         // Only a part was drawn: the rest is still what it was.
-        match (part, &*bare) { (Some(p), Some(b)) if (b.w, b.h) == (pw, ph) => c.copy_part(b.dc, p), (Some(_), _) => *bare = None, (None, _) => *bare = Some(c) }
+        match (part, &*bare) { (Some(p), Some(b)) => c.copy_part(b.dc, p), _ => *bare = Some(c) }
         let on = part.unwrap_or(RECT { left: 0, top: 0, right: pw, bottom: ph });
-        match &*bare { Some(b) => self.lay(b, light.as_ref(), dc, on, calm), None => self.redraw() }
+        if let Some(b) = &*bare { self.lay(b, light.as_ref(), dc, on, calm) }
     }
     fn forget(&self) {
         for h in self.all() { WINS.with(|m| m.borrow_mut().remove(&(h.0 as isize))); }
