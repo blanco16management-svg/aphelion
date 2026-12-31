@@ -1,0 +1,18 @@
+size 1280 800
+wait 3
+type 1224 Gamez
+submit
+wait 4
+js location.href+' '+document.title+' '+mode+' '+$('title').hidden+' '+$('go').hidden
+js window.say_=t=>{const o=now.of.find(x=>x.tier===t)||now.of[0];$('a').value=o.name;$('f').requestSubmit();return score};play();1
+wait 3
+js say_(5)
+wait 4
+js 'landed '+$('tier').textContent+' '+$('plus').textContent+' '+S.at
+shot code-told.png
+wait 1
+js location.reload();0
+wait 5
+js 'kept '+best+' '+(log.match(/5/g)||[]).length
+wait 1
+quit

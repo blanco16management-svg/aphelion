@@ -197,7 +197,7 @@ fn run(line: &str) {
         // write hello: real letters into the field of the page that is in focus.
         "write" => if let Some(v) = &v { for c in arg.chars() { v.type_in(&c.to_string()) } },
         // nonet https://example.com/: the page you get there without internet.
-        "nonet" => if let Some(v) = &v { v.stand_in(arg, &crate::pages::offline(arg, "This computer isn’t connected to Wi-Fi or a cable right now.", 412, "")) },
+        "nonet" => if let Some(v) = &v { v.stand_in(arg, &crate::pages::offline(arg, "This computer isn’t connected to Wi-Fi or a cable right now.", "", &serde_json::json!({"best": 412}))) },
         "invite" => crate::me::invited(arg),
         // wrapped full, thin, first or empty: a made-up year to look back on.
         "wrapped" => crate::wrapped::pretend(arg),
@@ -426,7 +426,7 @@ fn run(line: &str) {
         "js" => if let Some(v) = v { v.js(arg, false, say("js")) },
         "own" => if let Some(v) = v { v.js(arg, true, say("own")) },
         // page newtab home.html: one of Aphelion's own pages as a file, to look at in another engine.
-        "page" => { let (n, to) = arg.split_once(' ').unwrap(); let p = app::playing_json(w.private); let html = if n == "offline" { Some(crate::pages::offline("https://example.com/", "This computer isn’t connected to Wi-Fi or a cable right now.", 0, "a")) } else if n == "plain" { Some(crate::pages::plain("http://neverssl.com/")) } else if n == "error" { Some(crate::pages::error("https://nowhere.invalid/", "There is no site at this address, or you are offline.", true)) } else { app::with(|a| crate::pages::render(n, &a.store.borrow(), w.private, w.tor.get(), w.bare_pages.get(), w.stopped.get(), p)) }; std::fs::write(to, html.unwrap()).unwrap() }
+        "page" => { let (n, to) = arg.split_once(' ').unwrap(); let p = app::playing_json(w.private); let html = if n == "offline" { Some(crate::pages::offline("https://example.com/", "This computer isn’t connected to Wi-Fi or a cable right now.", "a", &serde_json::json!({}))) } else if n == "plain" { Some(crate::pages::plain("http://neverssl.com/")) } else if n == "error" { Some(crate::pages::error("https://nowhere.invalid/", "There is no site at this address, or you are offline.", true)) } else { app::with(|a| crate::pages::render(n, &a.store.borrow(), w.private, w.tor.get(), w.bare_pages.get(), w.stopped.get(), p)) }; std::fs::write(to, html.unwrap()).unwrap() }
         "say" => println!("{arg}"),
         _ => println!("unknown {cmd}"),
     }

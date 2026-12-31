@@ -29,5 +29,13 @@ CREATE TABLE IF NOT EXISTS codes (
   boss INTEGER NOT NULL DEFAULT 0,      -- the one code that is for the owner
   used INTEGER                          -- the member number of the one who used it, or 0 when they have deleted their name
 );
+-- The leaderboard of Cosmillion, the game for when there is no internet. Only people who chose to be on it, and gone when they leave it or delete their name.
+CREATE TABLE IF NOT EXISTS falls (
+  no INTEGER PRIMARY KEY REFERENCES people(no) ON DELETE CASCADE,
+  points INTEGER NOT NULL,              -- all of them together. Of two computers, the better one
+  answers INTEGER NOT NULL,             -- how many questions that took
+  best INTEGER NOT NULL                 -- the best round
+);
+CREATE INDEX IF NOT EXISTS falls_points ON falls(points);
 -- No. 1 is the owner's, so everyone else begins at 2.
 INSERT INTO sqlite_sequence (name, seq) SELECT 'people', 1 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'people');

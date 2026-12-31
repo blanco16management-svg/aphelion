@@ -39,6 +39,12 @@ const chosen = s => { const c = s.trim().toUpperCase().replace(/[\s_-]+/g, '-');
 const called = (env, c) => [...TAKEN].some(n => typed(n) === c) || env.DB.prepare("SELECT 1 FROM people WHERE replace(replace(replace(replace(upper(name), '_', ''), 'O', '0'), 'I', '1'), 'L', '1') = ?").bind(c).first();
 /// The other way around: a new name that is an unused code, unless it is the one that was brought along. Whoever typed that name would get the code.
 const hidden = async (env, name, c) => { const w = typed(name), i = RARE.test(w) && await hash('rare', w); return !!i && i !== c?.code && !!await env.DB.prepare('SELECT 1 FROM codes WHERE code = ? AND used IS NULL').bind(i).first() };
+/// What the game says somebody has: whole numbers that can come out of it. An answer is worth 0, 10, 20, 40, 60, 85 or 100, a round has seven, and no question comes twice.
+/// It can't tell who made their numbers up, only which ones nobody can have. How many answers were worth 100 is only looked at here, and not kept.
+const QUESTIONS = 1000, fair = b => {
+  const f = Object.fromEntries(['points', 'answers', 'tops', 'best'].map(k => [k, b[k]])), { points, answers, tops, best } = f;
+  return Object.values(f).every(n => Number.isInteger(n) && n >= 0) && answers > 0 && answers <= QUESTIONS && tops <= answers && points % 5 === 0 && best % 5 === 0 && best <= 700 && best <= points && points >= tops * 100 && points <= tops * 100 + (answers - tops) * 85 ? f : null;
+};
 const unique = e => /UNIQUE/i.test(String(e?.message));
 
 async function me(req, env) {
@@ -154,6 +160,27 @@ const API = {
     if (!(await me(req, env))?.boss) return no('nothing here', 404);
     return json({ codes: (await env.DB.prepare('SELECT c.code AS id, c.start, c.made, c.used, p.name FROM codes c LEFT JOIN people p ON p.no = c.used WHERE c.boss = 0 ORDER BY c.made DESC, c.rowid DESC LIMIT 200').all()).results });
   },
+  /// The leaderboard of Cosmillion, the game for when there is no internet. Nobody is on it who didn't choose to be. What comes here is everything the
+  /// person has so far and not only what is new, so the same thing twice changes nothing, and of two computers the better one counts.
+  async 'POST me/fall'(req, env) {
+    const p = await me(req, env), b = await req.json().catch(() => ({})), f = fair(b);
+    if (!p) return no('key', 401);
+    if (!f) return no('points');
+    const AHEAD = 'f.points > m.points OR f.points = m.points AND (f.answers < m.answers OR f.answers = m.answers AND f.no < m.no)', [, top, [mine]] = (await env.DB.batch([
+      env.DB.prepare(`INSERT INTO falls (no, points, answers, best) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (no) DO UPDATE SET best = max(best, ?4),
+        answers = CASE WHEN ?2 > points THEN ?3 WHEN ?2 = points THEN min(answers, ?3) ELSE answers END, points = max(points, ?2)`).bind(p.no, f.points, f.answers, f.best),
+      env.DB.prepare('SELECT p.name, p.rare, f.points, f.best FROM falls f JOIN people p ON p.no = f.no ORDER BY f.points DESC, f.answers, f.no LIMIT 10'),
+      env.DB.prepare(`SELECT m.points, m.best, (SELECT count(*) FROM falls) AS of, (SELECT count(*) FROM falls f WHERE ${AHEAD}) + 1 AS place FROM falls m WHERE m.no = ?`).bind(p.no),
+    ])).map(r => r.results);
+    return json({ ...mine, top: top.map(({ rare, ...t }) => rare ? { ...t, rare: true } : t) });
+  },
+  /// Off the leaderboard again. Nothing of it stays.
+  async 'DELETE me/fall'(req, env) {
+    const p = await me(req, env);
+    if (!p) return no('key', 401);
+    await env.DB.prepare('DELETE FROM falls WHERE no = ?').bind(p.no).run();
+    return json({ gone: true });
+  },
   /// The recovery code brings your name to this computer. The others keep it too.
   async 'POST me/recover'(req, env) {
     const b = await req.json().catch(() => ({})), code = typed(b.code);
@@ -172,7 +199,7 @@ const API = {
     const p = await me(req, env);
     if (!p) return no('key', 401);
     // A code that was used stays used, but no longer says by whom.
-    await env.DB.batch([env.DB.prepare('UPDATE codes SET used = 0 WHERE used = ?').bind(p.no), env.DB.prepare('DELETE FROM keys WHERE no = ?').bind(p.no), env.DB.prepare('DELETE FROM people WHERE no = ?').bind(p.no)]);
+    await env.DB.batch([env.DB.prepare('UPDATE codes SET used = 0 WHERE used = ?').bind(p.no), env.DB.prepare('DELETE FROM falls WHERE no = ?').bind(p.no), env.DB.prepare('DELETE FROM keys WHERE no = ?').bind(p.no), env.DB.prepare('DELETE FROM people WHERE no = ?').bind(p.no)]);
     return json({ gone: true });
   },
   /// The Norwegian weather service sees this server, and not who asked. The same place is only asked for again when there is something new.

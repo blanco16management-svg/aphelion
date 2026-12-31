@@ -290,6 +290,8 @@ pub struct Inner {
     stopped: RefCell<HashSet<String>>,
     /// The last link that was for another app. The engine says about each of those that it failed.
     away: Cell<u64>,
+    /// The last failed page that has its words from Aphelion.
+    answered: Cell<u64>,
     env: Rc<Env>,
 }
 impl Drop for Inner { fn drop(&mut self) { unsafe { let _ = DestroyWindow(self.slot); } } }
@@ -332,7 +334,7 @@ impl View {
         let v = View(Rc::new(Inner {
             slot, told: Cell::new(None), outline: Cell::new(None), bounds: Cell::new(None), stale: Cell::new(false), under: Cell::new(false), aside: Cell::new(0.0), glide: Cell::new(0), born: Cell::new(Some(std::time::Instant::now())), main: Cell::new(shell.hwnd), private, by_page: popup.is_some(), live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
             agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), looks: Cell::new(false), download: Cell::new(false), spared: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None),
-            profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), led: Cell::new(None), cleaned: RefCell::default(), plain: RefCell::default(), warn: RefCell::default(), own: RefCell::default(), shut: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), away: Cell::new(0), env: env.clone(),
+            profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), led: Cell::new(None), cleaned: RefCell::default(), plain: RefCell::default(), warn: RefCell::default(), own: RefCell::default(), shut: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), away: Cell::new(0), answered: Cell::new(u64::MAX), env: env.clone(),
         }));
         let me = Rc::downgrade(&v.0);
         env.with(move |env| if let Some(v) = me.upgrade().map(View) { if let Err(e) = v.create(env, popup, 0) { missing(&e) } });
@@ -1210,8 +1212,9 @@ impl View {
         let look = look && self.0.env.route == Route::Normal && crate::meter::helps(&to);
         let why = match self.0.env.route { Route::Normal => None, Route::Lookups => known.map(|k| k.text()), Route::Tor => crate::tor::why().or_else(|| net::is_onion(&real).then_some(crate::tor::NO_ONION)).map(String::from) }.unwrap_or_else(|| why.into());
         // Going somewhere else cuts off the page before it. That isn't an error, and its message would land on the new page.
+        // The engine can say about our own words as well that the page failed. Written a second time into the same window, no script in them would run.
         let (id, to, v) = (unsafe { num::<u64>(|p| a.NavigationId(p)) }, to, self.clone());
-        later(0.12, move || if v.0.nav.get() == id && !v.0.closed.get() { if crate::meter::cut_off(&v, &to, v.0.private, v.0.env.route == Route::Normal) { return } v.failed(&to, &why, look); if look { crate::meter::explain(&v, &to, lost, v.0.private) } });
+        later(0.12, move || if v.0.nav.get() == id && !v.0.closed.get() && v.0.answered.replace(id) != id { if crate::meter::cut_off(&v, &to, v.0.private, v.0.env.route == Route::Normal) { return } v.failed(&to, &why, look); if look { crate::meter::explain(&v, &to, lost, v.0.private) } });
     }
     /// The secure address is on its way. When there is nothing behind it, the page opens at this one.
     fn may_go_back(&self, plain: String) {
@@ -1241,7 +1244,10 @@ impl View {
     /// Ends the engine under a page that doesn't answer. `on_died` hears about it, and the page loads again.
     pub fn cut_short(&self) { self.when(|l| unsafe { let _ = l.web.CallDevToolsProtocolMethod(w!("Page.crash"), w!("{}"), &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())))); }) }
     /// A page of Aphelion in the place of the one at this address, which couldn't be opened.
-    pub fn stand_in(&self, _url: &str, html: &str) { self.run(&format!("document.open();document.write({});document.close()", Value::from(html)), false) }
+    /// The window stays the same one, and so do the rules of the page before: the scripts take over its mark (pages::error), or none of them would run.
+    pub fn stand_in(&self, _url: &str, html: &str) {
+        self.run(&format!("(h=>{{const mark=t=>t?.match(/'nonce-([^']+)'/)?.[1],was=mark(document.querySelector('meta[http-equiv=Content-Security-Policy]')?.content),is=mark(h);if(was&&is)h=h.split(is).join(was);document.open();document.write(h);document.close()}})({})", Value::from(html)), false)
+    }
     fn failed(&self, url: &str, why: &str, look: bool) {
         if let Some(t) = self.win().and_then(|w| w.tab_of(self)) { t.broken.set(true) }
         self.run(&format!("document.open();document.write({});document.close()", Value::from(pages::error(url, why, look))), false);
