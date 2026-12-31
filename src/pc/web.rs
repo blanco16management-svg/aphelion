@@ -1302,6 +1302,8 @@ impl View {
         unsafe {
             let url = text(|p| a.Uri(p));
             a.SetHandled(true)?;
+            #[cfg(feature = "drive")]
+            println!("asks for a window: {} | at {} | clicked {} | frame {:?} | spare {} | closed {}", url.chars().take(90).collect::<String>(), self.url().chars().take(90).collect::<String>(), flag(|p| a.IsUserInitiated(p)), a.cast::<ICoreWebView2NewWindowRequestedEventArgs3>().and_then(|a| a.OriginalSourceFrameInfo()).map(|f| text(|p| f.Source(p))).map_err(|e| e.code()), spare().is_some_and(|v| v.same(self)), self.0.closed.get());
             // Windows nobody clicked for stay closed.
             if !flag(|p| a.IsUserInitiated(p)) && !crate::ext::is_page(&self.url()) || url.starts_with("aphelion:") || url.starts_with("file:") { return Ok(()) }
             let Some(w) = self.win() else { return Ok(()) };
