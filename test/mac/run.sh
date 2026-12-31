@@ -35,6 +35,8 @@ for n in $@; do
   rm -f $links; log=$out/$n.log
   # "again-x" opens what "x" left behind.
   export APHELION_DATA=$tmp/data-${n#again-} APHELION_DRIVE=$s
+  # The pretend extension comes from the test server instead of the Chrome Web Store. The real ones come from there.
+  if [[ $n == ext* ]]; then export APHELION_STORE=http://127.0.0.1:8931/; sed "s/%ID%/$(<$here/../ext/hello.id)/g" $s > $tmp/$n.txt; export APHELION_DRIVE=$tmp/$n.txt; else unset APHELION_STORE; fi
   if [[ $n == locked ]]; then export APHELION_SIGN="ada lovelace"; else unset APHELION_SIGN; fi
   # Another day: the first of January in the morning, and the last minute before it.
   case $n in *newyear) export APHELION_TODAY=$(date -j -f '%Y-%m-%d %H:%M:%S' '2027-01-01 10:00:00' +%s);; midnight) export APHELION_TODAY=$(date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-31 23:59:30' +%s);; *) unset APHELION_TODAY;; esac

@@ -2,6 +2,7 @@
 pub mod agents;
 pub mod draw;
 pub mod ext;
+pub mod fit;
 #[cfg(feature = "drive")]
 pub mod hands;
 pub mod hear;

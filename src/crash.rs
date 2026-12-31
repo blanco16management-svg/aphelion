@@ -102,6 +102,11 @@ fn send(s: Story) {
     plat::ask("POST", &crate::net::ours("crash"), None, Some(body), |got| if cfg!(feature = "drive") { println!("report {:?}", got.map(|g| (g.0, String::from_utf8_lossy(&g.1).to_string()))) });
 }
 
+/// An extension that doesn't work, when you say so. Which one, and why Aphelion thinks that.
+pub fn extension(id: &str, version: &str, why: &str) {
+    send(Story { version: pages::VERSION.into(), place: format!("extension {id} {version} {why}").chars().filter(|c| (' '..='~').contains(c)).take(240).collect(), ..Default::default() })
+}
+
 // ── what was pressed last ──
 
 const CHIP: &str = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };

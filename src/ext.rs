@@ -43,6 +43,8 @@ pub struct Ext {
     pub private: bool,
     /// From the store, so it gets new versions from there.
     pub web: bool,
+    /// What the addresses of its pages begin with.
+    pub scheme: &'static str,
 }
 
 thread_local! {
@@ -55,9 +57,12 @@ pub fn get(id: &str) -> Option<Ext> { ALL.with(|a| a.borrow().iter().find(|e| e.
 /// Those that work in this kind of window.
 pub fn here(private: bool) -> Vec<Ext> { ALL.with(|a| a.borrow().iter().filter(|e| e.on && (!private || e.private)).cloned().collect()) }
 /// A page of an extension, like its settings.
-pub fn is_page(url: &str) -> bool { url.strip_prefix(plat::ext::SCHEME).is_some_and(|r| r.starts_with("://")) }
+pub fn is_page(url: &str) -> bool { rest(url).is_some() }
+fn rest(url: &str) -> Option<&str> { plat::ext::SCHEMES.iter().find_map(|s| url.strip_prefix(s)?.strip_prefix("://")) }
 /// Whose page this is.
-pub fn owner(url: &str) -> Option<Ext> { get(url.strip_prefix(plat::ext::SCHEME)?.strip_prefix("://")?.split(['/', '?', '#']).next()?) }
+/// A page of an extension at the address it has today. A tab may have been saved when that began with something else.
+pub fn today(url: String) -> String { match (owner(&url), rest(&url)) { (Some(e), Some(r)) if !url.starts_with(e.scheme) => format!("{}://{r}", e.scheme), _ => url } }
+pub fn owner(url: &str) -> Option<Ext> { get(rest(url)?.split(['/', '?', '#']).next()?) }
 
 // ── the package ──
 
@@ -173,7 +178,7 @@ fn gather(dir: &Path) -> Option<Files> {
 }
 
 /// A manifest may have comments in it, which JSON doesn't know.
-fn read_json(b: &[u8]) -> Option<Value> {
+pub fn read_json(b: &[u8]) -> Option<Value> {
     let t = String::from_utf8_lossy(b);
     let t = t.trim_start_matches('\u{feff}');
     if let Ok(v) = serde_json::from_str(t) { return Some(v) }
@@ -263,10 +268,10 @@ impl Ext {
             version: m["version"].as_str().unwrap_or("0").chars().filter(|c| c.is_ascii_digit() || *c == '.').take(40).collect(),
             face: icon.as_ref().and_then(|d| plat::Icon::new(d)), icon: icon.map(Rc::new),
             popup: act.and_then(|a| file(&a["default_popup"])), options: file(&m["options_ui"]["page"]).or_else(|| file(&m["options_page"])), button: act.is_some(),
-            can: rights(&m), dir: dir.into(), on: true, private: false, web: false,
+            can: rights(&m), dir: dir.into(), on: true, private: false, web: false, scheme: plat::ext::scheme(dir),
         })
     }
-    pub fn page(&self, file: &str) -> String { format!("{}://{}/{file}", plat::ext::SCHEME, self.id) }
+    pub fn page(&self, file: &str) -> String { format!("{}://{}/{file}", self.scheme, self.id) }
 }
 
 // ── the ones you have ──
@@ -275,12 +280,14 @@ fn home() -> PathBuf { data_dir().join("extensions") }
 /// Starts the ones from last time. Folders that belong to none of them are what was left of a version before.
 pub fn start() {
     let (saved, home) = (with(|a| a.store.borrow().extensions()), home());
+    for s in &saved { plat::ext::from_before(&home.join(&s.id).join(&s.version)) }
     let all: Vec<Ext> = saved.into_iter().filter_map(|s| { let e = Ext::read(&home.join(&s.id).join(&s.version))?; (e.id == s.id).then_some(Ext { on: s.on, private: s.private, web: s.web, ..e }) }).collect();
     let keep: Vec<PathBuf> = all.iter().map(|e| e.dir.clone()).collect();
     for d in std::fs::read_dir(&home).into_iter().flatten().flatten() {
-        for v in std::fs::read_dir(d.path()).into_iter().flatten().flatten() { if !keep.contains(&v.path()) { std::fs::remove_dir_all(v.path()).ok(); } }
-        // Only goes when it is empty.
-        std::fs::remove_dir(d.path()).ok();
+        let mut any = false;
+        for v in std::fs::read_dir(d.path()).into_iter().flatten().flatten().filter(|v| v.path().is_dir()) { if keep.contains(&v.path()) { any = true } else { std::fs::remove_dir_all(v.path()).ok(); } }
+        // What was noted about it goes with the last of it.
+        if !any { std::fs::remove_dir_all(d.path()).ok(); }
     }
     ALL.with(|a| *a.borrow_mut() = all.clone());
     if plat::ext::works() { for e in all.iter().filter(|e| e.on) { plat::ext::load(e, |_| {}) } }
@@ -354,12 +361,20 @@ fn bring(id: &str, url: String, done: impl FnOnce(Result<Ext, &'static str>) + '
         }, move |r| done(r.and_then(|_| Ext::read(&dir).ok_or("Aphelion can’t read this extension.")).inspect_err(|_| { std::fs::remove_dir_all(&dir).ok(); })));
     })
 }
+/// Moves a folder to where it stays. One that came from a folder on this computer has no place of its own yet.
+fn carry(from: &Path, to: &Path) -> bool {
+    std::fs::remove_dir_all(to).ok();
+    if let Some(p) = to.parent() { std::fs::create_dir_all(p).ok(); }
+    std::fs::rename(from, to).is_ok()
+}
 /// The way of a package that was laid out into use. `old`: the version before, whose settings stay.
 fn settle(e: Ext, old: Option<&Ext>, done: impl FnOnce(Result<Ext, String>) + 'static) {
     let to = home().join(&e.id).join(if e.version.is_empty() { "0" } else { &e.version });
     if old.is_some_and(|o| o.on) { plat::ext::unload(&e.id) }
-    if to != e.dir { std::fs::remove_dir_all(&to).ok(); if std::fs::rename(&e.dir, &to).is_err() { return done(Err("Aphelion couldn’t save it.".into())) } }
+    if to != e.dir && !carry(&e.dir, &to) { return done(Err("Aphelion couldn’t save it.".into())) }
     let e = Ext { dir: to, on: old.is_none_or(|o| o.on), private: old.is_some_and(|o| o.private), ..e };
+    plat::ext::afresh(&e.dir, old.is_none());
+    let e = Ext { scheme: plat::ext::scheme(&e.dir), ..e };
     if !e.on { keep(&e); return done(Ok(e)) }
     let had = old.is_some();
     plat::ext::load(&e.clone(), move |r| match r {
@@ -413,10 +428,18 @@ pub fn add(w: &Rc<Win>, id: &str) {
 }
 /// Tests have a store of their own.
 fn place_of(url: &str) -> String { match std::env::var("APHELION_STORE") { Ok(own) if cfg!(feature = "drive") => url.replace("https://clients2.google.com/", &own), _ => url.into() } }
+/// The folder that has the extension in it. Many keep one for Chrome and one for Firefox next to each other and choose the folder
+/// around them, so that is looked through as well, and the one for Chrome comes first.
+fn heart(dir: &Path) -> PathBuf {
+    if dir.join("manifest.json").is_file() { return dir.into() }
+    let mut l: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| !p.is_symlink() && p.join("manifest.json").is_file()).collect();
+    l.sort_by_key(|p| { let n = p.file_name().unwrap_or_default().to_string_lossy().to_lowercase(); (n.contains("firefox"), !n.contains("chrom"), n) });
+    l.into_iter().next().unwrap_or_else(|| dir.into())
+}
 /// Someone's own, from a folder. Its name comes from where it is, unless it brings a key.
 pub fn add_folder(w: &Rc<Win>, from: &str) {
     if !plat::ext::works() { return sorry(w, plat::ext::NEEDS) }
-    let (from, dir) = (PathBuf::from(from), home().join("folder").join("new"));
+    let (from, dir) = (heart(Path::new(from)), home().join("folder").join("new"));
     let (to, me) = (dir.clone(), Rc::downgrade(w));
     plat::beside(move || -> Result<(), &'static str> {
         let files = gather(&from).ok_or("Aphelion can’t read this folder.")?;
@@ -426,6 +449,48 @@ pub fn add_folder(w: &Rc<Win>, from: &str) {
         let Some(w) = me.upgrade() else { return };
         match r.and_then(|_| Ext::read(&dir).ok_or("Aphelion can’t read this extension.")) { Ok(e) => propose(&w, e), Err(why) => sorry(&w, why) }
     });
+}
+
+// ── one that doesn't work ──
+
+/// What there is in its window: 0 nothing, 1 only a picture, which may be the logo it shows while it starts, 2 words or something to press.
+/// null when it can't be looked at: MetaMask takes away most of what a script needs on its pages. Then nothing is known, and nothing is said.
+/// A few moving dots don't count: that is what one shows that waits forever.
+/// Some put all they have into a part that is closed to everyone but extensions, so this looks there as well.
+pub const EMPTY_JS: &str = include_str!("pages/empty.js");
+/// What its window says, for the tests.
+#[cfg(feature = "drive")]
+pub fn says_js() -> String { EMPTY_JS.trim_end().trim_end_matches("()").to_string() + "(1)" }
+/// Whether you can use it: something is in its window, or in a page of its own that it opened instead. For the tests, which don't care
+/// about the words: those change with every version of it.
+#[cfg(feature = "drive")]
+pub fn fine(name: &str, id: &str) {
+    let (name, id) = (name.to_string(), id.to_string());
+    plat::ext::inside(EMPTY_JS, move |r| {
+        if r.as_ref().and_then(Value::as_f64) == Some(2.0) { return println!("fine {name}: its window") }
+        let page = crate::app::windows().iter().flat_map(|w| w.tabs.borrow().iter().cloned().collect::<Vec<_>>()).find(|t| owner(&t.url.borrow()).is_some_and(|e| e.id == id)).and_then(|t| t.view.borrow().clone());
+        let Some(v) = page else { return println!("WRONG, nothing from {name}") };
+        v.js(EMPTY_JS, false, move |r| if r.as_ref().ok().and_then(Value::as_f64) == Some(2.0) { println!("fine {name}: its page") } else { println!("WRONG, nothing on the page of {name}: {r:?}") });
+    });
+}
+/// Its window stays empty, or it never comes. Nobody should have to guess what that means.
+pub fn stuck(w: &Rc<Win>, e: &Ext, why: &'static str) {
+    let (id, two, three) = (e.id.clone(), e.id.clone(), e.id.clone());
+    let version = e.version.clone();
+    if cfg!(feature = "drive") { println!("stuck {} {why}", e.name) }
+    w.ask(Ask { page: false, bar: None, title: format!("{} doesn’t work in Aphelion yet", short(&e.name)), sub: "It started, but its window stays empty. A report says which extension it is, its version and yours, and nothing about you.".into(), tab: None, skip: None, acts: vec![
+        ("Try again", Box::new(move |w: &Rc<Win>| { let (w, id) = (w.clone(), id); plat::ext::retry(&id.clone(), move || w.use_ext(&id)); })),
+        ("Report", Box::new(move |_| crate::crash::extension(&two, &version, why))),
+        ("Remove", Box::new(move |_| remove(&three))),
+    ] });
+}
+/// The same one, read from its folder again. What you chose about it stays.
+#[cfg(target_os = "macos")]
+pub fn reread(id: &str) -> Option<Ext> {
+    let old = get(id)?;
+    let e = Ext { on: old.on, private: old.private, web: old.web, ..Ext::read(&old.dir)? };
+    ALL.with(|a| if let Some(x) = a.borrow_mut().iter_mut().find(|x| x.id == e.id) { *x = e.clone() });
+    Some(e)
 }
 
 // ── new versions ──
@@ -535,6 +600,21 @@ mod tests {
         assert_eq!((&*e.id, &*e.name, &*e.version, e.popup.as_deref(), e.options.as_deref()), (id, "Hello", "1.0", Some("popup.html"), Some("options.html")));
         assert_eq!(e.can, ["Read and change everything on all sites", "See which pages you have open"]);
         assert!(e.icon.is_some());
+    }
+    /// Until 2.7.2 this never worked: there was no folder to move it into.
+    #[test]
+    fn a_folder_finds_its_place() {
+        let base = std::env::temp_dir().join(format!("aphelion-own-{}", std::process::id()));
+        std::fs::remove_dir_all(&base).ok();
+        for d in ["mine/firefox", "mine/chromium", "home/folder"] { std::fs::create_dir_all(base.join(d)).unwrap() }
+        for d in ["firefox", "chromium"] { std::fs::write(base.join("mine").join(d).join("manifest.json"), format!(r#"{{"name":"{d}","version":"1.2","manifest_version":3}}"#)).unwrap() }
+        assert_eq!(heart(&base.join("mine")), base.join("mine/chromium"));
+        assert_eq!(heart(&base.join("mine/firefox")), base.join("mine/firefox"));
+        let (new, to) = (base.join("home/folder/new"), base.join("home/some-id/1.2"));
+        unpack(gather(&heart(&base.join("mine"))).unwrap(), b"key".to_vec(), &new).unwrap();
+        assert!(carry(&new, &to) && !new.exists());
+        assert_eq!(Ext::read(&to).unwrap().name, "chromium");
+        std::fs::remove_dir_all(&base).unwrap();
     }
     #[test]
     fn broken_packages_are_only_refused() {

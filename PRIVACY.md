@@ -2,7 +2,7 @@
 
 This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: December 31, 2026.
 
-**What you do in Aphelion is not collected.** You need no account, and there are no statistics about it. Aphelion has a small server for a few things you can choose to use: an @handle, and on Mac and Windows the weather, the chat with us, reports when Aphelion closed by itself, and one question on the home screen. If you use none of them, it hears nothing from you. This page says exactly what it keeps.
+**What you do in Aphelion is not collected.** You need no account, and there are no statistics about it. Aphelion has a small server for a few things you can choose to use: an @handle, and on Mac and Windows the weather, the chat with us, reports when Aphelion closed by itself or an extension doesn’t work, and one question on the home screen. If you use none of them, it hears nothing from you. This page says exactly what it keeps.
 
 ## Who is responsible
 
@@ -189,6 +189,7 @@ On the pages where you sign in to Google, Microsoft or Apple, Aphelion for Mac a
 | @handles and weather | Aphelion's own server (api.aphelionbrowser.com) | Only if you use them, as it says above |
 | The chat with us, and the problems we know about | Aphelion's own server (aphelionbrowser.com) | Only when you open the chat, while you have one, and once a day if you pressed "Me too" or wait for your name on the Thanks page |
 | A report when Aphelion closed by itself | Aphelion's own server (aphelionbrowser.com) | Only when you press Send report. It says the version of Aphelion and of macOS or Windows, the kind of chip, how long Aphelion was open, whether your tabs were at the top or in the sidebar, where in the code it stopped, and which of Aphelion's own buttons, menus and settings were used last. It has no addresses, no titles, nothing you typed and nothing about who you are, and the server doesn't keep your IP address |
+| A report about an extension that doesn’t work | Aphelion's own server (aphelionbrowser.com) | Only when you press Report. It says which extension it is and its version, that its window stayed empty or never came, the version of Aphelion and of macOS or Windows, and the kind of chip. Nothing about who you are, and the server doesn't keep your IP address |
 | Where you heard about us | Aphelion's own server (aphelionbrowser.com) | Once, only if you answer that question. Only the place you chose is sent |
 | Extensions you added | Google (clients2.google.com) | When you add one, and once a day for new versions. Google sees which ones you have. You can turn the daily check off |
 

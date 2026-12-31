@@ -1,0 +1,24 @@
+size 1200 800
+wait 2
+new http://127.0.0.1:8931/wide
+wait 2
+js says('on the page')
+js v.requestFullscreen()
+wait 3
+js says('the film')
+shot wide-film.png
+js document.exitFullscreen()
+wait 3
+js says('back')
+js d.requestFullscreen()
+wait 3
+js says('the player')
+shot wide-player.png
+js v.style.transform='scale(1.4)',document.exitFullscreen()
+wait 3
+js d.requestFullscreen()
+wait 3
+js says('zoomed')
+js document.exitFullscreen()
+wait 2
+quit

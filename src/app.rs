@@ -187,7 +187,7 @@ fn watch_idle() {
 }
 
 /// The screen went dark, or someone locked the computer.
-pub fn away() { if pref_on("lock") || pref("lock_idle") != "0" { for w in windows() { w.lock_now(); } } }
+pub fn away() { plat::ext::locked(); if pref_on("lock") || pref("lock_idle") != "0" { for w in windows() { w.lock_now(); } } }
 
 // ── blocking ──
 

@@ -1342,14 +1342,17 @@ impl Delegate {
                 if main && (from.as_deref() == Some("aphelion") || from.is_none() && !me.info.by_page || typed || history) { P::Allow } else { P::Cancel }
             }
             // An extension's page only opens in a tab that was made for it, and that tab shows nothing else.
-            super::ext::SCHEME if !main => P::Allow,
-            super::ext::SCHEME | "http" | "https" if main && w.dev_of(&self.view(v)).is_none() && self.view(v).info.ext != (scheme == super::ext::SCHEME) => {
+            super::ext::SCHEME | super::ext::OLD if !main => P::Allow,
+            // The end of signing in for an extension. Nothing is at that address: it only carries the answer.
+            "http" | "https" if main && super::ext::caught(&text) => P::Cancel,
+            super::ext::SCHEME | super::ext::OLD | "http" | "https" if main && w.dev_of(&self.view(v)).is_none() && self.view(v).info.ext != crate::ext::is_page(&text) => {
                 // Over Tor there are none, and one that is turned off has no pages.
-                let can = scheme != super::ext::SCHEME || super::ext::setting(&text).is_some();
-                if let Some(t) = w.tab_of(&self.view(v)).filter(|t| can && !(scheme == super::ext::SCHEME && w.via_tor(t))) { super::later(0.0, move || w.trade(&t, &text)) }
+                let its = crate::ext::is_page(&text);
+                let can = !its || super::ext::setting(&text).is_some();
+                if let Some(t) = w.tab_of(&self.view(v)).filter(|t| can && !(its && w.via_tor(t))) { super::later(0.0, move || w.trade(&t, &text)) }
                 P::Cancel
             }
-            super::ext::SCHEME => P::Allow,
+            super::ext::SCHEME | super::ext::OLD => P::Allow,
             "http" | "https" => {
                 if unsafe { a.shouldPerformDownload() } { return P::Download }
                 if main {

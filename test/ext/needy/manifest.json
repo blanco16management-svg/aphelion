@@ -1,0 +1,21 @@
+{
+ "manifest_version": 3,
+ "name": "Needy",
+ "version": "1.0",
+ "key": "YXBoZWxpb24gdGVzdCBOZWVkeQ==",
+ "action": {
+  "default_popup": "popup.html"
+ },
+ "background": {
+  "service_worker": "js/back.js"
+ },
+ "permissions": [
+  "storage",
+  "idle",
+  "offscreen",
+  "tabs",
+  "notifications",
+  "identity",
+  "sidePanel"
+ ]
+}
