@@ -163,7 +163,8 @@ pub fn inside(js: &str, done: impl FnOnce(Option<Value>) + 'static) { match OPEN
 #[cfg(feature = "drive")]
 pub fn shown() -> Option<(bool, f64, f64)> { OPEN.with(|o| o.borrow().as_ref().and_then(|o| o.2.spot()).map(|s| (true, s.w, s.h))) }
 /// How big it wants to be, the way Chrome asks: as wide as its words need, up to 800 by 600.
-const SIZE_JS: &str = "(()=>{const h=document.documentElement,b=document.body;if(!b)return null;const was=h.style.cssText;h.style.setProperty('width','max-content','important');h.style.setProperty('min-height','0','important');const r=h.getBoundingClientRect(),w=Math.max(r.width,b.scrollWidth>innerWidth?0:b.offsetWidth),t=Math.max(b.offsetHeight,r.height>=innerHeight?b.scrollHeight:r.height);h.style.cssText=was;return[Math.ceil(w),Math.ceil(t)]})()";
+/// When all of it fits, no bars: one that shows up while it grows takes room, that calls for the other one, and then both stay.
+const SIZE_JS: &str = "(()=>{const h=document.documentElement,b=document.body;if(!b)return null;const was=h.style.cssText;h.style.setProperty('width','max-content','important');h.style.setProperty('min-height','0','important');const r=h.getBoundingClientRect(),w=Math.max(r.width,b.scrollWidth>innerWidth?0:b.offsetWidth),t=Math.max(b.offsetHeight,r.height>=innerHeight?b.scrollHeight:r.height);h.style.cssText=was;if(w<=innerWidth+2&&t<=innerHeight+2)h.style.setProperty('scrollbar-width','none','important');else h.style.removeProperty('scrollbar-width');return[Math.ceil(w),Math.ceil(t)]})()";
 /// It has no tab of its own to speak of, so "the tab you are in" is the page behind it. There always is one: LanguageTool closes its window
 /// when it hears of none. Its address is only told to those who may see it, so without one it is the page you were in last. And it is the window of the extension, not a tab:
 /// Bitwarden only makes itself wide enough when it hears that. Proton Pass asks for its tab and then looks how wide it is, so that answer

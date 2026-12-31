@@ -465,7 +465,7 @@ pub fn says_js() -> String { EMPTY_JS.trim_end().trim_end_matches("()").to_strin
 fn has_popup(id: &str) -> bool { get(id).is_some_and(|e| e.popup.is_some()) }
 /// What is wrong with a window that has words in it: they say that it can't run here, or something to press is where nobody can see it.
 #[cfg(feature = "drive")]
-const ODD_JS: &str = "(()=>{if(innerWidth<200)return 'only '+innerWidth+' wide';const t=document.body.innerText.match(/[^.]*(not supported|unsupported|isn.t supported)[^.]*/i);if(t)return t[0].trim().slice(0,160);const o=[...document.querySelectorAll('button,input,a')].filter(e=>{const r=e.getBoundingClientRect();return r.width>1&&r.height>1&&getComputedStyle(e).visibility==='visible'&&(r.x>=innerWidth||r.right<=0)});return o.length?'out of sight: '+o.map(e=>e.innerText||e.tagName).join(', ').slice(0,160):''})()";
+const ODD_JS: &str = "(()=>{if(innerWidth<200)return 'only '+innerWidth+' wide';const d=document.documentElement;if(innerWidth-d.clientWidth>4&&innerHeight-d.clientHeight>4)return 'scroll bars both ways';const t=document.body.innerText.match(/[^.]*(not supported|unsupported|isn.t supported)[^.]*/i);if(t)return t[0].trim().slice(0,160);const o=[...document.querySelectorAll('button,input,a')].filter(e=>{const r=e.getBoundingClientRect();return r.width>1&&r.height>1&&getComputedStyle(e).visibility==='visible'&&(r.x>=innerWidth||r.right<=0)});return o.length?'out of sight: '+o.map(e=>e.innerText||e.tagName).join(', ').slice(0,160):''})()";
 /// Whether you can use it: something is in its window, or in a page of its own that it opened instead. For the tests, which don't care
 /// about the words: those change with every version of it.
 #[cfg(feature = "drive")]
