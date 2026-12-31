@@ -28,6 +28,7 @@ jobs:
         with: { shared-key: unit }
       - run: cargo test
       - run: node test/fixes.mjs
+      - run: node test/dark.mjs
   # Few and long: a free Mac is hard to get, and after a quarter of an hour without one GitHub gives up.
   try:
     needs: build
