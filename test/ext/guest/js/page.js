@@ -14,4 +14,5 @@ globalThis.mine = 'here';
   await ask('managed', async () => typeof await C.storage.managed.get('x'));
   await ask('shadow', async () => { const d = document.createElement('div'); d.attachShadow({mode: 'open'}); return C.dom.openOrClosedShadowRoot(d) === d.shadowRoot });
   document.documentElement.dataset.guest = JSON.stringify(out);
+  document.documentElement.dataset.notes = await C.runtime.sendMessage('notes');
 })();
