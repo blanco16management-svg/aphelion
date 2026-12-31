@@ -3,6 +3,9 @@
  "name": "Needy",
  "version": "1.0",
  "key": "YXBoZWxpb24gdGVzdCBOZWVkeQ==",
+ "content_security_policy": {
+  "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+ },
  "action": {
   "default_popup": "popup.html"
  },

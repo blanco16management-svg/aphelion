@@ -75,6 +75,7 @@ PY
   echo "=== $n"; cat $log $out/$n.err; [[ -f $out/$n.sample ]] && head -120 $out/$n.sample
 done
 kill $server ${owner:-} ${names:-}
+echo "This Mac: $(sw_vers -productVersion), $(sysctl -n machdep.cpu.brand_string), $(sysctl -n machdep.cpu.features machdep.cpu.leaf7_features 2>/dev/null | tr '\n' ' ' | grep -oE 'SSE4\.[12]|AVX[0-9.]*' | tr '\n' ' ')"
 # SHOW="a.png b.png": these in the log as well, small, for whoever can only read the log.
 for i in ${=SHOW:-}; do [[ -f $out/$i ]] && sips -s format jpeg -s formatOptions 60 -Z 1100 $out/$i --out $tmp/show.jpg >/dev/null && echo "PICTURE $i $(base64 -i $tmp/show.jpg | tr -d '\n')"; done
 for c in ~/Library/Logs/DiagnosticReports/aphelion*; do echo "=== $c"; head -c 9000 $c; done

@@ -11,6 +11,7 @@ ask
 answer 0
 wait 4
 ext list
+js 'a website '+(()=>{try{new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.of(0,97,115,109,1,0,0,0)));return 'has it'}catch(e){return typeof WebAssembly+' '+e}})()
 ext use liajaocdhpodhgiifpfcaioicfaopbhg
 wait 5
 ext peek
