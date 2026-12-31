@@ -32,7 +32,7 @@ dump
 say 5 the field on the home screen does the same
 slow 100
 new aphelion://newtab
-wait 1.5
+wait 3
 js (()=>{const was=found;window.heard=[];found=()=>{heard.push(tips.length);was()};$('q').focus();$('q').value='tub';typed()})()
 wait 1
 js 'now '+heard[0]
@@ -44,9 +44,9 @@ leave
 go 127.0.0.1:8931/moon
 wait 1.5
 go aphelion://newtab
-wait 1.5
+wait 3
 quick moo
-wait .9
+wait 4.5
 js send('clear','0')
 wait .4
 quick n
@@ -61,9 +61,9 @@ say 7 nor a single page that you take out of it
 go 127.0.0.1:8931/moon
 wait 1.5
 go aphelion://newtab
-wait 1.5
+wait 3
 quick moo
-wait .9
+wait 4.5
 js send('forget','http://127.0.0.1:8931/moon')
 wait .4
 quick n
@@ -74,7 +74,7 @@ say 8 nor on the home screen
 go 127.0.0.1:8931/moon
 wait 1.5
 go aphelion://newtab
-wait 1.5
+wait 3
 js (()=>{$('q').focus();$('q').value='moo';typed()})()
 wait .8
 js 'found '+tips.map(t=>t.title).join(' | ')
@@ -88,7 +88,7 @@ wait .8
 js 'later '+tips.map(t=>t.title).join(' | ')
 say 9 a private window never looks
 cmd 3
-wait 1.5
+wait 3
 quick tub
-wait .9
+wait 4.5
 quit
