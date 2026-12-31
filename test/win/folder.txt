@@ -15,6 +15,7 @@ ext use liajaocdhpodhgiifpfcaioicfaopbhg
 wait 5
 ext peek
 shot folder-needy.png
+ext photo folder-needy-window.png
 new http://127.0.0.1:8931/dark
 wait 1
 ext folder ../test/ext/two

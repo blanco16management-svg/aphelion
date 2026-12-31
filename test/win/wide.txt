@@ -5,7 +5,10 @@ wait 2
 js says('on the page')
 js v.requestFullscreen()
 wait 3
+js v.play().then(()=>0)
+wait 1
 js says('the film')
+js 'plays '+[!v.paused,v.currentTime>0,v.videoWidth].join()
 shot wide-film.png
 js document.exitFullscreen()
 wait 3

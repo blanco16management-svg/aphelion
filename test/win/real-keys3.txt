@@ -15,6 +15,7 @@ ext peek
 ext fine 1password aeblfdkhhhdcdjpifhhbdiojplfjncoa
 wait 0.5
 shot real-1password.png
+ext photo real-1password-window.png
 new http://127.0.0.1:8931/white
 wait 2
 js (()=>{document.body.innerHTML='<form action=/x><input type=email name=email autocomplete=username placeholder=Email><input type=password name=password autocomplete=current-password><button>Log in</button></form><textarea rows=6 cols=60></textarea>';const t=document.querySelector('textarea');t.focus();t.value='This are a badd sentense, he go to school.';t.dispatchEvent(new InputEvent('input',{bubbles:true}));return 'form'})()
@@ -38,6 +39,7 @@ ext peek
 ext fine nordpass eiaeiblijfjekdanodkjadfinkhbfgcd
 wait 0.5
 shot real-nordpass.png
+ext photo real-nordpass-window.png
 new http://127.0.0.1:8931/white
 wait 2
 js (()=>{document.body.innerHTML='<form action=/x><input type=email name=email autocomplete=username placeholder=Email><input type=password name=password autocomplete=current-password><button>Log in</button></form><textarea rows=6 cols=60></textarea>';const t=document.querySelector('textarea');t.focus();t.value='This are a badd sentense, he go to school.';t.dispatchEvent(new InputEvent('input',{bubbles:true}));return 'form'})()

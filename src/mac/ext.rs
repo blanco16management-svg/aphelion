@@ -377,6 +377,9 @@ pub fn inside(js: &str, done: impl FnOnce(Option<Value>) + 'static) {
 /// A picture of its small window, for the tests.
 #[cfg(feature = "drive")]
 pub fn photo(to: &str) {
+    // The bubble is a window of its own, so only the whole screen shows what a person would see. That is only ever done on GitHub's computers,
+    // which nobody sits at: the word has to be exactly GitHub's own, so it can't happen on someone's Mac because a variable is there but empty.
+    if std::env::var("GITHUB_ACTIONS").is_ok_and(|v| v == "true") && std::env::var("RUNNER_ENVIRONMENT").is_ok_and(|v| v == "github-hosted") { let ok = std::process::Command::new("screencapture").args(["-x", to]).status().is_ok_and(|s| s.success()); return println!("photo {to} {ok}") }
     let (Some(v), to) = (POPUP.with(|p| p.borrow().clone()), to.to_string()) else { return println!("photo nothing") };
     unsafe { v.takeSnapshotWithConfiguration_completionHandler(None, &RcBlock::new(move |i: *mut NSImage, _: *mut NSError| {
         let png = i.as_ref().and_then(|i| i.TIFFRepresentation()).and_then(|t| NSBitmapImageRep::imageRepWithData(&t)).and_then(|r| r.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()));
