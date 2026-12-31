@@ -16,3 +16,4 @@ globalThis.mine = 'here';
   document.documentElement.dataset.guest = JSON.stringify(out);
   document.documentElement.dataset.notes = await C.runtime.sendMessage('notes');
 })();
+document.addEventListener('guest-open', async () => { document.documentElement.dataset.opened = 'asked'; document.documentElement.dataset.opened = await chrome.runtime.sendMessage('open') });

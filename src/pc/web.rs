@@ -451,6 +451,12 @@ impl View {
                 }
             });
             on!(self, web, add_NewWindowRequested, NewWindowRequestedEventHandler, |v, a| { v.opened(a)? });
+            #[cfg(feature = "drive")]
+            {
+                let me = Rc::downgrade(&self.0);
+                let mut token = 0;
+                web.add_NewWindowRequested(&NewWindowRequestedEventHandler::create(Box::new(move |_, a| { if me.upgrade().is_none() { println!("asks for a window, but nobody is there: {}", a.map(|a| text(|p| a.Uri(p))).unwrap_or_default()) } Ok(()) })), &mut token)?;
+            }
             on!(self, web, add_WindowCloseRequested, WindowCloseRequestedEventHandler, |v| {
                 later(0.0, move || if !super::ext::closes_itself(&v) && let Some(w) = v.win() { if let Some(t) = w.tab_of(&v) { w.closes_itself(t.id) } });
             });

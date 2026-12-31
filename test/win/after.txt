@@ -1,0 +1,46 @@
+size 1200 860
+wait 2
+new http://127.0.0.1:8931/white
+wait 1
+say grammarly
+ext add kbfnbcaeplbcioakkpcpgfkobkghlhen
+until ask Add 
+answer 0
+until ask is added
+answer 0
+wait 6
+ext use kbfnbcaeplbcioakkpcpgfkobkghlhen
+wait 8
+ext peek
+ext fine grammarly kbfnbcaeplbcioakkpcpgfkobkghlhen
+wait 9.5
+shot real-grammarly.png
+ext photo real-grammarly-window.png
+new http://127.0.0.1:8931/white
+wait 2
+js (()=>{document.body.innerHTML='<form action=/x><input type=email name=email autocomplete=username placeholder=Email><input type=password name=password autocomplete=current-password><button>Log in</button></form><textarea rows=6 cols=60></textarea>';const t=document.querySelector('textarea');t.focus();t.value='This are a badd sentense, he go to school.';t.dispatchEvent(new InputEvent('input',{bubbles:true}));return 'form'})()
+wait 4
+js (()=>{document.querySelector('input').focus();return 'in the field'})()
+wait 2
+js (()=>{const usual='HTML HEAD BODY FORM INPUT BUTTON TEXTAREA DIV P H1 A META TITLE STYLE SCRIPT LINK BR SPAN IMG SVG PATH'.split(' ');return 'in the page: '+JSON.stringify([document.hasFocus(),!!window.ethereum?.isMetaMask,!!window.phantom?.solana,[...new Set([...document.querySelectorAll('*')].map(e=>e.tagName.toUpperCase()).filter(t=>!usual.includes(t)))],[...new Set([...document.querySelectorAll('html,body,input,textarea')].flatMap(e=>[...e.attributes].map(a=>a.name)).filter(a=>/^data-|-/.test(a)))].slice(0,12)])})()
+shot real-grammarly-page.png
+ext remove kbfnbcaeplbcioakkpcpgfkobkghlhen
+wait 1
+say guest
+ext folder ../test/ext/guest
+until ask Add 
+answer 0
+until ask is added
+answer 0
+wait 3
+new http://127.0.0.1:8931/dark
+wait 3
+js document.dispatchEvent(new Event('guest-open'));0
+wait 4
+js 'opened '+document.documentElement.dataset.opened
+new http://127.0.0.1:8931/dark
+wait 3
+js document.dispatchEvent(new Event('guest-open'));0
+wait 4
+js 'opened '+document.documentElement.dataset.opened
+quit
