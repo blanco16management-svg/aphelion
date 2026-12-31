@@ -1,0 +1,40 @@
+size 1000 700
+wait 2
+new http://127.0.0.1:8931/wide
+wait 2
+js 0
+wait 1
+js v.requestFullscreen()
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'ours-paused '+[innerWidth===screen.width,innerHeight>screen.height*.9,getComputedStyle(v).objectFit].join()
+ext photo whole-ours-paused.png
+js document.exitFullscreen()
+wait 3
+js 'after ours-paused '+(innerWidth<screen.width&&innerHeight<screen.height*.9)
+new http://127.0.0.1:8931/wide
+wait 2
+js v.play().then(()=>0)
+wait 1
+js v.requestFullscreen()
+wait 3
+js 'ours-playing '+[innerWidth===screen.width,innerHeight>screen.height*.9,getComputedStyle(v).objectFit].join()
+ext photo whole-ours-playing.png
+js document.exitFullscreen()
+wait 3
+js 'after ours-playing '+(innerWidth<screen.width&&innerHeight<screen.height*.9)
+new http://127.0.0.1:8931/wide
+wait 2
+js v.style.setProperty('object-fit','cover','important')
+wait 1
+js v.requestFullscreen()
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'theirs-paused '+[innerWidth===screen.width,innerHeight>screen.height*.9,getComputedStyle(v).objectFit].join()
+ext photo whole-theirs-paused.png
+js document.exitFullscreen()
+wait 3
+js 'after theirs-paused '+(innerWidth<screen.width&&innerHeight<screen.height*.9)
+quit
