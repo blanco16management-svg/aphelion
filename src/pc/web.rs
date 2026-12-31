@@ -452,7 +452,7 @@ impl View {
             });
             on!(self, web, add_NewWindowRequested, NewWindowRequestedEventHandler, |v, a| { v.opened(a)? });
             on!(self, web, add_WindowCloseRequested, WindowCloseRequestedEventHandler, |v| {
-                later(0.0, move || if let Some(w) = v.win() { if let Some(t) = w.tab_of(&v) { w.closes_itself(t.id) } });
+                later(0.0, move || if !super::ext::closes_itself(&v) && let Some(w) = v.win() { if let Some(t) = w.tab_of(&v) { w.closes_itself(t.id) } });
             });
             on!(self, web, add_PermissionRequested, PermissionRequestedEventHandler, |v, a| { v.permission(a)? });
             if let Ok(web) = web.cast::<ICoreWebView2_11>() { on!(self, web, add_ContextMenuRequested, ContextMenuRequestedEventHandler, |v, a| { v.menu(&a)? }); }

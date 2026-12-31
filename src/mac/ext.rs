@@ -239,7 +239,8 @@ fn peer(w: Weak<Win>, id: String, v: Retained<WKWebView>, n: u32) {
             // Only a picture, whichever way it is started: then that is what it is.
             if got == Some(1.0) && !ext::get(&id).and_then(|e| How::read(&e.dir)).is_some_and(|h| !h.fine && h.other().is_some()) { return works_well(&id) }
             with(|a| if let Some(p) = a.plat.popup.borrow().as_ref() { p.close() });
-            nothing_there(w.clone(), &id, "empty window");
+            let (w, id) = (w.clone(), id.clone());
+            ext::elsewhere(&id.clone(), move |works| if works { works_well(&id) } else { nothing_there(w, &id, "empty window") });
         } });
         unsafe { v.evaluateJavaScript_completionHandler(&s(ext::EMPTY_JS), Some(&got)) };
     });

@@ -148,6 +148,12 @@ pub fn erase(e: &Ext) { shut(); let id = e.id.clone(); later(0.0, move || if ext
 type Open = (std::rc::Weak<Win>, u32, View);
 thread_local!(static OPEN: RefCell<Option<Open>> = RefCell::default());
 pub fn shut() { if let Some((w, _, v)) = OPEN.with(|o| o.borrow_mut().take()) { if let Some(w) = w.upgrade() { v.close(&w.shell) } } }
+/// Most of them close their own window when you have pressed something, or when they opened a page of their own instead.
+pub fn closes_itself(v: &View) -> bool {
+    let is = OPEN.with(|o| o.borrow().as_ref().is_some_and(|o| o.2.same(v)));
+    if is { if cfg!(feature = "drive") { println!("window closed itself") } shut() }
+    is
+}
 /// It is on the picture of the whole window here.
 #[cfg(feature = "drive")]
 pub fn photo(_: &str) {}
@@ -187,7 +193,7 @@ fn peer(v: View, id: String, n: u32) {
             // You may have closed it in the meantime.
             if !OPEN.with(|o| o.borrow().as_ref().is_some_and(|o| o.2.same(&me))) { return }
             shut();
-            if let Some(e) = ext::get(&id) { ext::stuck(&w, &e, "empty window") }
+            ext::elsewhere(&id.clone(), move |works| if !works && let Some(e) = ext::get(&id) { ext::stuck(&w, &e, "empty window") });
         });
     });
 }

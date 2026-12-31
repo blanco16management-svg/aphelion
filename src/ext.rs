@@ -477,10 +477,14 @@ fn fine_at(name: String, id: String, first: bool) {
         if r.as_ref().and_then(Value::as_f64) == Some(2.0) { return plat::ext::inside(ODD_JS, move |r| match r.as_ref().and_then(Value::as_str) { Some("") => println!("fine {name}: its window"), odd => println!("WRONG, the window of {name}: {odd:?}") }) }
         // Its welcome page opened as a new tab just then, and the window went away for it, as it does in Chrome. So it is pressed once more.
         if r.is_none() && first && has_popup(&id) { println!("again {name}"); if let Some(w) = crate::app::windows().first() { w.use_ext(&id) } return crate::plat::later(8.0, move || fine_at(name, id, false)) }
-        let page = crate::app::windows().iter().flat_map(|w| w.tabs.borrow().iter().cloned().collect::<Vec<_>>()).find(|t| owner(&t.url.borrow()).is_some_and(|e| e.id == id)).and_then(|t| t.view.borrow().clone());
-        let Some(v) = page else { return println!("WRONG, nothing from {name}") };
-        v.js(EMPTY_JS, false, move |r| if r.as_ref().ok().and_then(Value::as_f64) == Some(2.0) { println!("fine {name}: its page") } else { println!("WRONG, nothing on the page of {name}: {r:?}") });
+        elsewhere(&id, move |works| if works { println!("fine {name}: its page") } else { println!("WRONG, nothing from {name}") });
     });
+}
+/// Whether it shows something on a page of its own instead: 1Password opens its setup in a tab, and its window only has the logo. That one
+/// works, and nobody should hear that it doesn't.
+pub fn elsewhere(id: &str, done: impl FnOnce(bool) + 'static) {
+    let page = crate::app::windows().iter().flat_map(|w| w.tabs.borrow().iter().cloned().collect::<Vec<_>>()).find(|t| owner(&t.url.borrow()).is_some_and(|e| e.id == id)).and_then(|t| t.view.borrow().clone());
+    match page { Some(v) => v.js(EMPTY_JS, false, move |r| done(r.ok().and_then(|v| v.as_f64()) == Some(2.0))), None => done(false) }
 }
 /// Its window stays empty, or it never comes. Nobody should have to guess what that means.
 pub fn stuck(w: &Rc<Win>, e: &Ext, why: &'static str) {
