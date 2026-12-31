@@ -1493,6 +1493,7 @@ impl Delegate {
         let (private, tor, bare, stopped) = win.map_or((true, false, false, 0), |w| (w.private && name != "dev", w.tor.get(), w.bare_pages.get(), w.stopped.get()));
         if doc && !private && let Some(data) = pages::portrait(&name) { return Self::answer(t, &url, "image/webp", data) }
         if doc && name == "font" { return Self::answer(t, &url, "font/ttf", crate::ui::FONT) }
+        if doc && name == "opening" { return Self::answer(t, &url, "video/mp4", pages::OPENING) }
         if doc && name == "picture" && !private && let Ok(d) = std::fs::read(pages::picture_at()) { return Self::answer(t, &url, "image/jpeg", &d) }
         let playing = if matches!(&*name, "newtab" | "journey") { app::playing_json(private) } else { Value::Null };
         let html = if doc { app::with(|a| pages::render(&name, &a.store.borrow(), private, tor, bare, stopped, playing)).or_else(|| pages::nowhere(&name)) } else { None };

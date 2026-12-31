@@ -290,6 +290,10 @@ pub struct Inner {
     stopped: RefCell<HashSet<String>>,
     /// The last link that was for another app. The engine says about each of those that it failed.
     away: Cell<u64>,
+    /// The last failed page that has its words from Aphelion.
+    answered: Cell<u64>,
+    /// The game for when there is no internet stands here, and: the next reload is one that Aphelion asked for.
+    game: Cell<bool>, again: Cell<bool>,
     env: Rc<Env>,
 }
 impl Drop for Inner { fn drop(&mut self) { unsafe { let _ = DestroyWindow(self.slot); } } }
@@ -332,7 +336,7 @@ impl View {
         let v = View(Rc::new(Inner {
             slot, told: Cell::new(None), outline: Cell::new(None), bounds: Cell::new(None), stale: Cell::new(false), under: Cell::new(false), aside: Cell::new(0.0), glide: Cell::new(0), born: Cell::new(Some(std::time::Instant::now())), main: Cell::new(shell.hwnd), private, by_page: popup.is_some(), live: RefCell::default(), queue: RefCell::default(), closed: Cell::new(false), url: RefCell::default(), heading: RefCell::default(), asked: RefCell::default(), can: Cell::default(), zoom: Cell::new(1.0),
             agent: Cell::new(false), phone: Cell::new(false), recording: Cell::new(false), open: Cell::new(false), looks: Cell::new(false), download: Cell::new(false), spared: RefCell::default(), scripts: RefCell::default(), round: Cell::new(0), nav: Cell::new(0), at: Cell::new(None),
-            profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), led: Cell::new(None), cleaned: RefCell::default(), plain: RefCell::default(), warn: RefCell::default(), own: RefCell::default(), shut: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), away: Cell::new(0), env: env.clone(),
+            profile, wants_home: Cell::new(false), signal: RefCell::default(), send: Cell::new(false), led: Cell::new(None), cleaned: RefCell::default(), plain: RefCell::default(), warn: RefCell::default(), own: RefCell::default(), shut: RefCell::default(), stops: RefCell::default(), stopped: RefCell::default(), away: Cell::new(0), answered: Cell::new(u64::MAX), game: Cell::new(false), again: Cell::new(false), env: env.clone(),
         }));
         let me = Rc::downgrade(&v.0);
         env.with(move |env| if let Some(v) = me.upgrade().map(View) { if let Err(e) = v.create(env, popup, 0) { missing(&e) } });
@@ -675,6 +679,7 @@ impl View {
         // The page that says a site is closed for now isn't the site.
         let shut = self.0.shut.borrow().clone();
         if !shut.is_empty() { return self.load(&shut) }
+        self.0.again.set(true);
         self.when(|l| unsafe { let _ = l.web.Reload(); })
     }
     /// All of the site comes from the site again. What was kept to load it faster goes, but not that you are signed in.
@@ -682,6 +687,7 @@ impl View {
         let shut = self.0.shut.borrow().clone();
         if !shut.is_empty() { return self.load(&shut) }
         let origin = url::Url::parse(&self.url()).map(|u| u.origin().ascii_serialization()).unwrap_or_default();
+        self.0.again.set(true);
         self.when(move |l| unsafe {
             let web = l.web.clone();
             let ask = hstr(&json!({"origin": origin, "storageTypes": "cache_storage,service_workers"}).to_string());
@@ -750,6 +756,7 @@ impl View {
     pub fn set_muted(&self, on: bool) { self.when(move |l| unsafe { if let Ok(w) = l.web.cast::<ICoreWebView2_8>() { let _ = w.SetIsMuted(on || crate::silent()); } }) }
     pub fn phone(&self, on: bool) {
         if self.0.phone.replace(on) == on { return }
+        self.0.again.set(true);
         self.when(move |l| unsafe {
             thread_local!(static NORMAL: RefCell<String> = RefCell::default());
             let Ok(s) = l.web.Settings().and_then(|s| s.cast::<ICoreWebView2Settings2>()) else { return };
@@ -1014,6 +1021,14 @@ impl View {
             let now = self.url();
             let kind = a.cast::<ICoreWebView2NavigationStartingEventArgs3>().map(|a| num(|p| a.NavigationKind(p))).unwrap_or_default();
             // The chat is one page and never becomes another.
+            // An address that failed is opened again and again by the engine itself. That is welcome, but not in the middle of the game: there Aphelion looks whether the internet is back, and says so (meter::wait).
+            let again = self.0.again.take();
+            if self.0.game.get() && kind == COREWEBVIEW2_NAVIGATION_KIND_RELOAD && !again && !flag(|p| a.IsUserInitiated(p)) && *self.0.asked.borrow() != url {
+                #[cfg(feature = "drive")]
+                println!("the engine's own try, while the game is on");
+                let _ = a.SetCancel(true);
+                return;
+            }
             if !url.starts_with("aphelion:") && !url.starts_with("about:") && w.is_chat(self) { let _ = a.SetCancel(true); return }
             // The button of a page that says why a site didn't open. Only there, and only a click counts.
             if url.split(':').next() == Some(pages::SUPPORT) {
@@ -1132,6 +1147,7 @@ impl View {
             self.0.wants_home.set(false);
             self.0.send.set(app::pref_on("signal") && !app::hands_off(&host(&url), self.0.private));
             self.0.stopped.borrow_mut().clear();
+            self.0.game.set(false);
             self.0.nav.set(num(|p| a.NavigationId(p)));
             self.0.asked.borrow_mut().clear();
             self.0.download.set(false);
@@ -1182,6 +1198,8 @@ impl View {
             self.0.cleaned.borrow_mut().clear();
             return w.on_finish(self);
         }
+        #[cfg(feature = "drive")]
+        println!("failed: visit {}, reason {}", num::<u64>(|p| unsafe { a.NavigationId(p) }), why.0);
         if num::<u64>(|p| unsafe { a.NavigationId(p) }) == self.0.away.get() { return }
         if self.0.download.get() || why == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED { return }
         let ends = matches!(why, COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED | COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED);
@@ -1202,7 +1220,7 @@ impl View {
         let to = self.0.heading.borrow().clone();
         if bad && app::own_device(&to) && !self.tor() {
             let (id, v) = (unsafe { num::<u64>(|p| a.NavigationId(p)) }, self.clone());
-            return later(0.12, move || if v.0.nav.get() == id && !v.0.closed.get() { *v.0.own.borrow_mut() = Some(v.url()); v.stand_in(&to, &pages::own_device(&v.url())) });
+            return later(0.12, move || if v.0.nav.get() == id && !v.0.closed.get() { *v.0.own.borrow_mut() = Some(v.url()); v.write(&pages::own_device(&v.url())) });
         }
         let real = url::Url::parse(&to).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
         let known = if self.0.env.route == Route::Lookups { lookup::why(&real) } else { None };
@@ -1210,8 +1228,9 @@ impl View {
         let look = look && self.0.env.route == Route::Normal && crate::meter::helps(&to);
         let why = match self.0.env.route { Route::Normal => None, Route::Lookups => known.map(|k| k.text()), Route::Tor => crate::tor::why().or_else(|| net::is_onion(&real).then_some(crate::tor::NO_ONION)).map(String::from) }.unwrap_or_else(|| why.into());
         // Going somewhere else cuts off the page before it. That isn't an error, and its message would land on the new page.
+        // The engine can say about our own words as well that the page failed.
         let (id, to, v) = (unsafe { num::<u64>(|p| a.NavigationId(p)) }, to, self.clone());
-        later(0.12, move || if v.0.nav.get() == id && !v.0.closed.get() { if crate::meter::cut_off(&v, &to, v.0.private, v.0.env.route == Route::Normal) { return } v.failed(&to, &why, look); if look { crate::meter::explain(&v, &to, lost, v.0.private) } });
+        later(0.12, move || if v.0.nav.get() == id && !v.0.closed.get() && v.0.answered.replace(id) != id { if crate::meter::cut_off(&v, &to, v.0.private, v.0.env.route == Route::Normal) { return } v.failed(&to, &why, look); if look { crate::meter::explain(&v, &to, lost, v.0.private) } });
     }
     /// The secure address is on its way. When there is nothing behind it, the page opens at this one.
     fn may_go_back(&self, plain: String) {
@@ -1241,10 +1260,15 @@ impl View {
     /// Ends the engine under a page that doesn't answer. `on_died` hears about it, and the page loads again.
     pub fn cut_short(&self) { self.when(|l| unsafe { let _ = l.web.CallDevToolsProtocolMethod(w!("Page.crash"), w!("{}"), &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())))); }) }
     /// A page of Aphelion in the place of the one at this address, which couldn't be opened.
-    pub fn stand_in(&self, _url: &str, html: &str) { self.run(&format!("document.open();document.write({});document.close()", Value::from(html)), false) }
+    pub fn stand_in(&self, _url: &str, html: &str) { self.0.game.set(true); self.write(html) }
+    /// The window stays the same one. So the rules of the page before still count, and the scripts take over its mark (pages::error), or none of them would run.
+    /// What its scripts gave a name stays as well, and a second game couldn't start in there. So a game that is on is never written over: it also lasts when the address fails once more.
+    fn write(&self, html: &str) {
+        self.run(&format!("(h=>{{if(document.documentElement?.dataset.game)return;const mark=t=>t?.match(/'nonce-([^']+)'/)?.[1],was=mark(document.querySelector('meta[http-equiv=Content-Security-Policy]')?.content),is=mark(h);if(was&&is)h=h.split(is).join(was);document.open();document.write(h);document.close()}})({})", Value::from(html)), false)
+    }
     fn failed(&self, url: &str, why: &str, look: bool) {
         if let Some(t) = self.win().and_then(|w| w.tab_of(self)) { t.broken.set(true) }
-        self.run(&format!("document.open();document.write({});document.close()", Value::from(pages::error(url, why, look))), false);
+        self.write(&pages::error(url, why, look));
     }
 
     fn received(&self, a: &ICoreWebView2WebMessageReceivedEventArgs, frame: Option<ICoreWebView2Frame2>) {
@@ -1427,6 +1451,11 @@ impl View {
                 if name == "font" {
                     let Some(l) = self.env() else { return Ok(()) };
                     let r = l.CreateWebResourceResponse(SHCreateMemStream(Some(crate::ui::FONT)).as_ref(), 200, w!("OK"), w!("Content-Type: font/ttf\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: max-age=86400"))?;
+                    return a.SetResponse(&r);
+                }
+                if name == "opening" {
+                    let Some(l) = self.env() else { return Ok(()) };
+                    let r = l.CreateWebResourceResponse(SHCreateMemStream(Some(pages::OPENING)).as_ref(), 200, w!("OK"), w!("Content-Type: video/mp4\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store"))?;
                     return a.SetResponse(&r);
                 }
                 if name == "picture" && !private && let Ok(d) = std::fs::read(pages::picture_at()) {

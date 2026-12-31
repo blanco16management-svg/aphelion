@@ -16,6 +16,8 @@ fn marked(body: &str) -> (String, String, String) {
 }
 /// Where Aphelion's own pages get their font. Websites can't load it, or they could tell who uses Aphelion.
 pub const FONT_AT: &str = "aphelion://font";
+/// The film that plays the first time Aphelion opens, and where setup gets it. README.md beside it says how it is made.
+pub const OPENING: &[u8] = include_bytes!("pages/film/opening.mp4");
 /// Shown in Settings and on the release page.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Where anyone can get the code this version is made from.
@@ -123,6 +125,8 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, bare: bo
         }
         json!({"kind": kind, "rows": rows, "icons": icons, "most": MOST})
     };
+    // In a private window too: nothing of it is written down there.
+    if name == "voidillion" { return Some(without_net("", "", &crate::fall::call(), &crate::fall::look(store, private), &hex(ui::accent(&store.pref("accent"))))) }
     let (title, body, data) = match name {
         "newtab" if private => ("New tab", include_str!("pages/private.html"), json!({"tor": with_tor, "bare": bare, "always": !with_tor && crate::profile::get(0).route == crate::profile::Route::Tor, "state": tor::state(), "engine": if with_tor || crate::profile::get(0).route == crate::profile::Route::Tor { "DuckDuckGo".into() } else { crate::store::engine(store, true) }, "stopped": stopped})),
         "newtab" => ("New tab", include_str!("pages/home.html"), json!({
@@ -186,7 +190,7 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, bare: bo
         }),
         "handle" => ("Your @handle", include_str!("pages/handle.html"), json!({"you": crate::me::look(store)})),
         // `type`: what Aphelion Wrapped says about you, for its badge.
-        "profile" => ("Profile", include_str!("pages/profile.html"), json!({"you": crate::me::look(store), "type": store.year_type(), "cards": store.cards()})),
+        "profile" => ("Profile", include_str!("pages/profile.html"), json!({"you": crate::me::look(store), "type": store.year_type(), "cards": store.cards(), "fall": crate::fall::look(store, false)})),
         // Every card that came out of a pack at the end of Wrapped. `soon`: there is one to open.
         "cards" => ("Your cards", include_str!("pages/cards.html"), json!({"cards": store.cards(), "soon": store.year_button()})),
         "dev" => ("Developer Tools", include_str!("pages/dev.html"), json!({"right": app::is_right(store), "mac": cfg!(target_os = "macos")})),
@@ -211,7 +215,7 @@ pub const SUPPORT: &str = "aphelion-support";
 /// Data is JSON in a non-script element with `<` escaped, so a page title can't become code here.
 fn shell(title: &str, body: &str, data: &Value, accent: &str) -> String {
     let prints_cards = body.contains("/*PRINT*/");
-    let body = crate::icons::fill_in(&body.replace("{{mark}}", include_str!("../design/mark.svg").trim()).replace("/*AURA*/", include_str!("pages/aura.js")).replace("/*STARS*/", include_str!("pages/stars.js")).replace("/*LOOKSCSS*/", include_str!("pages/looks.css")).replace("/*LOOKS*/", include_str!("pages/looks.js")).replace("/*PAIRCSS*/", include_str!("pages/pair.css")).replace("/*PAIR*/", include_str!("pages/pair.js")).replace("/*PICKSCSS*/", include_str!("pages/picks.css")).replace("/*FIRE*/", include_str!("pages/fire.js")).replace("/*CARDSCSS*/", include_str!("pages/cards.css")).replace("/*CARDS*/", include_str!("pages/cards.js")).replace("/*BUBBLESCSS*/", include_str!("pages/bubbles.css")).replace("/*BUBBLES*/", include_str!("pages/bubbles.js")).replace("/*CHAT*/", include_str!("pages/chat.js")).replace("/*SCENES*/", include_str!("pages/scenes.js")).replace("/*BRING*/", include_str!("pages/bring.js")).replace("/*SHOT*/", include_str!("pages/shot.js")).replace("/*MUSIC*/", include_str!("pages/music.js")).replace("/*DIAL*/", include_str!("pages/dial.js")).replace("/*WIDGETS*/", include_str!("pages/widgets.js")).replace("/*CLOCK*/", include_str!("pages/clock.js")).replace("/*NAMES*/", include_str!("pages/names.js")).replace("/*HANDLE*/", include_str!("pages/handle.js")).replace("/*HANDLECSS*/", include_str!("pages/handle.css")).replace("/*FACES*/", include_str!("pages/faces.js")).replace("/*FACECSS*/", include_str!("pages/faces.css")).replace("/*ROWS*/", include_str!("pages/rows.js")).replace("/*HOLE*/", include_str!("pages/hole.js")).replace("/*SHOWLIBS*/", include_str!("pages/libs/show.js")).replace("/*CINEMA*/", include_str!("pages/cinema.js")).replace("{{little}}", &data_url(include_bytes!("pages/little.webp"))).replace("/*ALBUM*/", include_str!("pages/album.js")).replace("/*PACK*/", include_str!("pages/pack.js")).replace("{{foil}}", &data_url(include_bytes!("pages/foil.webp"))).replace("{{sealed}}", &data_url(include_bytes!("pages/sealed.webp"))).replace("/*PRINT*/", include_str!("pages/print.js")).replace("/*NUMBERS*/", include_str!("pages/numbers.js")).replace("/*PICKS*/", include_str!("pages/picks.js")).replace("/*BRANDS*/", include_str!("pages/brands.js")).replace("/*WORDS*/", include_str!("pages/words.js")).replace("/*FILM*/", include_str!("pages/film.js")).replace("/*FILMCSS*/", include_str!("pages/film.css")).replace("/*GALAXY*/", &galaxy()));
+    let body = crate::icons::fill_in(&body.replace("{{mark}}", include_str!("../design/mark.svg").trim()).replace("/*FIELD*/", include_str!("pages/field.js")).replace("/*LOOKSCSS*/", include_str!("pages/looks.css")).replace("/*LOOKS*/", include_str!("pages/looks.js")).replace("/*PAIRCSS*/", include_str!("pages/pair.css")).replace("/*PAIR*/", include_str!("pages/pair.js")).replace("/*PICKSCSS*/", include_str!("pages/picks.css")).replace("/*FIRE*/", include_str!("pages/fire.js")).replace("/*CARDSCSS*/", include_str!("pages/cards.css")).replace("/*CARDS*/", include_str!("pages/cards.js")).replace("/*BUBBLESCSS*/", include_str!("pages/bubbles.css")).replace("/*BUBBLES*/", include_str!("pages/bubbles.js")).replace("/*CHAT*/", include_str!("pages/chat.js")).replace("/*SCENES*/", include_str!("pages/scenes.js")).replace("/*BRING*/", include_str!("pages/bring.js")).replace("/*SHOT*/", include_str!("pages/shot.js")).replace("/*MUSIC*/", include_str!("pages/music.js")).replace("/*DIAL*/", include_str!("pages/dial.js")).replace("/*WIDGETS*/", include_str!("pages/widgets.js")).replace("/*CLOCK*/", include_str!("pages/clock.js")).replace("/*NAMES*/", include_str!("pages/names.js")).replace("/*HANDLE*/", include_str!("pages/handle.js")).replace("/*HANDLECSS*/", include_str!("pages/handle.css")).replace("/*FACES*/", include_str!("pages/faces.js")).replace("/*FACECSS*/", include_str!("pages/faces.css")).replace("/*ROWS*/", include_str!("pages/rows.js")).replace("/*HOLE*/", include_str!("pages/hole.js")).replace("/*SHOWLIBS*/", include_str!("pages/libs/show.js")).replace("/*CINEMA*/", include_str!("pages/cinema.js")).replace("{{little}}", &data_url(include_bytes!("pages/little.webp"))).replace("/*ALBUM*/", include_str!("pages/album.js")).replace("/*PACK*/", include_str!("pages/pack.js")).replace("{{foil}}", &data_url(include_bytes!("pages/foil.webp"))).replace("{{sealed}}", &data_url(include_bytes!("pages/sealed.webp"))).replace("/*PRINT*/", include_str!("pages/print.js")).replace("/*NUMBERS*/", include_str!("pages/numbers.js")).replace("/*PICKS*/", include_str!("pages/picks.js")).replace("/*BRANDS*/", include_str!("pages/brands.js")).replace("/*WORDS*/", include_str!("pages/words.js")).replace("/*FILM*/", include_str!("pages/film.js")).replace("/*FILMCSS*/", include_str!("pages/film.css")).replace("/*GALAXY*/", &galaxy()));
     // A card is drawn into a canvas from a self-contained SVG. Its nested images
     // must be data URLs. Only the card pages need to carry the gallery as text.
     let body = if prints_cards && body.contains("/*PORTRAITS*/{}") {
@@ -229,6 +233,8 @@ fn shell(title: &str, body: &str, data: &Value, accent: &str) -> String {
     // The home screen shows a picture it has drawn itself (shot.js). Only the page that made one can use a blob: address.
     let (body, mut csp, mark) = marked(&body);
     if body.contains("function shot(") { csp = csp.replace("img-src", "img-src blob:") }
+    // Setup opens with a film, which Aphelion carries with it.
+    if body.contains("<video id=film ") { csp += "; media-src aphelion: blob:; connect-src aphelion:" }
     // A script that stops halfway leaves a page empty without a word. A test hears about it.
     let oops = if cfg!(feature = "drive") { format!("<script nonce=\"{mark}\">{{const f=m=>/^ResizeObserver/.test(m)||({})('aphelion','oops',String(m));addEventListener('error',e=>{{if(/^aphelion/.test(e.filename))f(e.message)}})}}</script>", plat::POST_JS) } else { String::new() };
     format!("<!doctype html><html lang=en><meta charset=utf-8><meta http-equiv=Content-Security-Policy content=\"{csp}\">{oops}<title>{title}</title><style>@font-face{{font-family:Aphelion;src:url({FONT_AT});font-weight:100 900;font-display:block}}{CSS}:root{{--ac:{accent}}}</style><script type=application/json id=data>{data}</script><script nonce=\"{mark}\">const D=JSON.parse(document.getElementById('data').textContent),send=(a,v='')=>({})('aphelion',a,String(v)),[SWING,GLIDE]=['--spring','--calm'].map(n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim()),plate=(m,box)=>{{m.addEventListener('load',()=>{{const c=document.createElement('canvas');c.width=c.height=12;const x=c.getContext('2d');x.drawImage(m,0,0,12,12);const d=x.getImageData(0,0,12,12).data;let s=0,l=0;for(let i=0;i<d.length;i+=4){{const a=d[i+3]/255;s+=a;l+=a*(.3*d[i]+.59*d[i+1]+.11*d[i+2])/255}}if(s&&s<130&&l/s<.27)box.style.background='#e8ecf2'}})}},lamp=(box,rows)=>{{const l=document.createElement('div');l.className='lamp';let on=null,was=0,out=0;box.classList.add('lit');const to=r=>{{if(r===on&&(!r||l.isConnected))return;on=r;if(!r){{l.style.opacity=0;out=performance.now();return}}const b=box.getBoundingClientRect(),q=r.getBoundingClientRect(),y=q.top-b.top,put=()=>{{l.style.top=y+'px';l.style.bottom=b.bottom-q.bottom+'px'}};if(!l.isConnected||l.style.opacity==='0'&&performance.now()-out>110){{box.prepend(l);l.style.transition='none';l.style.opacity=0;put();l.offsetTop}}const down=y>was;was=y;l.style.transition=`top ${{down?.42:.22}}s var(--calm),bottom ${{down?.22:.42}}s var(--calm),opacity .12s ease-out`;put();l.style.opacity=1}};if(rows){{box.addEventListener('pointerover',e=>to(e.target.closest(rows)));box.addEventListener('pointerleave',()=>to(null))}}return to}},leave=(r,then)=>{{const key=r.contains(document.activeElement)&&document.activeElement.matches(':focus-visible'),near=r.nextElementSibling||r.previousElementSibling,end=()=>{{r.remove();if(key)near?.querySelector('button,select')?.focus();then?.()}};if(matchMedia('(prefers-reduced-motion:reduce)').matches)return end();r.style.overflow='hidden';r.style.pointerEvents='none';r.style.minHeight=0;r.animate([{{height:r.offsetHeight+'px',opacity:1}},{{height:0,paddingTop:0,paddingBottom:0,marginTop:0,opacity:0}}],{{duration:340,easing:GLIDE}}).onfinish=end}};</script>{body}</html>", plat::POST_JS)
@@ -255,12 +261,16 @@ pub fn sent(url: &str) -> String { said("This page came after a form", url, "Aph
 pub fn nowhere(name: &str) -> Option<String> { (name != "picture" && name != "font").then(|| said("There is no page here", &format!("aphelion://{name}"), "Aphelion has no page at this address.", "Try again", "btn", "")) }
 /// `look`: Aphelion is finding out where the problem is, and says so here in a moment.
 pub fn error(url: &str, reason: &str, look: bool) -> String { said("Can’t open this page", url, reason, "Try again", "btn primary", &format!("{HELP}{}", if look { "<p id=aphelion-why role=status>Finding out where the problem is…</p>" } else { "" })) }
-/// There is no internet: the page says so, opens by itself once it is back, and has a game to pass the time. `name`: what Aphelion asks it for the best score by.
-pub fn offline(url: &str, why: &str, best: u32, name: &str) -> String { without_net(url, why, best, name, &hex(app::accent())) }
-fn without_net(url: &str, why: &str, best: u32, name: &str, accent: &str) -> String {
-    let (page, csp, _) = marked(&include_str!("pages/offline.html").replace("/*GALAXY*/", galaxy()).replace("/*DIAL*/", include_str!("pages/dial.js")));
-    page.replace("%CSP%", &csp).replace("%FONT%", &own_font()).replace("%CSS%", CSS)
-        .replace("%ACCENT%", accent).replace("%BEST%", &best.to_string()).replace("%NAME%", name).replace("%WHY%", &esc(why)).replace("%HOST%", &esc(&crate::store::host_of(url))).replace("%URL%", &esc(url))
+/// The questions of the game for when there is no internet. trivia/ask.js says how they are written.
+const ASKS: &str = concat!(include_str!("pages/trivia/nature.txt"), "\n", include_str!("pages/trivia/world.txt"), "\n", include_str!("pages/trivia/culture.txt"), "\n", include_str!("pages/trivia/life.txt"), "\n", include_str!("pages/trivia/trendy.txt"), "\n", include_str!("pages/trivia/everyday.txt"));
+/// There is no internet: the page says so, opens by itself once it is back, and has a game to pass the time. `name`: what Aphelion asks it by for how the game goes. `game`: how it went so far (fall::look).
+pub fn offline(url: &str, why: &str, name: &str, game: &Value) -> String { without_net(url, why, name, game, &hex(app::accent())) }
+/// Without an address it is only the game, and the page says when it is there (fall::opened).
+fn without_net(url: &str, why: &str, name: &str, game: &Value, accent: &str) -> String {
+    let (page, csp, _) = marked(&include_str!("pages/offline.html").replace("/*ASK*/", include_str!("pages/trivia/ask.js")).replace("/*SKY*/", include_str!("pages/trivia/sky.js")));
+    let text = |s: &str| Value::from(s).to_string().replace('<', "\\u003c");
+    page.replace("%CSP%", &csp).replace("%TITLE%", if url.is_empty() { "Voidillion" } else { "You’re offline" }).replace("%ANY%", if url.is_empty() { "true" } else { "false" }).replace("%POST%", plat::POST_JS).replace("%PIXEL%", &base64::engine::general_purpose::STANDARD.encode(include_bytes!("pages/trivia/pixel.woff2"))).replace("%ASKS%", &text(ASKS)).replace("%ROWS%", &text(include_str!("pages/trivia/tables.txt"))).replace("%GAME%", &game.to_string().replace('<', "\\u003c")).replace("%FONT%", &own_font()).replace("%CSS%", CSS)
+        .replace("%ACCENT%", accent).replace("%NAME%", name).replace("%WHY%", &esc(why)).replace("%HOST%", &esc(&crate::store::host_of(url))).replace("%URL%", &esc(url))
 }
 fn esc(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;") }
 /// Where something is broken, the page also has a way to say so.
@@ -271,7 +281,9 @@ fn said(title: &str, url: &str, reason: &str, act: &str, look: &str, more: &str)
     let more = more.trim_start_matches(HELP);
     let host = crate::store::host_of(url);
     let host = if crate::net::is_onion(&host) && host.is_ascii() && host.len() > 34 { format!("{}…{}", &host[..12], &host[host.len() - 14..]) } else { host };
-    format!(include_str!("pages/error.html"), CSP = CSP, CSS = CSS, accent = hex(app::accent()), font = own_font(), host = esc(&host), reason = esc(reason), url = esc(url), title = title, act = act, look = look, more = more, help = help)
+    // The page for when there is no internet may take the place of this one, and on Windows it needs a mark that already counts here (View::stand_in).
+    let csp = if more.contains("id=aphelion-why") { marked("").1 } else { CSP.into() };
+    format!(include_str!("pages/error.html"), CSP = csp, CSS = CSS, accent = hex(app::accent()), font = own_font(), host = esc(&host), reason = esc(reason), url = esc(url), title = title, act = act, look = look, more = more, help = help)
 }
 
 // ── scripts for websites ──
@@ -411,19 +423,21 @@ mod tests {
 
     #[test]
     fn the_offline_page_is_whole_and_safe() {
-        let p = super::without_net("https://a.com/?q=\"><script>x()</script>", "No <b>internet</b>.", 12, "abc", "#5e6ad2");
-        for left in ["%CSP%", "%FONT%", "%CSS%", "%ACCENT%", "%BEST%", "%NAME%", "%WHY%", "%HOST%", "%URL%", "/*GALAXY*/", "/*DIAL*/"] { assert!(!p.contains(left), "{left}") }
-        assert!(p.contains("let best=12") && p.contains("window['abc']") && p.contains("<b>a.com</b>") && p.contains("No &lt;b>internet"));
-        assert!(!p.contains("<script>x()") && !p.contains("\"><script>"));
+        let p = super::without_net("https://a.com/?q=\"><script>x()</script>", "No <b>internet</b>.", "abc", &serde_json::json!({"best": 12, "log": "5x</script>"}), "#5e6ad2");
+        for left in ["%CSP%", "%FONT%", "%CSS%", "%ACCENT%", "%NAME%", "%WHY%", "%HOST%", "%URL%", "%PIXEL%", "%ASKS%", "%ROWS%", "%GAME%", "%TITLE%", "%ANY%", "%POST%", "/*ASK*/", "/*SKY*/"] { assert!(!p.contains(left), "{left}") }
+        assert!(p.contains("\"best\":12") && p.contains("window['abc']") && p.contains("<b>a.com</b>") && p.contains("No &lt;b>internet"));
+        assert!(!p.contains("<script>x()") && !p.contains("\"><script>") && p.contains("5x\\u003c/script>"));
+        // The questions came along, and nothing in them can end the script.
+        assert!(p.contains("Name a planet in our solar system") && p.contains("Liechtenstein") && p.matches("</script>").count() == 3);
     }
     /// Every script of a page carries its mark, and the mark is another one every time. An error page has no scripts at all.
     #[test]
     fn only_our_own_scripts_run() {
         let store = crate::store::Store::open(std::path::Path::new(":memory:")).unwrap();
         store.pretend();
-        let made = |name: &str| if name == "offline" { super::without_net("https://a.com/", "why", 1, "abc", "#5e6ad2") } else { super::render(name, &store, false, false, false, 0, serde_json::Value::Null).unwrap() };
+        let made = |name: &str| if name == "offline" { super::without_net("https://a.com/", "why", "abc", &serde_json::json!({}), "#5e6ad2") } else { super::render(name, &store, false, false, false, 0, serde_json::Value::Null).unwrap() };
         let mark = |p: &str| p.split_once("script-src 'nonce-").unwrap().1.split_once('\'').unwrap().0.to_string();
-        for name in ["history", "bookmarks", "downloads", "tour", "newyear", "wrapped", "cards", "profile", "handle", "dev", "offline"] {
+        for name in ["history", "bookmarks", "downloads", "tour", "newyear", "wrapped", "cards", "profile", "handle", "dev", "offline", "voidillion"] {
             let (p, again) = (made(name), made(name)); let m = mark(&p);
             assert!(m.len() == 24 && m != mark(&again), "{name}");
             let json = p.matches("<script type=application/json").count();

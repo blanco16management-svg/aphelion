@@ -446,7 +446,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
     }
     if let Some((t, at)) = seen_pin { tab(t, at, 1.0, &mut vec![], at, at) }
     p.clip(strip);
-    // Every group lies in a tray of its color with a fine line around it, from its name to its last tab.
+    // Every group lies in a tray of its color, from its name to its last tab, with a fine line around it unless you turned that off.
     let tray = |g: usize, solid: bool| {
         let mine = (0..row.len()).filter(|i| row[*i].0 == Some(g) || row[*i].1.is_some_and(|t| t.group.as_deref() == Some(names[g]) && m.drag.get().is_none_or(|d| d.id != t.id))).map(|i| shown[i]);
         let mine = mine.chain(gone.iter().filter(|q| q.0.group.as_deref() == Some(names[g])).map(|q| q.1));
@@ -456,7 +456,7 @@ pub fn bar(p: &dyn Paint, l: &BarLook, full: f64, over: Option<&Hit>, m: &Motion
         let round = (PILL + 2.0).min(at.w / 2.0);
         if solid { p.fill(at, round, (0.085, 0.087, 0.093, 1.0)) }
         p.fill(at, round, tone(looks[g].color, 0.13));
-        p.line(at.inset(0.5), round - 0.5, 1.0, tone(looks[g].color, EDGE));
+        if !l.unlined { p.line(at.inset(0.5), round - 0.5, 1.0, tone(looks[g].color, EDGE)) }
     };
     let last_group = carried.as_ref().and_then(|c| names.iter().position(|n| *n == c.0));
     for g in (0..names.len()).filter(|g| Some(*g) != last_group) { tray(g, false) }

@@ -75,6 +75,12 @@ pub fn done(s: Sound) { crate::plat::tap(); play(s) }
 pub fn play(s: Sound) { if AWAKE.get() && app::pref_on("sounds") { play_now(s, 1.0) } }
 /// `hard`: 1 is as usual.
 pub fn hit(hard: f32) { if AWAKE.get() && app::pref_on("sounds") { play_now(Sound::Tick, hard * 1.6) } }
+/// The sound of the film that opens Aphelion, for where a page may not make any before the first click. Off: somebody doesn't want to wait for the end.
+pub fn film(on: bool) {
+    if !on { speaker().send((&[], -1.0)).ok(); }
+    #[cfg(windows)]
+    if on && !crate::silent() && app::pref_on("sounds") { speaker().send((include_bytes!("pages/film/opening.wav"), 0.85)).ok(); }
+}
 fn play_now(s: Sound, hard: f32) {
     let all = takes(s, &app::pref("sound_style"));
     // Closing twenty tabs at once is one sound, not twenty.
@@ -113,6 +119,7 @@ fn speaker() -> &'static Sender<Job> {
                     Err(RecvTimeoutError::Timeout) => { voice = None; continue }
                     Err(RecvTimeoutError::Disconnected) => return,
                 };
+                if loud < 0.0 { voice = None; continue }
                 if voice.is_none() { voice = crate::plat::voice::Voice::new() }
                 if wav.is_empty() { continue }
                 // Headphones were pulled out, or the like: once more with a new one.
@@ -163,6 +170,13 @@ mod tests {
             // It begins and ends in silence, or the loudspeaker clicks by itself.
             assert!(v[0].abs() < 0.01 && v[v.len() - 1].abs() < 0.01, "{s:?} {} {}", v[0], v[v.len() - 1]);
         } } }
+    }
+    /// Windows plays it itself. It is as long as the film.
+    #[test]
+    fn the_film_has_its_sound() {
+        let (ch, rate, data) = open_wav(include_bytes!("pages/film/opening.wav")).expect("a plain sound file");
+        assert_eq!((ch, rate), (1, 44100));
+        assert!((5.0..6.0).contains(&(data.len() as f64 / 88200.0)));
     }
     #[test]
     fn the_same_take_never_comes_twice_in_a_row() {

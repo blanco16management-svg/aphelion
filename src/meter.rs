@@ -297,29 +297,21 @@ pub fn cut_off(v: &View, url: &str, private: bool, plain: bool) -> bool {
 }
 /// The page for when there is no internet, with the game. `plain`: not through Tor or your own lookups, so Aphelion may look for itself whether anything comes through.
 fn offline(v: &View, url: &str, why: &str, private: bool, plain: bool) {
-    let mut n = [0; 8];
-    let _ = getrandom::fill(&mut n);
-    let name = format!("a{:016x}", u64::from_le_bytes(n));
-    v.stand_in(url, &crate::pages::offline(url, why, app::pref("best").parse().unwrap_or(0), &name));
+    let name = crate::fall::call();
+    v.stand_in(url, &crate::pages::offline(url, why, &name, &crate::fall::seen(private)));
+    crate::fall::follow(v.clone(), name.clone(), private, 8);
     wait(v.clone(), url.into(), name, private, plain, 8);
 }
-/// Every second: is that page still there, what is the best score, and is the internet back? Then the page you wanted opens at once.
+/// Is the internet back? Then the page you wanted opens at once. In the middle of the game the page only says so, and you go when you like.
 fn wait(v: View, url: String, name: String, private: bool, plain: bool, patience: u32) {
-    later(1.0, move || {
-        let ask = format!("window['{name}']?window['{name}']():-1");
+    later(1.0, move || beside(move || if plain { matches!(find_out(), Verdict::Site | Verdict::SignIn) } else { routed() }, move |back| {
         let me = v.clone();
-        v.js(&ask.clone(), false, move |r| {
-            let best = r.ok().and_then(|r| r.as_f64()).filter(|b| *b >= 0.0);
-            // It may still be on its way in.
-            let Some(best) = best else { if patience > 0 { wait(me, url, name, private, plain, patience - 1) } return };
-            if !private && best > app::pref("best").parse().unwrap_or(0.0) { app::set_pref("best", &(best as u32).to_string()); with(|a| a.store.borrow().peak("score", best as i64)) }
-            beside(move || if plain { matches!(find_out(), Verdict::Site | Verdict::SignIn) } else { routed() }, move |back| {
-                if !back { return wait(me, url, name, private, plain, 0) }
-                let v = me.clone();
-                me.js(&ask, false, move |r| if r.is_ok_and(|r| r.as_f64().is_some_and(|b| b >= 0.0)) { v.load(&url) })
-            });
-        });
-    });
+        v.js(&format!("window['{name}']?window['{name}']({}):''", back as u8), false, move |r| match r.ok().as_ref().and_then(|r| r.as_str()).unwrap_or_default() {
+            "" => if patience > 0 { wait(me, url, name, private, plain, patience - 1) },
+            "go" => { if !private { crate::fall::send(false) } me.load(&url) }
+            _ => if !back { wait(me, url, name, private, plain, 0) }
+        })
+    }));
 }
 
 #[cfg(test)]

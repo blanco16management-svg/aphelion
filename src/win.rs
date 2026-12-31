@@ -1330,7 +1330,7 @@ impl Win {
         // A tab in your hand near the top could become the first favorite.
         let grabbing = beside && !self.private && self.motion.drag.get().is_some_and(|h| h.y < 142.0 && self.tab(h.id).is_some_and(|t| t.web()));
         ui::BarLook {
-            beside, alone: self.look_alone(), spaces: all, space: self.space.get(), folded: self.folded.borrow().clone(), titled: self.titled.get(), grabbing, tabs, active: self.active.get(), groups, half: self.split.get(), back_drop: self.backdrop(), private: self.private, accent: app::accent(), start, caption, zoomed,
+            beside, alone: self.look_alone(), spaces: all, space: self.space.get(), folded: self.folded.borrow().clone(), titled: self.titled.get(), grabbing, tabs, active: self.active.get(), groups, unlined: !app::pref_on("group_lines"), half: self.split.get(), back_drop: self.backdrop(), private: self.private, accent: app::accent(), start, caption, zoomed,
             back: v.as_ref().is_some_and(|v| v.can_back()), forward: v.as_ref().is_some_and(|v| v.can_forward()), loading: t.as_ref().is_some_and(|t| t.loading.get()), progress: t.as_ref().map_or(0.0, |t| t.progress.get()), light: app::pref_on("light"), gold: app::pref_on("gold") && crate::chat::thanked(),
             web, empty: url.is_empty() || url == HOME, insecure: url.starts_with("http:") && !net::is_onion(&host) && !matches!(host.as_str(), "localhost" | "127.0.0.1"), starred, open_shield,
             login: web && !self.private && !vault::offers(&url).is_empty(),

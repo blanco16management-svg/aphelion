@@ -177,7 +177,7 @@ pub const PREFS: &[(&str, &str)] = &[
     ("home_nums", "0"), ("home_sizes", "{}"), ("home_day", "0"), ("home_dates", "[]"), ("home_weather", "0"), ("weather_place", ""), ("weather_unit", ""),
     // A Mac asks for permission first, so there it waits until you turn it on.
     ("home_beat", if cfg!(windows) { "1" } else { "" }),
-    ("tabs_at", "top"), ("marks", "1"), ("marks_open", "1"), ("buttons", "kit,split"), ("side_width", "264"), ("side_hidden", "0"), ("groups", "1"), ("sleep", "10"), ("shield", "1"), ("blocking", "standard"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
+    ("tabs_at", "top"), ("marks", "1"), ("marks_open", "1"), ("buttons", "kit,split"), ("side_width", "264"), ("side_hidden", "0"), ("groups", "1"), ("group_lines", "1"), ("sleep", "10"), ("shield", "1"), ("blocking", "standard"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
     ("ask_save", "0"), ("folder", ""), ("quit_clear", "0"), ("dock", "bottom"), ("dock_size", "360"), ("dock_width", "480"), ("chat_width", "384"),
     ("update", "1"),
     // Which new versions it gets. Whoever begins with a beta stays with them.
@@ -190,8 +190,8 @@ pub const PREFS: &[(&str, &str)] = &[
     ("ext_update", "1"),
     // After so many minutes without you, while music plays, the journey begins by itself. 0: only when you start it.
     ("journey", "0"), ("journey_was", ""),
-    // The best score in the game for when there is no internet.
-    ("best", "0"),
+    // The game for when there is no internet: the best score, and what came of every question (fall.rs). ("best" was the one before it, with the ads.)
+    ("fall_best", "0"), ("fall_log", ""), ("best", "0"),
     // Offers a strong password when you make an account.
     ("strong", "1"),
     // Counts what the look back in December shows.
@@ -890,9 +890,12 @@ pub fn site_name(host: &str) -> String {
     c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
 }
 
+/// The secret code that opens the game at any time, however it is spaced and in capitals or not.
+fn opens_game(t: &str) -> bool { t.len() < 40 && t.chars().filter(|c| !c.is_whitespace()).collect::<String>().eq_ignore_ascii_case("1224gamez") }
 /// What the address bar does with typed text: a site if it looks like one, otherwise DuckDuckGo.
 pub fn resolve(typed: &str, engine: &str) -> String {
     let t = typed.trim();
+    if opens_game(t) { return crate::fall::PAGE.into() }
     let lower = t.to_ascii_lowercase();
     if ["http://", "https://", "aphelion://", "file://"].iter().any(|s| lower.starts_with(s)) {
         return t.into();
@@ -1029,6 +1032,8 @@ mod tests {
     #[test]
     fn address_bar() {
         assert_eq!(resolve("youtube.com", "Google"), "https://youtube.com");
+        for code in ["1224gamez", " 1224 Gamez ", "1224GAMEZ"] { assert_eq!(resolve(code, "Google"), crate::fall::PAGE) }
+        for other in ["1224games", "1224gamez.com", "play 1224gamez"] { assert_ne!(resolve(other, "Google"), crate::fall::PAGE) }
         assert_eq!(resolve("localhost:3000/a", "Google"), "http://localhost:3000/a");
         assert_eq!(resolve("127.0.0.1", "Google"), "http://127.0.0.1");
         assert_eq!(resolve("abcdef.onion/a", "Google"), "http://abcdef.onion/a");

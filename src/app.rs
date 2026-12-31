@@ -195,7 +195,7 @@ pub fn away() { if pref_on("lock") || pref("lock_idle") != "0" { for w in window
 fn calm() -> bool {
     let still = |t: &crate::win::Tab| {
         let u = t.url.borrow();
-        !(*u == WELCOME || u.starts_with(crate::update::PAGE) || ["handle", "speed", "journey", "try", "example", "newyear"].iter().any(|p| u.strip_prefix("aphelion://").is_some_and(|u| u.starts_with(p))) || t.loud())
+        !(*u == WELCOME || u.starts_with(crate::update::PAGE) || ["handle", "speed", "journey", "try", "example", "newyear", "voidillion"].iter().any(|p| u.strip_prefix("aphelion://").is_some_and(|u| u.starts_with(p))) || t.loud())
     };
     // Tests don't wait for a pause in somebody else's typing.
     (cfg!(feature = "drive") || plat::idle() >= 4.0) && windows().iter().all(|w| w.current().is_none_or(|t| still(&t)))
@@ -877,6 +877,8 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         // The wheels of your @handle, each of which clicks into place.
         "click" => sound::hit(v.parse().unwrap_or(1.0)),
         "soon" => sound::soon(),
+        // The film at the start, where the page itself may not play its sound.
+        "film" => sound::film(v == "1"),
         // Another one of several is chosen: nothing to hear, but on a Mac's trackpad you feel it.
         "feel" => plat::tap(),
         // The end of the introduction.
@@ -894,6 +896,7 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         "startover" => { let w = w.clone(); plat::later(0.0, move || w.start_over()) }
         "groups" => w.groups_act(v),
         "chat" => crate::chat::act(w, v),
+        "voidillion" => crate::fall::opened(view, v, w.private),
         "torstate" => view.run(&format!("tor({})", crate::tor::state()), false),
         _ if w.private => {}
         "favs" => if serde_json::from_str::<Vec<(String, String)>>(v).is_ok_and(|f| f.len() <= 12 && f.iter().all(|f| f.0.starts_with("http"))) {

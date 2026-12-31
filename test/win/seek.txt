@@ -1,0 +1,15 @@
+size 1280 800
+wait 3
+go aphelion://settings
+wait 1.6
+js window.hit_=[];document.addEventListener('click',e=>{hit_.push(e.target.textContent);e.stopImmediatePropagation();e.preventDefault()},true);$('q').focus();$('q').value='history';$('q').oninput();document.activeElement.id
+key 36 return
+wait 0.8
+key 36 return
+wait 0.8
+js 'pressed nothing: '+(hit_.length===0)+', still in the field: '+(document.activeElement===$('q'))
+cmd 80
+wait 1.4
+js 'delete: '+[$('q').value==='',!document.body.classList.contains('finding'),$('delete').getBoundingClientRect().top<innerHeight-100,![...$('delete').querySelectorAll('.set')].some(r=>r.hidden)].join(' ')
+wait 0.4
+quit
