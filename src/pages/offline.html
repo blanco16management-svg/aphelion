@@ -154,6 +154,8 @@ for(const b of all('[data-go]'))b.onclick=()=>open_(b.dataset.go);for(const b of
 $('go').onclick=play;$('again').onclick=play;$('next').onclick=next_;$('f').onsubmit=answer;$('pass').onclick=()=>{if(mode==='ask')tell(null)};$('a').oninput=()=>{S.puff();if($('msg').textContent)say('')};
 addEventListener('keydown',e=>{if(e.isComposing||e.metaKey||e.ctrlKey||e.altKey)return;if(e.key==='Escape'&&mode==='ask'){e.preventDefault();tell(null)}else if(e.key==='Escape'&&mode==='look')shut_();else if(e.key==='Enter'&&e.repeat)e.preventDefault();else if(e.key==='Enter'&&e.target===body){if(mode==='wait'&&left())play();else next_()}else if(mode==='ask'&&e.target!==$('a')&&e.key.length===1)$('a').focus()});
 hear(%GAME%);linked();waiting();const calm=()=>{if(mode!=='wait'||ANY)return;const a=$('title').getBoundingClientRect(),b=$('why').getBoundingClientRect();S.quiet([Math.min(a.left,b.left),a.top,Math.max(a.right,b.right),b.bottom])};calm();addEventListener('resize',calm);document.fonts.ready.then(calm);
+// From here on everything in here works, and on Windows nothing is written over it (View::write).
+document.documentElement.dataset.game='on';
 // Aphelion follows the game from here on. Also when you come back to this page.
 if(ANY)addEventListener('pageshow',()=>%POST%('aphelion','cosmillion','%NAME%'));
 </script>
