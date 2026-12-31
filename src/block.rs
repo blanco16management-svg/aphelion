@@ -23,6 +23,9 @@ pub const LISTS: &[(&str, &str, &str)] = &[
     ("unbreak-too", include_str!("../lists/brave-unbreak.txt"), "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt"),
 ];
 
+/// Aphelion's own rules, for what these leave.
+const OWN: &str = include_str!("../lists/aphelion.txt");
+
 /// Ads that only one country sees, which the lists above leave to these: languages, name, where it is. None is built in. A computer gets the
 /// ones for its own languages, two at most, because every list takes room in what WebKit can hold.
 const LOCAL: &[(&str, &str, &str)] = &[
@@ -106,10 +109,18 @@ pub fn keep(name: &str, data: &[u8]) -> bool {
 /// Standard leaves what belongs to a site itself alone. Strict doesn't.
 pub fn strict() -> bool { crate::app::pref("blocking") == "strict" }
 /// Every list, without the parts that are meant for other browsers.
-pub fn texts() -> Vec<String> { sources().iter().map(|l| { let t = ours(&text(l.0)); if LISTS.iter().any(|m| m.0 == l.0) { t } else { modest(&t) } }).collect() }
+pub fn texts() -> Vec<String> { sources().iter().map(|l| { let t = ours(&text(l.0)); if LISTS.iter().any(|m| m.0 == l.0) { t } else { modest(&t) } }).chain([ours(OWN)]).collect() }
 
+/// YouTube's videos have the time in their address until which they load. A rule of uBlock Origin's knows its traps by a time that can't be
+/// real, and what can't be real today can be soon: every video from 15 January 2027 on would have been one. `now`: in seconds.
+fn too_old(rule: &str, now: i64) -> bool {
+    let Some(p) = rule.strip_prefix('/').filter(|r| r.contains(r"\/videoplayback\?expire=")).and_then(|r| r.rsplit_once("/$")).map(|r| r.0) else { return false };
+    // An address is good for six hours, and these rules are in use for a day or two.
+    regex::Regex::new(p).is_ok_and(|p| [0, 6, 24, 72].iter().any(|h| p.is_match(&format!("https://rr1---sn-a.googlevideo.com/videoplayback?expire={}&ei=a", now + h * 3600))))
+}
 /// Lists have parts for one browser only: "!#if env_firefox" … "!#else" … "!#endif".
-fn ours(text: &str) -> String {
+fn ours(text: &str) -> String { ours_at(text, crate::store::now()) }
+fn ours_at(text: &str, now: i64) -> String {
     let yes = |w: &str| {
         let (no, w) = w.strip_prefix('!').map_or((false, w), |w| (true, w));
         let is = match w.trim() { "true" | "ext_ublock" | "cap_user_stylesheet" => true, "env_chromium" => cfg!(windows), "env_safari" => !cfg!(windows), _ => false };
@@ -121,7 +132,7 @@ fn ours(text: &str) -> String {
         if let Some(c) = l.strip_prefix("!#if ") { open.push(c.split("||").any(|c| c.split("&&").all(|w| yes(w.trim())))) }
         else if l.starts_with("!#else") { if let Some(o) = open.last_mut() { *o = !*o } }
         else if l.starts_with("!#endif") { open.pop(); }
-        else if !l.starts_with('!') && open.iter().all(|o| *o) { out.push_str(l); out.push('\n') }
+        else if !l.starts_with('!') && open.iter().all(|o| *o) && !too_old(l, now) { out.push_str(l); out.push('\n') }
     }
     out
 }
@@ -339,7 +350,7 @@ pub fn is_blocked(hosts: &HashSet<String>, host: &str) -> bool {
 }
 
 #[cfg(test)]
-pub fn texts_bundled() -> Vec<String> { LISTS.iter().map(|l| ours(l.1)).collect() }
+pub fn texts_bundled() -> Vec<String> { LISTS.iter().map(|l| l.1).chain([OWN]).map(ours).collect() }
 #[cfg(test)]
 pub fn engine_for(texts: &[String]) -> Engine { let mut e = read(texts, true); e.use_resources(resources()); e }
 
@@ -382,12 +393,23 @@ mod tests {
         let (l, _) = look(&e, "https://www.youtube.com/watch?v=abc", false);
         let has = |l: &Value, t: &str| l["acts"].as_array().unwrap().iter().any(|a| a.to_string().contains(t));
         assert!(has(&l, "Experiencing interruptions?"), "{l}");
+        // Aphelion's own rule, for the same words in every language YouTube has.
+        for w in ["Film nie odtwarza się płynnie", "Upplever du störningar", "Kommt es zu Unterbrechungen", "El video se interrumpe", "再生が中断されていますか", "هل ينقطع التشغيل", "Problème d.interruptions"] { assert!(has(&l, w), "{w}") }
         // None of them is among the plain ones, where it would be lost.
         for u in ["https://www.youtube.com/", "https://www.reddit.com/", "https://www.facebook.com/", "https://www.google.com/search?q=a", "https://www.linkedin.com/feed/"] {
             let (l, _) = look(&e, u, false);
             // Inside another one they stay unread, and the page leaves them out.
             for s in l["css"].as_array().unwrap().iter().chain(l["sure"].as_array().unwrap()) { let s = s.as_str().unwrap().split(":has(").next().unwrap(); assert!(![":has-text(", ":upward(", ":matches-css", ":matches-path(", ":matches-attr(", ":xpath(", ":min-text-length("].iter().any(|k| s.contains(k)), "{u} {s}") }
         }
+    }
+    /// The traps are stopped as long as real addresses look different, and no video ever is.
+    #[test]
+    fn videos_never_count_as_traps() {
+        let at = |t: i64| format!("https://rr3---sn-abc.googlevideo.com/videoplayback?expire={t}&ei=abc&itag=137&source=youtube");
+        let stops = |now: i64, t: i64| check(&engine(&LISTS.iter().filter(|l| l.0 == "quick").map(|l| ours_at(l.1, now)).collect::<Vec<_>>()), &at(t), "https://www.youtube.com/watch?v=abc", "xmlhttprequest", true) != Does::Load;
+        for now in [1798761600, 1799999000, 1800000000, 1812345678, 1900000000] { for h in [1, 6, 24] { assert!(!stops(now, now + h * 3600), "{now} {h}") } }
+        assert!(stops(1798761600, 1234567890));
+        assert!(!too_old("||ads.com^", 1) && !too_old(r"/\/videoplayback\?expire=(/$xhr", 1) && !too_old("/ads/$xhr", 1));
     }
     #[test]
     fn knows_ad_hosts() {

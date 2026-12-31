@@ -148,11 +148,15 @@ pub fn erase(e: &Ext) { shut(); let id = e.id.clone(); later(0.0, move || if ext
 type Open = (std::rc::Weak<Win>, u32, View);
 thread_local!(static OPEN: RefCell<Option<Open>> = RefCell::default());
 pub fn shut() { if let Some((w, _, v)) = OPEN.with(|o| o.borrow_mut().take()) { if let Some(w) = w.upgrade() { v.close(&w.shell) } } }
-/// Most of them close their own window when you have pressed something, or when they opened a page of their own instead.
+/// Most of them close their own window when you have pressed something, or when they opened a page of their own instead. It is gone at once,
+/// but goes on for a moment where nobody sees it: what it asked for just before is lost when it ends while the background part still
+/// wakes up. LanguageTool asked for its page that way, and pressing it did nothing.
 pub fn closes_itself(v: &View) -> bool {
-    let is = OPEN.with(|o| o.borrow().as_ref().is_some_and(|o| o.2.same(v)));
-    if is { if cfg!(feature = "drive") { println!("window closed itself") } shut() }
-    is
+    let Some((w, _, v)) = OPEN.with(|o| { let mut o = o.borrow_mut(); if o.as_ref().is_some_and(|o| o.2.same(v)) { o.take() } else { None } }) else { return false };
+    if cfg!(feature = "drive") { println!("window closed itself") }
+    if let Some(w) = w.upgrade() { v.place(&w.shell, None) }
+    later(5.0, move || if let Some(w) = w.upgrade() { v.close(&w.shell) });
+    true
 }
 /// It is on the picture of the whole window here.
 #[cfg(feature = "drive")]

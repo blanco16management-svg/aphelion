@@ -266,6 +266,16 @@ pub fn renew_lists(done: impl FnOnce(bool) + 'static) {
         }));
     }
 }
+/// YouTube shows its wall for people who block ads, so the lists here may be older than its newest trick. Gets the newest ones and loads
+/// the page again, once in three hours: when they don't help either, trying again and again wouldn't.
+pub fn walled(v: &View) {
+    let (t, last) = (now(), with(|a| a.store.borrow().get("lists_wall")).and_then(|t| t.parse::<i64>().ok()));
+    if last.is_some_and(|o| (0..3 * 3600).contains(&(t - o))) { return }
+    with(|a| a.store.borrow().set("lists_wall", &t.to_string()).ok());
+    let (v, url) = (v.clone(), v.url());
+    // Only if you are still there.
+    renew_lists(move |ok| if ok && v.url() == url { v.reload() });
+}
 /// The lists are read: here are their small fixes for sites.
 pub fn got_fixes(js: String) {
     let new = with(|a| a.fixes.replace(js.clone()) != js);

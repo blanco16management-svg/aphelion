@@ -2855,6 +2855,7 @@ impl Win {
                 "field" | "moved" if main => self.field(v, x, a == "field"),
                 "media" => self.media_message(v, x),
                 "newpass" => self.new_pass(v),
+                "wall" if main && host == "youtube.com" && !self.tab_of(v).is_some_and(|t| self.via_tor(&t)) => app::walled(v),
                 "type" if main => self.press_key(v, x),
                 "kit" => if let Some(t) = self.tab_of(v) { self.kit_message(&t, x) },
                 "video" if main => if let Some(t) = self.tab_of(v) { if t.video.replace(x == "1") != (x == "1") { self.shell.redraw(); if self.player.get() { self.show(Float::Player) } } },

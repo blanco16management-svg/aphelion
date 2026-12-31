@@ -2,6 +2,7 @@ size 1200 860
 wait 2
 new http://127.0.0.1:8931/white
 wait 1
+wait 6
 ext folder ../test/ext/guest
 until ask Add 
 answer 0

@@ -158,6 +158,20 @@ fn guests(m: &mut Value) {
         if let Some(l) = c.get_mut("js").and_then(Value::as_array_mut) { if !l.is_empty() && l.first().and_then(Value::as_str) != Some(GUEST) { l.insert(0, GUEST.into()) } }
     }
 }
+/// What goes wrong in the part inside websites is only known there. For tests it is written on the page.
+#[cfg(feature = "drive")]
+fn spied(dir: &Path, m: &Value) {
+    if std::env::var_os("APHELION_SPY").is_none() { return }
+    const JS: &str = include_str!("../../test/ext/spy.js");
+    std::fs::write(dir.join(GUEST), format!("{GUEST_JS}\n{JS}")).ok();
+    for c in m["content_scripts"].as_array().into_iter().flatten().filter(|c| c["world"] != "MAIN") {
+        for f in c["js"].as_array().into_iter().flatten().filter_map(clean).filter(|f| f != GUEST) {
+            let at = dir.join(&f);
+            let Ok(t) = std::fs::read_to_string(&at) else { continue };
+            if !t.starts_with("try{/*spy*/") { std::fs::write(at, format!("try{{/*spy*/__spy('begins {f}');\n{t}\n;__spy('through {f}')}}catch(e){{__spy('threw in {f}: '+e+' '+e.stack);throw e}}")).ok(); }
+        }
+    }
+}
 /// Gets the folder ready. Quick when it was already.
 pub fn ready(dir: &Path, how: &How) -> Option<()> {
     #[cfg(feature = "drive")]
@@ -174,6 +188,8 @@ pub fn ready(dir: &Path, how: &How) -> Option<()> {
     std::fs::write(dir.join(FILE), JS).ok()?;
     std::fs::write(dir.join(GUEST), GUEST_JS).ok()?;
     guests(&mut m);
+    #[cfg(feature = "drive")]
+    spied(dir, &m);
     let sealed: Vec<String> = m["sandbox"]["pages"].as_array().into_iter().flatten().filter_map(clean).collect();
     pages(dir, dir, &sealed);
     if own.is_object() {

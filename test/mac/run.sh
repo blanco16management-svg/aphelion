@@ -30,6 +30,7 @@ echo "=== first start, a look every 3 seconds"
 for i in {1..60}; do kill -0 $p 2>/dev/null || break; sleep 1; done; pkill -f AphelionTest.app || true
 bad=0
 export APHELION_READY=1
+[[ " $@ " == *" spy"* ]] && export APHELION_SPY=1
 for n in $@; do
   s=$here/../win/$n.txt; [[ -f $here/$n.txt ]] && s=$here/$n.txt; w=${s%.txt}.want; [[ -f $here/$n.want ]] && w=$here/$n.want
   rm -f $links; log=$out/$n.log

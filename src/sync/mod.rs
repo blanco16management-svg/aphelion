@@ -151,7 +151,7 @@ pub fn ask_open(always: bool, then: impl FnOnce(bool) + 'static) {
 pub fn started() {
     // The vault can take a moment, and nothing waits for this.
     plat::later(3.0, || {
-        ask_open(false, |_| {});
+        // Without sync nothing is asked here. Settings and the introduction ask when they are opened.
         if get("sync_on").is_none_or(|o| o != "1") { return }
         let Some(k) = kept() else { return s(|s| s.how = How::Lost) };
         begin(k, false);
@@ -739,7 +739,7 @@ pub fn act(v: &str) {
     let v: Value = serde_json::from_str(v).unwrap_or_else(|_| json!([v]));
     let (what, more) = (v[0].as_str().unwrap_or(""), v[1].as_str().unwrap_or("").to_string());
     match what {
-        "look" => { ask_open(true, |_| show()); if on() { read_devices(); kick(true) } show() }
+        "look" => { ask_open(on(), |_| show()); if on() { read_devices(); kick(true) } show() }
         "remove" => remove(more),
         "name" => {
             let n: String = more.chars().filter(|c| !c.is_control()).take(40).collect();
