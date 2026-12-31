@@ -27,7 +27,7 @@ leave
 wait .3
 quick 127.0.0.1:8931/white
 submit
-wait 1.5
+wait 4
 dump
 say 5 the field on the home screen does the same
 slow 100
