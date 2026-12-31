@@ -297,9 +297,7 @@ pub fn cut_off(v: &View, url: &str, private: bool, plain: bool) -> bool {
 }
 /// The page for when there is no internet, with the game. `plain`: not through Tor or your own lookups, so Aphelion may look for itself whether anything comes through.
 fn offline(v: &View, url: &str, why: &str, private: bool, plain: bool) {
-    let mut n = [0; 8];
-    let _ = getrandom::fill(&mut n);
-    let name = format!("a{:016x}", u64::from_le_bytes(n));
+    let name = crate::fall::call();
     v.stand_in(url, &crate::pages::offline(url, why, &name, &crate::fall::seen(private)));
     crate::fall::follow(v.clone(), name.clone(), private, 8);
     wait(v.clone(), url.into(), name, private, plain, 8);

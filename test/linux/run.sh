@@ -43,6 +43,8 @@ for n in "$@"; do
   # Another day: the first of January in the morning, and the last minute before it.
   case $n in *newyear) APHELION_TODAY=$(date -d '2027-01-01 10:00:00' +%s); export APHELION_TODAY;; midnight) APHELION_TODAY=$(date -d '2026-12-31 23:59:30' +%s); export APHELION_TODAY;; esac
   if [[ $n == again-tour ]]; then export APHELION_NEWS=1; fi
+  # The leaderboard reads the key by itself. It gets a vault of its own.
+  if [[ $n == you-fall ]]; then export APHELION_VAULT=$tmp/$n.vault; else unset APHELION_VAULT; fi
   # Everything a Tor window does, without Tor: every site is the test server.
   if [[ $n == cloak* ]]; then export APHELION_PRETOR=1; fi
   if [[ $n == moves || $n == glide ]]; then export APHELION_MOVES=1; fi

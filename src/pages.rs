@@ -123,6 +123,8 @@ pub fn render(name: &str, store: &Store, private: bool, with_tor: bool, bare: bo
         }
         json!({"kind": kind, "rows": rows, "icons": icons, "most": MOST})
     };
+    // In a private window too: nothing of it is written down there.
+    if name == "cosmillion" { return Some(without_net("", "", &crate::fall::call(), &crate::fall::look(store, private), &hex(ui::accent(&store.pref("accent"))))) }
     let (title, body, data) = match name {
         "newtab" if private => ("New tab", include_str!("pages/private.html"), json!({"tor": with_tor, "bare": bare, "always": !with_tor && crate::profile::get(0).route == crate::profile::Route::Tor, "state": tor::state(), "engine": if with_tor || crate::profile::get(0).route == crate::profile::Route::Tor { "DuckDuckGo".into() } else { crate::store::engine(store, true) }, "stopped": stopped})),
         "newtab" => ("New tab", include_str!("pages/home.html"), json!({
@@ -256,13 +258,14 @@ pub fn nowhere(name: &str) -> Option<String> { (name != "picture" && name != "fo
 /// `look`: Aphelion is finding out where the problem is, and says so here in a moment.
 pub fn error(url: &str, reason: &str, look: bool) -> String { said("Can’t open this page", url, reason, "Try again", "btn primary", &format!("{HELP}{}", if look { "<p id=aphelion-why role=status>Finding out where the problem is…</p>" } else { "" })) }
 /// The questions of the game for when there is no internet. trivia/ask.js says how they are written.
-const ASKS: &str = concat!(include_str!("pages/trivia/nature.txt"), "\n", include_str!("pages/trivia/world.txt"), "\n", include_str!("pages/trivia/culture.txt"), "\n", include_str!("pages/trivia/life.txt"), "\n", include_str!("pages/trivia/trendy.txt"));
+const ASKS: &str = concat!(include_str!("pages/trivia/nature.txt"), "\n", include_str!("pages/trivia/world.txt"), "\n", include_str!("pages/trivia/culture.txt"), "\n", include_str!("pages/trivia/life.txt"), "\n", include_str!("pages/trivia/trendy.txt"), "\n", include_str!("pages/trivia/everyday.txt"));
 /// There is no internet: the page says so, opens by itself once it is back, and has a game to pass the time. `name`: what Aphelion asks it by for how the game goes. `game`: how it went so far (fall::look).
 pub fn offline(url: &str, why: &str, name: &str, game: &Value) -> String { without_net(url, why, name, game, &hex(app::accent())) }
+/// Without an address it is only the game, and the page says when it is there (fall::opened).
 fn without_net(url: &str, why: &str, name: &str, game: &Value, accent: &str) -> String {
     let (page, csp, _) = marked(&include_str!("pages/offline.html").replace("/*ASK*/", include_str!("pages/trivia/ask.js")).replace("/*SKY*/", include_str!("pages/trivia/sky.js")));
     let text = |s: &str| Value::from(s).to_string().replace('<', "\\u003c");
-    page.replace("%CSP%", &csp).replace("%PIXEL%", &base64::engine::general_purpose::STANDARD.encode(include_bytes!("pages/trivia/pixel.woff2"))).replace("%ASKS%", &text(ASKS)).replace("%ROWS%", &text(include_str!("pages/trivia/tables.txt"))).replace("%GAME%", &game.to_string().replace('<', "\\u003c")).replace("%FONT%", &own_font()).replace("%CSS%", CSS)
+    page.replace("%CSP%", &csp).replace("%TITLE%", if url.is_empty() { "Cosmillion" } else { "You’re offline" }).replace("%ANY%", if url.is_empty() { "true" } else { "false" }).replace("%POST%", plat::POST_JS).replace("%PIXEL%", &base64::engine::general_purpose::STANDARD.encode(include_bytes!("pages/trivia/pixel.woff2"))).replace("%ASKS%", &text(ASKS)).replace("%ROWS%", &text(include_str!("pages/trivia/tables.txt"))).replace("%GAME%", &game.to_string().replace('<', "\\u003c")).replace("%FONT%", &own_font()).replace("%CSS%", CSS)
         .replace("%ACCENT%", accent).replace("%NAME%", name).replace("%WHY%", &esc(why)).replace("%HOST%", &esc(&crate::store::host_of(url))).replace("%URL%", &esc(url))
 }
 fn esc(s: &str) -> String { s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;") }
@@ -416,7 +419,7 @@ mod tests {
     #[test]
     fn the_offline_page_is_whole_and_safe() {
         let p = super::without_net("https://a.com/?q=\"><script>x()</script>", "No <b>internet</b>.", "abc", &serde_json::json!({"best": 12, "log": "5x</script>"}), "#5e6ad2");
-        for left in ["%CSP%", "%FONT%", "%CSS%", "%ACCENT%", "%NAME%", "%WHY%", "%HOST%", "%URL%", "%PIXEL%", "%ASKS%", "%ROWS%", "%GAME%", "/*ASK*/", "/*SKY*/"] { assert!(!p.contains(left), "{left}") }
+        for left in ["%CSP%", "%FONT%", "%CSS%", "%ACCENT%", "%NAME%", "%WHY%", "%HOST%", "%URL%", "%PIXEL%", "%ASKS%", "%ROWS%", "%GAME%", "%TITLE%", "%ANY%", "%POST%", "/*ASK*/", "/*SKY*/"] { assert!(!p.contains(left), "{left}") }
         assert!(p.contains("\"best\":12") && p.contains("window['abc']") && p.contains("<b>a.com</b>") && p.contains("No &lt;b>internet"));
         assert!(!p.contains("<script>x()") && !p.contains("\"><script>") && p.contains("5x\\u003c/script>"));
         // The questions came along, and nothing in them can end the script.
@@ -429,7 +432,7 @@ mod tests {
         store.pretend();
         let made = |name: &str| if name == "offline" { super::without_net("https://a.com/", "why", "abc", &serde_json::json!({}), "#5e6ad2") } else { super::render(name, &store, false, false, false, 0, serde_json::Value::Null).unwrap() };
         let mark = |p: &str| p.split_once("script-src 'nonce-").unwrap().1.split_once('\'').unwrap().0.to_string();
-        for name in ["history", "bookmarks", "downloads", "tour", "newyear", "wrapped", "cards", "profile", "handle", "dev", "offline"] {
+        for name in ["history", "bookmarks", "downloads", "tour", "newyear", "wrapped", "cards", "profile", "handle", "dev", "offline", "cosmillion"] {
             let (p, again) = (made(name), made(name)); let m = mark(&p);
             assert!(m.len() == 24 && m != mark(&again), "{name}");
             let json = p.matches("<script type=application/json").count();

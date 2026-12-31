@@ -64,6 +64,8 @@ foreach ($n in $Names -split ' ') {
   $env:APHELION_PRETOR = if ($n -match '^cloak') { '1' } else { $null }
   # Downloaded again: nothing is left but the key in the vault, from the one before.
   $env:APHELION_FIND = if ($n -eq 'you-back') { '1' } else { $null }
+  # The leaderboard reads the key by itself. It gets a vault of its own, so it doesn't find the name of the one before.
+  $env:APHELION_VAULT = if ($n -eq 'you-fall') { Join-Path $env:TEMP "aphelion-$n.vault" } else { $null }
   # Only the song may be heard, by Aphelion itself.
   $env:APHELION_SOUND = if ($n -in 'beat', 'feel') { '1' } else { $null }
   $env:APHELION_UPDATE = if ($n -match '^update') { "http://127.0.0.1:8931/up/$n.json" } else { $null }; Remove-Item $ran -ErrorAction SilentlyContinue

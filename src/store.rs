@@ -900,9 +900,12 @@ pub fn site_name(host: &str) -> String {
     c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
 }
 
+/// The secret code that opens the game at any time, however it is spaced and in capitals or not.
+fn opens_game(t: &str) -> bool { t.len() < 40 && t.chars().filter(|c| !c.is_whitespace()).collect::<String>().eq_ignore_ascii_case("1224gamez") }
 /// What the address bar does with typed text: a site if it looks like one, otherwise DuckDuckGo.
 pub fn resolve(typed: &str, engine: &str) -> String {
     let t = typed.trim();
+    if opens_game(t) { return crate::fall::PAGE.into() }
     let lower = t.to_ascii_lowercase();
     if ["http://", "https://", "aphelion://", "file://"].iter().any(|s| lower.starts_with(s)) {
         return t.into();
@@ -1039,6 +1042,8 @@ mod tests {
     #[test]
     fn address_bar() {
         assert_eq!(resolve("youtube.com", "Google"), "https://youtube.com");
+        for code in ["1224gamez", " 1224 Gamez ", "1224GAMEZ"] { assert_eq!(resolve(code, "Google"), crate::fall::PAGE) }
+        for other in ["1224games", "1224gamez.com", "play 1224gamez"] { assert_ne!(resolve(other, "Google"), crate::fall::PAGE) }
         assert_eq!(resolve("localhost:3000/a", "Google"), "http://localhost:3000/a");
         assert_eq!(resolve("127.0.0.1", "Google"), "http://127.0.0.1");
         assert_eq!(resolve("abcdef.onion/a", "Google"), "http://abcdef.onion/a");
