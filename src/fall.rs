@@ -6,6 +6,8 @@ use crate::{app, me};
 use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 
+/// The game by itself, for whoever knows the code (store::resolve). Without a word about the internet, and it goes on when you are online.
+pub const PAGE: &str = "aphelion://cosmillion";
 /// What an answer is worth, from the one everybody says to 1 in a Cosmillion. The page has them too (TIERS in trivia/ask.js).
 const WORTH: [i64; 6] = [10, 20, 40, 60, 85, 100];
 /// A setting takes no more letters than this.
@@ -55,6 +57,17 @@ pub fn look(s: &Store, quiet: bool) -> Value {
         "board": if on { serde_json::from_str(&text(s, "fall_board")).unwrap_or(Value::Null) } else { Value::Null }})
 }
 pub fn seen(quiet: bool) -> Value { app::with(|a| look(&a.store.borrow(), quiet)) }
+
+/// The page is there, or there again, and says what to call it by.
+pub fn opened(v: &View, name: &str, private: bool) {
+    if name.len() == 17 && name.bytes().all(|c| c.is_ascii_alphanumeric()) { follow(v.clone(), name.into(), private, 8) }
+}
+/// What Aphelion asks one page by. Another one every time, so no website can guess it.
+pub fn call() -> String {
+    let mut n = [0; 8];
+    let _ = getrandom::fill(&mut n);
+    format!("a{:016x}", u64::from_le_bytes(n))
+}
 
 /// Every second: what came in the game, and what did you do with it? The page hears what came in other tabs, so no question ever comes twice.
 pub fn follow(v: View, name: String, private: bool, patience: u32) {
