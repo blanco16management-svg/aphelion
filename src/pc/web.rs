@@ -1429,6 +1429,11 @@ impl View {
                     let r = l.CreateWebResourceResponse(SHCreateMemStream(Some(crate::ui::FONT)).as_ref(), 200, w!("OK"), w!("Content-Type: font/ttf\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: max-age=86400"))?;
                     return a.SetResponse(&r);
                 }
+                if name == "opening" {
+                    let Some(l) = self.env() else { return Ok(()) };
+                    let r = l.CreateWebResourceResponse(SHCreateMemStream(Some(pages::OPENING)).as_ref(), 200, w!("OK"), w!("Content-Type: video/mp4\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store"))?;
+                    return a.SetResponse(&r);
+                }
                 if name == "picture" && !private && let Ok(d) = std::fs::read(pages::picture_at()) {
                     let Some(l) = self.env() else { return Ok(()) };
                     let r = l.CreateWebResourceResponse(SHCreateMemStream(Some(&d)).as_ref(), 200, w!("OK"), w!("Content-Type: image/jpeg\r\nCache-Control: max-age=86400"))?;

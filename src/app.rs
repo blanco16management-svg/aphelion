@@ -877,6 +877,8 @@ pub fn page_action(w: &Rc<Win>, view: &View, a: &str, v: &str) {
         // The wheels of your @handle, each of which clicks into place.
         "click" => sound::hit(v.parse().unwrap_or(1.0)),
         "soon" => sound::soon(),
+        // The film at the start, where the page itself may not play its sound.
+        "film" => sound::film(v == "1"),
         // Another one of several is chosen: nothing to hear, but on a Mac's trackpad you feel it.
         "feel" => plat::tap(),
         // The end of the introduction.

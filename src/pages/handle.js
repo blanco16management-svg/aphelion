@@ -64,7 +64,7 @@ const agree=y=>{yes.setAttribute('aria-checked',y);click(1.1);deal.classList.rem
 const row=el('div');row.append(all,ok_);paper.append(el('h2','','What Aphelion’s server keeps'),ul,el('p','','It never gets your name, your email, your IP address in its records, or anything about the pages you visit. You can delete your @handle at any time on your profile page, and all of this goes with it, except that your computer has chosen one.'),row);paper.onclose=()=>i.focus()}
 line.append(i);box.append(h,p,line,says,ideas,nr,keep,act,paper);
 const W=reel(line);let phase='',busy=false,ok=false,ticket='',friend='',t=0,F=120,gold=false,N=null,asked='',want=0,gone=false,mine_='';
-const size=()=>{F=Math.round(Math.max(76,Math.min(innerHeight*.235,innerWidth*.17,208)));box.style.setProperty('--f',F+'px');W.size(F,Math.min(innerWidth-(innerWidth<700?56:140),1280))};
+const size=()=>{F=Math.round(Math.max(76,Math.min(innerHeight*.235,innerWidth*.17,208)));box.style.setProperty('--f',F+'px');W.size(F,Math.min(innerWidth-(innerWidth<700?56:140),+box.style.getPropertyValue('--wide')||1280))};
 const say=(text,kind='')=>{const was=says.querySelector('span:not(.gone)');if(was?.textContent===text&&was.classList.contains(kind||'x_')===!!kind)return;if(was){was.classList.add('gone');setTimeout(()=>was.remove(),240)}if(text)says.append(el('span',kind,text))};
 const plain=()=>gold&&phase==='name'?GOLD:WHITE,spin=(v,s=0)=>{if(G){G.spin=-v;G.wake()}};
 const view=()=>seat?seat(phase):null,fly=(s=1.7)=>{if(G&&!CALM_)G.go(view(),s);else G?.sit?.(view())};
