@@ -1,6 +1,6 @@
 [package]
 name = "aphelion"
-version = "2.7.0"
+version = "2.7.1"
 description = "A fast, quiet browser."
 license = "GPL-3.0-only"
 edition = "2024"
@@ -73,7 +73,7 @@ webkit6 = { version = "0.6.1", features = ["v2_50"] }
 soup3 = "0.9"
 javascriptcore6 = "0.6"
 pangocairo = "0.22"
-libsecret = "0.9"
+libsecret = { version = "0.9", features = ["v0_19"] }
 
 [build-dependencies]
 winresource = "0.1"

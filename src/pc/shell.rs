@@ -340,14 +340,14 @@ impl Shell {
         if full == 0 || tall == 0 { return }
         // The introduction has all of it below the buttons of the window.
         let (only, beside, wide, solo) = (self.is_full(), w.beside(), self.px(self.wide()), w.look_alone());
-        let out = part.max(slid);
+        let (out, bar) = (part.max(slid), w.high());
         let x = ((out - 1.0) * wide as f64).round() as i32;
-        let (from, high) = if only { (0, 0) } else { (((part * wide as f64).round() as i32).max(0), self.px(if solo { 36.0 } else { STRIP + (BAR - STRIP) * down })) };
+        let (from, high) = if only { (0, 0) } else { (((part * wide as f64).round() as i32).max(0), self.px(if solo { 36.0 } else { STRIP + (bar - STRIP) * down })) };
         let gone = if beside { only || out < 0.004 } else { false };
         let put = |h: HWND, after: Option<HWND>, x: i32, y: i32, w: i32, t: i32| unsafe { let _ = SetWindowPos(h, after, x, y, w, t, SWP_NOACTIVATE | if after.is_none() { SWP_NOZORDER } else { SET_WINDOW_POS_FLAGS(0) }); };
         let show = |h: HWND, on: bool| unsafe { if IsWindowVisible(h).as_bool() != on || GetWindowLongPtrW(h, GWL_STYLE) as u32 & WS_VISIBLE.0 != on as u32 * WS_VISIBLE.0 { let _ = ShowWindow(h, if on { SW_SHOWNA } else { SW_HIDE }); } };
         let was = self.lies(self.stage);
-        if beside { put(self.bar, None, x, 0, wide, tall) } else { put(self.bar, None, 0, if only || solo { 0 } else { high - self.px(BAR) }, full, if only { 0 } else if solo { high } else { self.px(BAR) }) }
+        if beside { put(self.bar, None, x, 0, wide, tall) } else { put(self.bar, None, 0, if only || solo { 0 } else { high - self.px(bar) }, full, if only { 0 } else if solo { high } else { self.px(bar) }) }
         put(self.strip, Some(self.bar), from, 0, full - from, self.px(STRIP));
         put(self.stage, Some(self.strip), from, high, full - from, tall - high);
         show(self.bar, !gone);
@@ -479,7 +479,7 @@ impl Shell {
     pub fn no_top(&self) { if let Some(q) = &*self.trip.borrow() { for h in [q.sheet, q.dark] { unsafe { let _ = ShowWindow(h, SW_HIDE); } } } }
     fn place_find(&self) {
         // It lies in whichever panel with a field is open.
-        let Some((at, t)) = [Float::Find, Float::Group].into_iter().find_map(|f| Some((self.at(f), field_in(f)?)).filter(|q| q.0.on.get())).map(|q| (q.0.at.get(), q.1)) else { return };
+        let Some((at, t)) = [Float::Find, Float::Group, Float::Space].into_iter().find_map(|f| Some((self.at(f), field_in(f)?)).filter(|q| q.0.on.get())).map(|q| (q.0.at.get(), q.1)) else { return };
         let mut p = POINT { x: self.px(at.x + t.x), y: self.px(at.y + t.y) };
         unsafe {
             let _ = ClientToScreen(self.hwnd, &mut p);
@@ -563,8 +563,13 @@ impl Shell {
         unsafe {
             let _ = ShowWindow(self.edit, SW_SHOW);
             let _ = SetFocus(Some(self.edit));
+            // The island is still as narrow as its few words and only opens now. Selecting all of a longer address scrolls the field to its
+            // end, whichever way round, and it never scrolls back when there is room. So for that moment it is wider than any address.
+            let _ = SetWindowPos(self.edit, None, 0, 0, 32_000, self.line.get().max(1), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOREDRAW);
+            SendMessageW(self.edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(0)));
             SendMessageW(self.edit, EM_SETSEL, Some(WPARAM(0)), Some(LPARAM(-1)));
         }
+        self.place_edit();
     }
     fn write(&self, e: HWND, t: &str) {
         self.quiet.set(true);
@@ -625,7 +630,7 @@ impl Shell {
             if on {
                 self.place_find();
                 if !was && !w.locked.get() {
-                    SendMessageW(self.find_edit, EM_SETCUEBANNER, Some(WPARAM(1)), Some(LPARAM((if f == Float::Group { w!("Name") } else { w!("Find on this page") }).0 as isize)));
+                    SendMessageW(self.find_edit, EM_SETCUEBANNER, Some(WPARAM(1)), Some(LPARAM((if f == Float::Find { w!("Find on this page") } else { w!("Name") }).0 as isize)));
                     let _ = ShowWindow(self.find, SW_SHOWNOACTIVATE);
                     let _ = SetWindowPos(self.find, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 }
@@ -696,7 +701,7 @@ impl Shell {
                 self.stand();
                 for p in self.floats.iter().filter(|p| p.on.get()) { let _ = ShowWindow(p.hwnd, SW_SHOWNOACTIVATE); }
                 if self.shaded.get().1 { let _ = ShowWindow(self.shade, SW_SHOWNOACTIVATE); }
-                if self.at(Float::Find).on.get() || self.at(Float::Group).on.get() { let _ = ShowWindow(self.find, SW_SHOWNOACTIVATE); }
+                if [Float::Find, Float::Group, Float::Space].iter().any(|f| self.at(*f).on.get()) { let _ = ShowWindow(self.find, SW_SHOWNOACTIVATE); }
                 let _ = SetFocus(Some(self.hwnd));
             }
         }
@@ -709,6 +714,13 @@ impl Shell {
         let Some(w) = self.win() else { return };
         let me = Rc::downgrade(&w);
         menu::open(&w, Line::all(items), at.map_or(Place::Mouse, |(x, y)| Place::Under(x, y)), move |what| if let (Some(What::Act(cmd)), Some(w)) = (what, me.upgrade()) { later(0.0, move || w.chose(&cmd)) });
+    }
+    /// Hangs from this point with its left corner: from a folder on the bar.
+    pub fn menu_from(&self, items: &[Item], at: (f64, f64)) {
+        if read_aloud() { return self.menu_of_windows(items, Some(at)) }
+        let Some(w) = self.win() else { return };
+        let me = Rc::downgrade(&w);
+        menu::open(&w, Line::all(items), Place::From(at.0, at.1), move |what| if let (Some(What::Act(cmd)), Some(w)) = (what, me.upgrade()) { later(0.0, move || w.chose(&cmd)) });
     }
     /// The same, but it stands on that point, with its left corner.
     pub fn menu_up(&self, items: &[Item], at: Option<(f64, f64)>) {
@@ -862,8 +874,11 @@ impl Shell {
     fn paint_bar(&self, w: &Rc<Win>, dc: HDC, dirty: RECT) {
         took!("bar drawn");
         let (pw, ph) = client(self.bar);
-        // All else stood still the last time, and whatever changed since then has asked for all of it.
-        let part = (w.motion.isle.get().is_some() && (dirty.left > 0 || dirty.right < pw) && dirty.right > dirty.left && dirty.bottom > dirty.top).then_some(dirty);
+        // All else stood still the last time, and whatever changed since then has asked for all of it. A bar of another size is always
+        // drawn whole: while the window reaches past the edge of the screen Windows only ever asks for the part you see, so waiting
+        // for it to ask for all of it would never end.
+        let calm = self.bare.borrow().as_ref().is_some_and(|b| (b.w, b.h) == (pw, ph));
+        let part = (calm && w.motion.isle.get().is_some() && (dirty.left > 0 || dirty.right < pw) && dirty.right > dirty.left && dirty.bottom > dirty.top).then_some(dirty);
         let (scale, width) = (self.scale(), self.width());
         let high = ph as f64 / scale;
         let (mut look, mut light) = (ui::BarLook::default(), None);
@@ -886,11 +901,10 @@ impl Shell {
             }
         }
         let mut bare = self.bare.borrow_mut();
-        let calm = bare.as_ref().is_some_and(|b| (b.w, b.h) == (pw, ph));
         // Only a part was drawn: the rest is still what it was.
-        match (part, &*bare) { (Some(p), Some(b)) if (b.w, b.h) == (pw, ph) => c.copy_part(b.dc, p), (Some(_), _) => *bare = None, (None, _) => *bare = Some(c) }
+        match (part, &*bare) { (Some(p), Some(b)) => c.copy_part(b.dc, p), _ => *bare = Some(c) }
         let on = part.unwrap_or(RECT { left: 0, top: 0, right: pw, bottom: ph });
-        match &*bare { Some(b) => self.lay(b, light.as_ref(), dc, on, calm), None => self.redraw() }
+        if let Some(b) = &*bare { self.lay(b, light.as_ref(), dc, on, calm) }
     }
     fn forget(&self) {
         for h in self.all() { WINS.with(|m| m.borrow_mut().remove(&(h.0 as isize))); }

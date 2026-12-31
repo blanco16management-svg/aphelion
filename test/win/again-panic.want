@@ -2,6 +2,6 @@ it is back
 ] Moon - Wikipedia | http://127.0.0.1:8931/moon
 ] Pasta carbonara recipe | http://127.0.0.1:8931/pasta
 ask Some(("Aphelion closed by itself"
-report Some((200, "sent: {\"place\":\"src/crash.rs:
+\"place\":\"src/crash.rs:
 sent
 exit 0

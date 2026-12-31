@@ -19,6 +19,7 @@ mod does;
 #[cfg(feature = "drive")]
 mod drive;
 mod ext;
+mod fall;
 mod group;
 mod groups;
 mod hand;
@@ -35,6 +36,7 @@ mod me;
 mod listen;
 mod lock;
 mod lookup;
+mod marks;
 #[cfg_attr(windows, allow(dead_code))]
 mod net;
 mod newyear;

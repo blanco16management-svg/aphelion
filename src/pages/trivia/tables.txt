@@ -1,0 +1,368 @@
+# country;capital;how known it is 1-5;how known the capital is;flags;letters: L landlocked, I on islands, K a king or queen, E pays with euros, f French, s Spanish, p Portuguese, a Arabic; continents after a dot
+Algeria;Algiers;2;3;a.AF
+Angola;Luanda;3;4;p.AF
+Benin;Porto-Novo;4;5;f.AF
+Botswana;Gaborone;3;4;L.AF
+Burkina Faso;Ouagadougou;4;4;Lf.AF
+Burundi;Gitega;4;5;Lf.AF
+Cameroon;Yaoundé;3;4;f.AF
+Cape Verde=Cabo Verde;Praia;4;5;Ip.AF
+Central African Republic=CAR;Bangui;4;5;Lf.AF
+Chad;N'Djamena=Ndjamena;3;4;Lfa.AF
+Comoros;Moroni;5;5;Ifa.AF
+Democratic Republic of the Congo=DR Congo=DRC=Congo-Kinshasa;Kinshasa;3;3;f.AF
+Republic of the Congo=Congo=Congo-Brazzaville;Brazzaville;4;4;f.AF
+Djibouti;Djibouti;4;5;fa.AF
+Egypt;Cairo;1;1;a.AF.also AS
+Equatorial Guinea;Malabo=Ciudad de la Paz;5;5;fsp.AF
+Eritrea;Asmara;4;4;.AF
+Eswatini=Swaziland;Mbabane=Lobamba;5;5;LK.AF
+Ethiopia;Addis Ababa;2;3;L.AF
+Gabon;Libreville;4;5;f.AF
+Gambia=The Gambia;Banjul;4;5;.AF
+Ghana;Accra;2;3;.AF
+Guinea;Conakry;4;5;f.AF
+Guinea-Bissau;Bissau;5;5;p.AF
+Ivory Coast=Côte d'Ivoire;Yamoussoukro;3;5;f.AF
+Kenya;Nairobi;1;2;.AF
+Lesotho;Maseru;5;5;LK.AF
+Liberia;Monrovia;3;4;.AF
+Libya;Tripoli;2;3;a.AF
+Madagascar;Antananarivo;2;4;If.AF
+Malawi;Lilongwe;4;5;L.AF
+Mali;Bamako;3;4;Lf.AF
+Mauritania;Nouakchott;4;5;a.AF
+Mauritius;Port Louis;4;4;I.AF
+Morocco;Rabat;1;3;Ka.AF
+Mozambique;Maputo;3;4;p.AF
+Namibia;Windhoek;3;4;.AF
+Niger;Niamey;4;5;Lf.AF
+Nigeria;Abuja;1;3;.AF
+Rwanda;Kigali;3;4;Lf.AF
+São Tomé and Príncipe=Sao Tome;São Tomé;5;5;Ip.AF
+Senegal;Dakar;3;3;f.AF
+Seychelles;Victoria;4;5;If.AF
+Sierra Leone;Freetown;4;5;.AF
+Somalia;Mogadishu;2;3;a.AF
+South Africa;Pretoria=Cape Town=Bloemfontein;1;2;.AF
+South Sudan;Juba;3;5;L.AF
+Sudan;Khartoum;2;3;a.AF
+Tanzania;Dodoma;2;4;.AF
+Togo;Lomé;4;5;f.AF
+Tunisia;Tunis;2;2;a.AF
+Uganda;Kampala;2;3;L.AF
+Zambia;Lusaka;3;4;L.AF
+Zimbabwe;Harare;2;3;L.AF
+Afghanistan;Kabul;2;2;L.AS
+Armenia;Yerevan;3;3;L.AS.also EU
+Azerbaijan;Baku;3;3;L.AS.also EU
+Bahrain;Manama;4;4;IKa.AS
+Bangladesh;Dhaka;2;3;.AS
+Bhutan;Thimphu;4;4;LK.AS
+Brunei;Bandar Seri Begawan;5;5;K.AS
+Cambodia;Phnom Penh;3;3;K.AS
+China;Beijing=Peking;1;1;.AS
+Cyprus;Nicosia;3;4;IE.EU.also AS
+Georgia;Tbilisi;3;3;.AS.also EU
+India;New Delhi=Delhi;1;1;.AS
+Indonesia;Jakarta=Nusantara;2;2;I.AS
+Iran;Tehran=Teheran;2;2;.AS
+Iraq;Baghdad;2;2;a.AS
+Israel;Jerusalem;2;2;.AS
+Japan;Tokyo;1;1;IK.AS
+Jordan;Amman;3;3;Ka.AS
+Kazakhstan;Astana=Nur-Sultan;3;4;L.AS.also EU
+Kuwait;Kuwait City;3;4;Ka.AS
+Kyrgyzstan;Bishkek;4;4;L.AS
+Laos;Vientiane;4;4;L.AS
+Lebanon;Beirut;3;3;a.AS
+Malaysia;Kuala Lumpur;2;2;K.AS
+Maldives;Malé;3;4;I.AS
+Mongolia;Ulaanbaatar=Ulan Bator;2;4;L.AS
+Myanmar=Burma;Naypyidaw;3;5;.AS
+Nepal;Kathmandu;2;3;L.AS
+North Korea;Pyongyang;2;2;.AS
+Oman;Muscat;4;4;Ka.AS
+Pakistan;Islamabad;2;3;.AS
+Palestine;Ramallah=East Jerusalem;2;4;a.AS
+Philippines;Manila;2;2;I.AS
+Qatar;Doha;2;3;Ka.AS
+Saudi Arabia;Riyadh;2;2;Ka.AS
+Singapore;Singapore;2;2;I.AS
+South Korea=Korea;Seoul;1;1;.AS
+Sri Lanka;Sri Jayawardenepura Kotte=Colombo=Kotte;3;5;I.AS
+Syria;Damascus;2;3;a.AS
+Tajikistan;Dushanbe;4;5;L.AS
+Thailand;Bangkok;1;1;K.AS
+Timor-Leste=East Timor;Dili;5;5;Ip.AS
+Turkey=Türkiye;Ankara;1;2;.AS.also EU
+Turkmenistan;Ashgabat;4;5;L.AS
+United Arab Emirates=UAE;Abu Dhabi;2;2;Ka.AS
+Uzbekistan;Tashkent;3;4;L.AS
+Vietnam;Hanoi;1;2;.AS
+Yemen;Sana'a=Sanaa;3;4;a.AS
+Taiwan;Taipei;3;3;I.AS.guest
+Albania;Tirana;3;3;.EU
+Andorra;Andorra la Vella;4;5;LKE.EU
+Austria;Vienna;2;1;LE.EU
+Belarus;Minsk;3;3;L.EU
+Belgium;Brussels;2;1;KEf.EU
+Bosnia and Herzegovina=Bosnia;Sarajevo;3;3;.EU
+Bulgaria;Sofia;3;3;E.EU
+Croatia;Zagreb;2;3;E.EU
+Czechia=Czech Republic;Prague;2;2;L.EU
+Denmark;Copenhagen;2;1;K.EU
+Estonia;Tallinn;3;3;E.EU
+Finland;Helsinki;2;2;E.EU
+France;Paris;1;1;Ef.EU
+Germany;Berlin;1;1;E.EU
+Greece;Athens;2;1;E.EU
+Hungary;Budapest;2;2;L.EU
+Iceland;Reykjavik=Reykjavík;2;2;I.EU
+Ireland;Dublin;2;1;IE.EU
+Italy;Rome;1;1;E.EU
+Kosovo;Pristina;4;4;LE.EU.guest
+Latvia;Riga;3;3;E.EU
+Liechtenstein;Vaduz;4;5;LK.EU
+Lithuania;Vilnius;3;3;E.EU
+Luxembourg;Luxembourg=Luxembourg City;3;3;LKEf.EU
+Malta;Valletta;4;4;IE.EU
+Moldova;Chișinău=Chisinau;4;4;L.EU
+Monaco;Monaco;4;4;KEf.EU
+Montenegro;Podgorica;4;5;E.EU
+Netherlands=Holland;Amsterdam;2;1;KE.EU
+North Macedonia=Macedonia;Skopje;4;4;L.EU
+Norway;Oslo;2;1;K.EU
+Poland;Warsaw;2;2;.EU
+Portugal;Lisbon;2;1;Ep.EU
+Romania;Bucharest;2;3;.EU
+Russia;Moscow;2;1;.EU.also AS
+San Marino;San Marino;5;5;LE.EU
+Serbia;Belgrade;3;3;L.EU
+Slovakia;Bratislava;3;3;LE.EU
+Slovenia;Ljubljana;3;4;E.EU
+Spain;Madrid;1;1;KEs.EU
+Sweden;Stockholm;1;1;K.EU
+Switzerland;Bern=Berne;2;3;Lf.EU
+Ukraine;Kyiv=Kiev;2;2;.EU
+United Kingdom=UK=Great Britain=Britain;London;1;1;IK.EU
+Vatican City=Vatican=Holy See;Vatican City;4;4;LKE.EU
+Antigua and Barbuda=Antigua;Saint John's=St John's;5;5;IK.NA
+Bahamas;Nassau;3;4;IK.NA
+Barbados;Bridgetown;3;4;I.NA
+Belize;Belmopan;4;5;K.NA
+Canada;Ottawa;1;1;Kf.NA
+Costa Rica;San José;2;3;s.NA
+Cuba;Havana;2;2;Is.NA
+Dominica;Roseau;5;5;I.NA
+Dominican Republic;Santo Domingo;3;3;Is.NA
+El Salvador;San Salvador;3;4;s.NA
+Grenada;Saint George's=St George's;5;5;IK.NA
+Guatemala;Guatemala City;3;3;s.NA
+Haiti;Port-au-Prince;3;3;If.NA
+Honduras;Tegucigalpa;3;4;s.NA
+Jamaica;Kingston;2;2;IK.NA
+Mexico;Mexico City;1;1;s.NA
+Nicaragua;Managua;3;4;s.NA
+Panama;Panama City;2;3;s.NA
+Saint Kitts and Nevis=St Kitts;Basseterre;5;5;IK.NA
+Saint Lucia=St Lucia;Castries;4;5;IK.NA
+Saint Vincent and the Grenadines=St Vincent;Kingstown;5;5;IK.NA
+Trinidad and Tobago=Trinidad;Port of Spain;4;4;I.NA
+United States=USA=US=America=United States of America;Washington=Washington DC=Washington D.C.;1;1;.NA
+Argentina;Buenos Aires;1;1;s.SA
+Bolivia;Sucre=La Paz;2;3;Ls.SA
+Brazil;Brasília;1;2;p.SA
+Chile;Santiago;1;2;s.SA
+Colombia;Bogotá;1;2;s.SA
+Ecuador;Quito;2;3;s.SA
+Guyana;Georgetown;4;5;.SA
+Paraguay;Asunción;3;4;Ls.SA
+Peru;Lima;1;2;s.SA
+Suriname;Paramaribo;5;5;.SA
+Uruguay;Montevideo;2;3;s.SA
+Venezuela;Caracas;2;3;s.SA
+Australia;Canberra;1;1;K.OC
+Fiji;Suva;2;3;I.OC
+Kiribati;Tarawa=South Tarawa;4;5;I.OC
+Marshall Islands;Majuro;4;5;I.OC
+Micronesia=Federated States of Micronesia;Palikir;4;5;I.OC
+Nauru;Yaren;4;5;I.OC
+New Zealand;Wellington;1;2;IK.OC
+Palau;Ngerulmud;4;5;I.OC
+Papua New Guinea;Port Moresby;2;4;IK.OC
+Samoa;Apia;3;5;I.OC
+Solomon Islands;Honiara;4;5;IK.OC
+Tonga;Nuku'alofa=Nukualofa;3;5;IK.OC
+Tuvalu;Funafuti;5;5;IK.OC
+Vanuatu;Port Vila;4;5;If.OC
+# state;capital;how known;capital how known
+Alabama;Montgomery;2;4
+Alaska;Juneau;1;3
+Arizona;Phoenix;2;1
+Arkansas;Little Rock;4;3
+California;Sacramento;1;2
+Colorado;Denver;2;1
+Connecticut;Hartford;4;4
+Delaware;Dover;4;4
+Florida;Tallahassee;1;3
+Georgia;Atlanta;2;1
+Hawaii;Honolulu;1;1
+Idaho;Boise;4;3
+Illinois;Springfield;3;3
+Indiana;Indianapolis;3;2
+Iowa;Des Moines;4;4
+Kansas;Topeka;3;4
+Kentucky;Frankfort;3;5
+Louisiana;Baton Rouge;2;3
+Maine;Augusta;4;5
+Maryland;Annapolis;4;4
+Massachusetts;Boston;3;1
+Michigan;Lansing;3;4
+Minnesota;Saint Paul=St Paul;3;3
+Mississippi;Jackson;3;4
+Missouri;Jefferson City;4;5
+Montana;Helena;3;4
+Nebraska;Lincoln;4;4
+Nevada;Carson City;2;3
+New Hampshire;Concord;4;5
+New Jersey;Trenton;2;4
+New Mexico;Santa Fe;3;2
+New York;Albany;1;2
+North Carolina;Raleigh;3;3
+North Dakota;Bismarck;4;4
+Ohio;Columbus;2;3
+Oklahoma;Oklahoma City;3;2
+Oregon;Salem;3;3
+Pennsylvania;Harrisburg;3;4
+Rhode Island;Providence;4;4
+South Carolina;Columbia;3;4
+South Dakota;Pierre;4;5
+Tennessee;Nashville;3;2
+Texas;Austin;1;1
+Utah;Salt Lake City;2;2
+Vermont;Montpelier;4;5
+Virginia;Richmond;3;3
+Washington;Olympia;2;4
+West Virginia;Charleston;4;4
+Wisconsin;Madison;3;3
+Wyoming;Cheyenne;4;4
+# element;symbol;how known, in order
+Hydrogen;H;1
+Helium;He;1
+Lithium;Li;2
+Beryllium;Be;4
+Boron;B;3
+Carbon;C;1
+Nitrogen;N;1
+Oxygen;O;1
+Fluorine;F;3
+Neon;Ne;2
+Sodium;Na;2
+Magnesium;Mg;2
+Aluminium=Aluminum;Al;2
+Silicon;Si;2
+Phosphorus;P;3
+Sulfur=Sulphur;S;2
+Chlorine;Cl;2
+Argon;Ar;3
+Potassium;K;2
+Calcium;Ca;2
+Scandium;Sc;5
+Titanium;Ti;2
+Vanadium;V;4
+Chromium;Cr;3
+Manganese;Mn;3
+Iron;Fe;1
+Cobalt;Co;3
+Nickel;Ni;2
+Copper;Cu;1
+Zinc;Zn;2
+Gallium;Ga;4
+Germanium;Ge;4
+Arsenic;As;3
+Selenium;Se;4
+Bromine;Br;3
+Krypton;Kr;3
+Rubidium;Rb;4
+Strontium;Sr;4
+Yttrium;Y;5
+Zirconium;Zr;4
+Niobium;Nb;5
+Molybdenum;Mo;4
+Technetium;Tc;5
+Ruthenium;Ru;5
+Rhodium;Rh;4
+Palladium;Pd;3
+Silver;Ag;1
+Cadmium;Cd;4
+Indium;In;4
+Tin;Sn;2
+Antimony;Sb;4
+Tellurium;Te;5
+Iodine;I;3
+Xenon;Xe;3
+Caesium=Cesium;Cs;4
+Barium;Ba;4
+Lanthanum;La;5
+Cerium;Ce;5
+Praseodymium;Pr;5
+Neodymium;Nd;4
+Promethium;Pm;5
+Samarium;Sm;5
+Europium;Eu;5
+Gadolinium;Gd;5
+Terbium;Tb;5
+Dysprosium;Dy;5
+Holmium;Ho;5
+Erbium;Er;5
+Thulium;Tm;5
+Ytterbium;Yb;5
+Lutetium;Lu;5
+Hafnium;Hf;5
+Tantalum;Ta;5
+Tungsten=Wolfram;W;3
+Rhenium;Re;5
+Osmium;Os;4
+Iridium;Ir;4
+Platinum;Pt;2
+Gold;Au;1
+Mercury;Hg;2
+Thallium;Tl;5
+Lead;Pb;2
+Bismuth;Bi;4
+Polonium;Po;4
+Astatine;At;5
+Radon;Rn;3
+Francium;Fr;4
+Radium;Ra;3
+Actinium;Ac;5
+Thorium;Th;4
+Protactinium;Pa;5
+Uranium;U;2
+Neptunium;Np;4
+Plutonium;Pu;2
+Americium;Am;4
+Curium;Cm;4
+Berkelium;Bk;5
+Californium;Cf;4
+Einsteinium;Es;4
+Fermium;Fm;5
+Mendelevium;Md;5
+Nobelium;No;4
+Lawrencium;Lr;5
+Rutherfordium;Rf;5
+Dubnium;Db;5
+Seaborgium;Sg;5
+Bohrium;Bh;5
+Hassium;Hs;5
+Meitnerium;Mt;5
+Darmstadtium;Ds;5
+Roentgenium;Rg;5
+Copernicium;Cn;5
+Nihonium;Nh;5
+Flerovium;Fl;5
+Moscovium;Mc;5
+Livermorium;Lv;5
+Tennessine;Ts;5
+Oganesson;Og;5

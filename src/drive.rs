@@ -95,7 +95,15 @@ pub fn start() {
         }
     }
     step(steps.into(), 0, std::time::Instant::now(), 0.0, 0);
+    // Another thread watches: a window that stands still can't say so itself.
+    std::thread::spawn(|| loop {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        let Some((line, _)) = LAST.lock().unwrap().take_if(|l| l.1.elapsed().as_secs() > 25) else { continue };
+        println!("standing still since: {line}");
+    });
 }
+/// The line of the script that ran last, and when.
+static LAST: std::sync::Mutex<Option<(String, std::time::Instant)>> = std::sync::Mutex::new(None);
 /// Every line at its time. Before a heading, and before what is printed at once, a slow computer first gives the answers it still owes, and everything after it is that much later.
 /// `held`: how often this heading waited. After four seconds it goes on: some pages never answer, and nothing waits for those again.
 fn step(all: Rc<[(f64, String)]>, i: usize, began: std::time::Instant, late: f64, held: u32) {
@@ -121,6 +129,7 @@ fn stalls(from: std::time::Instant, was: std::time::Instant, over: f64) {
 }
 
 fn run(line: &str) {
+    LAST.lock().unwrap().replace((line.into(), std::time::Instant::now()));
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
     match cmd {
         "quit" => return quit(0),
@@ -178,6 +187,8 @@ fn run(line: &str) {
         "leave" => w.end_typing(),
         "arrow" => { w.pick_step(if arg == "up" { -1 } else { 1 }); println!("arrow {arg} {:?}", w.picked.get().map(|i| w.picks.borrow()[i].row.title.clone())) }
         "field" => println!("field {}", hands::field(&w)),
+        // begins: whether the address in the field is there from its first letter on.
+        "begins" => println!("begins {} of {}", hands::begins(&w), w.shell.address()),
         "submit" => w.submit(),
         // swipe 300 12: two fingers go so far to the side, in so many steps.
         #[cfg(target_os = "macos")]
@@ -186,7 +197,7 @@ fn run(line: &str) {
         // write hello: real letters into the field of the page that is in focus.
         "write" => if let Some(v) = &v { for c in arg.chars() { v.type_in(&c.to_string()) } },
         // nonet https://example.com/: the page you get there without internet.
-        "nonet" => if let Some(v) = &v { v.stand_in(arg, &crate::pages::offline(arg, "This computer isn’t connected to Wi-Fi or a cable right now.", 412, "")) },
+        "nonet" => if let Some(v) = &v { v.stand_in(arg, &crate::pages::offline(arg, "This computer isn’t connected to Wi-Fi or a cable right now.", "", &serde_json::json!({"best": 412}))) },
         "invite" => crate::me::invited(arg),
         // wrapped full, thin, first or empty: a made-up year to look back on.
         "wrapped" => crate::wrapped::pretend(arg),
@@ -214,6 +225,14 @@ fn run(line: &str) {
         // pace 120: how evenly the bar gets drawn, and how long it takes.
         "pace" => pace(&w, arg.parse().unwrap_or(120), vec![], std::time::Instant::now()),
         "tor" => w.set_tor(arg == "on"),
+        // anyway one.example.com: as if you had pressed "Open anyway" for that site in this window.
+        "anyway" => if let Some(v) = &v {
+            #[cfg(target_os = "macos")]
+            let who = v.who(Some(&w));
+            #[cfg(not(target_os = "macos"))]
+            let who = v.who();
+            app::let_plain(&format!("http://{arg}/"), w.private, who.as_deref())
+        },
         "bare" => w.set_bare(arg == "on"),
         // How many routes through Tor there are, and how large the page in front is.
         "routes" => println!("routes {} page {:?}", crate::tor::ROUTES.load(std::sync::atomic::Ordering::Relaxed), w.current().map(|t| { let a = t.at.get(); (a.w, a.h) })),
@@ -244,7 +263,7 @@ fn run(line: &str) {
         #[cfg(windows)]
         "watch" => hands::watch(),
         // Reads the block lists again.
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         "relist" => crate::plat::lists_changed(),
         // first off: the window waits for the processor like everyone else, to see what it is worth.
         #[cfg(windows)]
@@ -295,6 +314,8 @@ fn run(line: &str) {
         "wipe" => crate::plat::wipe(&w),
         "setfix" => { let (h, n) = arg.split_once(' ').unwrap(); app::with(|a| a.store.borrow().set_fix(h, n.parse().unwrap()).unwrap()) }
         "set" => { let (k, v) = arg.split_once(' ').unwrap(); app::set_pref(k, v) }
+        // protects: what guards you, as it is now.
+        "protects" => println!("protects {}", ["shield", "https", "clean", "signal"].map(|k| format!("{k}={}", app::pref(k))).join(" ")),
         "pref" => { let (k, v) = arg.split_once(' ').unwrap(); app::with(|a| a.store.borrow().set(k, v).unwrap()) }
         "lookups" => println!("lookups {:?}", std::mem::take(&mut *crate::lookup::LOG.lock().unwrap())),
         "again" => if let Some(i) = arg.parse::<usize>().ok() { app::shelf_press(&w, i, "retry") },
@@ -366,15 +387,30 @@ fn run(line: &str) {
         }
         // Right click. Prints the menu of the page instead of opening it.
         "rclick" => { let p = nums(arg); hands::right(&w, p[0], p[1]) }
+        // context Menu, or: context #1. A right click on a button of the bar, or on a tab.
+        "context" => {
+            let nth = arg.strip_prefix('#').and_then(|n| n.parse::<usize>().ok()).and_then(|n| w.tabs.borrow().get(n - 1).map(|t| format!("Tab({})", t.id)));
+            let arg = nth.as_deref().unwrap_or(arg);
+            let at = w.hits.borrow().iter().find(|h| format!("{:?}", h.1) == arg).map(|h| (h.0.x + h.0.w / 2.0, h.0.y + h.0.h / 2.0));
+            match at { Some(p) => w.context(p.0, p.1), None => println!("no {arg}") }
+        }
         // Holds the button down until "drop".
-        "hold" => { let p = nums(arg); w.hover(Some((p[0], p[1]))); w.press(p[0], p[1]); }
-        "drop" => { let p = if arg.is_empty() { vec![-1.0, -1.0] } else { nums(arg) }; w.release(p[0], p[1]) }
+        "hold" => { let p = spots(&w, arg); w.hover(Some((p[0], p[1]))); w.press(p[0], p[1]); }
+        "drop" => { let p = if arg.is_empty() { vec![-1.0, -1.0] } else { spots(&w, arg) }; w.release(p[0], p[1]) }
         // Moves the mouse with the button down.
-        "carry" => { let p = nums(arg); w.pull(p[0], p[1]) }
+        "carry" => { let p = spots(&w, arg); w.pull(p[0], p[1]) }
         "hover" => { let p = spots(&w, arg); w.hover(Some((p[0], p[1]))) }
         "drag" => { let p = spots(&w, arg); hands::mouse(&w, &(0..=8).map(|i| { let k = i as f64 / 8.0; (p[0] + (p[2] - p[0]) * k, p[1] + (p[3] - p[1]) * k) }).collect::<Vec<_>>()) }
         "key" => { let (code, chars) = arg.split_once(' ').unwrap_or((arg, "")); hands::key(&w, code.parse().unwrap(), chars) }
         "press" => hands::press(arg),
+        // take saved.html: the bookmarks out of a file that "file" wrote. marks: all of them in their order, folders in brackets, and which can be seen.
+        "take" => { println!("take {:?}", app::with(|a| a.store.borrow_mut().import_file(&files().join(arg)))); app::bookmarks_changed() }
+        "marks" => {
+            fn says(l: &[crate::marks::Mark]) -> String { l.iter().map(|m| match m { crate::marks::Mark::Page { title, .. } => title.clone(), crate::marks::Mark::Folder { name, all, .. } => format!("[{name}: {}]", says(all)) }).collect::<Vec<_>>().join(" ") }
+            println!("marks {} | seen {} high {} page {:.0}", says(&app::with(|a| a.store.borrow().shelf())), w.hits.borrow().iter().filter(|h| matches!(h.1, crate::ui::Hit::Mark(_))).count(), w.high(), w.shell.high());
+        }
+        // naming Work: writes that where a folder or a group gets its name.
+        "naming" => { hands::write_find(&w, arg); w.wrote() }
         // file passwords.csv url,username,password\n…: writes that file, and it is the next one you choose.
         // file many.csv *400: the same with that many logins.
         "file" => {
@@ -383,12 +419,14 @@ fn run(line: &str) {
             std::fs::write(files().join(name), text).unwrap();
             CHOSEN.set(Some(files().join(name).to_string_lossy().into()))
         }
+        // chosen /a/picture.heic: the next file you choose, also on a page.
+        "chosen" => CHOSEN.set(Some(arg.into())),
         "files" => println!("files {}", std::fs::read_dir(files()).unwrap().count()),
         "blocked" => println!("blocked {} rules {}", app::with(|a| a.store.borrow().blocked(crate::pages::today())), hands::rules()),
         "js" => if let Some(v) = v { v.js(arg, false, say("js")) },
         "own" => if let Some(v) = v { v.js(arg, true, say("own")) },
         // page newtab home.html: one of Aphelion's own pages as a file, to look at in another engine.
-        "page" => { let (n, to) = arg.split_once(' ').unwrap(); let p = app::playing_json(w.private); let html = if n == "offline" { Some(crate::pages::offline("https://example.com/", "This computer isn’t connected to Wi-Fi or a cable right now.", 0, "a")) } else if n == "plain" { Some(crate::pages::plain("http://neverssl.com/")) } else if n == "error" { Some(crate::pages::error("https://nowhere.invalid/", "There is no site at this address, or you are offline.", true)) } else { app::with(|a| crate::pages::render(n, &a.store.borrow(), w.private, w.tor.get(), w.bare_pages.get(), w.stopped.get(), p)) }; std::fs::write(to, html.unwrap()).unwrap() }
+        "page" => { let (n, to) = arg.split_once(' ').unwrap(); let p = app::playing_json(w.private); let html = if n == "offline" { Some(crate::pages::offline("https://example.com/", "This computer isn’t connected to Wi-Fi or a cable right now.", "a", &serde_json::json!({}))) } else if n == "plain" { Some(crate::pages::plain("http://neverssl.com/")) } else if n == "error" { Some(crate::pages::error("https://nowhere.invalid/", "There is no site at this address, or you are offline.", true)) } else { app::with(|a| crate::pages::render(n, &a.store.borrow(), w.private, w.tor.get(), w.bare_pages.get(), w.stopped.get(), p)) }; std::fs::write(to, html.unwrap()).unwrap() }
         "say" => println!("{arg}"),
         _ => println!("unknown {cmd}"),
     }
@@ -401,6 +439,12 @@ fn spots(w: &crate::win::Win, s: &str) -> Vec<f64> {
     for (i, t) in w.order().iter().enumerate().rev() {
         if let Some(q) = w.motion.places.borrow().iter().find(|q| q.0 == crate::ui::Slot::Tab(t.id)) { s = s.replace(&format!("tab{}", i + 1), &format!("{:.0} {:.0}", q.1.x + q.1.w / 2.0, q.1.y + q.1.h / 2.0)) }
     }
+    // mark3: the third bookmark or folder you can see, and marks: the button for the others.
+    let hits = w.hits.borrow();
+    let at = |r: &crate::ui::R| format!("{:.0} {:.0}", r.x + r.w / 2.0, r.y + r.h / 2.0);
+    if let Some(h) = hits.iter().find(|h| h.1 == crate::ui::Hit::Marks) { s = s.replace("marks", &at(&h.0)) }
+    let seen: Vec<_> = hits.iter().filter(|h| matches!(h.1, crate::ui::Hit::Mark(_))).collect();
+    for (i, h) in seen.iter().enumerate().rev() { s = s.replace(&format!("mark{}", i + 1), &at(&h.0)) }
     nums(&s)
 }
 fn nums(s: &str) -> Vec<f64> { s.split(' ').map(|n| n.parse().unwrap()).collect() }

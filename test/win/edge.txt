@@ -1,0 +1,22 @@
+size 1280 800
+wait 2.5
+go http://127.0.0.1:8931/white
+wait 1.5
+say 1 the window reaches past the edge of the screen, and the bar gets another size
+size 3000 800
+wait 0.8
+choose run:30
+wait 0.8
+marks
+choose run:30
+wait 0.8
+marks
+say 2 and once more, while something moves in it
+choose run:30
+hover 640 59
+wait 0.8
+size 2900 700
+wait 0.8
+marks
+say 3 it still answers
+quit

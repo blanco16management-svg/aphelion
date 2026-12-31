@@ -88,13 +88,13 @@ fn checked() -> i64 { app::with(|a| a.store.borrow().get("update_at")).and_then(
 pub fn beta() -> bool { app::pref("channel") == "beta" }
 /// You changed the channel: what waits or is on its way may be from the other one, so the search begins again.
 /// Whoever leaves Beta keeps the version they have until a newer stable one is out. An older one couldn't read everything.
+/// With "Update automatically" off nothing is fetched, until you press the button.
 pub fn channel_changed() {
     if plat::update::elsewhere() { return }
     ROUND.set(ROUND.get() + 1);
     if let Some(p) = STAGED.take() { forget(p) }
     for w in app::windows() { w.unask(|a| a.bar.is_some() || a.title.starts_with("Aphelion ") && [" is ready", " is out"].iter().any(|e| a.title.ends_with(e))) }
-    NOW.set(Now::Idle);
-    check(true);
+    if app::pref_on("update") { NOW.set(Now::Idle); check(true) } else { set(Now::Idle) }
 }
 /// A version that won't go in. It lies in a folder made for it.
 fn forget(p: PathBuf) { std::thread::spawn(move || p.parent().map(std::fs::remove_dir_all)); }

@@ -21,3 +21,9 @@ Every sound in Aphelion is a piece of a recording. We picked only ones that thei
 The keyboards were cut into single keys by [Patter](https://github.com/supernovaia/patter), which also lists where they come from. The others come from the CC0 part of [FSD50K](https://zenodo.org/records/4060432).
 
 `make.py` cuts them: it trims, filters, levels and fades, and adds nothing. `python3 make.py <Patter's Packs> <the Freesound files>` makes all of them again. The last three in the list are cut by `small.py`, from the recordings the way Freesound plays them on its pages. `chat.py` puts the two sounds of the chat together from sounds that are already in this folder.
+
+Setup uses the same keys at a softer level. Its finish, `ready.wav`, is a lower, shorter cut of the two glass taps in `done.wav`. Rebuild it from this directory with
+
+```sh
+ffmpeg -i done.wav -af 'asetrate=29400,aresample=44100,lowpass=f=3200,afade=in:st=0:d=0.005,afade=out:st=0.36:d=0.54,volume=0.82' -t 0.91 -map_metadata -1 -c:a pcm_s16le ready.wav
+```

@@ -1,0 +1,13 @@
+1 another port
+says This site isn’t secure Open anyway
+2 the button
+tor asked one.example.com:8931 for example.com
+now http://one.example.com:8931/white false
+3 the next page
+now http://one.example.com:8931/dark false
+4 another window
+says This site isn’t secure Open anyway
+5 and one that starts over
+now http://one.example.com:8931/white false
+says This site isn’t secure Open anyway
+exit 0

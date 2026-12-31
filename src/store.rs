@@ -15,6 +15,10 @@ pub struct Store {
     pub(crate) db: Connection,
     /// Answers from before, and how much had been written by then. The bar asks the same ten questions for every picture it draws.
     answers: RefCell<(u64, HashMap<&'static str, HashMap<String, Box<dyn Any>>>)>,
+    /// Which profile the files came through that you took off the list, for Undo.
+    came: RefCell<HashMap<String, u32>>,
+    /// And where the bookmarks stood that you took away. Only until Aphelion closes: what is gone leaves nothing in the file.
+    stood: RefCell<HashMap<String, (i64, f64)>>,
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -183,7 +187,7 @@ pub const PREFS: &[(&str, &str)] = &[
     ("home_nums", "0"), ("home_sizes", "{}"), ("home_day", "0"), ("home_dates", "[]"), ("home_weather", "0"), ("weather_place", ""), ("weather_unit", ""),
     // A Mac asks for permission first, so there it waits until you turn it on.
     ("home_beat", if cfg!(windows) { "1" } else { "" }),
-    ("tabs_at", "top"), ("side_width", "264"), ("side_hidden", "0"), ("groups", "1"), ("sleep", "10"), ("shield", "1"), ("blocking", "standard"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
+    ("tabs_at", "top"), ("marks", "1"), ("marks_open", "1"), ("buttons", "kit,split"), ("side_width", "264"), ("side_hidden", "0"), ("groups", "1"), ("sleep", "10"), ("shield", "1"), ("blocking", "standard"), ("lock", "1"), ("save_logins", "1"), ("notify", "1"),
     ("ask_save", "0"), ("folder", ""), ("quit_clear", "0"), ("dock", "bottom"), ("dock_size", "360"), ("dock_width", "480"), ("chat_width", "384"),
     ("update", "1"),
     // Which new versions it gets. Whoever begins with a beta stays with them.
@@ -196,8 +200,8 @@ pub const PREFS: &[(&str, &str)] = &[
     ("ext_update", "1"),
     // After so many minutes without you, while music plays, the journey begins by itself. 0: only when you start it.
     ("journey", "0"), ("journey_was", ""),
-    // The best score in the game for when there is no internet.
-    ("best", "0"),
+    // The game for when there is no internet: the best score, and what came of every question (fall.rs). ("best" was the one before it, with the ads.)
+    ("fall_best", "0"), ("fall_log", ""), ("best", "0"),
     // Offers a strong password when you make an account.
     ("strong", "1"),
     // Counts what the look back in December shows.
@@ -288,6 +292,10 @@ impl Store {
                 for end in ["-wal", "-shm"] { let _ = std::fs::rename(with(&at, end), with(&aside, end)); }
                 if let Ok(s) = Store::open(&dir.join("aphelion.db")) {
                     let n = rescue(&aside, &s);
+                    // Until now it was an empty one, and that is what everything else had heard of.
+                    s.mark_places().ok();
+                    s.forget_answers();
+                    crate::net::rules_changed(&s);
                     eprintln!("aphelion: database: {n} rows are back");
                     return (s, Found::Repaired);
                 }
@@ -299,7 +307,7 @@ impl Store {
         #[allow(unused_mut)]
         let mut db = Connection::open(path)?;
         db.execute_batch(
-            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
+            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA secure_delete=ON;
              CREATE TABLE IF NOT EXISTS visits(url TEXT PRIMARY KEY, title TEXT NOT NULL, host TEXT NOT NULL, count INTEGER NOT NULL, last INTEGER NOT NULL);
              CREATE INDEX IF NOT EXISTS visits_last ON visits(last);
              CREATE INDEX IF NOT EXISTS visits_site ON visits(host,count,last);
@@ -323,6 +331,7 @@ impl Store {
              CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL);",
         )?;
         db.execute_batch(crate::wrapped::TABLE)?;
+        db.execute_batch(crate::marks::TABLES)?;
         // Which profile a file came through. Fails when it is already there.
         db.execute("ALTER TABLE downloads ADD COLUMN profile INTEGER NOT NULL DEFAULT 0", []).ok();
         // Aphelion's own pages started with hush:// before 1.0.
@@ -331,6 +340,7 @@ impl Store {
         #[cfg(feature = "drive")]
         crate::drive::count(&mut db);
         let s = Self::with(db)?;
+        s.mark_places()?;
         crate::net::rules_changed(&s);
         Ok(s)
     }
@@ -341,7 +351,7 @@ impl Store {
             let (text, word) = (c.get_raw(0).as_str().unwrap_or(""), c.get_raw(1).as_str().unwrap_or(""));
             Ok(!text.is_ascii() && text.to_lowercase().contains(word))
         })?;
-        Ok(Self { db, answers: RefCell::default() })
+        Ok(Self { db, answers: RefCell::default(), came: RefCell::default(), stood: RefCell::default() })
     }
     /// A second connection to the same file, for seek.rs. It can only read. What it remembers doesn't notice what the first one writes, so
     /// it has to forget that before every question.
@@ -350,7 +360,7 @@ impl Store {
     pub fn path(&self) -> Option<PathBuf> { self.db.path().filter(|p| !p.is_empty()).map(PathBuf::from) }
 
     /// Asks only when something was written since the last time. Every write counts, whatever it was about, so an answer is never old.
-    fn known<T: Clone + 'static>(&self, what: &'static str, of: &str, ask: impl FnOnce() -> T) -> T {
+    pub(crate) fn known<T: Clone + 'static>(&self, what: &'static str, of: &str, ask: impl FnOnce() -> T) -> T {
         let now = self.db.total_changes();
         {
             let mut a = self.answers.borrow_mut();
@@ -448,7 +458,7 @@ impl Store {
             let (url, title) = (format!("{base}{}?{i}", name.replace(' ', "_")), if site.is_empty() { name.to_string() } else { format!("{name} - {site}") });
             let at = now() - (i * i * 60 + i * 420) as i64;
             self.db.execute("INSERT OR REPLACE INTO visits VALUES(?1,?2,?3,1,?4)", params![url, title, host_of(&url), at]).unwrap();
-            if i % 9 == 0 { self.db.execute("INSERT OR REPLACE INTO bookmarks VALUES(?1,?2,?3)", params![url, title, at]).unwrap(); }
+            if i % 9 == 0 { self.db.execute("INSERT OR REPLACE INTO bookmarks(url,title,added) VALUES(?1,?2,?3)", params![url, title, at]).unwrap(); }
         }
         for (i, f) in ["Cargo.toml", "Cargo.lock", "README.md", "gone/telescope-manual.pdf", "gone/moon.png"].iter().enumerate() { self.add_download(f, "https://files.example.org/x").unwrap(); self.db.execute("UPDATE downloads SET added=?2 WHERE path=?1", params![f, now() - 50000 * i as i64]).unwrap(); }
     }
@@ -480,7 +490,7 @@ impl Store {
         self.db.execute_batch("DELETE FROM visits; DELETE FROM downloads; DELETE FROM blocked; DELETE FROM icons; DELETE FROM settings WHERE k LIKE 'zoom:%'; VACUUM;")
     }
 
-    /// Everything older than so many days. True when there was something.
+    /// Everything older than so many days. True when there was something. It is overwritten in the file (secure_delete), and gone from what waits beside the file as well.
     pub fn tidy(&self, days: i64) -> rusqlite::Result<bool> {
         let from = now() - days * 86400;
         let n = self.db.execute("DELETE FROM visits WHERE last<?1", [from])? + self.db.execute("DELETE FROM downloads WHERE added<?1", [from])? + self.db.execute("DELETE FROM blocked WHERE day<?1", [from / 86400])? + usize::from(self.year_tidy(days)?);
@@ -491,8 +501,15 @@ impl Store {
         stay.extend(self.favorites().iter().map(|f| host_of(&f.0)));
         let old: Vec<String> = self.db.prepare("SELECT host FROM icons WHERE host NOT IN (SELECT host FROM visits)")?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
         for h in old.iter().filter(|h| !stay.contains(h)) { self.db.execute("DELETE FROM icons WHERE host=?1", [h])?; }
-        self.db.execute_batch("VACUUM;")?;
+        self.db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
         Ok(true)
+    }
+    /// Gives back the room that deleted things left in the file, when that is a good part of it. This writes the whole file again, so never while somebody is doing something.
+    pub fn shrink(&self) -> rusqlite::Result<bool> {
+        let n = |what: &str| self.db.query_row(&format!("PRAGMA {what}"), [], |r| r.get::<_, i64>(0));
+        let (free, all) = (n("freelist_count")?, n("page_count")?);
+        if free < 250 || free * 5 < all { return Ok(false) }
+        self.db.execute_batch("VACUUM;").map(|_| true)
     }
     /// Only what was added in the last `secs` seconds.
     pub fn clear_since(&self, secs: i64) -> rusqlite::Result<()> {
@@ -519,25 +536,36 @@ impl Store {
     pub fn put_back(&self, kind: &str, url: &str, name: &str, last: i64) -> rusqlite::Result<()> {
         match kind {
             "history" => self.db.execute("INSERT OR IGNORE INTO visits VALUES(?1,?2,?3,1,?4)", params![url, name, host_of(url), last]),
-            "bookmarks" => self.db.execute("INSERT OR IGNORE INTO bookmarks VALUES(?1,?2,?3)", params![url, name, last]),
-            "downloads" => self.db.execute("INSERT OR IGNORE INTO downloads(path,url,added) VALUES(?1,?2,?3)", params![name, url, last]),
+            "bookmarks" => self.db.execute("INSERT OR IGNORE INTO bookmarks(url,title,added) VALUES(?1,?2,?3)", params![url, name, last]).and_then(|n| self.stand_again(url).map(|_| n)),
+            // With the profile it came through: getting it again has to go the same way.
+            "downloads" => self.db.execute("INSERT OR IGNORE INTO downloads(path,url,added,profile) VALUES(?1,?2,?3,?4)", params![name, url, last, self.came.borrow_mut().remove(name).unwrap_or(0)]),
             _ => Ok(0),
         }.map(|_| ())
     }
     pub fn toggle_bookmark(&self, url: &str, title: &str) -> rusqlite::Result<bool> {
+        let stood = self.db.query_row("SELECT folder,place FROM marks WHERE url=?1", [url], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
         if self.db.execute("DELETE FROM bookmarks WHERE url=?1", [url])? > 0 {
+            if let Some(at) = stood { self.stood.borrow_mut().insert(url.into(), at); }
+            self.mark_place(url)?;
             return Ok(false);
         }
-        self.db.execute("INSERT INTO bookmarks VALUES(?1,?2,?3)", params![url, title, now()])?;
+        self.db.execute("INSERT INTO bookmarks(url,title,added) VALUES(?1,?2,?3)", params![url, title, now()])?;
+        self.stand_again(url)?;
         Ok(true)
+    }
+    /// Back where it stood, if its folder is still there. Otherwise at the end, like a new one.
+    fn stand_again(&self, url: &str) -> rusqlite::Result<()> {
+        if let Some((folder, at)) = self.stood.borrow_mut().remove(url) { self.db.execute("INSERT OR IGNORE INTO marks SELECT ?1,?2,?3 WHERE ?2=0 OR EXISTS(SELECT 1 FROM folders WHERE id=?2)", params![url, folder, at])?; }
+        self.mark_place(url)
     }
 
     /// As another device has it. Nothing: it was deleted there.
     pub fn set_bookmark(&self, url: &str, is: Option<(&str, i64)>) -> rusqlite::Result<()> {
         match is {
-            Some((title, added)) => self.db.execute("INSERT OR REPLACE INTO bookmarks VALUES(?1,?2,?3)", params![url, title, added]),
+            Some((title, added)) => self.db.execute("INSERT OR REPLACE INTO bookmarks(url,title,added) VALUES(?1,?2,?3)", params![url, title, added]),
             None => self.db.execute("DELETE FROM bookmarks WHERE url=?1", [url]),
         }?;
+        self.mark_place(url)?;
         self.forget_answers();
         Ok(())
     }
@@ -598,6 +626,7 @@ impl Store {
     }
 
     pub fn forget_download(&self, path: &str) -> rusqlite::Result<()> {
+        if let Some(p) = self.db.query_row("SELECT profile FROM downloads WHERE path=?1", [path], |r| r.get(0)).optional()? { self.came.borrow_mut().insert(path.into(), p); }
         self.db.execute("DELETE FROM downloads WHERE path=?1", [path]).map(|_| ())
     }
     pub fn forget_downloads(&self) -> rusqlite::Result<()> {
@@ -780,7 +809,7 @@ impl Store {
         for f in MARKS {
             let Ok(text) = std::fs::read_to_string(profile.join(f)) else { continue };
             match serde_json::from_str::<serde_json::Value>(&text) {
-                Ok(v) => if let Some(roots) = v["roots"].as_object() { roots.values().for_each(|r| walk_bookmarks(r, &mut marks)) },
+                Ok(v) => marks.extend(crate::marks::from_chrome(&v)),
                 Err(e) => wrong = Some(e.to_string()),
             }
         }
@@ -797,7 +826,7 @@ impl Store {
             let is = |p: &Path| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("html")) && !p.components().any(|c| c.as_os_str() == "__MACOSX");
             data = crate::ext::unzip(&data).and_then(|l| l.into_iter().find(|f| is(&f.0))).ok_or("There are no bookmarks in that file.")?.1;
         }
-        let marks = marks_in(&String::from_utf8_lossy(&data));
+        let marks = crate::marks::from_html(&String::from_utf8_lossy(&data));
         if marks.is_empty() { return Err("There are no bookmarks in that file.".into()) }
         self.take_in(marks, vec![]).map(|n| n.0)
     }
@@ -807,21 +836,16 @@ impl Store {
         (n("bookmarks"), n("visits"))
     }
     /// Every address once, in all of it or in nothing.
-    fn take_in(&mut self, mut marks: Vec<(String, String)>, visits: Vec<Visit>) -> Result<(usize, usize), String> {
-        let mut seen = std::collections::HashSet::new();
-        marks.retain(|m| seen.insert(m.0.clone()));
-        let mut save = || -> rusqlite::Result<()> {
-            let tx = self.db.transaction()?;
-            for (url, title) in &marks {
-                tx.execute("INSERT OR IGNORE INTO bookmarks VALUES(?1,?2,?3)", params![url, title, now()])?;
-            }
+    fn take_in(&mut self, marks: Vec<crate::marks::Mark>, visits: Vec<Visit>) -> Result<(usize, usize), String> {
+        let save = || -> rusqlite::Result<usize> {
+            let tx = self.db.unchecked_transaction()?;
+            let n = self.take_marks(&marks)?;
             for (url, title, n, last) in &visits {
                 tx.execute("INSERT OR IGNORE INTO visits VALUES(?1,?2,?3,?4,?5)", params![url, title, host_of(url), n.max(&1), last])?;
             }
-            tx.commit()
+            tx.commit().map(|_| n)
         };
-        save().map_err(|e| e.to_string())?;
-        Ok((marks.len(), visits.len()))
+        Ok((save().map_err(|e| e.to_string())?, visits.len()))
     }
 }
 
@@ -843,49 +867,6 @@ fn read_visits(from: &Path) -> Result<Vec<Visit>, String> {
         let _ = std::fs::remove_file(format!("{}{ext}", tmp.display()));
     }
     got
-}
-
-/// The links in a saved file of bookmarks: <A HREF="address" …>Title</A>, in any case and with either kind of quotes.
-fn marks_in(html: &str) -> Vec<(String, String)> {
-    // Only plain letters change, so every place in it is the same as in the original.
-    let low = html.to_ascii_lowercase();
-    let (mut out, mut at) = (vec![], 0);
-    while let Some(i) = low[at..].find("<a ") {
-        let from = at + i;
-        let Some(open) = low[from..].find('>').map(|n| from + n) else { break };
-        let Some(end) = low[open..].find("</a").map(|n| open + n) else { break };
-        at = end;
-        let url = low[from..open].find("href=").and_then(|n| {
-            let v = &html[from + n + 5..open];
-            let q = v.chars().next().filter(|c| "\"'".contains(*c))?;
-            v[1..].split_once(q).map(|v| plain(v.0))
-        });
-        if let Some(url) = url.filter(|u| u.starts_with("http://") || u.starts_with("https://")) { out.push((url, plain(html[open + 1..end].trim()))) }
-    }
-    out
-}
-/// "Q &amp; A" is "Q & A".
-fn plain(s: &str) -> String {
-    let (mut out, mut left) = (String::with_capacity(s.len()), s);
-    while let Some(i) = left.find('&') {
-        out.push_str(&left[..i]);
-        left = &left[i..];
-        let c = left[1..].split_once(';').and_then(|(n, rest)| Some((match n {
-            "amp" => '&', "lt" => '<', "gt" => '>', "quot" => '"', "apos" => '\'', "nbsp" => ' ',
-            _ => { let n = n.strip_prefix('#')?; char::from_u32(match n.strip_prefix(['x', 'X']) { Some(h) => u32::from_str_radix(h, 16).ok()?, None => n.parse().ok()? })? }
-        }, rest)));
-        match c { Some((c, rest)) => { out.push(c); left = rest } None => { out.push('&'); left = &left[1..] } }
-    }
-    out + left
-}
-
-fn walk_bookmarks(v: &serde_json::Value, out: &mut Vec<(String, String)>) {
-    if let (Some("url"), Some(url)) = (v["type"].as_str(), v["url"].as_str()) {
-        if url.starts_with("http") {
-            out.push((url.into(), v["name"].as_str().unwrap_or("").into()));
-        }
-    }
-    v["children"].as_array().into_iter().flatten().for_each(|c| walk_bookmarks(c, out));
 }
 
 /// A title without the site's name around it, for a tab that already shows the site's icon: "Rain - Wikipedia" is "Rain".
@@ -979,6 +960,8 @@ mod tests {
         assert!(s.downloads().unwrap().is_empty() && s.icon("old.se").is_none() && s.icon("kept.se").is_some() && s.icon("week.se").is_some());
         assert!(s.get("zoom:old.se").is_none() && s.get("zoom:week.se").is_some() && s.is_bookmarked("https://kept.se/"));
         assert!(!s.tidy(7).unwrap());
+        // Nothing to win by writing the file again.
+        assert!(!s.shrink().unwrap());
     }
     #[test]
     fn the_profile_used_last_is_the_one_to_copy() {
@@ -1090,7 +1073,7 @@ mod tests {
         for _ in 0..3 { s.visit("https://newer.example/", "Newer").unwrap(); s.visit("https://newer.example/a", "Newer").unwrap(); }
         assert_eq!(of("new").unwrap().1, "https://newer.example/");
         // A bookmark counts without a visit. A site without encryption keeps its address.
-        s.db.execute("INSERT INTO bookmarks VALUES('http://old.example/list','List',0)", []).unwrap();
+        s.db.execute("INSERT INTO bookmarks(url,title,added) VALUES('http://old.example/list','List',0)", []).unwrap();
         assert_eq!(of("old"), is(".example", "http://old.example/", "OLD"));
         // Nothing for what can't be the start of an address.
         for t in ["", "www.", "https://", "you tube", "youtube.com/", "%", "_ou", ".com", "-", "zzz"] { assert_eq!(of(t), None, "{t}") }
@@ -1114,7 +1097,7 @@ mod tests {
         assert!(s.suggest("100%", 5).unwrap().is_empty());
         // Every word counts, in any order, and what you kept is found before you ever went there.
         s.visit("https://en.wikipedia.org/wiki/Silence", "Silence - Wikipedia").unwrap();
-        s.db.execute("INSERT INTO bookmarks VALUES('https://recipes.example/pasta','Easy pasta',0)", []).unwrap();
+        s.db.execute("INSERT INTO bookmarks(url,title,added) VALUES('https://recipes.example/pasta','Easy pasta',0)", []).unwrap();
         for (q, url) in [("wiki silence", "https://en.wikipedia.org/wiki/Silence"), ("silence wikipedia", "https://en.wikipedia.org/wiki/Silence"), ("pasta", "https://recipes.example/pasta"), ("spotify", "https://open.spotify.com/")] { assert_eq!(s.suggest(q, 5).unwrap().first().map(|p| p.url.as_str()), Some(url), "{q}") }
         assert_eq!(s.top_sites(1).unwrap()[0].title, "Example");
     }
@@ -1144,6 +1127,7 @@ mod tests {
         assert!(s.is_bookmarked(&b.0));
         s.toggle_bookmark(&b.0, "").unwrap();
         assert!(!s.is_bookmarked(&b.0));
+        s.download_came_by(&d.1, 3).unwrap();
         s.forget_download(&d.1).unwrap();
         assert!(all(&s).iter().zip(&before).all(|(a, b)| a.len() + 1 == b.len()));
         for (kind, p) in [("history", &h), ("bookmarks", &b), ("downloads", &d)] { s.put_back(kind, &p.0, &p.1, p.2).unwrap() }
@@ -1151,6 +1135,8 @@ mod tests {
         let mut after = all(&s);
         for l in before.iter_mut().chain(&mut after) { l.sort() }
         assert_eq!(before, after);
+        // Getting it again goes the way it came, like through Tor.
+        assert_eq!(s.db.query_row("SELECT profile FROM downloads WHERE path=?1", [&d.1], |r| r.get::<_, i64>(0)).unwrap(), 3);
         // Visited again before you pressed Undo: the newer visit stays.
         s.forget(&h.0).unwrap();
         s.visit(&h.0, "Newer").unwrap();
@@ -1319,7 +1305,9 @@ mod tests {
     #[test]
     fn imports_a_saved_file() {
         let t = "<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<DL><p>\n<DT><H3 FOLDED>Åäö</H3>\n<DL><p>\n<DT><A HREF=\"https://a.se/?x=1&amp;y=2\" ADD_DATE=\"1\">Q &amp; A &#39;ö&#x27; &x</A>\n<dt><a add_date='1' href='http://b.se/'>B</a>\n<DT><A HREF=\"javascript:alert(1)\">No</A>\n<DT><A HREF=\"place:sort=8\">No</A>\n<DT><A HREF=\"https://b.se\"></A></DL></DL><a href=\"https://cut.se";
-        assert_eq!(marks_in(t), [("https://a.se/?x=1&y=2".into(), "Q & A 'ö' &x".into()), ("http://b.se/".into(), "B".into()), ("https://b.se".to_string(), String::new())]);
+        let all = crate::marks::from_html(t);
+        assert!(matches!(&all[..], [crate::marks::Mark::Folder { name, .. }] if name == "Åäö"));
+        assert_eq!(crate::marks::pages(&all), [("https://a.se/?x=1&y=2", "Q & A 'ö' &x"), ("http://b.se/", "B"), ("https://b.se", "")]);
         let f = std::env::temp_dir().join(format!("aphelion-saved-{}.html", std::process::id()));
         std::fs::write(&f, format!("{t}\"></a><A HREF=\"http://b.se/\">Again</A>")).unwrap();
         let mut s = mem();
@@ -1365,6 +1353,7 @@ mod tests {
         assert_eq!(how, Found::Well);
         for i in 0..4000 { s.visit(&format!("https://site{i}.se/a/rather/long/address/{i}"), "A title").unwrap(); }
         s.set("engine", "Ecosia").unwrap();
+        s.set_open("ads-are-fine.se", true).unwrap();
         s.db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).unwrap();
         drop(s);
         // Some of it is overwritten in the middle.
@@ -1378,6 +1367,8 @@ mod tests {
         let left: i64 = s.db.query_row("SELECT count(*) FROM visits", [], |r| r.get(0)).unwrap();
         assert!(left > 1000, "{left}");
         assert_eq!(s.pref("engine"), "Ecosia");
+        // What runs beside the main thread knows it too.
+        assert!(s.is_open("ads-are-fine.se") && crate::net::rules().lets_ads("ads-are-fine.se"));
         drop(s);
         // Nothing in it is a database any more.
         std::fs::write(&at, vec![7u8; 9000]).unwrap();

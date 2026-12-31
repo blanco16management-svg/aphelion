@@ -4,7 +4,7 @@ use super::draw::{Brush, Canvas, Sheet};
 use super::web::View;
 use super::{later, menu};
 use crate::app::{self, Item};
-use crate::ui::{self, BAR, R, Spot, r};
+use crate::ui::{self, R, Spot, r};
 use crate::win::{FLOATS, Float, Grip, Win, field_in};
 use gtk4::prelude::*;
 use gtk4::subclass::prelude::*;
@@ -290,6 +290,8 @@ pub struct Shell {
     dark: Cell<Dim>,
     /// What a private window keeps, in memory only.
     pub data: RefCell<Option<NetworkSession>>,
+    /// The name this window has in Tor, when it uses that.
+    pub way: RefCell<String>,
     pub private: bool,
     floats: Vec<Rc<Floating>>,
     cover: Pad,
@@ -418,7 +420,7 @@ impl Shell {
         root.put(&cover.board, R::default());
         cover.board.set_child_visible(false);
         let s = Shell {
-            id: app::next_id(), window, root, stage, bar, address, find, kept: RefCell::default(), pages: RefCell::default(), trip: RefCell::default(), dark: Cell::default(), data: RefCell::new(if private { super::ways::private(false) } else { None }), private,
+            id: app::next_id(), window, root, stage, bar, address, find, kept: RefCell::default(), pages: RefCell::default(), trip: RefCell::default(), dark: Cell::default(), data: RefCell::new(if private { super::ways::private(false).map(|d| d.0) } else { None }), way: RefCell::default(), private,
             floats, cover, covers: Cell::new(false), grips, lit, wide: Cell::new(app::pref("side_width").parse().unwrap_or(ui::WIDE.1)), lies_over: Cell::new(false), size: Cell::new((1320.0, 860.0)), full: Cell::new(false), mouse: Cell::new(None),
             escapes: Cell::default(), link, moves: Cell::new(false), quiet: Cell::new(false), writes: Cell::new(false), seeks: Cell::new(false), sure: Cell::new(false), menu: RefCell::default(),
         };
@@ -737,12 +739,12 @@ impl Shell {
     pub fn stand(&self) {
         let Some(w) = self.win() else { return };
         let ((full, tall), wide, (part, slid, down)) = (self.whole(), self.wide(), w.side_now());
-        let (beside, out, only) = (w.beside(), part.max(slid), self.is_full());
+        let (beside, out, only, bar) = (w.beside(), part.max(slid), self.is_full(), w.high());
         let x = ((out - 1.0) * wide).round();
         // The introduction reaches up to the edge. Over it lies a strip you can't see, to move the window by.
         let solo = w.look_alone();
-        let (from, high) = (if only || !beside { 0.0 } else { (part * wide).round().max(0.0) }, if solo || only || beside { 0.0 } else { (down * BAR).round().max(0.0) });
-        self.root.put(&self.bar.board, if solo { r(0.0, 0.0, full, 36.0) } else if beside { r(x, 0.0, wide, tall) } else { r(0.0, high - BAR, full, BAR) });
+        let (from, high) = (if only || !beside { 0.0 } else { (part * wide).round().max(0.0) }, if solo || only || beside { 0.0 } else { (down * bar).round().max(0.0) });
+        self.root.put(&self.bar.board, if solo { r(0.0, 0.0, full, 36.0) } else if beside { r(x, 0.0, wide, tall) } else { r(0.0, high - bar, full, bar) });
         self.root.put(&self.stage.board, r(from, high, full - from, tall - high));
         self.root.put(&self.cover.board, r(0.0, 0.0, full, tall));
         let gone = only || if beside && !solo { out < 0.004 } else { !solo && down < 0.004 };
@@ -819,6 +821,9 @@ impl Shell {
         if self.seeks.replace(false) { GtkWindowExt::set_focus(&self.window, None::<&gtk4::Widget>) }
         if let Some(t) = self.kept.take() { self.write(&self.find, &t) }
     }
+    #[cfg(feature = "drive")]
+    /// Its first letter is where the field begins, and not scrolled out of it.
+    pub fn begins(&self) -> bool { self.address.compute_cursor_extents(0).0.x() > -1.0 }
     #[cfg(feature = "drive")]
     pub fn write_for_test(&self, t: &str, find: bool) { self.write(if find { &self.find } else { &self.address }, t) }
     #[cfg(feature = "drive")]
@@ -917,7 +922,13 @@ impl Shell {
         let from = self.root.at(&self.bar.board);
         self.open(items, (from.x + x, from.y + y), false, true);
     }
+    /// Hangs from this point with its left corner: from a folder on the bar.
+    pub fn menu_from(&self, items: &[Item], at: (f64, f64)) {
+        let from = self.root.at(&self.bar.board);
+        self.open(items, (from.x + at.0, from.y + at.1), false, false);
+    }
     fn open(&self, items: &[Item], at: (f64, f64), right: bool, up: bool) {
+        crate::crash::step(&"a menu opens");
         if let Some(old) = self.menu.take() { old.popdown() }
         let l = self.link.clone();
         *self.menu.borrow_mut() = Some(menu::open(&self.root, items, at, right, up, move |cmd| if let Some(w) = of(&l) { w.chose(cmd) }));
@@ -935,7 +946,9 @@ impl Shell {
     /// Starts over with nothing kept, through Tor or not.
     pub fn fresh_data(&self, tor: bool) -> Result<(), String> {
         if tor && !super::rules::guarded() { return Err("Aphelion is still starting. Try again in a few seconds.".into()) }
-        *self.data.borrow_mut() = Some(super::ways::private(tor).ok_or("Tor couldn’t start.")?);
+        let (data, way) = super::ways::private(tor).ok_or("Tor couldn’t start.")?;
+        *self.data.borrow_mut() = Some(data);
+        *self.way.borrow_mut() = way;
         Ok(())
     }
     /// Puts a page on the stage. None: it is still there, and nobody sees it.

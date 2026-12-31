@@ -27,6 +27,8 @@ pub fn field(w: &Win) -> String {
     let of = |a: usize, b: usize| String::from_utf16_lossy(&t[a.min(t.len())..b.min(t.len())]);
     format!("{}[{}]{}", of(0, at.location), of(at.location, at.location + at.length), of(at.location + at.length, t.len()))
 }
+/// Its first letter is where the field begins, and not scrolled out of it.
+pub fn begins(w: &Win) -> bool { w.shell.address.currentEditor().is_some_and(|e| e.visibleRect().origin.x < 1.0) }
 pub fn hardened() -> String { let p = unsafe { objc2_web_kit::WKPreferences::new(MainThreadMarker::new().unwrap()) }; super::tor::harden(&p).to_string() }
 pub fn rules() -> usize { crate::app::with(|a| a.plat.rules.borrow().len()) }
 /// "ctrl+o" is ⌘O here. Only the keys that a test needs so far.

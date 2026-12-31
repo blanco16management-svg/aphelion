@@ -16,7 +16,7 @@ pub enum Sound {
     /// A whole window comes or goes.
     Open, Close,
     /// Something you waited for is there.
-    Done,
+    Done, Ready,
     Star, Ask,
     /// The line of light around the address closes: the page is there.
     Meet,
@@ -40,6 +40,7 @@ fn takes(s: Sound, style: &str) -> Takes {
         (Sound::Down | Sound::Tick, _) => wav!("deep-down-1", "deep-down-2", "deep-down-3"),
         (Sound::Up | Sound::Tock, _) => wav!("deep-up-1", "deep-up-2", "deep-up-3"),
         (Sound::Open, _) => wav!("open"), (Sound::Close, _) => wav!("close"), (Sound::Done, _) => wav!("done"),
+        (Sound::Ready, _) => wav!("ready"),
         (Sound::Meet, _) => wav!("meet"), (Sound::On, _) => wav!("on"), (Sound::Off, _) => wav!("off"), (Sound::Notch, _) => wav!("notch"),
         (Sound::Star, _) => wav!("star"), (Sound::Ask, _) => wav!("ask"), (Sound::Erase, _) => wav!("erase"),
         (Sound::Sent, _) => wav!("sent"), (Sound::Got, _) => wav!("got"),
@@ -145,7 +146,7 @@ pub fn open_wav(b: &[u8]) -> Option<(u16, u32, &[u8])> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: [Sound; 14] = [Sound::Meet, Sound::On, Sound::Off, Sound::Notch, Sound::Down, Sound::Up, Sound::Tick, Sound::Tock, Sound::Open, Sound::Close, Sound::Done, Sound::Star, Sound::Ask, Sound::Erase];
+    const ALL: [Sound; 15] = [Sound::Ready, Sound::Meet, Sound::On, Sound::Off, Sound::Notch, Sound::Down, Sound::Up, Sound::Tick, Sound::Tock, Sound::Open, Sound::Close, Sound::Done, Sound::Star, Sound::Ask, Sound::Erase];
     const STYLES: [&str; 3] = ["Deep", "Soft", "Crisp"];
     /// Also on a computer without a loudspeaker, where it is simply quiet.
     #[test]
@@ -157,7 +158,7 @@ mod tests {
             assert_eq!((ch, rate), (1, 44100), "{s:?}");
             let v: Vec<f64> = data.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f64 / 32768.0).collect();
             let (secs, top) = (v.len() as f64 / 44100.0, v.iter().fold(0.0f64, |a, x| a.max(x.abs())));
-            assert!(secs < if matches!(s, Sound::Done) { 1.8 } else if matches!(s, Sound::Star | Sound::Open) { 0.8 } else { 0.42 }, "{s:?} {secs}");
+            assert!(secs < if matches!(s, Sound::Done | Sound::Ready) { 1.8 } else if matches!(s, Sound::Star | Sound::Open) { 0.8 } else { 0.42 }, "{s:?} {secs}");
             assert!(top > 0.05 && top < 0.95, "{s:?} {top}");
             // It begins and ends in silence, or the loudspeaker clicks by itself.
             assert!(v[0].abs() < 0.01 && v[v.len() - 1].abs() < 0.01, "{s:?} {} {}", v[0], v[v.len() - 1]);

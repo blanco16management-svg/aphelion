@@ -30,6 +30,8 @@ pub fn field(w: &Win) -> String {
     let of = |a: i32, b: i32| t[(a as usize).min(t.len())..(b as usize).min(t.len())].iter().collect::<String>();
     format!("{}[{}]{}", of(0, a), of(a, b), of(b, t.len() as i32))
 }
+/// Whether the address in the field is there from its first letter on.
+pub fn begins(w: &Win) -> bool { w.shell.begins() }
 pub fn hardened() -> String { super::web::hardened().to_string() }
 pub fn rules() -> usize { super::rules::count() }
 

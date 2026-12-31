@@ -3,7 +3,7 @@
 use crate::app::{self, Item};
 use crate::plat::{self, Shell, View};
 use crate::store::{host_of, now, resolve, site_name};
-use crate::ui::{self, BAR, Hit, PICK, R, ROW1, Spot, r};
+use crate::ui::{self, Hit, PICK, R, ROW1, Spot, r};
 use crate::net::{self, vpn::Link};
 use crate::profile::Route;
 use crate::ext::What;
@@ -206,6 +206,13 @@ pub enum Key { Next, Back, Down, Up, Go, Leave, Into }
 pub const FLOATS: [Float; 13] = [Float::Fill, Float::Find, Float::Shelf, Float::Player, Float::Site, Float::Vpn, Float::Kit, Float::Group, Float::Space, Float::Note, Float::Drop, Float::Card, Float::Held];
 /// The one text field for panels, and where it lies in those that have it: what you look for on the page, or the name of a group.
 impl Float {
+    /// What a click in it is called in a report.
+    pub fn word(self) -> &'static &'static str {
+        match self {
+            Float::Fill => &"in the list of logins", Float::Find => &"in find on page", Float::Shelf => &"in downloads", Float::Player => &"in the music player", Float::Site => &"in the panel of the site", Float::Vpn => &"in vpn",
+            Float::Kit => &"in extensions", Float::Group => &"in the panel of a group", Float::Space => &"in the panel of a space", Float::Note => &"in a question", Float::Drop => &"in the suggestions", Float::Card => &"on the card of a tab", Float::Held => &"on something held",
+        }
+    }
     /// At the foot of the sidebar, when there is one, so it opens upwards.
     pub fn at_foot(self) -> bool { matches!(self, Float::Shelf | Float::Player | Float::Vpn | Float::Kit) }
 }
@@ -228,7 +235,8 @@ pub struct Gone { pub url: String, title: String, pub profile: u32, pinned: bool
 /// As many as "Reopen Closed Tab" goes back.
 const SHUT: usize = 25;
 #[derive(Clone, Copy)]
-struct Drag { id: u32, from: (f64, f64), grab: (f64, f64), moved: bool }
+/// `page`: not the tab itself but the page in it, taken from the address.
+struct Drag { id: u32, from: (f64, f64), grab: (f64, f64), moved: bool, page: bool }
 
 /// A page in a window of its own, for signing in somewhere. It isn't in the bar, and nothing keeps it for later.
 /// Without a frame nobody sees it yet: its page may only be on its way there.
@@ -272,6 +280,11 @@ pub struct Win {
     listing: Cell<bool>,
     first: Cell<f64>,
     faces: RefCell<HashMap<String, Option<plat::Icon>>>,
+    /// Your bookmarks the way the bar shows them, where what you held over them goes, how high the bar was, and the folder that gets a name.
+    pub(crate) marks_seen: RefCell<crate::marks::Seen>,
+    pub(crate) marks_aim: RefCell<Option<ui::Aim>>,
+    pub(crate) was_high: Cell<f64>,
+    pub(crate) naming: Cell<Option<i64>>,
     pub locked: Cell<bool>,
     pub hits: RefCell<Vec<(R, Hit)>>,
     pub over: RefCell<Option<Hit>>,
@@ -358,7 +371,7 @@ impl Win {
     pub fn new(shell: Shell, private: bool) -> Rc<Win> {
         Rc::new_cyclic(|me| Win {
             me: me.clone(), shell, private, tor: Cell::new(false), bare_pages: Cell::new(false), tabs: RefCell::default(), small: RefCell::default(), active: Cell::new(0), split: Cell::new(None), comes: Cell::new(0.0), came: Cell::new((0, 0)), right: Cell::new(false), ratio: Cell::new(0.5), notch: Cell::new(0), travel: Default::default(),
-            sorted: Cell::new(0), dotted: RefCell::default(), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), past: Default::default(), wrote: RefCell::default(), adding: Cell::new(false), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), heard: RefCell::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
+            sorted: Cell::new(0), dotted: RefCell::default(), closed: RefCell::default(), zooms: RefCell::default(), stopped: Cell::new(0), picks: RefCell::default(), picked: Cell::new(None), past: Default::default(), wrote: RefCell::default(), adding: Cell::new(false), listing: Cell::new(false), first: Cell::new(0.0), faces: RefCell::default(), marks_seen: RefCell::default(), marks_aim: RefCell::default(), was_high: Cell::new(0.0), naming: Cell::new(None), locked: Cell::new(false), hits: RefCell::default(), over: RefCell::default(), motion: ui::Motion::default(), heard: RefCell::default(), ticking: Cell::new(false), drag: Cell::new(None), cards: RefCell::default(), back: Cell::new(None),
             touch: Default::default(), tall: Default::default(), card: Default::default(), chat: RefCell::default(), talks: Cell::new(0.0), coming: Cell::new(false), glowing: Cell::new(false), reloads: Cell::new(false), held: Cell::new(None), asks: RefCell::default(), player: Cell::new(false), before: Cell::new(0), filled: Cell::new(false), alone: Cell::new(false), sound: Cell::new(None), shelf: Cell::new(false), peek: Cell::new(0), fold: RefCell::default(), fields: RefCell::default(), telling: Cell::new(false), space: Cell::new(if private { 0 } else { spaces::first() }), lasts: RefCell::default(), folded: RefCell::default(), titled: Cell::new(false), side: Default::default(), site: Cell::new(false), whole: Cell::new(false), erased: Cell::new(0), down: Cell::new(0.0), soon: Cell::new(false), kit: Cell::new(false), knobs: Cell::default(), vpn: Cell::new(false), globe: RefCell::default(), place: Cell::new(0), focus: Cell::new(None), knob: Cell::new(1.0), turning: Cell::new(false), finding: Cell::new(false), found: Cell::new(None), sought: RefCell::default(), stride: Cell::new(0), perms: RefCell::default(),
         })
     }
@@ -672,6 +685,7 @@ impl Win {
     /// The engine under a page is gone: the page crashed, or the system needed the memory. In sight it loads again, but not over and
     /// over. Out of sight it sleeps until you come back to it.
     pub fn on_died(&self, v: &View) {
+        crate::crash::step(&"a page crashed");
         let Some(t) = self.tab_of(v) else { return v.reload() };
         if let Some((u, name)) = t.unnamed.take() && t.title.borrow().is_empty() && u == *t.url.borrow() { *t.title.borrow_mut() = name }
         self.unask(|a| a.tab == Some(t.id) && a.title == STUCK);
@@ -693,6 +707,7 @@ impl Win {
     }
     /// A page doesn't answer any more. Whether to wait is yours to say, and the question goes away when it answers after all.
     pub fn on_stuck(&self, v: &View) {
+        crate::crash::step(&"a page is stuck");
         let Some(t) = self.tab_of(v).filter(|t| t.patient.get() <= now()) else { return };
         let id = t.id;
         if self.asks.borrow().iter().any(|a| a.tab == Some(id) && a.title == STUCK) { return }
@@ -1138,7 +1153,7 @@ impl Win {
         if t.id == self.active.get() && !self.shell.typing() { if let Some(v) = self.web() { v.focus() } }
     }
     /// 1 while ads and trackers are blocked on this site.
-    fn shielded(&self) -> f64 { self.current().map_or(1.0, |t| !app::site_open(&t.host()) as u8 as f64) }
+    fn shielded(&self) -> f64 { self.current().map_or(1.0, |t| !app::site_open(&t.host(), self.private) as u8 as f64) }
     /// Keeps the dots and the switch moving for as long as they have somewhere to go.
     pub fn turn(&self) {
         if self.turning.get() { return }
@@ -1268,6 +1283,10 @@ impl Win {
     /// Clicking the other half of a split makes it the active one.
     pub fn page_clicked(&self, v: &View) {
         if let Some(t) = self.tab_of(v).filter(|t| Some(t.id) == self.split.get()) { self.select(t.id) }
+        self.page_has_keys()
+    }
+    /// What you type goes to the page now, and what was open over it closes.
+    pub fn page_has_keys(&self) {
         // The page itself says when you leave a field.
         self.close_panels(Some(Float::Fill));
         if let Some((f, ..)) = self.focus.take() { self.show(f) }
@@ -1295,13 +1314,13 @@ impl Win {
         let marks = self.marks();
         let tabs: Vec<ui::TabLook> = self.order().iter().map(|t| ui::TabLook {
             id: t.id, profile: marks.iter().find(|m| m.id == t.profile.get()).map(|m| ui::accent(&m.color)), name: if t.icon.borrow().is_some() { crate::store::short_title(&t.name(), &t.host()) } else { t.name() }, group: t.group.borrow().clone(), icon: t.icon.borrow().clone(),
-            home: t.url.borrow().starts_with("aphelion:"), asleep: t.asleep.get(), loud: t.loud(), muted: t.muted.get(), pinned: t.pinned.get(), fav: t.fav.get(), space: t.space.get(),
+            home: t.url.borrow().starts_with("aphelion:"), sign: ui::own_sign(&t.url.borrow()), asleep: t.asleep.get(), loud: t.loud(), muted: t.muted.get(), pinned: t.pinned.get(), fav: t.fav.get(), space: t.space.get(),
         }).collect();
         let mut groups: Vec<ui::GroupLook> = vec![];
         for g in self.tabs.borrow().iter().filter_map(|t| t.group.borrow().clone()) { if !groups.iter().any(|q| q.key == g) { groups.push(crate::groups::look(&g, self.private)) } }
         if let Some(k) = self.group_open() { if let Some(g) = groups.iter_mut().find(|g| g.key == k) { g.open = true } }
         let host = host_of(&url);
-        let (starred, open_shield) = (!self.private && app::with(|a| a.store.borrow().is_bookmarked(&url)), app::site_open(&host) && !net::signs_in(&host));
+        let (starred, open_shield) = (!self.private && app::with(|a| a.store.borrow().is_bookmarked(&url)), app::site_open(&host, self.private) && !net::signs_in(&host));
         // A tab in a Tor profile only speaks up while it can't load anything yet.
         let tor = if self.tor.get() { tor_says(true) } else { t.as_ref().filter(|t| t.web() && self.via_tor(t)).and_then(|_| tor_says(false)) };
         let vpn = if net::vpn::offered() && !self.private { match net::vpn::link() { Link::On => Some(true), Link::Connecting => Some(false), _ => None } } else { None };
@@ -1318,7 +1337,7 @@ impl Win {
             reader: t.as_ref().and_then(|t| t.reader.get()), video: web && t.as_ref().is_some_and(|t| t.video.get()),
             words: self.reload_words().map_or_else(|| self.words(), String::from), held: self.site.get(), isle, near,
             typing: self.shell.typing(), listing: self.listing.get(), tor, vpn,
-            music: app::now_playing(self.private).map(|(_, t)| t.loud() && !t.muted.get()), download: app::download_look(self.private), kit: t.as_ref().is_some_and(|t| t.tuned.on()), talk: crate::chat::mark(self), update: crate::update::ready().is_some(),
+            music: app::now_playing(self.private).map(|(_, t)| t.loud() && !t.muted.get()), marks: self.mark_looks(), marks_open: app::pref_on("marks_open"), buttons: ui::tools::Buttons::read(&app::pref("buttons")), download: app::download_look(self.private), kit: t.as_ref().is_some_and(|t| t.tuned.on()), talk: crate::chat::mark(self), update: crate::update::ready().is_some(),
         }
     }
 
@@ -1375,6 +1394,8 @@ impl Win {
         Some(match h {
             // The card says it.
             Hit::Tab(_) | Hit::Close(_) => return None,
+            Hit::Extra(k) => ui::tools::Extra::of(k)?.name.into(),
+            Hit::Mark(w) => return self.mark_tip(w), Hit::Marks => "More bookmarks".into(),
             Hit::Sound(id) => if self.tab(*id)?.muted.get() { "Unmute tab" } else { "Mute tab" }.into(),
             Hit::New => "New tab".into(), Hit::Tabs => "All tabs".into(), Hit::Group(g) => crate::groups::look(g, self.private).name, Hit::Talk => if crate::chat::mark(self) == Some(true) { "Aphelion answered you" } else { "Talk to Aphelion" }.into(),
             Hit::Clear => "Close these tabs".into(), Hit::Side => if self.side.hidden.get() { "Keep the sidebar open" } else { "Hide the sidebar" }.into(), Hit::AddSpace => "New space".into(), Hit::Space(id) => spaces::get(*id)?.name, Hit::Reader => if t?.reader.get() == Some(true) { "Close reader" } else { "Open in reader" }.into(), Hit::Pop => "Pop out video".into(), Hit::Back => "Back".into(), Hit::Forward => "Forward".into(),
@@ -1396,15 +1417,21 @@ impl Win {
             Some(Hit::Tab(id)) => {
                 // What part of it is before the mouse. As a tile it is another size than as a row.
                 let grab = self.motion.places.borrow().iter().find(|q| q.0 == ui::Slot::Tab(id)).map_or((0.5, 0.5), |q| (((x - q.1.x) / q.1.w).clamp(0.0, 1.0), ((y - q.1.y) / q.1.h).clamp(0.0, 1.0)));
-                self.drag.set(Some(Drag { id, from: (x, y), grab, moved: false }));
+                self.drag.set(Some(Drag { id, from: (x, y), grab, moved: false, page: false }));
                 self.select(id);
             }
             // Its whole group comes along.
             Some(Hit::Group(g)) => {
                 let slot = ui::Slot::Group(if self.beside() { self.space.get() } else { 0 }, g);
                 let grab = self.motion.places.borrow().iter().find(|q| q.0 == slot).map_or(0.0, |q| self.along(x, y) - self.along(q.1.x, q.1.y));
-                self.drag.set(Some(Drag { id: 0, from: (x, y), grab: (grab, grab), moved: false }));
+                self.drag.set(Some(Drag { id: 0, from: (x, y), grab: (grab, grab), moved: false, page: false }));
             }
+            Some(Hit::Mark(_)) => {
+                let part = self.hits.borrow().iter().rev().find(|q| q.0.has(x, y)).map_or(0.5, |q| if self.beside() { (y - q.0.y) / q.0.h } else { (x - q.0.x) / q.0.w });
+                self.drag.set(Some(Drag { id: 0, from: (x, y), grab: (part, part), moved: false, page: false }));
+            }
+            // The page itself can be taken from the address, by the shield or the star.
+            Some(Hit::Shield | Hit::Star) if self.has_marks() => self.drag.set(Some(Drag { id: self.active.get(), from: (x, y), grab: (0.5, 0.5), moved: false, page: true })),
             Some(Hit::Address) => self.focus_address(),
             None => return true,
             _ => {}
@@ -1426,8 +1453,16 @@ impl Win {
             self.shell.redraw();
             return self.carry_group(&g, at - d.grab.1);
         }
+        let mark = if let Some(Hit::Mark(w)) = &*self.motion.down.borrow() { Some(w.clone()) } else { None };
+        if mark.is_some() || d.page {
+            if !d.moved && (x - d.from.0).hypot(y - d.from.1) < 6.0 { return }
+            if !d.moved { sound::hit(0.5) }
+            self.drag.set(Some(Drag { moved: true, ..d }));
+            if mark.is_some() { self.lift_mark(mark, x, y, d.grab.0) } else { self.carry_page(d.id, x, y) }
+            return self.shell.redraw();
+        }
         // In the row it goes along only, and up and down is nothing yet.
-        let far = if self.beside() { (x - d.from.0).hypot(y - d.from.1) } else if y < BAR { (x - d.from.0).abs() } else { 9.0 };
+        let far = if self.beside() { (x - d.from.0).hypot(y - d.from.1) } else if y < ui::BAR { (x - d.from.0).abs() } else { 9.0 };
         if !d.moved && far < 6.0 { return }
         // Off the bar, into your hand.
         if !d.moved { sound::hit(0.5) }
@@ -1438,6 +1473,7 @@ impl Win {
         if to != self.held.get().map_or(crate::hand::Drop::Row, |h| h.3) { sound::snap() }
         self.hold(Some((d.id, x, y, to)));
         self.shell.carrying(down);
+        self.lift_mark(None, x, y, 0.5);
         self.motion.drag.set((!down).then_some(ui::Hand { id: d.id, x, y, fx: d.grab.0, fy: d.grab.1 }));
         self.shell.redraw();
         if down { return }
@@ -1446,14 +1482,19 @@ impl Win {
     }
 
     pub fn release(&self, x: f64, y: f64) {
+        // Where it lands is known once the bar has been drawn with it right there.
+        let aim = if self.motion.marks.hand.borrow().is_some() { self.shell.draw_now(); self.motion.marks.hand.take(); self.motion.marks.aim.take() } else { None };
         self.motion.landing.set(self.motion.drag.take().map(|d| d.id));
         let held = self.motion.down.take();
         self.motion.group.take();
         self.shell.redraw();
         self.hold(None);
-        if let Some(Drag { id, moved: true, grab, .. }) = self.drag.take() {
+        if let Some(Drag { id, moved: true, grab, page, .. }) = self.drag.take() {
             self.shell.carrying(false);
             self.shell.redraw();
+            if let Some(Hit::Mark(w)) = &held { return self.drop_mark(w, aim) }
+            self.marks_aim.replace(aim);
+            if page { return if self.mark_zone(x, y) { self.mark_page(id) } }
             let to = if id == 0 { crate::hand::Drop::Row } else { self.drops(id, x, y) };
             if to != crate::hand::Drop::Row { return self.drop_tab(id, x, y, grab, to) }
             sound::play(Sound::Tock);
@@ -1465,6 +1506,7 @@ impl Win {
         // Moving away before letting go calls it off.
         let Some(h) = self.hit(x, y).filter(|h| held.as_ref() == Some(h)) else { return };
         if !matches!(h, Hit::Star | Hit::Reload) { self.motion.nudge(&h) }
+        crate::crash::step(h.word());
         match h {
             Hit::Close(id) => { self.motion.top.hold.set(Some(self.motion.top.width.get())); self.leave_tab(id) }
             Hit::Tabs => if self.listing.get() { self.end_typing() } else { self.list_tabs("") },
@@ -1488,12 +1530,22 @@ impl Win {
             Hit::Shield => if plat::PROFILES { self.show_site(!self.site.get()) } else { app::toggle_shield(self) },
             Hit::Vpn => self.show_vpn(!self.vpn.get()),
             Hit::Kit => self.show_kit(!self.kit.get()),
+            Hit::Extra("home") if plat::with_command() => drop(self.new_tab(HOME, true)),
+            Hit::Extra("home") => { self.end_typing(); self.go(HOME) }
+            Hit::Extra(k) => if let Some(e) = ui::tools::Extra::of(k) { app::command(e.run, Some(self.rc())) },
             Hit::Talk => if self.chat.borrow().is_some() { self.leave_chat() } else { self.show_chat(true, "") },
             Hit::Login => self.logins(),
             Hit::Music => { self.show_player(!self.player.get()) }
             Hit::Downloads => { self.peek.set(0); self.show_shelf(!self.shelf.get()); if self.shelf.get() { self.shell.take_keys() } }
-            Hit::Menu if !self.beside() => self.shell.menu(&self.main_menu(), Some((self.shell.whole().0 - 12.0, BAR - 4.0))),
-            Hit::Menu => self.shell.menu_up(&self.main_menu(), self.hits.borrow().iter().find(|q| q.1 == Hit::Menu).map(|q| (q.0.x, q.0.y - 4.0))),
+            Hit::Menu if !self.beside() => self.shell.menu(&self.main_menu(), Some((self.shell.whole().0 - 12.0, ui::BAR - 4.0))),
+            Hit::Menu => {
+                // On its own line, so that the list is free again: the bar is drawn while the menu is open, and writes it anew.
+                let at = self.hits.borrow().iter().find(|q| q.1 == Hit::Menu).map(|q| (q.0.x, q.0.y - 4.0));
+                self.shell.menu_up(&self.main_menu(), at)
+            }
+            Hit::Mark(w) => self.open_mark(&w, plat::with_command()),
+            Hit::Marks => self.more_marks(),
+            Hit::Shelf => app::set_pref("marks_open", if app::pref_on("marks_open") { "0" } else { "1" }),
             Hit::Minimize => self.shell.minimize(),
             Hit::Maximize => self.shell.zoom(),
             Hit::Exit => self.shell.close(),
@@ -1522,6 +1574,7 @@ impl Win {
         plat::later(0.12, move || if let Some(w) = me.upgrade() { w.motion.tapped.take(); w.shell.redraw() });
     }
     pub fn middle(&self, x: f64, y: f64) {
+        if let Some(Hit::Mark(w)) = self.hit(x, y) { return self.open_mark(&w, true) }
         if let Some(Hit::Tab(id) | Hit::Close(id) | Hit::Sound(id)) = self.hit(x, y) { if self.tab(id).is_some_and(|t| !t.pinned.get()) { self.motion.top.hold.set(Some(self.motion.top.width.get())); self.close_tab(id) } }
     }
 
@@ -1558,7 +1611,7 @@ impl Win {
         match &all[..] {
             [] => {}
             [one] => self.fill(&t, one),
-            all => self.shell.menu(&all.iter().map(|a| Item::act(&name(a), &format!("fill:{}:{}\n{}", t.id, a.0, a.1))).collect::<Vec<_>>(), if small.is_some() { None } else if self.beside() { Some((self.shell.wide() - 8.0, ui::UNDER)) } else { Some((self.shell.whole().0 - 220.0, BAR - 4.0)) }),
+            all => self.shell.menu(&all.iter().map(|a| Item::act(&name(a), &format!("fill:{}:{}\n{}", t.id, a.0, a.1))).collect::<Vec<_>>(), if small.is_some() { None } else if self.beside() { Some((self.shell.wide() - 8.0, ui::UNDER)) } else { Some((self.shell.whole().0 - 220.0, ui::BAR - 4.0)) }),
         }
     }
 
@@ -1639,8 +1692,14 @@ impl Win {
 
     pub fn context(&self, x: f64, y: f64) {
         let hit = self.hit(x, y);
+        crate::crash::step(&"right click");
+        if let Some(h) = &hit { crate::crash::step(h.word()) }
         if hit == Some(Hit::New) && plat::PROFILES && !self.private { return self.shell.menu(&self.profile_menu(), None) }
         if let Some(Hit::Group(g)) = hit { return self.show_group(Some(&g), false) }
+        if let Some(Hit::Mark(w)) = hit { return self.mark_menu(&w) }
+        if matches!(hit, Some(Hit::Marks | Hit::Shelf)) || hit.is_none() && self.mark_zone(x, y) { return self.marks_menu() }
+        if let Some(h) = &hit && let Some(e) = ui::tools::EXTRAS.iter().find(|e| e.hit() == *h) { return self.button_menu(e.key) }
+        if matches!(hit, Some(Hit::Menu | Hit::Back | Hit::Forward | Hit::Reload)) || hit.is_none() && !self.beside() && y >= ROW1 { return self.shell.menu(&[Item::act("Choose Buttons…", "page:0:settings#buttons")], None) }
         if !self.beside() && (hit.is_some() || y >= ROW1) && !matches!(hit, Some(Hit::Tab(_) | Hit::Close(_) | Hit::Sound(_))) { return }
         if hit == Some(Hit::Title) { return self.show_space(true, false) }
         if let Some(Hit::Space(id)) = hit { self.go_space(id); return self.show_space(true, false) }
@@ -1689,11 +1748,22 @@ impl Win {
         self.shell.menu(&items, None);
     }
 
+    /// What you can do with a button beside the address, right where it is.
+    fn button_menu(&self, key: &str) {
+        let all = ui::tools::Buttons::read(&app::pref("buttons")).0;
+        let Some(i) = all.iter().position(|e| e.key == key) else { return };
+        let mut l = vec![];
+        if i > 0 { l.push(Item::act("Move Left", &format!("button:0:{key}"))) }
+        if i + 1 < all.len() { l.push(Item::act("Move Right", &format!("button:1:{key}"))) }
+        l.extend([Item::act("Hide This Button", &format!("button:2:{key}")), Item::Line, Item::act("Choose Buttons…", "page:0:settings#buttons")]);
+        self.shell.menu(&l, None)
+    }
     /// A menu choice: "what:tab:more".
     pub fn chose(&self, cmd: &str) {
         let mut p = cmd.splitn(3, ':');
         let (Some(what), Some(id)) = (p.next(), p.next().and_then(|i| i.parse::<u32>().ok())) else { return };
         let more = p.next().unwrap_or("");
+        if what != "run" { crate::crash::step(&"a line of a menu") }
         match what {
             "extset" | "extprivate" | "extshow" | "extoff" | "extgone" => self.ext_chose(what, more),
             "run" => app::command(id as i32, Some(self.rc())),
@@ -1720,6 +1790,13 @@ impl Win {
             "peek" => if let Some(v) = self.small_front().or_else(|| self.current()).and_then(|t| t.view.borrow().clone()) { self.peek(more, &v, None) },
             "linkin" => drop(self.new_tab_in(more, false, Some(id))),
             "page" => self.page(more),
+            "button" => {
+                let mut all = ui::tools::Buttons::read(&app::pref("buttons"));
+                let Some(i) = all.0.iter().position(|e| e.key == more) else { return };
+                match id { 0 if i > 0 => all.0.swap(i, i - 1), 1 if i + 1 < all.0.len() => all.0.swap(i, i + 1), 2 => drop(all.0.remove(i)), _ => return }
+                app::set_pref("buttons", &all.says());
+            }
+            _ if what.starts_with("mark") => self.mark_chose(what, id, more),
             "sendto" => if let Some(t) = self.tab(id) { let (u, n) = (t.url.borrow().clone(), t.name()); crate::sync::send_page(&self.rc(), more, &u, &n) },
             "linkprivate" => app::open_private(more),
             "seek" => { let p = self.current().map(|t| t.profile.get()); self.new_tab_in(&crate::store::search(more, &self.engine()), true, p); }
@@ -1973,8 +2050,8 @@ impl Win {
             To::Url(u) => json!({"title": p.row.title, "side": p.row.side, "sign": p.row.sign, "icon": (!p.row.side.is_empty()).then(|| icon(&host_of(&u))).flatten(), "url": u}),
         }; if i == 0 { row["first"] = true.into(); row["rest"] = rest.clone().into() } row }).collect::<Vec<_>>().into()
     }
-    /// This tab's pages come through Tor, so nothing about it may be fetched any other way.
-    pub fn via_tor(&self, t: &Tab) -> bool { self.tor.get() || (t.profile.get() != 0 || !self.private) && profile::get(t.profile.get()).route == Route::Tor }
+    /// This tab's pages come through Tor, so nothing about it may be fetched any other way. A private window goes the way of Everyday, unless it has Tor for itself.
+    pub fn via_tor(&self, t: &Tab) -> bool { self.tor.get() || profile::get(if self.private { 0 } else { t.profile.get() }).route == Route::Tor }
     /// Google turns most Tor visitors away, so there the search is DuckDuckGo.
     pub fn engine(&self) -> String {
         if self.tor.get() || self.current().is_some_and(|t| self.via_tor(&t)) { "DuckDuckGo".into() } else { app::with(|a| crate::store::engine(&a.store.borrow(), self.private)) }
@@ -2045,7 +2122,7 @@ impl Win {
             Float::Site => self.site.get(),
             Float::Vpn => self.vpn.get(),
             Float::Kit => self.kit.get(),
-            Float::Group => self.fold.borrow().is_some(),
+            Float::Group => self.fold.borrow().is_some() || self.naming.get().is_some(),
             Float::Space => self.titled.get(),
             Float::Note => self.now_asking().is_some(),
             Float::Card => self.card.tab.get().is_some(),
@@ -2139,7 +2216,7 @@ impl Win {
     /// Hanging from the row at the top.
     fn float_top(&self, f: Float) -> R {
         let (w, high) = self.shell.whole();
-        let top = BAR + 8.0;
+        let top = self.high() + 8.0;
         // Hangs from its button in the bar.
         let under = |h: Hit, wide: f64| { let b = self.hits.borrow().iter().find(|q| q.1 == h).map_or(w - 12.0, |q| q.0.x + q.0.w + 6.0); (b - wide).clamp(8.0, (w - wide - 16.0).max(8.0)) };
         let below = |all: &[(Float, f64)]| all.iter().filter(|q| self.is_on(q.0)).map(|q| q.1 + 10.0).sum::<f64>();
@@ -2149,7 +2226,7 @@ impl Win {
                 let (n, a) = (self.logins_shown().len(), self.fields.borrow().as_ref().map(|f| f.field).unwrap_or_default());
                 let (wide, tall, end) = (a.w.clamp(260.0, 420.0).min(w - 16.0), ui::drop_height(n, false), high - 8.0);
                 let under = a.y + a.h + 6.0;
-                let y = if under + tall > end && a.y - 6.0 - tall > BAR { a.y - 6.0 - tall } else { under };
+                let y = if under + tall > end && a.y - 6.0 - tall > self.high() { a.y - 6.0 - tall } else { under };
                 r(a.x.clamp(8.0, (w - wide - 8.0).max(8.0)).round(), y.round(), wide.round(), tall)
             }
             Float::Drop => {
@@ -2275,6 +2352,7 @@ impl Win {
         at.map(|(x, y)| (x, y, held.is_some_and(|h| h == self.float_under(f, hits, x, y))))
     }
     pub fn float_press(&self, f: Float, hits: &[Spot], x: f64, y: f64) {
+        crate::crash::step(f.word());
         let hit = hits.iter().rev().find(|h| h.0.has(x, y)).copied();
         match (f, hit) {
             (Float::Fill, _) => if let Some(i) = ui::drop_row(y, self.logins_shown().len(), false) { self.use_login(self.logins_shown().start + i) },
@@ -2389,7 +2467,7 @@ impl Win {
         let most = if self.whole.get() { room } else { ui::FEW }.min(all.len());
         self.down.set(self.down.get().clamp(0.0, (all.len() - most) as f64));
         let from = self.down.get() as usize;
-        let fix = app::fix(&host);
+        let fix = app::fix(&host, self.private);
         Some(f(&ui::Site {
             host: &host, line: &line, stopped: report.stopped(), parties: &all[from..from + most], all: all.len(), open: self.whole.get(),
             door: net::signs_in(&host), shield: app::pref_on("shield").then(|| self.knob.get()), fix, further: fix < net::FIX_MAX && !self.private, erased: self.erased.get(),
@@ -2424,10 +2502,10 @@ impl Win {
         if on { self.shell.focus_find(); self.find(false) } else if let Some(v) = self.web() { v.end_find() }
     }
     // The same field holds the name of a group while its panel is open.
-    pub fn wrote(&self) { if self.titled.get() { self.space_named() } else if self.group_open().is_some() { self.named() } else { self.find(false) } }
-    pub fn entered(&self, back: bool) { if self.titled.get() || self.group_open().is_some() { self.leave_field() } else { self.find(back) } }
+    pub fn wrote(&self) { if self.titled.get() { self.space_named() } else if self.naming.get().is_some() { self.folder_named() } else if self.group_open().is_some() { self.named() } else { self.find(false) } }
+    pub fn entered(&self, back: bool) { if self.titled.get() || self.is_on(Float::Group) { self.leave_field() } else { self.find(back) } }
     pub fn leave_field(&self) {
-        if self.titled.get() { self.show_space(false, false) } else if self.group_open().is_some() { self.show_group(None, false) } else { self.find_bar(false) }
+        if self.titled.get() { self.show_space(false, false) } else if self.is_on(Float::Group) { self.show_group(None, false) } else { self.find_bar(false) }
         self.end_typing();
     }
     /// The next match, or the first when the words changed.
@@ -2655,6 +2733,7 @@ impl Win {
         }
     }
     pub fn on_commit(&self, v: &View) {
+        crate::crash::step(&"a page opens");
         let Some(t) = self.tab_of(v) else { return };
         if self.small_tab(t.id).is_some() {
             // Only now, with the page itself: a name that was there before it could stand over another page.
@@ -2906,7 +2985,7 @@ impl Win {
     pub fn fix(&self) {
         let Some(t) = self.current().filter(|t| t.web()) else { return };
         let host = t.host();
-        self.set_fix(&t, if self.private { net::FIX_MAX } else { (app::fix(&host) + 1).min(net::FIX_MAX) });
+        self.set_fix(&t, if self.private { net::FIX_MAX } else { (app::fix(&host, false) + 1).min(net::FIX_MAX) });
         t.fixing.set(true);
         // Some pages never say that they are done.
         let (me, id) = (self.me.clone(), t.id);
@@ -2924,7 +3003,7 @@ impl Win {
     }
     fn ask_fixed(&self, id: u32) {
         let Some(t) = self.tab(id).filter(|t| t.web() && t.fixing.take()) else { return };
-        let most = app::fix(&t.host()) >= net::FIX_MAX;
+        let most = app::fix(&t.host(), self.private) >= net::FIX_MAX;
         let mut acts: Vec<(&'static str, Act)> = vec![("Yes", Box::new(|_| {}))];
         if !most { acts.push(("Try more", Box::new(|w| w.fix()))) }
         acts.push(("Undo", Box::new(|w| w.unfix())));

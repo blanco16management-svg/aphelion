@@ -47,6 +47,9 @@ for n in "$@"; do
   if [[ $n == cloak* ]]; then export APHELION_PRETOR=1; fi
   if [[ $n == moves || $n == glide ]]; then export APHELION_MOVES=1; fi
   if [[ $n == beat || $n == feel ]]; then export APHELION_SOUND=1; fi
+  # Pulls the plug, and puts it back in after a while.
+  unset APHELION_UNPLUGGED
+  if [[ $n == offline ]]; then export APHELION_UNPLUGGED=$tmp/unplugged; touch "$APHELION_UNPLUGGED"; (sleep 46; rm -f "$tmp/unplugged") & fi
   (cd "$out"; exec "$exe" > "$log" 2> "$out/$n.err") & p=$!
   for i in {1..130}; do kill -0 $p 2>/dev/null || break; sleep 1; done
   if kill -0 $p 2>/dev/null; then sudo -n gdb -batch -ex 'bt 45' -p $p 2>/dev/null | grep '^#' | cut -c1-260 > "$out/$n.stuck"; import -window root "$out/$n-stuck.png"; kill -9 $p; echo STUCK >> "$log"; fi
@@ -67,7 +70,7 @@ PY
   fi
   # One of Aphelion's own pages that stops halfway is always wrong.
   grep -q "js error by itself" "$log" && bad=1
-  [[ $n == you* ]] && grep -q "WRONG\|js error\|STUCK" "$log" && bad=1
+  [[ $n == you* || $n == offline ]] && grep -q "WRONG\|js error\|STUCK" "$log" && bad=1
   echo "=== $n"; cat "$log"; sort "$out/$n.err" | uniq -c | sort -rn | head -40; [[ -f $out/$n.stuck ]] && cat "$out/$n.stuck"
   for c in "$tmp"/core.*; do [[ -f $c ]] && { echo "=== crashed at"; where "$c"; rm -f "$c"; }; done
 done

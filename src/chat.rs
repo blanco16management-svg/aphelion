@@ -449,7 +449,7 @@ pub fn updated() { for w in app::windows() { let v = w.chat.borrow().clone(); if
 /// What would go along if you say so, and only then. The name of the site, never the address; about this computer nothing that others don't have too.
 fn site(w: &Win) -> String { w.current().filter(|t| t.web()).map(|t| t.host()).unwrap_or_default() }
 /// The ad blocker is off on the site beside the chat.
-fn bare(w: &Win) -> bool { let s = site(w); !s.is_empty() && app::site_open(&s) }
+fn bare(w: &Win) -> bool { let s = site(w); !s.is_empty() && app::site_open(&s, w.private) }
 /// Tabs of private windows are only counted in private windows.
 fn machine(w: &Win) -> Value {
     let (mut open, mut asleep) = (0, 0);

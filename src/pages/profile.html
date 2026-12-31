@@ -13,9 +13,20 @@ main .part{padding-top:60px}.codes b{font-weight:510;color:var(--dim)}.codes .ra
 /* No @handle yet. */
 .blank{padding-top:43vh;display:flex;flex-direction:column;align-items:center;text-align:center}.blank h1{opacity:1;font-size:clamp(28px,3.6vw,40px);letter-spacing:-.026em;line-height:1.16;margin:0}.blank>p{font-size:15px;line-height:1.6;color:var(--dim);max-width:420px;margin:12px 0 26px;text-wrap:balance}.blank .quiet{margin-top:10px}.blank form{display:flex;gap:8px;margin-top:18px}.blank input{width:270px;height:36px;border-radius:18px;padding:0 16px}.blank .bad{margin:12px 0 0;min-height:24px;color:var(--mid)}
 @media(max-width:600px){.badges{grid-template-columns:repeat(2,1fr);grid-auto-flow:row;gap:28px 0}}
+/* The leaderboard of the game for when there is no internet. */
+.falls{list-style:none;margin:0;padding:10px 0 6px;font-variant-numeric:tabular-nums}.falls li{display:grid;grid-template-columns:30px 1fr 90px 76px;gap:10px;align-items:center;height:32px;padding:0 10px 0 0;border-radius:8px;color:var(--mid)}.falls li>:first-child,.falls li>:nth-child(n+3){text-align:right}.falls i{font-style:normal;color:var(--dim)}.falls b{font-weight:510;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.falls .rare b{color:#f6d084}.falls .you{background:#ffffff12}.falls .names{color:var(--dim);grid-template-columns:1fr 90px 76px;padding-left:0}.falls .names>:first-child{display:none}.falls .names>:nth-child(2){text-align:left}
 .cards{margin-top:64px;text-align:center}.cards .shelf{justify-content:center}.cards .note{margin-top:18px}
 /*PICKSCSS*/
 /*CARDSCSS*/
+/* Keep the current picture, collection and Done in view together. */
+@media(max-height:840px){
+  main:has(#pick){padding-top:clamp(20px,5vh,40px);padding-bottom:32px}
+  main:has(#pick) #pic{width:clamp(84px,16vh,128px);height:auto;aspect-ratio:1}
+  main:has(#pick) h1{margin-top:8px;font-size:clamp(32px,6vh,52px)}
+  main:has(#pick) h1.long{font-size:clamp(24px,4.5vh,36px)}
+  main #pick{padding-top:20px}
+  main #pick #named,main #pick .end{margin-top:14px}
+}
 </style>
 <canvas id=g aria-hidden=true></canvas><div id=veil></div><div id=deep></div><main id=m></main>
 <script>/*GALAXY*/</script><script>/*FILM*/</script><script>/*DIAL*/</script><script>/*NAMES*/</script><script>/*WORDS*/</script><script>/*ROWS*/</script><script>/*FACES*/</script><script>/*PICKS*/</script><script>/*CARDS*/</script>
@@ -56,8 +67,14 @@ const look=btn('Show',()=>ask('code')),code=row('Recovery code','Brings your @ha
 said=(what,r)=>{if(what==='recover'){get.disabled=false;if(again)again.querySelector('span').textContent=why(r.error,'')}if(what==='code'){const s=el('span','code',r.code||'This computer no longer has it.');look.replaceWith(r.code?btn('Copy',b=>copyTo(b,()=>r.code)):'');code.firstChild.append(s)}if(what==='rare'){use.disabled=false;rr.querySelector('span').textContent=why(r.error,'')}if(what==='delete'){del.lastChild.replaceWith(gone());del.querySelector('span').textContent=why(r.error,'')}};
 const back=field('Recovery code','Recovery code'),get=el('button','primary','Get it back'),bf=el('form','two');bf.append(back,get);get.disabled=true;back.oninput=()=>get.disabled=!back.value.trim();const again=lost&&row('Get your key back',why(lost,'')+(lost==='lost'?' With your recovery code it works here again.':''),bf);bf.onsubmit=e=>{e.preventDefault();get.disabled=true;ask('recover',back.value)};
 return[part('Your @handle','',...again?[again]:[],f,...m.rare?[]:[rr],code,del),...m.boss?[rares()]:[]]}
+// ── the game for when there is no internet ──
+/// Only for who has played it. Nobody is on the leaderboard who didn't switch it on.
+function game(){const g=D.fall||{},box=el('div'),s=el('button','sw');box.id='fall';if(!g.answers&&!g.on)return box;let on=g.on;const b=g.on&&g.board;s.type='button';s.setAttribute('role','switch');s.setAttribute('aria-label','On the leaderboard');s.setAttribute('aria-checked',on);s.onclick=()=>{on=!on;s.setAttribute('aria-checked',on);ask('fall',on?'1':'0')};
+const rows=[row('On the leaderboard','Everyone on it sees your @handle, your points and your best round. When you leave it, they are gone from it.'+(b&&!g.sent?' Your newest points are still to be sent.':''),s)];if(b){const l=el('ol','falls'),line=(n,name,best,points,c)=>{const li=el('li',c);li.append(el('i','',n),el('b','',name),el('span','',best),el('span','',points));l.append(li)};line('',`No. ${count(b.place)} of ${count(b.of)}`,'Best round','Points','names');b.top.forEach((t,i)=>line(count(i+1),'@'+t.name,count(t.best),count(t.points),(t.name===D.you.me.name?'you ':'')+(t.rare?'rare':'')));if(!b.top.some(t=>t.name===D.you.me.name))line(count(b.place),'@'+D.you.me.name,count(b.best),count(b.points),'you');rows.push(l)}
+box.append(part('Cosmillion',`The game for when there’s no internet. ${g.answers?`You have had ${count(g.answers)} question${g.answers===1?'':'s'}. An answer gives you ${Math.round(g.points/g.answers)} points on average, and your best round was ${count(g.best)}.`:''}`,...rows));return box}
+window.fell=g=>{D.fall=g;const o=$('fall'),here=o?.contains(document.activeElement);if(!o||!D.you.me)return;const n=game();o.replaceWith(n);if(here)n.querySelector('.sw')?.focus({preventScroll:true})};
 // ── the page ──
-let title=null;function rest(note){const box=el('div');box.id='rest';const n=el('p','note','What you switch on is on your page, where anyone can see it.');n.id='note';const cards=el('div','cards');if(D.cards.length)cards.append(shelf(D.cards,{open:c=>location.href='aphelion://cards#'+encodeURIComponent(c.id)}),el('p','note','Your cards from Wrapped. Only you can see them.'));box.append(badges(),n,...D.cards.length?[cards]:[],friends(),...yours(note));return box}
+let title=null;function rest(note){const box=el('div');box.id='rest';const n=el('p','note','What you switch on is on your page, where anyone can see it.');n.id='note';const cards=el('div','cards');if(D.cards.length)cards.append(shelf(D.cards,{open:c=>location.href='aphelion://cards#'+encodeURIComponent(c.id)}),el('p','note','Your cards from Wrapped. Only you can see them.'));box.append(badges(),n,...D.cards.length?[cards]:[],friends(),game(),...yours(note));return box}
 function swap(make){const old=$('rest')||$('pick');for(const d of lit.keys())Dust?.drop(d);lit=new Map;const to=make();old?.replaceWith(to);if(to.id==='rest'){shine();wheel()}scrollTo({top:0,behavior:SERENE?'auto':'smooth'})}
 function choose(on){open=on;$('pic').setAttribute('aria-expanded',on);swap(on?()=>chooser(D.you.me,{changed(){worn($('pic'),D.you.me,true);wear()},done:()=>choose(false)}):rest)}
 addEventListener('keydown',e=>{if(e.key==='Escape'&&open)choose(false)});
@@ -77,5 +94,5 @@ if(waiting&&(what==='wear'||what==='look'&&!r.error)){if(!r.turns?.includes(wait
 const was=seen(),name=D.you.me?.name;hear(d);const same=was===seen();
 if(what==='wear'){if(same)return;if(!r.error){if(!open)draw();return}worn($('pic'),D.you.me);if(open)choose(true);else swap(rest);($('note')||$('named')).textContent='That wasn’t saved. '+why(r.error,'');return}
 if(what==='look'&&r.error){if(lost!==r.error){lost=r.error;if(!open)draw()}return}if(what==='recover'&&!r.error)lost='';if(r.error||what==='code'||what==='by'&&!d.me)return said(what,r);if(what==='look'&&(same||open))return;draw(what==='name'&&name?'@'+name+' is free for others now.':'')};
-window.go=()=>{};draw();if(D.you.me)ask('look');
+window.go=()=>{};draw();ask(D.you.me?'look':'find');
 </script>

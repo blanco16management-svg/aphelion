@@ -10,6 +10,8 @@
 .file b.two{display:flex;white-space:pre}.two bdi{flex:none}.two bdi:first-child{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.file span{flex:0 0 auto;max-width:45%}.file time{margin-left:auto}
 /* While you search, the words you typed stand out. */
 .finding .row b{color:var(--dim)}.row em{font-style:normal;color:var(--text)}
+/* The name of a folder, and what you can do with it. */
+#l .bare{color:var(--dim);font-size:14px;padding:4px 0 10px}.part>.dir{display:flex;align-items:center;gap:6px}.dir button{width:28px;height:28px;padding:0;display:grid;place-items:center;opacity:0;transition:opacity .14s}.part:hover .dir button,.dir button:focus-visible{opacity:1}.row .do button:has(svg){width:30px;padding:0;display:grid;place-items:center}
 /* Rows come in one after the other, and only when the page opens. */
 /* Files: a picture of what is in it, or a sheet in the color of its kind. The same ones as in the panel (files.rs). */
 .row.file{height:64px;gap:16px;padding-left:12px;border-radius:12px;align-items:center}.file .doc{flex:none;display:grid;place-items:center;width:46px;height:46px;transition:transform .42s var(--spring)}.file:hover .doc{transform:scale(1.05)}.file:active .doc{transform:scale(.95);transition-duration:.07s}.doc svg{width:37px;height:46px;overflow:visible}.doc canvas{width:46px;height:46px;border-radius:8px;box-shadow:0 0 0 1px #ffffff1a;animation:here .3s var(--calm)}@keyframes here{from{opacity:0;transform:scale(.9)}}.doc text{font:600 10px Aphelion,sans-serif;fill:#08090acc;text-anchor:middle}.doc .p{fill:var(--h)}.doc .f{fill:#ffffff6b}.gone .doc .p{fill:#ffffff17}.gone .doc .f{fill:#ffffff1f}.gone .doc text{fill:#ffffff66}.doc .e{fill:#ffffff17}.doc .up{transition:transform .5s var(--calm)}
@@ -57,13 +59,20 @@ if(file);else if(D.icons[h]){const m=el('img');plate(m,i);m.src=D.icons[h];m.alt
 const long=file&&!f&&!/[\u0590-\u08ff]/.test(r.name)?[...r.name]:[];
 if(long.length>40){b.className='two';b.append(el('bdi','',long.slice(0,-14).join('')),el('bdi','',long.slice(-14).join('')))}else words(b,(file?r.name:r.title)||r.url,f);
 if(file){if(gone){if(/^https?:/.test(r.url))act.append(btn('Download again',()=>send('redownload',r.path)))}else{a.href='#';a.onclick=e=>{e.preventDefault();send('openfile',r.path)};act.append(btn('Show in folder',()=>send('reveal',r.path)))}if(gone)a.tabIndex=0}else a.href=r.url;
+if(K==='bookmarks'){const m=btn('',()=>send('markmenu','p'+r.url),'More');m.innerHTML='{{icon:menu 16}}';act.append(m);a.oncontextmenu=e=>{e.preventDefault();send('markmenu','p'+r.url)}}
 if(K!=='devices')act.append(btn('Remove',()=>remove(r,a),file?'Remove from this list. The file is kept.':''));
 if(file){const s=el('div','say'),pic=paper(r.name,r.kind);pic.path=r.path;if(!gone&&r.kind==='Picture'){const c=PICS.get(r.path);c?put(pic,c):look.observe(pic)}s.append(b,el('span','',[gone?'Moved or deleted':r.size,h].filter(Boolean).join(gone?', from ':' from ')));a.append(pic,s,el('time','',time(d)),act)}else a.append(i,b,el('span','',h),el('time','',K==='bookmarks'||!r.last?'':K==='devices'&&!same(d,now)?day(d):time(d)),act);a.r=r;return a}
+// Bookmarks lie in their folders: first what is loose on the bar, then each folder in its order. The newest first in all of them.
+const dir=(d,id)=>{const b=btn('',()=>send('markmenu','f'+id),'More');b.innerHTML='{{icon:menu 16}}';d.classList.add('dir');d.append(b);d.oncontextmenu=e=>{e.preventDefault();send('markmenu','f'+id)}},
+SHELF={of:r=>D.shelf.of[r.url]||0,name:r=>{const i=SHELF.of(r);return i?D.shelf.dirs.find(d=>d[0]===i)?.[1]||'-':'-'},sort(){const at=new Map([[0,-1],...D.shelf.dirs.map((d,i)=>[d[0],i])]);D.rows=D.rows.map((r,i)=>[r,i]).sort((a,b)=>at.get(SHELF.of(a[0]))-at.get(SHELF.of(b[0]))||a[1]-b[1]).map(r=>r[0])}};
+if(K==='bookmarks')SHELF.sort();
+window.shelved=(rows,shelf)=>{D.rows=rows;D.shelf=shelf;last=null;$('undo').classList.remove('on');SHELF.sort();const y=scrollY;show();scrollTo(0,y)};
 function show(){const f=find(),L=$('l'),here=new Set(D.rows.map(r=>r.url)),all=f&&FULL&&far?.[0]===f?[...D.rows,...far[1].filter(r=>!here.has(r.url))]:D.rows;L.replaceChildren();document.body.classList.toggle('finding',!!f);kinds();let was='',n=0,box=null;
 for(const r of all){if(only&&r.kind!==only)continue;if(f&&!((r.title??r.name)+r.url).toLowerCase().includes(f))continue;
 if(n++>=room){const b=el('button','quiet','Show more');b.style.cssText='margin:16px auto;display:flex';b.onclick=()=>{room+=500;show()};L.append(b);break}
-const s=K==='bookmarks'?'-':K==='devices'?r.far:day(new Date(r.last*1000));if(s!==was){was=s;const p=el('div','part'),d=el('div');if(s!=='-'){d.append(el('h3','',s));p.append(d)}box=el('div');p.append(box);L.append(p)}
+const s=K==='bookmarks'?SHELF.name(r):K==='devices'?r.far:day(new Date(r.last*1000));if(s!==was){was=s;const p=el('div','part'),d=el('div');if(s!=='-'){d.append(el('h3','',s));if(K==='bookmarks')dir(d,SHELF.of(r));p.append(d)}box=el('div');p.append(box);L.append(p)}
 const a=line(r,f);a.style.setProperty('--at',Math.min(n,22)*16+'ms');box.append(a)}
+if(K==='bookmarks'&&!f)for(const[id,name]of D.shelf.dirs)if(!D.rows.some(r=>SHELF.of(r)===id)){n++;const p=el('div','part'),d=el('div');d.append(el('h3','',name));dir(d,id);p.append(d,el('p','bare','Nothing in here yet'));L.append(p)}
 if(!n&&!LIVE.size){const p=el('div','none');if(K==='downloads'&&!f)p.innerHTML='{{icon:download 34}}';p.append(el('b','',f?'No results':my[1]),f?'Try another word.':my[2]);L.append(p)}
 if(my[5])$('c').hidden=!D.rows.length}
 // ── removing, and taking that back ──
@@ -82,6 +91,7 @@ if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const n=at+(e.key=
 else if((e.key==='Delete'||e.key==='Backspace')&&at>=0&&on===rows[at]){e.preventDefault();remove(on.r,on)}
 else if(e.key==='Escape'&&on===q&&q.value){q.value='';q.oninput()}
 else if(e.key.length===1&&e.key!==' '&&on!==q)q.focus()});
+if(K==='bookmarks'){const b=$('c');b.hidden=false;b.textContent='New folder';b.onclick=()=>send('folder+')}
 lamp($('l'),'.row');$('l').classList.add('fresh');show();if(D.live)live(D.live);setTimeout(()=>$('l').classList.remove('fresh'),1000);
 </script>
 <style>.row{scroll-margin:150px 0 40px}</style>

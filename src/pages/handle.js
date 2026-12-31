@@ -4,7 +4,7 @@
 //   H.open() comes in. over('mine'|'later') when it is finished. The page hands on what Aphelion answers: H.me(d,what,r) and H.named(n,r)
 const HIGH_=1.28,GREY=[128,133,143],DARK=[62,65,72],WHITE=[255,255,255],RED=[255,99,105],GOLD=[246,208,132],ROWS=['abcdefghijklmnopqrstuvwxyz','ABCDEFGHIJKLMNOPQRSTUVWXYZ','0123456789'];
 // Aphelion plays it: a recording of a real key.
-let clicked=0;function click(hard=1){const t=performance.now();if(t-clicked<30)return;clicked=t;send('click',String(hard))}
+let clicked=0;function click(hard=1){const t=performance.now();if(t-clicked<30)return;clicked=t;send('click',String(hard*(globalThis.HUSH||1)))}
 /// The row of letters. set(text) rolls to it, tint(color) goes through it from left to right, and spin() lets go of all of them until lock().
 function reel(box){const el=(t,c)=>{const e=document.createElement(t);if(c)e.className=c;return e},R=el('div','reel'),caret=el('u'),ink=document.createElement('canvas').getContext('2d');R.setAttribute('aria-hidden','true');R.append(caret);box.append(R);
 const known=new Map,wide=c=>{if(!document.fonts.check('590 100px Aphelion')){ink.font='590 100px Aphelion';return ink.measureText(c).width/100-.018}if(!known.size)ink.font='590 100px Aphelion';let v=known.get(c);if(v===undefined)known.set(c,v=ink.measureText(c).width/100-.018);return v},row=c=>ROWS.find(r=>r.includes(c)),back=(c,n)=>{const r=row(c)||'wxyz'+c,k=r.indexOf(c);return Array.from({length:n+1},(_,i)=>r[(k-n+i+r.length*3)%r.length])},next=c=>{const r=row(c);return r?r[(r.indexOf(c)+1)%r.length]:c};

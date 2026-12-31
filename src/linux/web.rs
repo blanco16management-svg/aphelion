@@ -168,6 +168,7 @@ fn serve(r: &URISchemeRequest) {
     if !own { return refuse() }
     let (private, tor, bare, stopped) = hit.map_or((true, false, false, 0), |(w, _)| (w.private && name != "dev", w.tor.get(), w.bare_pages.get(), w.stopped.get()));
     if name == "font" { return answer(r, "font/ttf", glib::Bytes::from_static(crate::ui::FONT)) }
+    if !private && let Some(data) = pages::portrait(&name) { return answer(r, "image/webp", glib::Bytes::from_static(data)) }
     if name == "picture" && !private && let Ok(d) = std::fs::read(pages::picture_at()) { return answer(r, "image/jpeg", glib::Bytes::from_owned(d)) }
     let playing = if matches!(&*name, "newtab" | "journey") { app::playing_json(private) } else { Value::Null };
     let html = app::with(|a| pages::render(&name, &a.store.borrow(), private, tor, bare, stopped, playing)).or_else(|| pages::nowhere(&name));
@@ -354,8 +355,8 @@ impl View {
     fn pick_lists(&self, url: &str, there: bool) {
         let host = name_of(url);
         let short = host.trim_start_matches("www.");
-        let fix = if net::signs_in(short) { net::FIX_MAX } else { app::fix(short) };
-        let open = app::site_open(&host) || fix > 1;
+        let fix = if net::signs_in(short) { net::FIX_MAX } else { app::fix(short, self.info.private) };
+        let open = app::site_open(&host, self.info.private) || fix > 1;
         for b in BLOCK { self.set_list(b, !open) }
         // Devices at home are open to each other, that is in the list itself. The page that is still there gets nothing more by leaving.
         let shut = app::pref_on("local") && !url.starts_with("aphelion:") && !url.starts_with("file:") && self.win().and_then(|w| w.may(short, net::LOCAL)) != Some(true);
@@ -395,7 +396,10 @@ impl View {
             if !self.tor() && net::to_onion(&to) { return self.stand_in(&to, &pages::onion(&to)) }
             if let Some(c) = self.without_codes(&to) { to = c }
             if to.starts_with("http:") {
-                let up = app::secure_first(&to, self.info.private, self.tor());
+                let who = self.who();
+                // Nothing secure to try first, so through Tor you decide before anything is sent.
+                if app::needs_word(&to, who.as_deref()) { return self.no_secure(to) }
+                let up = app::secure_first(&to, self.info.private, who.as_deref());
                 self.set_list(HTTPS, up.is_some());
                 if let Some(up) = up { self.may_go_back(to); to = norm(&up) } else { self.info.plain.take(); }
             } else if let Some(plain) = app::guessed(&to).filter(|_| !self.tor()) { self.may_go_back(plain) } else { self.info.plain.take(); }
@@ -414,7 +418,7 @@ impl View {
     /// The address without the codes that only follow you around. None: there is nothing to take out.
     fn without_codes(&self, url: &str) -> Option<String> {
         let short = host_of(url);
-        if !app::pref_on("clean") || net::signs_in(&short) || app::fix(&short) > 0 { return None }
+        if !app::pref_on("clean") || net::signs_in(&short) || app::fix(&short, self.info.private) > 0 { return None }
         let to = net::clean(url).filter(|c| *self.info.cleaned.borrow() != *c)?;
         *self.info.cleaned.borrow_mut() = to.clone();
         Some(to)
@@ -433,7 +437,7 @@ impl View {
         self.info.plain.take();
         if self.info.gone.get() { return }
         // Through Tor the last computer on the way could make the secure address fail just for this, so there you decide.
-        if !self.info.private && !self.tor() { app::let_plain(&url, false, false); return self.load(&url) }
+        if !self.info.private && !self.tor() { app::let_plain(&url, false, None); return self.load(&url) }
         if let Some(t) = self.win().and_then(|w| w.tab_of(self)) { *t.plain.borrow_mut() = host_of(&url) }
         self.stand_in(&url, &pages::plain(&url));
     }
@@ -518,6 +522,10 @@ impl View {
     pub fn forward(&self) { self.web.go_forward() }
     pub fn can_back(&self) -> bool { self.web.can_go_back() }
     pub fn can_forward(&self) -> bool { self.web.can_go_forward() }
+    /// The name this page's window or profile has in Tor. Nothing: it doesn't go there.
+    pub fn who(&self) -> Option<String> {
+        self.tor().then(|| if !self.info.private { ways::who(self.info.profile) } else { self.win().map_or_else(String::new, |w| if w.tor.get() { w.shell.way.borrow().clone() } else { ways::who(ways::PRIVATE) }) })
+    }
     pub fn url(&self) -> String { self.web.uri().map(String::from).unwrap_or_default() }
 
     // ── what the engine tells ──
@@ -697,10 +705,11 @@ impl View {
                 }
                 let sure = click || typed || back;
                 if text.starts_with("http:") {
-                    let short = host_of(&text);
+                    let (short, who) = (host_of(&text), self.who());
                     // "Open anyway" on the page that says there is no secure connection.
-                    if click && *me.stands.borrow() == text && w.tab_of(self).is_some_and(|t| *t.plain.borrow() == short) { app::let_plain(&text, me.private, self.tor()) }
-                    let up = app::secure_first(&text, me.private, self.tor());
+                    if click && *me.stands.borrow() == text && w.tab_of(self).is_some_and(|t| *t.plain.borrow() == short) { app::let_plain(&text, me.private, who.as_deref()) }
+                    if app::needs_word(&text, who.as_deref()) { let v = self.clone(); later(0.0, move || v.no_secure(text)); return false }
+                    let up = app::secure_first(&text, me.private, who.as_deref());
                     // Everything else that goes to the page's own place becomes secure on the way out.
                     self.set_list(HTTPS, up.is_some());
                     if up.is_some() {
@@ -719,6 +728,8 @@ impl View {
                     }
                     if click && plain_get && !typed && let Some(to) = self.without_codes(&text) { let (v, from) = (self.clone(), self.origin()); later(0.0, move || v.go(&to, from)); return false }
                 }
+                // A window that was opened empty goes somewhere now. WebKit doesn't show that address before its page is there, so `started` can't tell.
+                if at.is_empty() || at == "about:blank" { w.heads(self, &text) }
                 // The part of the engine that keeps count of names has to know before anything is asked for.
                 if sure || a.is_redirect() { net::opened(&name_of(&text)); if self.tor() { crate::tor::opens(&name_of(&text)) } }
                 self.harden(&text);
@@ -758,12 +769,14 @@ impl View {
         if self.tor() { crate::tor::soon(&url) }
         let from = profile::get(self.info.profile);
         let new = View::make(&w.shell, w.tor.get(), &from, Some(&self.web));
-        // How large it wants to be is only known once it is there.
+        // How large it wants to be is known right after this. A moment later WebKit makes 100 by 100 of a window that asked for nothing, and
+        // then the two look the same.
+        let asked: Rc<Cell<Option<gdk::Rectangle>>> = Rc::default();
+        glib::idle_add_local_full(glib::Priority::HIGH, { let (web, asked) = (new.web.clone(), asked.clone()); move || { asked.set(web.window_properties().map(|p| p.geometry())); glib::ControlFlow::Break } });
         let (old, held) = (self.clone(), Cell::new(Some(new.clone())));
-        new.web.connect_ready_to_show(move |web| if let (Some(v), Some(w)) = (held.take(), old.win()) {
-            let g = web.window_properties().map(|p| p.geometry());
+        new.web.connect_ready_to_show(move |_| if let (Some(v), Some(w)) = (held.take(), old.win()) {
             // One that comes with a size isn't meant to be a tab.
-            let size = g.filter(|g| g.width() > 0 || g.height() > 0).map(|g| (if g.width() > 0 { g.width() as f64 } else { 500.0 }, if g.height() > 0 { g.height() as f64 } else { 650.0 }));
+            let size = asked.get().filter(|g| g.width() > 0 || g.height() > 0).map(|g| (if g.width() > 0 { g.width() as f64 } else { 500.0 }, if g.height() > 0 { g.height() as f64 } else { 650.0 }));
             let at = if v.url().is_empty() { url.clone() } else { v.url() };
             w.popup(&at, &old, size, from.id, |_| v);
         });
@@ -946,7 +959,7 @@ impl View {
     /// A page, or a frame in it, asks what is left of ads there.
     fn hide(&self, main: bool, what: &str, v: &str) -> Option<String> {
         let host = host_of(&self.info.at.borrow());
-        if app::site_open(&host) || app::fix(host.trim_start_matches("www.")) > 0 { return None }
+        if app::site_open(&host, self.info.private) || app::fix(host.trim_start_matches("www."), self.info.private) > 0 { return None }
         let (url, names) = if what == "look" { (serde_json::from_str::<String>(v).ok()?, String::new()) } else { serde_json::from_str::<(String, Value)>(v).ok().map(|(u, n)| (u, n.to_string()))? };
         if what == "look" && main { self.info.spared.borrow_mut().clear() }
         rules::engine(|e| {

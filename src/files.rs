@@ -28,9 +28,10 @@ pub fn hue(name: &str) -> Rgb {
 fn is_picture(name: &str) -> bool { crate::ui::file_kind(name) == "Picture" && !name.to_lowercase().ends_with(".svg") }
 
 type Key = (String, Option<SystemTime>);
+/// The picture of a file: on its way, not possible, or there.
+enum Made { Coming, Never, There(Icon, Vec<u8>) }
 thread_local! {
-    /// The pictures there are. Nothing: it is being made, or can't be.
-    static MADE: RefCell<HashMap<Key, Option<(Icon, Vec<u8>)>>> = RefCell::default();
+    static MADE: RefCell<HashMap<Key, Made>> = RefCell::default();
     static ASKED: RefCell<Vec<(Key, Box<dyn FnOnce(&[u8])>)>> = RefCell::default();
 }
 fn key(path: &str) -> Option<Key> {
@@ -40,30 +41,32 @@ fn key(path: &str) -> Option<Key> {
 /// A small square picture of a file, as soon as there is one. It is made on the side, and the lists are drawn again when it is there.
 pub fn small(path: &str) -> Option<Icon> {
     let k = key(path)?;
-    if let Some(is) = MADE.with(|m| m.borrow().get(&k).map(|i| i.as_ref().map(|i| i.0.clone()))) { return is }
+    if let Some(is) = MADE.with(|m| m.borrow().get(&k).map(|i| if let Made::There(i, _) = i { Some(i.clone()) } else { None })) { return is }
     make(k);
     None
 }
 /// The same for a page: its points, red, green, blue and how solid, row by row.
 pub fn points(path: &str, then: impl FnOnce(&[u8]) + 'static) {
     let Some(k) = key(path) else { return };
-    let there = MADE.with(|m| m.borrow().get(&k).map(|i| i.as_ref().map(|i| i.1.clone())));
+    let there = MADE.with(|m| m.borrow().get(&k).map(|i| match i { Made::There(_, p) => Ok(p.clone()), Made::Coming => Err(true), Made::Never => Err(false) }));
     match there {
-        Some(Some(p)) => then(&p),
-        // It can't be made, or it is on its way.
-        Some(None) => ASKED.with(|a| a.borrow_mut().push((k, Box::new(then)))),
+        Some(Ok(p)) => then(&p),
+        Some(Err(true)) => ASKED.with(|a| a.borrow_mut().push((k, Box::new(then)))),
+        // Nobody waits for one that can't be made.
+        Some(Err(false)) => {}
         None => { ASKED.with(|a| a.borrow_mut().push((k.clone(), Box::new(then)))); make(k) }
     }
 }
 fn make(k: Key) {
-    MADE.with(|m| { let mut m = m.borrow_mut(); if m.len() > 300 { m.clear() } m.insert(k.clone(), None); });
+    MADE.with(|m| { let mut m = m.borrow_mut(); if m.len() > 300 { m.clear() } m.insert(k.clone(), Made::Coming); });
     std::thread::spawn(move || {
         let made = plat::small_picture(&k.0, SIDE);
         plat::on_main(move || {
             let ask: Vec<(Key, Box<dyn FnOnce(&[u8])>)> = ASKED.with(|a| { let mut a = a.borrow_mut(); let (mine, rest) = a.drain(..).partition(|x| x.0 == k); *a = rest; mine });
-            let Some(p) = made.filter(|p| p.len() == (SIDE * SIDE * 4) as usize) else { return };
+            let Some(p) = made.filter(|p| p.len() == (SIDE * SIDE * 4) as usize) else { MADE.with(|m| m.borrow_mut().insert(k, Made::Never)); return };
             for (_, f) in ask { f(&p) }
-            if let Some(i) = Icon::points(&p, SIDE) { MADE.with(|m| m.borrow_mut().insert(k, Some((i, p)))); }
+            let is = Icon::points(&p, SIDE).map_or(Made::Never, |i| Made::There(i, p));
+            MADE.with(|m| m.borrow_mut().insert(k, is));
             crate::app::shelves_changed();
         });
     });

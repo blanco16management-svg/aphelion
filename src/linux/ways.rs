@@ -27,7 +27,7 @@ impl Way {
 fn open(r: Route) -> Option<Door> { match r { Route::Normal => None, Route::Lookups => lookup::door(), Route::Tor => crate::tor::door() } }
 
 /// Private windows go the way of Everyday, through a door of their own, unless they use Tor.
-const PRIVATE: u32 = u32::MAX;
+pub const PRIVATE: u32 = u32::MAX;
 #[derive(Default)]
 pub struct Ways {
     all: RefCell<HashMap<u32, Way>>,
@@ -74,24 +74,27 @@ pub fn data(id: u32) -> (NetworkSession, Route) {
     ways(|w| w.all.borrow_mut().insert(p.id, y));
     got
 }
+/// The name a profile has where it goes in. Another one every time its way changes.
+pub fn who(id: u32) -> String { ways(|w| w.all.borrow().get(&id).and_then(|y| y.door.as_ref()).map(|d| d.name.clone())).unwrap_or_default() }
 /// The way of a private window that doesn't use Tor itself.
 pub fn private_route() -> Route {
     let r = profile::get(0).route;
     changed(0);
     ways(|w| w.all.borrow_mut().entry(PRIVATE).or_insert_with(|| Way::new(r, None)).route)
 }
-/// An empty one for a private window. It is kept in memory only. None: Tor didn't start.
-pub fn private(tor: bool) -> Option<NetworkSession> {
-    let s = settled(NetworkSession::new_ephemeral());
+/// An empty one for a private window, and the name it has in Tor when it uses that. It is kept in memory only. None: Tor didn't start.
+pub fn private(tor: bool) -> Option<(NetworkSession, String)> {
+    let (s, mut name) = (settled(NetworkSession::new_ephemeral()), String::new());
     if tor {
         let to = crate::tor::proxy()?;
         // Each of these gets ways through Tor of its own.
-        lead(&s, Some((to.port, &crate::tor::token(), &to.secret)));
+        name = crate::tor::token();
+        lead(&s, Some((to.port, &name, &to.secret)));
     } else {
         private_route();
         ways(|w| if let Some(y) = w.all.borrow().get(&PRIVATE) { y.lead(&s) });
     }
-    Some(s)
+    Some((s, name))
 }
 /// Where nobody answers: Tor didn't start, and no other way is taken instead.
 pub fn nowhere() -> NetworkSession { let s = settled(NetworkSession::new_ephemeral()); lead(&s, None); s }

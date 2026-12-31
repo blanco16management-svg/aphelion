@@ -6,6 +6,10 @@ size 1280 800
 wait 2.5
 tor on
 wait 2
+anyway one.example.com
+anyway two.example.net
+anyway three.example.edu
+anyway signin.example.org
 say 1 a Tor window: what a site can see
 torstate
 routes
@@ -15,6 +19,7 @@ js told()
 wait 1
 js JSON.stringify(S)
 js 'page '+innerWidth%100+' '+innerHeight%50
+wait 1
 routes
 shot cloak-1.png
 say 2 another site has another route, and what comes with it goes along

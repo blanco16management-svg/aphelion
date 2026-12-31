@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        names: ${{ fromJSON(inputs.names || '["home", "panels", "signin"]') }}
+        names: ${{ fromJSON(inputs.names || '["home", "panels", "signin", "offline", "you-fall"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -48,3 +48,30 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v5
         with: { name: "linux-${{ env.NAME }}", path: shots, retention-days: 3 }
+  unit:
+    runs-on: ubuntu-24.04
+    env: { CARGO_PROFILE_DEV_DEBUG: "0" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: unit }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends $NEEDS xvfb xauth >/dev/null
+      - run: xvfb-run -a cargo test
+  # The real package, installed the way everybody does it, on both kinds of computers. Its sandbox has to work without anything being switched off.
+  package:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[package]')
+    strategy: { fail-fast: false, matrix: { computer: [ubuntu-24.04, ubuntu-24.04-arm] } }
+    runs-on: ${{ matrix.computer }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with: { shared-key: release }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends $NEEDS dpkg-dev >/dev/null
+      - run: |
+          export RUSTFLAGS="--remap-path-prefix=$HOME/.cargo=cargo --remap-path-prefix=$PWD=."
+          cargo build --release --locked
+      - run: ./app/linux/pack.sh target/release/aphelion "$(cat app/linux/version)"
+      - run: ./test/linux/package.sh dist/Aphelion-Linux-*.deb
+      - if: always()
+        uses: actions/upload-artifact@v5
+        with: { name: "package-${{ matrix.computer }}", path: "dist/*", retention-days: 14 }

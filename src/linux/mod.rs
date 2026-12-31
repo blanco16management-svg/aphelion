@@ -175,6 +175,12 @@ pub fn tongues() -> Vec<String> {
 
 // ── small helpers ──
 
+/// The key for "in a new tab" is down, for a click or for a line of a menu.
+pub fn with_command() -> bool {
+    let keys = gdk::Display::default().and_then(|d| d.default_seat()).and_then(|s| s.keyboard());
+    keys.is_some_and(|k| k.modifier_state().contains(gdk::ModifierType::CONTROL_MASK))
+}
+
 type Fetched = Box<dyn FnOnce(Option<Vec<u8>>)>;
 thread_local!(static FETCHES: RefCell<HashMap<u32, Fetched>> = RefCell::default());
 /// Downloads a small file without cookies, the way Everyday goes. None unless it worked.
@@ -357,6 +363,16 @@ pub fn secret(origin: &str, user: &str) -> Option<String> {
     #[cfg(feature = "drive")]
     if let Some(got) = PRETEND.with_borrow(|p| p.as_ref().map(|p| p.get(&(origin.into(), user.into())).cloned())) { return got }
     libsecret::password_lookup_sync(Some(&schema()), of(origin, user), gio::Cancellable::NONE).ok()?.map(|s| s.to_string())
+}
+/// The same for something nobody asked for. A keyring that is locked stays that way: no answer, and no question.
+pub fn secret_quietly(origin: &str, user: &str) -> Option<String> {
+    #[cfg(feature = "drive")]
+    if PRETEND.with_borrow(Option::is_some) { return secret(origin, user) }
+    use libsecret::prelude::ItemExt;
+    let found = libsecret::password_search_sync(Some(&schema()), of(origin, user), libsecret::SearchFlags::NONE, gio::Cancellable::NONE).ok()?;
+    let locked = |r: &libsecret::Retrievable| r.downcast_ref::<libsecret::Item>().is_some_and(|i| i.is_locked());
+    if found.is_empty() || found.iter().any(locked) { return None }
+    secret(origin, user)
 }
 /// The keyring didn't open, which says nothing about what is in it.
 pub fn refused(origin: &str, user: &str) -> bool {
