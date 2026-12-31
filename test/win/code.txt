@@ -3,7 +3,7 @@ wait 3
 type 1224 Gamez
 submit
 wait 4
-js location.href+' '+document.title+' '+mode+' '+$('title').hidden+' '+$('go').hidden
+js location.href.replace(/\/$/,'')+' '+document.title+' '+mode+' '+$('title').hidden+' '+$('go').hidden
 js window.say_=t=>{const o=now.of.find(x=>x.tier===t)||now.of[0];$('a').value=o.name;$('f').requestSubmit();return score};play();1
 wait 3
 js say_(5)

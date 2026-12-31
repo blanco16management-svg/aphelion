@@ -88,6 +88,8 @@ impl Env {
             // Everything goes through the door, names included. Nothing may connect or look up a name by itself.
             args = format!("--proxy-server=socks5://127.0.0.1:{port} --proxy-bypass-list=<-loopback> --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1\" --disable-quic --disable-background-networking --disable-component-update --dns-prefetch-disable");
         }
+        // The engine would open an address that failed again and again by itself, also in the middle of the game. Aphelion looks whether the internet is back (meter::wait).
+        args += " --disable-auto-reload";
         // Two fingers to the side move the page itself (pages/drag.js). The engine would draw an arrow for the same thing.
         // Only the last list of these counts, so there is one. The headers that describe this computer stay out of Tor.
         args += " --disable-features=TouchpadOverscrollHistoryNavigation";
@@ -1184,6 +1186,8 @@ impl View {
             self.0.cleaned.borrow_mut().clear();
             return w.on_finish(self);
         }
+        #[cfg(feature = "drive")]
+        println!("failed: visit {}, reason {}", num::<u64>(|p| unsafe { a.NavigationId(p) }), why.0);
         if num::<u64>(|p| unsafe { a.NavigationId(p) }) == self.0.away.get() { return }
         if self.0.download.get() || why == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED { return }
         let ends = matches!(why, COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED | COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED);
@@ -1212,7 +1216,7 @@ impl View {
         let look = look && self.0.env.route == Route::Normal && crate::meter::helps(&to);
         let why = match self.0.env.route { Route::Normal => None, Route::Lookups => known.map(|k| k.text()), Route::Tor => crate::tor::why().or_else(|| net::is_onion(&real).then_some(crate::tor::NO_ONION)).map(String::from) }.unwrap_or_else(|| why.into());
         // Going somewhere else cuts off the page before it. That isn't an error, and its message would land on the new page.
-        // The engine can say about our own words as well that the page failed. Written a second time into the same window, no script in them would run.
+        // The engine can say about our own words as well that the page failed.
         let (id, to, v) = (unsafe { num::<u64>(|p| a.NavigationId(p)) }, to, self.clone());
         later(0.12, move || if v.0.nav.get() == id && !v.0.closed.get() && v.0.answered.replace(id) != id { if crate::meter::cut_off(&v, &to, v.0.private, v.0.env.route == Route::Normal) { return } v.failed(&to, &why, look); if look { crate::meter::explain(&v, &to, lost, v.0.private) } });
     }
@@ -1244,13 +1248,15 @@ impl View {
     /// Ends the engine under a page that doesn't answer. `on_died` hears about it, and the page loads again.
     pub fn cut_short(&self) { self.when(|l| unsafe { let _ = l.web.CallDevToolsProtocolMethod(w!("Page.crash"), w!("{}"), &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())))); }) }
     /// A page of Aphelion in the place of the one at this address, which couldn't be opened.
-    /// The window stays the same one, and so do the rules of the page before: the scripts take over its mark (pages::error), or none of them would run.
-    pub fn stand_in(&self, _url: &str, html: &str) {
-        self.run(&format!("(h=>{{const mark=t=>t?.match(/'nonce-([^']+)'/)?.[1],was=mark(document.querySelector('meta[http-equiv=Content-Security-Policy]')?.content),is=mark(h);if(was&&is)h=h.split(is).join(was);document.open();document.write(h);document.close()}})({})", Value::from(html)), false)
+    pub fn stand_in(&self, _url: &str, html: &str) { self.write(html) }
+    /// The window stays the same one. So the rules of the page before still count, and the scripts take over its mark (pages::error), or none of them would run.
+    /// What its scripts gave a name stays as well, and a second game couldn't start in there. So a game that is on is never written over: it also lasts when the address fails once more.
+    fn write(&self, html: &str) {
+        self.run(&format!("(h=>{{if(document.documentElement?.dataset.game)return;const mark=t=>t?.match(/'nonce-([^']+)'/)?.[1],was=mark(document.querySelector('meta[http-equiv=Content-Security-Policy]')?.content),is=mark(h);if(was&&is)h=h.split(is).join(was);document.open();document.write(h);document.close()}})({})", Value::from(html)), false)
     }
     fn failed(&self, url: &str, why: &str, look: bool) {
         if let Some(t) = self.win().and_then(|w| w.tab_of(self)) { t.broken.set(true) }
-        self.run(&format!("document.open();document.write({});document.close()", Value::from(pages::error(url, why, look))), false);
+        self.write(&pages::error(url, why, look));
     }
 
     fn received(&self, a: &ICoreWebView2WebMessageReceivedEventArgs, frame: Option<ICoreWebView2Frame2>) {
