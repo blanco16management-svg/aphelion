@@ -10,13 +10,23 @@ wait 1
 js says('the film')
 js 'plays '+[!v.paused,v.currentTime>0,v.videoWidth].join()
 shot wide-film.png
+ext photo wide-film-screen.png
 js document.exitFullscreen()
 wait 3
 js says('back')
+js v.style.objectFit='contain',0
+js v.requestFullscreen()
+wait 4
+js says('left alone')
+ext photo wide-alone-screen.png
+js document.exitFullscreen()
+wait 3
+js v.style.objectFit='',0
 js d.requestFullscreen()
 wait 3
 js says('the player')
 shot wide-player.png
+ext photo wide-player-screen.png
 js v.style.transform='scale(1.4)',document.exitFullscreen()
 wait 3
 js d.requestFullscreen()
