@@ -1,11 +1,11 @@
 // The questions of the offline game, and what counts as an answer. No page and no pictures in here, so test/trivia.mjs can try all of it.
 // How a question is written:   number kind|question|something true about it|people, or ~words that may be left out
-//                              answers everybody gives / … / … / … / answers hardly anybody gives / * the one in a Cosmillion      Name=Another way to say it      ~Name counts, but the game never shows it as one you could have said
+//                              answers everybody gives / … / … / … / answers hardly anybody gives / * the one in a Voidillion      Name=Another way to say it      ~Name counts, but the game never shows it as one you could have said
 //                              !Wrong=Also wrong|what is said about it      +Right|what is said about it instead of the true thing|and what happens
 // What can happen: stamp WORDS, rain THING (one of RAIN), shake, flip, spin.
 // The number is what Aphelion remembers, so that you never see a question twice. It is never changed and never used again. New ones go on from the highest.
 /// From what everybody says to what nobody says: what it is called, how far you fall, and what there is to say about it.
-const TIERS=[['Space Junk',10,'Everyone leaves one of these.'],['Satellite',20,'Useful, but there are a lot of them.'],['Moonwalker',40,'Not many get here.'],['Comet',60,'You don’t see one every year.'],['Alien',85,'Are you from around here?'],['1 in a Cosmillion',100,'Nobody says this. You did.']],TOP=5;
+const TIERS=[['Space Junk',10,'Everyone leaves one of these.'],['Satellite',20,'Useful, but there are a lot of them.'],['Moonwalker',40,'Not many get here.'],['Comet',60,'You don’t see one every year.'],['Alien',85,'Are you from around here?'],['1 in a Voidillion',100,'Nobody says this. You did.']],TOP=5;
 const plain=s=>s.toLowerCase().replace(/ø/g,'o').replace(/ł/g,'l').replace(/đ|ð/g,'d').replace(/ı/g,'i').replace(/æ/g,'ae').replace(/œ/g,'oe').replace(/ß/g,'ss').replace(/þ/g,'th').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/&/g,' and ').replace(/\+/g,' plus ').replace(/#/g,' sharp ').replace(/['’ʻ.!?":()“”,;⌘]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 /// The same answer in another hand: no capitals, accents, spaces or "the".
 const key=s=>{const p=plain(s);return(p.replace(/^(the|a|an) (?=.)/,'')||p).replace(/ /g,'')};
@@ -23,7 +23,7 @@ if(l[0]==='!'){const[w,s]=l.slice(1).split('|');for(const n of w.split('='))a.no
 if(l[0]==='+'){const[w,s,act]=l.slice(1).split('|');a.say.set(key(w),s);if(act)a.act.set(key(w),act);continue}
 const t=l.split(' / ');t.forEach((t,i)=>{const top=t.startsWith('* ');for(const n of(top?t.slice(2):t).split(', '))put(a,n.split('='),top?TOP:i)});if(t.length<6)level(a);lastNames(a)}return all}
 // ── made from the tables ──
-/// The one in a Cosmillion of each of them.
+/// The one in a Voidillion of each of them.
 const FAR={300:'São Tomé and Príncipe',301:'Timor-Leste',302:'San Marino',303:'Suriname',304:'Saint Kitts and Nevis',305:'Tuvalu',307:'Sri Jayawardenepura Kotte',308:'Vaduz',311:'Comoros',312:'Tuvalu',313:'San Marino',315:'Equatorial Guinea',318:'Antigua and Barbuda',319:'Brunei',320:'Comoros',322:'Ivory Coast',325:'Nauru',327:'Saint Vincent and the Grenadines',331:'Bandar Seri Begawan',337:'Palikir',339:'Sri Jayawardenepura Kotte',342:'Turkmenistan',343:'Lesotho',345:'São Tomé and Príncipe',346:'Nauru',350:'Delaware',360:'Praseodymium,Oganesson',364:'Radon'};
 function tables(text){const parts=text.split(/^#.*\n/m).slice(1).map(p=>p.trim().split('\n').map(l=>l.split(';')));
 return{lands:parts[0].map(([n,c,t,u,f])=>({n:n.split('='),c:c.split('='),t:t-1,u:u-1,f,at:[...f.matchAll(/[A-Z]{2}/g)].map(m=>m[0]),is:f.split('.')[0]})),states:parts[1].map(([n,c,t,u])=>({n:[n],c:c.split('='),t:t-1,u:u-1})),elements:parts[2].map(([n,s,t],i)=>({n:n.split('='),s,t:t-1,no:i+1}))}}

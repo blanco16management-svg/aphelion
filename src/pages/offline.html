@@ -70,7 +70,7 @@ body::after{content:'';position:fixed;inset:0;pointer-events:none;box-shadow:ins
 <a id=back class=key href="%URL%" hidden>You’re back online. Open the page</a>
 <main>
 <section id=wait><h1 id=title data-off>You’re offline</h1><p id=say class=read data-off><b>%HOST%</b> opens by itself when the internet is back.</p><p id=why class=read data-off>%WHY%</p>
-<div id=game class=box><div id=logo role=img aria-label="Cosmillion"></div><p id=lead>Seven questions, 25 seconds each. The fewer people would say it, the further you fall.</p><ul id=tiers></ul><div class=acts><button id=go type=button class=key hidden>Play</button><a class="key low" href="%URL%" data-off>Try again</a></div><p id=left class=read></p><div class=links><button class=pass type=button data-go=stats>Your stats</button><button class=pass type=button data-go=board>Leaderboard</button></div></div></section>
+<div id=game class=box><div id=logo role=img aria-label="Voidillion"></div><p id=lead>Seven questions, 25 seconds each. The fewer people would say it, the further you fall.</p><ul id=tiers></ul><div class=acts><button id=go type=button class=key hidden>Play</button><a class="key low" href="%URL%" data-off>Try again</a></div><p id=left class=read></p><div class=links><button class=pass type=button data-go=stats>Your stats</button><button class=pass type=button data-go=board>Leaderboard</button></div></div></section>
 <section id=ask class=box hidden><div class=top><span class=tag id=kind></span><span class=pips></span><span class=sum></span></div><h2 id=q></h2><form id=f autocomplete=off><div class=field><input id=a type=text autocomplete=off autocorrect=off autocapitalize=off spellcheck=false maxlength=80 aria-describedby=msg><button id=enter class=key aria-label="Answer">↵</button></div></form><p id=msg role=status></p><div class=clock><div id=bar role=timer aria-label="Time left"></div><b id=secs style="font-weight:400"></b><button id=pass class=pass type=button>Pass <kbd>Esc</kbd></button></div></section>
 <section id=told class=box hidden><div class=top><span class=tag></span><span class=pips></span><span class=sum></span></div><div class=hit><div id=badge></div><div class=text><h2 id=name></h2><h3 id=tier></h3></div><div id=plus></div></div><p id=line class=read></p><p id=fact class=read></p><ul id=more></ul><div class=end><button id=next type=button class=key></button></div></section>
 <section id=over class=box hidden><div id=total></div><h2 id=where></h2><p id=record></p><ul id=list></ul><div class=acts><button id=again type=button class=key>Play again</button><a class="key low" href="%URL%" data-off>Try the page again</a></div><div class=links><button class=pass type=button data-go=stats>Your stats</button><button class=pass type=button data-go=board>Leaderboard</button></div></section>
@@ -80,7 +80,7 @@ body::after{content:'';position:fixed;inset:0;pointer-events:none;box-shadow:ins
 <script>/*ASK*/</script>
 <script>/*SKY*/</script>
 <script>
-// Cosmillion, for when there is no internet: seven questions with many right answers. What everybody says is worth little, what nobody says takes you far.
+// Voidillion, for when there is no internet: seven questions with many right answers. What everybody says is worth little, what nobody says takes you far.
 const $=i=>document.getElementById(i),body=document.body,all=l=>[...document.querySelectorAll(l)],ALL=bank({asks:%ASKS%,rows:%ROWS%}),ICONS=['junk','sat','walker','comet','alien','top'],COLORS=['#a9b0cc','#6aa6ff','#f4f5ff','#7be0ff','#8be75a','#ffcf4d'],ROUND=7,SECONDS=25;
 const PLACES=[[0,'Earth orbit','You never left Earth orbit.'],[100,'Moon','You made it to the Moon.'],[200,'Mars','You made it to Mars.'],[300,'Jupiter','You made it to Jupiter.'],[400,'Saturn','You made it to Saturn.'],[500,'Deep space','You are in deep space now.'],[600,'Galaxy','You left the solar system far behind.'],[700,'Black hole','You fell all the way in.']];
 /// The game by itself: nobody is offline, and nothing opens when the internet is back.
@@ -93,7 +93,7 @@ const main=document.querySelector('main'),S=sky($('sky'),matchMedia('(prefers-re
 /// Aphelion asks for this every second (fall.rs): your best score, what came here, whether you just joined or left the leaderboard, and whether now is a good moment to send your points. `back`: the internet is there again. `game`: how it stands with the other tabs.
 window['%NAME%']=(back,game)=>{if(back)net=true;if(game)hear(game);if(mode==='wait'){if(back)return'go';waiting()}if(net&&!ANY)$('back').hidden=false;const w=game?wants:'-';if(game)wants='-';return`${best} ${mine||'.'} ${w} ${+(net&&(mode==='over'||mode==='look'))}`};
 // ── the pieces ──
-[...'COSMILLION'].forEach((c,i)=>{const e=make('i',c);e.style.setProperty('--i',i);$('logo').append(e)});
+[...'VOIDILLION'].forEach((c,i)=>{const e=make('i',c);e.style.setProperty('--i',i);$('logo').append(e)});
 TIERS.forEach(([name,points],t)=>{const li=make('li');li.dataset.t=t;li.style.setProperty('--i',t);li.append(S.icon(ICONS[t],3),make('b',points),make('span',name));$('tiers').append(li)});
 PLACES.forEach(([d,name])=>{const s=make('span',name);s.style.top=d/7+'%';s.dataset.d=d;$('scale').append(s)});for(let i=0;i<SECONDS;i++)$('bar').append(make('i'));
 /// A number that runs to where it belongs. At once with less motion.
@@ -124,7 +124,7 @@ say(j.no||'Not on our list. Try another one.','no');const f=$('a').parentNode;f.
 function face(box,t,why){box.dataset.t=t;$('badge').replaceChildren(S.icon(t<0?'sock':ICONS[t],t<0?6:5));$('tier').textContent=t<0?why||'Passed':TIERS[t][0]}
 let landing=null;
 function tell(o,why,typed=''){landing?.();mode='told';S.rush(0);const had_=score,t=o?o.tier:-1,p=o?TIERS[t][1]:0;score+=p;told.push({q:now.q,name:o?.name||'',t,p});if(score>best)best=score;if(o)came(now.id,String(t));pick();const box=$('told');box.classList.remove('land','climb');face(box,S.still?t:Math.min(t,0),why);show('told');head(box);box.querySelector('.pips').children[told.length-1]?.classList.add('new');box.querySelector('.sum').textContent=had_;$('name').replaceChildren(...(typed?[make('s',typed.trim().slice(0,30)),' ']:[]),make('span',o?o.name:'No answer',typed?'right':''));$('plus').textContent='+'+(t>0?TIERS[0][1]:p);$('line').textContent=o?TIERS[t][2]:'You stay where you are.';$('fact').textContent=o?saying(now,o):now.fact;
-// What else there was: the one in a Cosmillion, one a little less rare, and what everybody says when you had nothing.
+// What else there was: the one in a Voidillion, one a little less rare, and what everybody says when you had nothing.
 const l=$('more');l.textContent='';const any=(f)=>{const c=now.of.filter(x=>x!==o&&!x.quiet&&f(x));return c[Math.floor(Math.random()*c.length)]},seen=[...new Set([any(x=>x.tier===TOP),any(x=>x.tier===4)||any(x=>x.tier===3),o?any(x=>x.tier===3):any(x=>x.tier===0)])].filter(Boolean).sort((a,b)=>b.tier-a.tier);for(const x of seen){const li=make('li');li.dataset.t=x.tier;li.append(S.icon(ICONS[x.tier],1.5),make('span',x.name));l.append(li)}
 $('next').replaceChildren(next?'Next':'See how far',make('kbd','↵'));$('next').focus({preventScroll:true});$('live').textContent=o?`${o.name}. ${TIERS[t][0]}, ${p} points.`:'No points.';
 const said=now,to=score,land=landing=()=>{if(landing!==land)return;landing=null;box.classList.remove('climb');face(box,t,why);again_(box,'land');count($('plus'),t>0&&!S.still?TIERS[t-1][1]:p,p,260,'+');count(box.querySelector('.sum'),had_,to,500);if(!o)return S.oops();turn(box,...twist(said,o));S.burst(t,COLORS[t]);S.to(to,to>=700?()=>S.swallow():null)};
@@ -157,5 +157,5 @@ hear(%GAME%);linked();waiting();const calm=()=>{if(mode!=='wait'||ANY)return;con
 // From here on everything in here works, and on Windows nothing is written over it (View::write).
 document.documentElement.dataset.game='on';
 // Aphelion follows the game from here on. Also when you come back to this page.
-if(ANY)addEventListener('pageshow',()=>%POST%('aphelion','cosmillion','%NAME%'));
+if(ANY)addEventListener('pageshow',()=>%POST%('aphelion','voidillion','%NAME%'));
 </script>

@@ -11,7 +11,7 @@ test('every question is whole', () => {
   assert.equal(new Set(all.map(a => a.id)).size, all.length, 'a number is there twice'); assert.equal(new Set(all.map(a => a.q)).size, all.length, 'a question is there twice');
   for (const a of all) {
     assert.ok(a.of.length >= 5, `${a.q}: ${a.of.length} answers`); assert.ok(a.of.every(o => o.name && o.tier >= 0 && o.tier < 6), a.q);
-    assert.ok(a.of.some(o => o.tier < 2) && a.of.some(o => o.tier > 2), `${a.q}: nothing common, or nothing rare`); const far = a.of.filter(o => o.tier === 5).length; assert.ok(far > 0 && far <= Math.max(3, a.of.length / 12) && far <= a.of.length / 5, `${a.q}: ${far} in a Cosmillion`); assert.ok(a.q.length < 110 && a.fact.length < 190, `${a.q}: too long`); assert.ok(/[.!?”]$/.test(a.fact), a.fact);
+    assert.ok(a.of.some(o => o.tier < 2) && a.of.some(o => o.tier > 2), `${a.q}: nothing common, or nothing rare`); const far = a.of.filter(o => o.tier === 5).length; assert.ok(far > 0 && far <= Math.max(3, a.of.length / 12) && far <= a.of.length / 5, `${a.q}: ${far} in a Voidillion`); assert.ok(a.q.length < 110 && a.fact.length < 190, `${a.q}: too long`); assert.ok(/[.!?”]$/.test(a.fact), a.fact);
     assert.ok(a.of.some(o => o.tier === 5 && !o.quiet) && a.of.some(o => o.tier === 0 && !o.quiet), `${a.q}: nothing to show`);
     for (const o of a.of) { const j = G.judge(a, o.name); assert.ok(j.hit, `${a.q}: ${o.name} isn't understood`); assert.equal(j.hit.name, o.name, `${a.q}: ${o.name} is there twice, or is another one`) }
     for (const k of a.no.keys()) assert.ok(!a.by.has(k), `${a.q}: ${k} is right and wrong`); for (const k of a.say.keys()) assert.ok(a.by.has(k), `${a.q}: ${k} has something said about it, but isn't an answer`);

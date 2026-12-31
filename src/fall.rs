@@ -1,4 +1,4 @@
-//! Cosmillion, the game for when there is no internet (`pages/offline.html`). What came and how good you are stays on this computer. The leaderboard is
+//! Voidillion, the game for when there is no internet (`pages/offline.html`). What came and how good you are stays on this computer. The leaderboard is
 //! only for whoever wants to be on it, with their @handle: then the points go to the server the next time there is a connection.
 use crate::plat::{View, later};
 use crate::store::{Store, now};
@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
 
 /// The game by itself, for whoever knows the code (store::resolve). Without a word about the internet, and it goes on when you are online.
-pub const PAGE: &str = "aphelion://cosmillion";
-/// What an answer is worth, from the one everybody says to 1 in a Cosmillion. The page has them too (TIERS in trivia/ask.js).
+pub const PAGE: &str = "aphelion://voidillion";
+/// What an answer is worth, from the one everybody says to 1 in a Voidillion. The page has them too (TIERS in trivia/ask.js).
 const WORTH: [i64; 6] = [10, 20, 40, 60, 85, 100];
 /// A setting takes no more letters than this.
 const MOST: usize = 1000;
@@ -32,7 +32,7 @@ fn both(a: &str, b: &str) -> String {
     let a = if fine(a) { a } else { "" };
     (0..a.len().max(b.len())).map(|i| { let (a, b) = (at(a, i), at(b, i)); (if a == b'.' || a == b'x' && b != b'.' { b } else { a }) as char }).collect()
 }
-/// How many points, with how many questions, and how many answers were 1 in a Cosmillion.
+/// How many points, with how many questions, and how many answers were 1 in a Voidillion.
 fn sum(log: &str) -> (i64, i64, i64) {
     log.bytes().filter(|c| *c != b'.').fold((0, 0, 0), |(points, n, tops), c| match c { b'0'..=b'5' => (points + WORTH[(c - b'0') as usize], n + 1, tops + (c == b'5') as i64), _ => (points, n + 1, tops) })
 }

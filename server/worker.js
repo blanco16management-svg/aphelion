@@ -160,7 +160,7 @@ const API = {
     if (!(await me(req, env))?.boss) return no('nothing here', 404);
     return json({ codes: (await env.DB.prepare('SELECT c.code AS id, c.start, c.made, c.used, p.name FROM codes c LEFT JOIN people p ON p.no = c.used WHERE c.boss = 0 ORDER BY c.made DESC, c.rowid DESC LIMIT 200').all()).results });
   },
-  /// The leaderboard of Cosmillion, the game for when there is no internet. Nobody is on it who didn't choose to be. What comes here is everything the
+  /// The leaderboard of Voidillion, the game for when there is no internet. Nobody is on it who didn't choose to be. What comes here is everything the
   /// person has so far and not only what is new, so the same thing twice changes nothing, and of two computers the better one counts.
   async 'POST me/fall'(req, env) {
     const p = await me(req, env), b = await req.json().catch(() => ({})), f = fair(b);
