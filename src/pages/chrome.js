@@ -18,6 +18,10 @@ add('load',()=>{for(const k of['install','activate']){const e=new Event(k);e.wai
 /// WebKit finds its way to the listeners through this very name. Some put something empty in its place once they have started, so
 /// that nothing else can use it, and hear nothing from then on. `chrome` can still be replaced, and that is the one they use.
 quiet(()=>Object.defineProperty(globalThis,'browser',{get:()=>C,set(){},configurable:false,enumerable:true}));
+// An older WebKit stops at "\-" inside [ ] in a pattern that is written the newest way (v), and NordPass stopped with it. There it is read again
+// with the same sign by its number. Where even that isn't understood, it is read the way before (u).
+if(quiet(()=>RegExp('a','v'))&&!quiet(()=>RegExp('[\\w\\-\\/]','v'))){const sign=['\\x2d','\\u002d','\\u{2d}'].find(s=>quiet(()=>RegExp('[\\w'+s+'\\/]','v').test('-'))),other=([p,f])=>{p=String(p?.source??p);return sign?[p.replace(/\\([^])/g,(m,c)=>c==='-'?sign:m),f]:[p,f.replace('v','u')]};
+const again=(a,f)=>{try{return f(a)}catch(e){if(!String(a[1]).includes('v'))throw e;return f(other(a))}};globalThis.RegExp=new Proxy(RegExp,{apply:(t,me,a)=>again(a,a=>Reflect.apply(t,me,a)),construct:(t,a,n)=>again(a,a=>Reflect.construct(t,a,n===undefined?t:n))})}
 // ── small parts ──
 const over=(o,k,v)=>quiet(()=>Object.defineProperty(o,k,{value:v,configurable:true,enumerable:true,writable:true}));
 /// A group of functions, for those who asked for it.

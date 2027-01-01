@@ -40,7 +40,8 @@ for n in $@; do
   if [[ $n == ext* ]]; then export APHELION_STORE=http://127.0.0.1:8931/; sed "s/%ID%/$(<$here/../ext/hello.id)/g" $s > $tmp/$n.txt; export APHELION_DRIVE=$tmp/$n.txt; else unset APHELION_STORE; fi
   if [[ $n == locked ]]; then export APHELION_SIGN="ada lovelace"; else unset APHELION_SIGN; fi
   # Another day: the first of January in the morning, and the last minute before it.
-  case $n in *newyear) export APHELION_TODAY=$(date -j -f '%Y-%m-%d %H:%M:%S' '2027-01-01 10:00:00' +%s);; midnight) export APHELION_TODAY=$(date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-31 23:59:30' +%s);; *) unset APHELION_TODAY;; esac
+  # The first week of a year has a page of its own where the home screen would be. Only the tests about it want to meet it.
+  case $n in *newyear) export APHELION_TODAY=$(date -j -f '%Y-%m-%d %H:%M:%S' '2027-01-01 10:00:00' +%s);; midnight) export APHELION_TODAY=$(date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-31 23:59:30' +%s);; *) unset APHELION_TODAY; [[ $(date +%m%d) == 010[1-7] ]] && export APHELION_TODAY=$(date -j -f '%Y-%m-%d %H:%M:%S' "$(date +%Y)-01-08 10:00:00" +%s);; esac
   if [[ $n == again-tour ]]; then export APHELION_NEWS=1; else unset APHELION_NEWS; fi
   # Downloaded again: nothing is left but the key in the keychain, from the one before.
   if [[ $n == you-back ]]; then export APHELION_FIND=1; else unset APHELION_FIND; fi

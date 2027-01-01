@@ -1,6 +1,6 @@
 # Privacy policy
 
-This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: December 31, 2026.
+This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: January 1, 2027.
 
 **What you do in Aphelion is not collected.** You need no account, and there are no statistics about it. Aphelion has a small server for a few things you can choose to use: an @handle, sync between your devices, and on Mac and Windows the weather, the chat with us, reports when Aphelion closed by itself or an extension doesn’t work, and one question on the home screen. If you use none of them, it hears nothing from you. This page says exactly what it keeps.
 
