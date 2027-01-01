@@ -1,0 +1,40 @@
+size 1000 700
+wait 2
+new http://127.0.0.1:8931/wide
+wait 4
+js 0
+wait 1
+js v.requestFullscreen()
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'ours-paused '+[innerWidth===screen.width,innerHeight>screen.height*.9,getComputedStyle(v).objectFit].join()
+ext photo whole-ours-paused.png
+js window.T=Date.now(),window.OUT='not yet',addEventListener('fullscreenchange',()=>OUT=Date.now()-T),document.exitFullscreen(),0
+wait 8
+js 'after ours-paused '+(!document.fullscreenElement&&innerHeight<screen.height*.9)+' '+[innerWidth,innerHeight,screen.width,screen.height,!!document.fullscreenElement].join()+' left after '+OUT+' ms'
+new http://127.0.0.1:8931/wide
+wait 4
+js v.play().then(()=>0)
+wait 1
+js v.requestFullscreen()
+wait 3
+js 'ours-playing '+[innerWidth===screen.width,innerHeight>screen.height*.9,getComputedStyle(v).objectFit].join()
+ext photo whole-ours-playing.png
+js window.T=Date.now(),window.OUT='not yet',addEventListener('fullscreenchange',()=>OUT=Date.now()-T),document.exitFullscreen(),0
+wait 8
+js 'after ours-playing '+(!document.fullscreenElement&&innerHeight<screen.height*.9)+' '+[innerWidth,innerHeight,screen.width,screen.height,!!document.fullscreenElement].join()+' left after '+OUT+' ms'
+new http://127.0.0.1:8931/wide
+wait 4
+js v.style.setProperty('object-fit','cover','important')
+wait 1
+js v.requestFullscreen()
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'theirs-paused '+[innerWidth===screen.width,innerHeight>screen.height*.9,getComputedStyle(v).objectFit].join()
+ext photo whole-theirs-paused.png
+js window.T=Date.now(),window.OUT='not yet',addEventListener('fullscreenchange',()=>OUT=Date.now()-T),document.exitFullscreen(),0
+wait 8
+js 'after theirs-paused '+(!document.fullscreenElement&&innerHeight<screen.height*.9)+' '+[innerWidth,innerHeight,screen.width,screen.height,!!document.fullscreenElement].join()+' left after '+OUT+' ms'
+quit

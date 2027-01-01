@@ -2,6 +2,7 @@
 //! extension may do with them. Tabs that go through Tor are never among them.
 use super::draw::ns;
 use super::shell::nothing;
+use super::fit::{self, How};
 use super::{mtm, s};
 use crate::app::{self, with};
 use crate::ext::{self, Ext, What};
@@ -15,13 +16,18 @@ use objc2_app_kit::*;
 use objc2_core_foundation::{CGRect, CGSize};
 use objc2_foundation::*;
 use objc2_web_kit::*;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
 use std::ptr::{NonNull, null_mut};
 use std::rc::{Rc, Weak};
+use std::time::Instant;
 
-pub const SCHEME: &str = "webkit-extension";
+pub const SCHEME: &str = "chrome-extension";
+/// What it was called until 2.7.2. Those that were there already keep it, or they wouldn't find what they saved.
+pub const OLD: &str = "webkit-extension";
+pub const SCHEMES: &[&str] = &[SCHEME, OLD];
 pub const NEEDS: &str = "Extensions from the Chrome Web Store need macOS 15.4 or newer.";
 pub const PRIVATE: bool = true;
 /// Every button can be pressed here, with or without a window of its own.
@@ -33,6 +39,8 @@ type Tabs = ProtocolObject<dyn WKWebExtensionTab>;
 type Wins = ProtocolObject<dyn WKWebExtensionWindow>;
 type Ctx = WKWebExtensionContext;
 type Said<'a> = &'a DynBlock<dyn Fn(*mut NSError)>;
+// What is in the small window that is open.
+thread_local!(static POPUP: RefCell<Option<Retained<WKWebView>>> = RefCell::default());
 
 /// A window as the extensions were last told about it.
 #[derive(Clone, PartialEq)]
@@ -48,7 +56,18 @@ struct Engine {
     /// Still being read. Their own pages wait for that.
     coming: Cell<usize>,
     waiting: RefCell<Vec<Box<dyn FnOnce()>>>,
+    /// Pages they keep out of sight.
+    hidden: RefCell<HashMap<String, Retained<WKWebView>>>,
+    /// How each one's background part is doing.
+    pulse: RefCell<HashMap<String, Pulse>>,
+    /// Those that want to know when nobody is there, and whether the Mac was locked since they last asked.
+    idle: RefCell<HashMap<String, (f64, bool)>>,
+    auth: RefCell<Vec<Auth>>,
 }
+#[derive(Clone, Copy, Default)]
+struct Pulse { began: bool, alive: bool, since: Option<Instant> }
+/// Someone signs in for an extension, in a tab of their own.
+struct Auth { id: String, tab: u32, done: Box<dyn FnOnce(Value)> }
 thread_local!(static ENGINE: RefCell<Option<Rc<Engine>>> = RefCell::default());
 fn engine() -> Option<Rc<Engine>> {
     if !works() { return None }
@@ -56,11 +75,12 @@ fn engine() -> Option<Rc<Engine>> {
     // Their own pages go the way of Everyday, and that has to be set before anything runs.
     super::ways::data(0);
     let e = unsafe {
+        WKWebExtensionMatchPattern::registerCustomURLScheme(&s(SCHEME), mtm());
         let how = WKWebExtensionControllerConfiguration::defaultConfiguration(mtm());
         let all = WKWebExtensionController::initWithConfiguration(WKWebExtensionController::alloc(mtm()), &how);
         let agent: Retained<Agent> = msg_send![Agent::alloc(mtm()), init];
         all.setDelegate(Some(ProtocolObject::from_ref(&*agent)));
-        Rc::new(Engine { all, _agent: agent, live: RefCell::default(), tabs: RefCell::default(), wins: RefCell::default(), known: RefCell::default(), front: Cell::new(0), coming: Cell::new(0), waiting: RefCell::default() })
+        Rc::new(Engine { all, _agent: agent, live: RefCell::default(), tabs: RefCell::default(), wins: RefCell::default(), known: RefCell::default(), front: Cell::new(0), coming: Cell::new(0), waiting: RefCell::default(), hidden: RefCell::default(), pulse: RefCell::default(), idle: RefCell::default(), auth: RefCell::default() })
     };
     ENGINE.with(|x| *x.borrow_mut() = Some(e.clone()));
     Some(e)
@@ -74,23 +94,44 @@ pub fn when_there(f: impl FnOnce() + 'static) { match engine() { Some(e) if e.co
 
 // ── loading ──
 
+pub fn scheme(dir: &Path) -> &'static str { if How::read(dir).is_none_or(|h| h.chrome) { SCHEME } else { OLD } }
+/// One that was there before there was a note about it.
+pub fn from_before(dir: &Path) { if dir.is_dir() && How::read(dir).is_none() { How::new(dir, false).save(dir) } }
+/// A new one, or a new version: what didn't work before may work now.
+pub fn afresh(dir: &Path, new: bool) { How::read(dir).filter(|_| !new).map_or(How::new(dir, true), |h| h.again()).save(dir) }
+
 pub fn load(e: &Ext, done: impl FnOnce(Result<(), String>) + 'static) {
     let Some(en) = engine() else { return done(Err(NEEDS.into())) };
     let (e, done) = (e.clone(), Cell::new(Some(done)));
     en.coming.set(en.coming.get() + 1);
-    let url = NSURL::fileURLWithPath_isDirectory(&s(&e.dir.display().to_string()), true);
-    let got = RcBlock::new(move |x: *mut WKWebExtension, err: *mut NSError| {
-        let Some(done) = done.take() else { return };
-        let r = match unsafe { x.as_ref() } { Some(x) => start(&en, &e, x), None => Err(why(unsafe { err.as_ref() })) };
-        en.coming.set(en.coming.get() - 1);
-        if cfg!(feature = "drive") { println!("extension {} {:?}", e.name, r) }
-        done(r);
-        if en.coming.get() == 0 { for f in en.waiting.take() { f() } }
+    let (dir, how) = (e.dir.clone(), How::read(&e.dir).unwrap_or(How::new(&e.dir, true)));
+    // Some have thousands of files, so that is not for the thread that draws.
+    super::beside(move || fit::ready(&dir, &how).is_some(), move |ready| {
+        if !ready { eprintln!("aphelion: extension: couldn’t prepare {}", e.id) }
+        let url = NSURL::fileURLWithPath_isDirectory(&s(&e.dir.display().to_string()), true);
+        let got = RcBlock::new(move |x: *mut WKWebExtension, err: *mut NSError| {
+            let Some(done) = done.take() else { return };
+            // Turned off or removed while it was being read.
+            let gone = ext::get(&e.id).is_some_and(|n| !n.on);
+            let r = match unsafe { x.as_ref() } { _ if gone => Ok(()), Some(x) => start(&en, &e, x), None => Err(why(unsafe { err.as_ref() })) };
+            en.coming.set(en.coming.get() - 1);
+            if cfg!(feature = "drive") { println!("extension {} {:?}", e.name, r) }
+            done(r);
+            if en.coming.get() == 0 { for f in en.waiting.take() { f() } }
+        });
+        unsafe { WKWebExtension::extensionWithResourceBaseURL_completionHandler(&url, &got, mtm()) };
     });
-    unsafe { WKWebExtension::extensionWithResourceBaseURL_completionHandler(&url, &got, mtm()) };
 }
+/// An error that WebKit made itself only passes on what it is asked, so asking whether it knows the question says no. This asks anyway.
+fn told(e: &NSError, what: objc2::runtime::Sel) -> *mut objc2::runtime::AnyObject { unsafe { msg_send![e, performSelector: what] } }
+fn text_of(e: &NSError, what: objc2::runtime::Sel) -> String { unsafe { told(e, what).as_ref() }.and_then(|o| o.downcast_ref::<NSString>()).map(|s| s.to_string()).unwrap_or_default() }
+fn words(e: &NSError) -> String { text_of(e, sel!(localizedDescription)) }
+/// Whose number it is. What is wrong in a manifest has the same ones.
+fn kind(e: &NSError) -> String { text_of(e, sel!(domain)) }
+/// The number comes back where an object would.
+fn number(e: &NSError) -> isize { told(e, sel!(code)) as isize }
 fn why(e: Option<&NSError>) -> String {
-    if let Some(e) = e { eprintln!("aphelion: extension: {}", e.localizedDescription()) }
+    if let Some(e) = e { eprintln!("aphelion: extension: {}", words(e)) }
     "WebKit, which shows the pages on a Mac, can’t run it.".into()
 }
 fn start(en: &Rc<Engine>, e: &Ext, x: &WKWebExtension) -> Result<(), String> {
@@ -99,26 +140,32 @@ fn start(en: &Rc<Engine>, e: &Ext, x: &WKWebExtension) -> Result<(), String> {
         let c = Ctx::contextForExtension(x);
         // The same name every time, or it wouldn't find what it saved.
         c.setUniqueIdentifier(&s(&e.id));
-        if let Some(u) = NSURL::URLWithString(&s(&format!("{SCHEME}://{}/", e.id))) { c.setBaseURL(&u) }
+        if let Some(u) = NSURL::URLWithString(&s(&format!("{}://{}/", e.scheme, e.id))) { c.setBaseURL(&u) }
         c.setInspectable(true);
         c.setHasAccessToPrivateData(e.private);
         // You said yes to these when you added it. Anything beyond them asks.
         let yes = WKWebExtensionContextPermissionStatus::GrantedExplicitly;
         for p in x.requestedPermissions().iter() { c.setPermissionStatus_forPermission(yes, &p) }
         for p in x.allRequestedMatchPatterns().iter() { c.setPermissionStatus_forMatchPattern(yes, &p) }
+        // The way `chrome.js` reaches Aphelion. It hides it from those that didn't ask for it, and leads to no other app.
+        if let Some(p) = WKWebExtensionPermissionNativeMessaging { c.setPermissionStatus_forPermission(yes, p) }
         en.live.borrow_mut().insert(e.id.clone(), c.clone());
         // It asks for the windows and tabs by itself now, and hears of changes from then on.
         *en.known.borrow_mut() = look();
         if let Err(err) = en.all.loadExtensionContext_error(&c) { en.live.borrow_mut().remove(&e.id); return Err(why(Some(&err))) }
         #[cfg(feature = "drive")]
-        for err in c.errors().iter() { println!("extension {} says {}", e.name, err.localizedDescription()) }
+        for err in c.errors().iter() { println!("extension {} says {}", e.name, words(&err)) }
     }
     sync();
+    watch(en, &e.id);
     Ok(())
 }
 pub fn unload(id: &str) {
     let Some(en) = engine() else { return };
     let c = en.live.borrow_mut().remove(id);
+    en.hidden.borrow_mut().remove(id);
+    en.pulse.borrow_mut().remove(id);
+    en.idle.borrow_mut().remove(id);
     if let Some(c) = c { if let Err(e) = unsafe { en.all.unloadExtensionContext_error(&c) } { why(Some(&e)); } }
 }
 pub fn privately(e: &Ext) { if let Some(c) = context(&e.id) { unsafe { c.setHasAccessToPrivateData(e.private) } } }
@@ -136,6 +183,151 @@ pub fn erase(e: &Ext) {
         }));
     }
 }
+
+// ── whether it works ──
+
+/// So many seconds a big one may take on a slow Mac before it counts as standing still.
+const PATIENCE: f64 = 30.0;
+/// Its background part has begun and isn't through yet, and it isn't time to give up on it.
+fn starting(id: &str) -> bool { engine().is_some_and(|en| en.pulse.borrow().get(id).is_some_and(|p| p.began && !p.alive && p.since.is_some_and(|s| s.elapsed().as_secs_f64() < PATIENCE))) }
+/// A background part that can't start, or stands still right after, gets started the other way. Nobody has to press anything for it.
+fn watch(en: &Rc<Engine>, id: &str) {
+    let Some(c) = en.live.borrow().get(id).cloned() else { return };
+    unsafe { c.loadBackgroundContentWithCompletionHandler(&RcBlock::new(|_: *mut NSError| {})) };
+    let id = id.to_string();
+    for at in [3.0, 14.0, PATIENCE] {
+        let (id, c) = (id.clone(), c.clone());
+        super::later(at, move || {
+            if !context(&id).is_some_and(|n| std::ptr::eq(&*n, &*c)) { return }
+            let p = engine().and_then(|en| en.pulse.borrow().get(&id).copied()).unwrap_or_default();
+            let fell = unsafe { c.errors() }.iter().any(|e| kind(&e) == "WKWebExtensionContextErrorDomain" && number(&e) == WKWebExtensionContextError::BackgroundContentFailedToLoad.0);
+            if cfg!(feature = "drive") { println!("pulse {id} began {} alive {} fell {fell}", p.began, p.alive) }
+            if fell && !p.alive || at >= PATIENCE && p.began && !p.alive { another(&id, false, || {}); }
+            // One without a button has nothing to show for itself. Some with one only say later what is in its window.
+            else if at >= PATIENCE && ext::get(&id).is_some_and(|e| e.popup.is_none() && !fit::has_button(&e.dir)) { works_well(&id) }
+        });
+    }
+}
+fn works_well(id: &str) { if let Some(e) = ext::get(id) && let Some(h) = How::read(&e.dir).filter(|h| !h.fine) { How { fine: true, ..h }.save(&e.dir) } }
+/// Starts it the next way, if there is one. `ask`: you want it to be tried from the beginning.
+fn another(id: &str, ask: bool, done: impl FnOnce() + 'static) -> bool {
+    let Some(e) = ext::get(id) else { return false };
+    let how = How::read(&e.dir).unwrap_or(How::new(&e.dir, true));
+    // One that has worked is only slow today.
+    if how.fine && !ask { return false }
+    let next = if !ask { how.other() } else if how.fine { Some(how.clone()) } else { Some(how.again().other().unwrap_or(how.again())) };
+    let more = next.is_some();
+    let next = next.unwrap_or(how.first());
+    if !more && next == how { return false }
+    if cfg!(feature = "drive") { println!("another way for {}: {next:?}", e.name) }
+    next.save(&e.dir);
+    unload(id);
+    let own = id.to_string();
+    if let Some(e) = ext::reread(id).filter(|e| e.on) { load(&e, move |_| { for w in app::windows() { w.renew(&own) } if more { done() } }) }
+    more
+}
+pub fn retry(id: &str, done: impl FnOnce() + 'static) { another(id, true, move || super::later(1.5, done)); }
+/// Looks into its window for a few seconds. When nothing comes, it is closed, and either tried another way or said.
+fn peer(w: Weak<Win>, id: String, v: Retained<WKWebView>, n: u32) {
+    super::later(if n < 4 { 0.5 } else { 1.0 }, move || {
+        if !with(|a| a.plat.popup.borrow().as_ref().is_some_and(|p| p.isShown())) { return }
+        let got = RcBlock::new({ let v = v.clone(); move |r: *mut objc2::runtime::AnyObject, _: *mut NSError| {
+            let got = super::web::value(unsafe { r.as_ref() }).as_f64();
+            if got == Some(2.0) { return works_well(&id) }
+            if got.is_none() { return }
+            if n < 9 || starting(&id) { return peer(w.clone(), id.clone(), v.clone(), n + 1) }
+            // Only a picture, whichever way it is started: then that is what it is.
+            if got == Some(1.0) && !ext::get(&id).and_then(|e| How::read(&e.dir)).is_some_and(|h| !h.fine && h.other().is_some()) { return works_well(&id) }
+            with(|a| if let Some(p) = a.plat.popup.borrow().as_ref() { p.close() });
+            let (w, id) = (w.clone(), id.clone());
+            ext::elsewhere(&id.clone(), move |works| if works { works_well(&id) } else { nothing_there(w, &id, "empty window") });
+        } });
+        unsafe { v.evaluateJavaScript_completionHandler(&s(ext::EMPTY_JS), Some(&got)) };
+    });
+}
+fn nothing_there(w: Weak<Win>, id: &str, why: &'static str) {
+    let again = { let (w, id) = (w.clone(), id.to_string()); move || super::later(1.0, move || if let Some(w) = w.upgrade() { w.use_ext(&id) }) };
+    if !another(id, false, again) && let (Some(w), Some(e)) = (w.upgrade(), ext::get(id)) { ext::stuck(&w, &e, why) }
+}
+
+// ── what `chrome.js` asks for ──
+
+fn answer(c: &Ctx, m: &Value, done: Box<dyn FnOnce(Value)>) {
+    let (Some(en), Some(e)) = (engine(), which(c)) else { return done(json!({"wrong": "Not available."})) };
+    let (id, url) = (e.id.clone(), m["url"].as_str().unwrap_or_default().to_string());
+    let its = |u: &str| ext::owner(u).is_some_and(|o| o.id == e.id);
+    let after = m["after"].as_f64().unwrap_or(60.0).max(15.0);
+    let now = |after: f64| if super::away() { "locked" } else if super::idle() >= after { "idle" } else { "active" };
+    let is: Value = match m["what"].as_str().unwrap_or_default() {
+        "began" => { let mut p = en.pulse.borrow_mut(); let p = p.entry(id).or_default(); p.began = true; p.since.get_or_insert_with(Instant::now); true.into() }
+        "alive" => { let mut p = en.pulse.borrow_mut(); let p = p.entry(id).or_default(); (p.began, p.alive) = (true, true); true.into() }
+        "contexts" => {
+            let at = |v: &WKWebView| unsafe { v.URL() }.and_then(|u| u.absoluteString()).map(|u| u.to_string()).unwrap_or_default();
+            let mut all = vec![];
+            if let Some(v) = en.hidden.borrow().get(&id) { all.push(json!({"contextType": "OFFSCREEN_DOCUMENT", "documentUrl": at(v)})) }
+            if let Some(v) = POPUP.with(|p| p.borrow().clone()).filter(|_| with(|a| a.plat.popup.borrow().as_ref().is_some_and(|p| p.isShown()))).filter(|v| its(&at(v))) { all.push(json!({"contextType": "POPUP", "documentUrl": at(&v)})) }
+            all.into()
+        }
+        "offscreen" => {
+            if en.hidden.borrow().contains_key(&id) { return done(json!({"wrong": "Only a single offscreen document may be created."})) }
+            let (Some(how), Some(u), true) = (unsafe { c.webViewConfiguration() }, NSURL::URLWithString(&s(&url)), its(&url)) else { return done(json!({"wrong": "Page failed to load."})) };
+            let v = unsafe {
+                // It works while nobody sees it, which is all it is for.
+                how.preferences().setInactiveSchedulingPolicy(WKInactiveSchedulingPolicy::None);
+                let v = WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm()), CGRect::new(Default::default(), CGSize::new(800.0, 600.0)), &how);
+                v.setInspectable(true);
+                v.loadRequest(&NSURLRequest::requestWithURL(&u));
+                v
+            };
+            en.hidden.borrow_mut().insert(id, v.clone());
+            return there(v, done, 0);
+        }
+        "offscreen-close" => { if en.hidden.borrow_mut().remove(&id).is_none() { return done(json!({"wrong": "No current offscreen document."})) } true.into() }
+        "auth" => {
+            if !url.starts_with("https://") && !url.starts_with("http://") { return done(json!({"wrong": "Authorization page could not be loaded."})) }
+            let w = super::key_win().filter(|w| !w.private).unwrap_or_else(app::normal);
+            let t = w.new_tab(&url, true);
+            en.auth.borrow_mut().push(Auth { id, tab: t.id, done });
+            return;
+        }
+        "idle" => now(after).into(),
+        "idle-after" => { en.idle.borrow_mut().entry(id).or_insert((60.0, false)).0 = after; true.into() }
+        "idle-turn" => { let (after, locked) = { let mut i = en.idle.borrow_mut(); let x = i.entry(id).or_insert((60.0, false)); (x.0, std::mem::take(&mut x.1)) }; json!({"now": now(after), "locked": locked}) }
+        "notify" => { super::notify(m["title"].as_str().unwrap_or_default(), m["text"].as_str().unwrap_or_default(), &e.name, 0, &format!("ext {}", app::next_id())); true.into() }
+        #[cfg(feature = "drive")]
+        "log" => { println!("{} says {url}", e.name); true.into() }
+        _ => return done(json!({"wrong": "Not available."})),
+    };
+    done(json!({"is": is}))
+}
+/// Answers once the page out of sight has loaded.
+fn there(v: Retained<WKWebView>, done: Box<dyn FnOnce(Value)>, n: u32) { super::later(0.05, move || if n < 200 && unsafe { v.isLoading() } { there(v, done, n + 1) } else { done(json!({"is": true})) }) }
+/// A page wants to go where signing in ends. Only the extension that is waiting for it hears of it, and the tab closes.
+pub fn caught(url: &str) -> bool {
+    let Some(en) = ENGINE.with(|e| e.borrow().clone()) else { return false };
+    let Some(id) = url.split_once("://").and_then(|u| u.1.split(['/', '?', '#']).next()).and_then(|h| h.strip_suffix(".chromiumapp.org")) else { return false };
+    let Some(i) = en.auth.borrow().iter().position(|a| a.id == id) else { return false };
+    let a = en.auth.borrow_mut().remove(i);
+    let url = url.to_string();
+    super::later(0.0, move || { shut(a.tab); (a.done)(json!({"is": url})) });
+    true
+}
+fn shut(tab: u32) { for w in app::windows() { if w.tab(tab).is_some() { w.close_tab(tab) } } }
+/// You closed the tab instead of signing in.
+fn given_up(en: &Engine) {
+    if en.auth.borrow().is_empty() { return }
+    let open: HashSet<u32> = app::windows().iter().flat_map(|w| w.tabs.borrow().iter().map(|t| t.id).collect::<Vec<_>>()).collect();
+    let (stay, gone): (Vec<Auth>, Vec<Auth>) = en.auth.take().into_iter().partition(|a| open.contains(&a.tab));
+    en.auth.borrow_mut().extend(stay);
+    for a in gone { (a.done)(json!({"wrong": "The user did not approve access."})) }
+}
+/// This Mac gets locked. A password manager that sleeps has to wake up for that, or it would still be open afterwards.
+pub fn locked() {
+    let Some(en) = ENGINE.with(|e| e.borrow().clone()) else { return };
+    let all: Vec<String> = en.idle.borrow_mut().iter_mut().map(|(id, x)| { x.1 = true; id.clone() }).collect();
+    for id in all { if let Some(c) = context(&id) { unsafe { c.loadBackgroundContentWithCompletionHandler(&RcBlock::new(|_: *mut NSError| {})) } } }
+}
+
 fn context(id: &str) -> Option<Retained<Ctx>> { engine()?.live.borrow().get(id).cloned() }
 /// Whose context this is.
 fn which(c: &Ctx) -> Option<Ext> { ext::get(&unsafe { c.uniqueIdentifier() }.to_string()) }
@@ -143,16 +335,57 @@ fn which(c: &Ctx) -> Option<Ext> { ext::get(&unsafe { c.uniqueIdentifier() }.to_
 // ── its button ──
 
 fn face_of(w: &Win) -> Option<Retained<TabFace>> { let t = w.current().filter(|t| !w.via_tor(t))?; let en = engine()?; Some(tab_face(&en, w, t.id)) }
-pub fn press(w: &Rc<Win>, e: &Ext) {
+pub fn press(w: &Rc<Win>, e: &Ext) { if !PRESSED.with(|p| p.borrow().contains(&e.id)) { press_when(w, e, 0) } }
+// Pressed, and waiting for the extension to be ready. Pressing again changes nothing.
+thread_local!(static PRESSED: RefCell<HashSet<String>> = RefCell::default());
+fn press_when(w: &Rc<Win>, e: &Ext, n: u32) {
+    PRESSED.with(|p| p.borrow_mut().remove(&e.id));
     let Some(c) = context(&e.id) else { return };
     let f = face_of(w);
-    unsafe { c.performActionForTab(f.as_deref().map(ProtocolObject::from_ref)) }
+    let f = f.as_deref().map(ProtocolObject::from_ref);
+    // Right after Aphelion starts, some haven't said yet what their button does. Then it is pressed as soon as they have.
+    let ready = || engine().is_some_and(|en| en.pulse.borrow().get(&e.id).is_some_and(|p| p.alive));
+    if n < 120 && !unsafe { c.actionForTab(f) }.is_some_and(|a| unsafe { a.presentsPopup() }) && unsafe { c.webExtension().hasBackgroundContent() } && !ready() {
+        let (w, e) = (Rc::downgrade(w), e.clone());
+        PRESSED.with(|p| p.borrow_mut().insert(e.id.clone()));
+        return super::later(0.25, move || match w.upgrade() { Some(w) => press_when(&w, &e, n + 1), None => PRESSED.with(|p| { p.borrow_mut().remove(&e.id); }) });
+    }
+    SHOWN.set(false);
+    // Some only know which tab you are in from hearing that you went there, and may have slept through it. In Chrome they hear it again
+    // now, because their window takes the keyboard.
+    if let Some(f) = f { unsafe { c.didActivateTab_previousActiveTab(f, None) } }
+    unsafe { c.performActionForTab(f) }
+    // A window that is on its way for so long isn't coming.
+    if !unsafe { c.actionForTab(f) }.is_some_and(|a| unsafe { a.presentsPopup() }) { return }
+    let (w, id) = (Rc::downgrade(w), e.id.clone());
+    super::later(if starting(&e.id) { PATIENCE } else { 9.0 }, move || if !SHOWN.get() && context(&id).is_some_and(|n| std::ptr::eq(&*n, &*c)) { nothing_there(w, &id, "no window") });
 }
+// Whether the small window that was asked for came, or a tab in its place.
+thread_local!(static SHOWN: Cell<bool> = const { Cell::new(true) });
 /// The few letters it wants to show, such as how many it stopped.
 pub fn badge(w: &Win, id: &str) -> String {
     let Some(c) = context(id) else { return String::new() };
     let f = face_of(w);
     unsafe { c.actionForTab(f.as_deref().map(ProtocolObject::from_ref)) }.map(|a| unsafe { a.badgeText() }.to_string()).unwrap_or_default()
+}
+/// Looks into its small window, for the tests.
+#[cfg(feature = "drive")]
+pub fn inside(js: &str, done: impl FnOnce(Option<Value>) + 'static) {
+    let Some(v) = POPUP.with(|p| p.borrow().clone()) else { return done(None) };
+    let done = Cell::new(Some(done));
+    unsafe { v.evaluateJavaScript_completionHandler(&s(js), Some(&RcBlock::new(move |r: *mut objc2::runtime::AnyObject, _: *mut NSError| if let Some(f) = done.take() { f(Some(super::web::value(r.as_ref()))) }))) };
+}
+/// A picture of its small window, for the tests.
+#[cfg(feature = "drive")]
+pub fn photo(to: &str) {
+    // The bubble is a window of its own, so only the whole screen shows what a person would see. That is only ever done on GitHub's computers,
+    // which nobody sits at: the word has to be exactly GitHub's own, so it can't happen on someone's Mac because a variable is there but empty.
+    if std::env::var("GITHUB_ACTIONS").is_ok_and(|v| v == "true") && std::env::var("RUNNER_ENVIRONMENT").is_ok_and(|v| v == "github-hosted") { let ok = std::process::Command::new("screencapture").args(["-x", to]).status().is_ok_and(|s| s.success()); return println!("photo {to} {ok}") }
+    let (Some(v), to) = (POPUP.with(|p| p.borrow().clone()), to.to_string()) else { return println!("photo nothing") };
+    unsafe { v.takeSnapshotWithConfiguration_completionHandler(None, &RcBlock::new(move |i: *mut NSImage, _: *mut NSError| {
+        let png = i.as_ref().and_then(|i| i.TIFFRepresentation()).and_then(|t| NSBitmapImageRep::imageRepWithData(&t)).and_then(|r| r.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new()));
+        if let Some(b) = png { std::fs::write(&to, b.to_vec()).ok(); println!("photo {to}") } else { println!("photo nothing") }
+    })) };
 }
 /// What its small window says, for the tests.
 #[cfg(feature = "drive")]
@@ -186,6 +419,7 @@ pub fn sync() {
     let (now, was) = (look(), en.known.borrow().clone());
     let front = super::key_win().map_or(0, |w| key_of(&w));
     if now == was && front == en.front.get() { return }
+    given_up(&en);
     *en.known.borrow_mut() = now.clone();
     let wins = app::windows();
     let win = |k: usize| wins.iter().find(|w| key_of(w) == k);
@@ -382,6 +616,7 @@ define_class!(
         unsafe fn new_tab(&self, _a: &WKWebExtensionController, how: &WKWebExtensionTabConfiguration, _c: &Ctx, done: &DynBlock<dyn Fn(*mut Tabs, *mut NSError)>) {
             let (url, front, pin, mute) = unsafe { (how.url(), how.shouldBeActive(), how.shouldBePinned(), how.shouldBeMuted()) };
             let url = url.and_then(|u| u.absoluteString()).map_or(HOME.to_string(), |u| u.to_string());
+            SHOWN.set(true);
             if url != HOME && !fine(&url) { let e = refused(); return done.call((null_mut(), Retained::as_ptr(&e).cast_mut())) }
             let asked = unsafe { how.window() }.and_then(|x| engine()?.wins.borrow().iter().find(|f| std::ptr::eq(Retained::as_ptr(f.1).cast::<u8>(), Retained::as_ptr(&x).cast())).and_then(|f| f.1.ivars().upgrade()));
             let w = asked.unwrap_or_else(app::normal);
@@ -425,14 +660,30 @@ define_class!(
             if SOON.with(|s| s.replace(true)) { return }
             super::later(0.3, || { SOON.with(|s| s.set(false)); for w in app::windows() { if w.kit.get() { w.show(crate::win::Float::Kit) } } });
         }
+        /// To Aphelion, or to an app on this Mac that the extension would like to talk to. There is no way to those.
+        #[unsafe(method(webExtensionController:sendMessage:toApplicationWithIdentifier:forExtensionContext:replyHandler:))]
+        unsafe fn said(&self, _a: &WKWebExtensionController, m: &objc2::runtime::AnyObject, to: Option<&NSString>, c: &Ctx, done: &DynBlock<dyn Fn(*mut objc2::runtime::AnyObject, *mut NSError)>) {
+            if !to.is_some_and(|t| t.to_string() == "aphelion") { let e = refused(); return done.call((null_mut(), Retained::as_ptr(&e).cast_mut())) }
+            let done = done.copy();
+            answer(c, &super::web::value(Some(m)), Box::new(move |v| {
+                let d = NSData::with_bytes(v.to_string().as_bytes());
+                match NSJSONSerialization::JSONObjectWithData_options_error(&d, NSJSONReadingOptions::empty()) { Ok(o) => done.call((Retained::as_ptr(&o).cast_mut(), null_mut())), Err(e) => done.call((null_mut(), Retained::as_ptr(&e).cast_mut())) }
+            }));
+        }
+        #[unsafe(method(webExtensionController:connectUsingMessagePort:forExtensionContext:completionHandler:))]
+        unsafe fn line(&self, _a: &WKWebExtensionController, _p: &WKWebExtensionMessagePort, _c: &Ctx, done: Said) { no(done) }
         /// Its small window hangs from the extensions button.
         #[unsafe(method(webExtensionController:presentPopupForAction:forExtensionContext:completionHandler:))]
-        unsafe fn popup(&self, _a: &WKWebExtensionController, x: &WKWebExtensionAction, _c: &Ctx, done: Said) {
+        unsafe fn popup(&self, _a: &WKWebExtensionController, x: &WKWebExtensionAction, c: &Ctx, done: Said) {
             let (Some(w), Some(p)) = (super::key_win(), unsafe { x.popupPopover() }) else { return no(done) };
             let at = w.hits.borrow().iter().find(|h| h.1 == Hit::Kit).map_or(r(40.0, w.shell.whole().1 - 80.0, 30.0, 30.0), |h| h.0);
             p.setAppearance(NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }).as_deref());
             p.showRelativeToRect_ofView_preferredEdge(ns(at), &w.shell.bar, NSRectEdge::MinY);
             with(|a| *a.plat.popup.borrow_mut() = Some(p));
+            SHOWN.set(true);
+            let v = unsafe { x.popupWebView() };
+            POPUP.with(|p| *p.borrow_mut() = v.clone());
+            if let (Some(v), Some(e)) = (v, which(c)) { peer(Rc::downgrade(&w), e.id, v, 0) }
             ok(done)
         }
     }

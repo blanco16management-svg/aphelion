@@ -451,8 +451,14 @@ impl View {
                 }
             });
             on!(self, web, add_NewWindowRequested, NewWindowRequestedEventHandler, |v, a| { v.opened(a)? });
+            #[cfg(feature = "drive")]
+            {
+                let me = Rc::downgrade(&self.0);
+                let mut token = 0;
+                web.add_NewWindowRequested(&NewWindowRequestedEventHandler::create(Box::new(move |_, a| { if me.upgrade().is_none() { println!("asks for a window, but nobody is there: {}", a.map(|a| text(|p| a.Uri(p))).unwrap_or_default()) } Ok(()) })), &mut token)?;
+            }
             on!(self, web, add_WindowCloseRequested, WindowCloseRequestedEventHandler, |v| {
-                later(0.0, move || if let Some(w) = v.win() { if let Some(t) = w.tab_of(&v) { w.closes_itself(t.id) } });
+                later(0.0, move || if !super::ext::closes_itself(&v) && let Some(w) = v.win() { if let Some(t) = w.tab_of(&v) { w.closes_itself(t.id) } });
             });
             on!(self, web, add_PermissionRequested, PermissionRequestedEventHandler, |v, a| { v.permission(a)? });
             if let Ok(web) = web.cast::<ICoreWebView2_11>() { on!(self, web, add_ContextMenuRequested, ContextMenuRequestedEventHandler, |v, a| { v.menu(&a)? }); }
@@ -1302,6 +1308,8 @@ impl View {
         unsafe {
             let url = text(|p| a.Uri(p));
             a.SetHandled(true)?;
+            #[cfg(feature = "drive")]
+            println!("asks for a window: {} | at {} | clicked {} | frame {:?} | spare {} | closed {}", url.chars().take(90).collect::<String>(), self.url().chars().take(90).collect::<String>(), flag(|p| a.IsUserInitiated(p)), a.cast::<ICoreWebView2NewWindowRequestedEventArgs3>().and_then(|a| a.OriginalSourceFrameInfo()).map(|f| text(|p| f.Source(p))).map_err(|e| e.code()), spare().is_some_and(|v| v.same(self)), self.0.closed.get());
             // Windows nobody clicked for stay closed.
             if !flag(|p| a.IsUserInitiated(p)) && !crate::ext::is_page(&self.url()) || url.starts_with("aphelion:") || url.starts_with("file:") { return Ok(()) }
             let Some(w) = self.win() else { return Ok(()) };

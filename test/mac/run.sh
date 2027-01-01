@@ -30,14 +30,18 @@ echo "=== first start, a look every 3 seconds"
 for i in {1..60}; do kill -0 $p 2>/dev/null || break; sleep 1; done; pkill -f AphelionTest.app || true
 bad=0
 export APHELION_READY=1
+[[ " $@ " == *" spy"* ]] && export APHELION_SPY=1
 for n in $@; do
   s=$here/../win/$n.txt; [[ -f $here/$n.txt ]] && s=$here/$n.txt; w=${s%.txt}.want; [[ -f $here/$n.want ]] && w=$here/$n.want
   rm -f $links; log=$out/$n.log
   # "again-x" opens what "x" left behind.
   export APHELION_DATA=$tmp/data-${n#again-} APHELION_DRIVE=$s
+  # The pretend extension comes from the test server instead of the Chrome Web Store. The real ones come from there.
+  if [[ $n == ext* ]]; then export APHELION_STORE=http://127.0.0.1:8931/; sed "s/%ID%/$(<$here/../ext/hello.id)/g" $s > $tmp/$n.txt; export APHELION_DRIVE=$tmp/$n.txt; else unset APHELION_STORE; fi
   if [[ $n == locked ]]; then export APHELION_SIGN="ada lovelace"; else unset APHELION_SIGN; fi
   # Another day: the first of January in the morning, and the last minute before it.
-  case $n in *newyear) export APHELION_TODAY=$(date -j -f '%Y-%m-%d %H:%M:%S' '2027-01-01 10:00:00' +%s);; midnight) export APHELION_TODAY=$(date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-31 23:59:30' +%s);; *) unset APHELION_TODAY;; esac
+  # The first week of a year has a page of its own where the home screen would be. Only the tests about it want to meet it.
+  case $n in *newyear) export APHELION_TODAY=$(date -j -f '%Y-%m-%d %H:%M:%S' '2027-01-01 10:00:00' +%s);; midnight) export APHELION_TODAY=$(date -j -f '%Y-%m-%d %H:%M:%S' '2026-12-31 23:59:30' +%s);; *) unset APHELION_TODAY; [[ $(date +%m%d) == 010[1-7] ]] && export APHELION_TODAY=$(date -j -f '%Y-%m-%d %H:%M:%S' "$(date +%Y)-01-08 10:00:00" +%s);; esac
   if [[ $n == again-tour ]]; then export APHELION_NEWS=1; else unset APHELION_NEWS; fi
   # Downloaded again: nothing is left but the key in the keychain, from the one before.
   if [[ $n == you-back ]]; then export APHELION_FIND=1; else unset APHELION_FIND; fi
@@ -48,11 +52,14 @@ for n in $@; do
   # The only one where things move. Pictures of the screen, one after the other: many of them fall into the middle of a movement.
   if [[ $n == moves ]]; then export APHELION_MOVES=1; (cd $out; for i in {100..340}; do screencapture -x -t jpg moves-$i.jpg; [[ -f moves.end ]] && break; done) & else unset APHELION_MOVES; fi
   if [[ $n == (beat|feel) ]]; then export APHELION_SOUND=1; else unset APHELION_SOUND; fi
+  # LOOK=quick: who is in front while that one runs, and pictures of the whole screen. For when a window loses its place and nobody knows to whom. Only on GitHub.
+  if [[ -n ${GITHUB_ACTIONS:-} && ${LOOK:-} == $n ]]; then (cd $out; for i in {100..260}; do echo "$i $(lsappinfo info -only name $(lsappinfo front) | tr -d '\n') | $(tail -1 $log 2>/dev/null | cut -c1-60)" >> $n.front; screencapture -x -t jpg look-$i.jpg; [[ -f look.end ]] && break; sleep .3; done) & fi
   (cd $out; exec $app/Contents/MacOS/aphelion > $log 2> $out/$n.err) & p=$!
   for i in {1..130}; do kill -0 $p 2>/dev/null || break; sleep 1; done
   if kill -0 $p 2>/dev/null; then sample $p 1 -file $out/$n.sample >/dev/null 2>&1; kill -9 $p; echo STUCK >> $log; fi
   wait $p; code=$?; echo "exit $code" >> $log
   if [[ $n == moves ]]; then touch $out/moves.end; fi
+  if [[ -f $out/$n.front ]]; then touch $out/look.end; fi
   # These two have to stop by themselves.
   if [[ $n == (panic|fault) ]]; then (( code )) || bad=1; else (( code )) && bad=1; fi
   if [[ $n == signin ]]; then sleep 3; [[ -f $links ]] && sed 's/^/app got /' $links >> $log; fi
@@ -70,9 +77,10 @@ PY
   # One of Aphelion's own pages that stops halfway is always wrong.
   grep -q "js error by itself" $log && bad=1
   [[ $n == you* ]] && grep -q "WRONG\|js error\|STUCK" $log && bad=1
-  echo "=== $n"; cat $log $out/$n.err; [[ -f $out/$n.sample ]] && head -120 $out/$n.sample
+  echo "=== $n"; cat $log $out/$n.err; [[ -f $out/$n.front ]] && tail -40 $out/$n.front; [[ -f $out/$n.sample ]] && head -120 $out/$n.sample
 done
 kill $server ${owner:-} ${names:-}
+echo "This Mac: $(sw_vers -productVersion), $(sysctl -n machdep.cpu.brand_string), $(sysctl -n machdep.cpu.features machdep.cpu.leaf7_features 2>/dev/null | tr '\n' ' ' | grep -oE 'SSE4\.[12]|AVX[0-9.]*' | tr '\n' ' ')"
 # SHOW="a.png b.png": these in the log as well, small, for whoever can only read the log.
 for i in ${=SHOW:-}; do [[ -f $out/$i ]] && sips -s format jpeg -s formatOptions 60 -Z 1100 $out/$i --out $tmp/show.jpg >/dev/null && echo "PICTURE $i $(base64 -i $tmp/show.jpg | tr -d '\n')"; done
 for c in ~/Library/Logs/DiagnosticReports/aphelion*; do echo "=== $c"; head -c 9000 $c; done

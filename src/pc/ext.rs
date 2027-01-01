@@ -15,6 +15,8 @@ use webview2_com::*;
 use windows::core::{BOOL, Interface, PWSTR};
 
 pub const SCHEME: &str = "chrome-extension";
+pub const SCHEMES: &[&str] = &[SCHEME];
+pub fn scheme(_: &std::path::Path) -> &'static str { SCHEME }
 pub const NEEDS: &str = "Extensions from the Chrome Web Store need a newer Microsoft Edge WebView2. Windows updates it by itself.";
 /// WebView2 doesn't run them in private windows.
 pub const PRIVATE: bool = false;
@@ -24,6 +26,15 @@ pub fn opens(e: &Ext) -> bool { e.popup.is_some() }
 pub fn when_there(f: impl FnOnce() + 'static) { f() }
 pub fn sync() { if let Some((w, tab, _)) = OPEN.with(|o| o.borrow().clone()) { if w.upgrade().is_none_or(|w| w.active.get() != tab) { shut() } } }
 pub fn changed(_: &Tab, _: What) {}
+pub fn locked() {}
+pub fn from_before(_: &std::path::Path) {}
+pub fn afresh(_: &std::path::Path, _: bool) {}
+/// Out of every engine and in again.
+pub fn retry(id: &str, done: impl FnOnce() + 'static) {
+    let (Some(e), id) = (ext::get(id), id.to_string()) else { return };
+    shut();
+    everywhere(wanted().into_iter().filter(|w| w.id != id).collect(), Box::new(move |_| load(&e, move |_| later(1.0, done))));
+}
 pub fn badge(_: &Win, _: &str) -> String { String::new() }
 pub fn privately(_: &Ext) {}
 
@@ -137,12 +148,32 @@ pub fn erase(e: &Ext) { shut(); let id = e.id.clone(); later(0.0, move || if ext
 type Open = (std::rc::Weak<Win>, u32, View);
 thread_local!(static OPEN: RefCell<Option<Open>> = RefCell::default());
 pub fn shut() { if let Some((w, _, v)) = OPEN.with(|o| o.borrow_mut().take()) { if let Some(w) = w.upgrade() { v.close(&w.shell) } } }
+/// Most of them close their own window when you have pressed something, or when they opened a page of their own instead. It is gone at once,
+/// but goes on for a moment where nobody sees it: what it asked for just before is lost when it ends while the background part still
+/// wakes up. LanguageTool asked for its page that way, and pressing it did nothing.
+pub fn closes_itself(v: &View) -> bool {
+    let Some((w, _, v)) = OPEN.with(|o| { let mut o = o.borrow_mut(); if o.as_ref().is_some_and(|o| o.2.same(v)) { o.take() } else { None } }) else { return false };
+    if cfg!(feature = "drive") { println!("window closed itself") }
+    if let Some(w) = w.upgrade() { v.place(&w.shell, None) }
+    later(5.0, move || if let Some(w) = w.upgrade() { v.close(&w.shell) });
+    true
+}
+/// It is on the picture of the whole window here.
+#[cfg(feature = "drive")]
+pub fn photo(_: &str) {}
+/// Looks into its small window, for the tests.
+#[cfg(feature = "drive")]
+pub fn inside(js: &str, done: impl FnOnce(Option<Value>) + 'static) { match OPEN.with(|o| o.borrow().as_ref().map(|o| o.2.clone())) { Some(v) => v.js(js, false, |r| done(Some(r.unwrap_or_default()))), None => done(None) } }
 #[cfg(feature = "drive")]
 pub fn shown() -> Option<(bool, f64, f64)> { OPEN.with(|o| o.borrow().as_ref().and_then(|o| o.2.spot()).map(|s| (true, s.w, s.h))) }
 /// How big it wants to be, the way Chrome asks: as wide as its words need, up to 800 by 600.
-const SIZE_JS: &str = "(()=>{const h=document.documentElement,b=document.body;if(!b)return null;const was=h.style.cssText;h.style.setProperty('width','max-content','important');h.style.setProperty('min-height','0','important');const r=h.getBoundingClientRect(),w=Math.max(r.width,b.scrollWidth>innerWidth?0:b.offsetWidth),t=Math.max(b.offsetHeight,r.height>=innerHeight?b.scrollHeight:r.height);h.style.cssText=was;return[Math.ceil(w),Math.ceil(t)]})()";
-/// It has no tab of its own to speak of, so "the tab you are in" is the page behind it.
-fn here_js(url: &str) -> String { format!("(()=>{{const t=globalThis.chrome?.tabs,q=t?.query;if(!q)return;const u={};t.query=function(o,f){{const p=(async()=>{{const r=await q.call(t,o);if(!o||!o.active)return r;const l=(await q.call(t,{{}})).filter(t=>t.url===u);return l.length?[l[0]]:r}})();if(f)p.then(f);else return p}}}})()", Value::from(url).to_string().replace('<', "\\u003c")) }
+/// When all of it fits, no bars: one that shows up while it grows takes room, that calls for the other one, and then both stay.
+const SIZE_JS: &str = "(()=>{const h=document.documentElement,b=document.body;if(!b)return null;const was=h.style.cssText;h.style.setProperty('width','max-content','important');h.style.setProperty('min-height','0','important');const r=h.getBoundingClientRect(),w=Math.max(r.width,b.scrollWidth>innerWidth?0:b.offsetWidth),t=Math.max(b.offsetHeight,r.height>=innerHeight?b.scrollHeight:r.height);h.style.cssText=was;if(w<=innerWidth+2&&t<=innerHeight+2)h.style.setProperty('scrollbar-width','none','important');else h.style.removeProperty('scrollbar-width');return[Math.ceil(w),Math.ceil(t)]})()";
+/// It has no tab of its own to speak of, so "the tab you are in" is the page behind it. There always is one: LanguageTool closes its window
+/// when it hears of none. Its address is only told to those who may see it, so without one it is the page you were in last. And it is the window of the extension, not a tab:
+/// Bitwarden only makes itself wide enough when it hears that. Proton Pass asks for its tab and then looks how wide it is, so that answer
+/// waits until the window has its size.
+fn here_js(url: &str) -> String { format!("(()=>{{const x=globalThis.chrome?.extension,g=x?.getViews;if(g)x.getViews=function(f){{const l=g.apply(x,arguments);return f?.type==='popup'?[...new Set([...l,window])]:f?.type==='tab'?l.filter(v=>v!==window):l}};const t=globalThis.chrome?.tabs,q=t?.query;if(!q)return;let last=0;const from=Date.now();addEventListener('resize',()=>last=Date.now());const own=t.getCurrent?.bind(t);t.getCurrent=function(f){{const p=new Promise(r=>{{const look=()=>{{const n=Date.now();(last?n-last>200:n-from>1500)?r():setTimeout(look,40)}};look()}});if(f)p.then(()=>f());else return p}};const u={};const base=s=>String(s).split('#')[0];t.query=function(o,f){{const p=(async()=>{{const r=await q.call(t,o);if(!o||!o.active||Object.keys(o).some(k=>!/^(active|currentWindow|lastFocusedWindow|windowId|windowType)$/.test(k)))return r;const me=own?(await own().catch(()=>null))?.id:null,all=(await q.call(t,{{}})).filter(t=>t.id!==me),hit=all.find(t=>t.url===u)||all.find(t=>t.pendingUrl===u)||all.find(t=>t.url&&base(t.url)===base(u));if(hit)return[hit];const l=r.filter(t=>t.id!==me);return l.length?l:all.sort((a,b)=>(b.lastAccessed||0)-(a.lastAccessed||0)).slice(0,1)}})();if(f)p.then(f);else return p}}}})()", Value::from(url).to_string().replace('<', "\\u003c")) }
 pub fn press(w: &Rc<Win>, e: &Ext) {
     let again = OPEN.with(|o| o.borrow().as_ref().is_some_and(|o| ext::owner(&o.2.url()).is_some_and(|x| x.id == e.id)));
     shut();
@@ -151,9 +182,26 @@ pub fn press(w: &Rc<Win>, e: &Ext) {
     v.first(&here_js(&t.url.borrow()));
     v.load(&e.page(p));
     OPEN.with(|o| *o.borrow_mut() = Some((Rc::downgrade(w), t.id, v.clone())));
+    peer(v.clone(), e.id.clone(), 0);
     let me = v.clone();
     v.on_leave(move || { let me = me.clone(); later(0.12, move || if OPEN.with(|o| o.borrow().as_ref().is_some_and(|o| o.2.same(&me))) { shut() }) });
     measure(v, 0);
+}
+/// When nothing has come after some seconds, it is closed and said. An empty bubble tells nobody anything.
+fn peer(v: View, id: String, n: u32) {
+    later(1.0, move || {
+        let Some(w) = OPEN.with(|o| o.borrow().as_ref().filter(|o| o.2.same(&v)).and_then(|o| o.0.upgrade())) else { return };
+        let me = v.clone();
+        v.js(ext::EMPTY_JS, false, move |r| {
+            // When it can't be asked, nothing is known, and then nothing is said.
+            if r.ok().and_then(|v| v.as_f64()) != Some(0.0) { return }
+            if n < 8 { return peer(me, id, n + 1) }
+            // You may have closed it in the meantime.
+            if !OPEN.with(|o| o.borrow().as_ref().is_some_and(|o| o.2.same(&me))) { return }
+            shut();
+            ext::elsewhere(&id.clone(), move |works| if !works && let Some(e) = ext::get(&id) { ext::stuck(&w, &e, "empty window") });
+        });
+    });
 }
 /// It may still grow, like a list that fills. Looked at often in the beginning, and now and then as long as it is open.
 fn measure(v: View, n: u32) {

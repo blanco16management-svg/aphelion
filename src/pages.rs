@@ -309,7 +309,7 @@ pub fn own_js(private: bool) -> String {
         app::with(|a| a.store.borrow().all_allowed()).unwrap_or_default().into_iter().filter(|p| p.1 == "notifications").map(|p| (p.0, p.2.into())).collect()
     };
     let login = login_js(private);
-    fill_in(&format!("(()=>{{'use strict';%MEET%{}\n{}\n;{login}\n;{}\n;{}\n}})()", include_str!("pages/own.js"), LEFT_JS, crate::kit::start(private), include_str!("pages/store.js"))).replace("%HIDE%", "'__aphelionlook'").replace("%PERMS%", &Value::from(perms).to_string().replace('<', "\\u003c")).replace("%WATCH%", if private { "false" } else { "true" })
+    fill_in(&format!("(()=>{{'use strict';%MEET%{}\n{}\n;{login}\n;{}\n;{}\n;{}\n}})()", include_str!("pages/own.js"), LEFT_JS, crate::kit::start(private), include_str!("pages/store.js"), include_str!("pages/whole.js"))).replace("%HIDE%", "'__aphelionlook'").replace("%PERMS%", &Value::from(perms).to_string().replace('<', "\\u003c")).replace("%WATCH%", if private { "false" } else { "true" })
 }
 /// Aphelion says hello to its own website, and to no other. Never in a private window or through Tor.
 fn hello_js(tor: bool, private: bool) -> String {

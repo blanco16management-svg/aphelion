@@ -91,4 +91,5 @@ cmd 3
 wait 3
 quick tub
 wait 4.5
+field
 quit

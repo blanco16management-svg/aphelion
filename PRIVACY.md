@@ -1,8 +1,8 @@
 # Privacy policy
 
-This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: December 31, 2026.
+This is the policy for Aphelion on iPhone, Mac and Windows. Last changed: January 1, 2027.
 
-**What you do in Aphelion is not collected.** You need no account, and there are no statistics about it. Aphelion has a small server for a few things you can choose to use: an @handle, and on Mac and Windows the weather, the chat with us, reports when Aphelion closed by itself, and one question on the home screen. If you use none of them, it hears nothing from you. This page says exactly what it keeps.
+**What you do in Aphelion is not collected.** You need no account, and there are no statistics about it. Aphelion has a small server for a few things you can choose to use: an @handle, sync between your devices, and on Mac and Windows the weather, the chat with us, reports when Aphelion closed by itself or an extension doesn’t work, and one question on the home screen. If you use none of them, it hears nothing from you. This page says exactly what it keeps.
 
 ## Who is responsible
 
@@ -125,6 +125,38 @@ If you helped to fix something, you can choose to be thanked for it at aphelionb
 
 You can take your name off at any time, in the menu of the chat in Aphelion. Then it is deleted at once.
 
+## Sync between your devices
+
+You can connect your phone and your computers, so that your favorites, bookmarks, open tabs, tab groups, the names of your profiles, and your look and settings are the same on all of them, and so that you can send a page from one to another. It is off until you connect two devices with a QR code. It takes no account, no @handle, no mail address and no password.
+
+**Your history, your passwords, cookies, private windows and tabs, and anything that uses Tor are never synced.** Aphelion for Android doesn't have sync yet.
+
+### What is locked
+
+Everything is locked on your device before it leaves, and only your other devices have the key. They give it to each other when you scan the code, and it never comes to the server. So neither we nor Cloudflare, where the server runs, can read which pages you have, what they are called, or what your devices are called.
+
+For those who want to know how: everything is locked with AES-256-GCM. The key is exchanged with X25519 and a secret that is only in the QR code. When you remove a device, the others make a new key.
+
+### What the server keeps
+
+| What | Why |
+| --- | --- |
+| Your locked favorites, bookmarks, tabs and settings, and when each was last changed | To bring them to your other devices. The server can't open them |
+| How many there are and how large they are | To show them in the right order, and to stop one person from filling the server |
+| For each device: a random number, a hash of its key, whether it is a phone or a computer, and the last day it was here | To know that it is yours. You see the list in Settings |
+| A support number | So that we can help you if you write to us. With it we can disconnect a device or delete everything. It doesn't let us read anything |
+| If you made a recovery code: a number and a hash made from it, and the locked key | So that you can get in again without your other devices. The code itself is never sent |
+
+The server sees your IP address while a device is connected, uses it for a minute to stop floods of requests, and doesn't keep it. It isn't tied to your @handle.
+
+### When it is deleted
+
+In Settings you can disconnect a device or delete everything on the server at once. What is on your devices stays there. When the last device leaves, everything on the server is deleted too. Something you delete, like a bookmark, leaves a locked mark for 180 days, so that a device that was off hears about it. If no device was here for 12 months, everything is deleted. The copies that the server makes of itself are gone after 30 days at most, and what is in them is just as locked.
+
+If you lose all your devices and have no recovery code, nobody can open what is on the server, and we can't either.
+
+We keep this because you asked for it, and sync doesn't work without it.
+
 ## One question, on Mac and Windows
 
 Aphelion asks once where you heard about us: on the home screen since version 2.7.1, some time after the setup, and in version 2.7 in the setup itself. You can send the question away, and then nothing is sent.
@@ -143,7 +175,7 @@ They show the city, the forecast and the countdowns you chose in Aphelion. Aphel
 
 ## What stays on your device
 
-- History, tabs, bookmarks or favorites, downloads and settings are kept on your device. If you back it up, the backup may include them.
+- History, tabs, bookmarks or favorites, downloads and settings are kept on your device, and go to your other devices only if you turn on sync. If you back it up, the backup may include them.
 - On Mac, saved logins go in the keychain. On Windows, they go in Credential Manager, and stay there if you remove Aphelion. Delete them in Settings first if you don't want that. On iPhone, Aphelion doesn't save passwords.
 - On Mac and Windows, Aphelion Wrapped is counted on your computer: pages, searches, sites, songs and a few other numbers, by the hour. Private windows and Tor are never in it. It is deleted together with your history, and a year is kept until the end of February after it. When you open the pack at the end, its card is kept on your computer until you delete the card: totals such as how many pages, sites, searches and hours of music, the dates, your type and your @handle. It never says which sites or songs, and it stays when you delete your history.
 - If you choose your own background picture or a countdown for the home screen, they are kept on your computer too.
@@ -173,12 +205,13 @@ On the pages where you sign in to Google, Microsoft or Apple, Aphelion for Mac a
 | The speed test | Cloudflare (speed.cloudflare.com) | Only when you start it. It gets and sends test files. The results are kept on your iPhone |
 | The Tor network | Tor's own servers | When you turn on Tor in private tabs |
 | Your @handle | Aphelion's own server (api.aphelionbrowser.com) | Only if you use one or report one, as it says above |
+| Sync | Aphelion's own server (sync.aphelionbrowser.com) | While Aphelion is open, if you connected your devices. Without that, only when you open the sync settings, to see if it can be used |
 
 **On Mac and Windows**, Aphelion also fetches these by itself:
 
 | What | From | When |
 | --- | --- | --- |
-| Block lists | easylist.to, and GitHub (ublockorigin.github.io and raw.githubusercontent.com) | Once a day |
+| Block lists | easylist.to, and GitHub (ublockorigin.github.io and raw.githubusercontent.com) | Once a day. Also when you ask for newer ones in the chat, and when YouTube doesn't play a video because ads are blocked, every three hours at most then |
 | A new version of Aphelion | Aphelion's own website (aphelionbrowser.com). Up to version 2.2.1: GitHub | Every six hours while Aphelion is open. You can turn it off. The version from the Microsoft Store doesn't do this: the Store updates it |
 | Icons and covers | The sites you visit or save as favorites | When they are shown |
 | The Tor network | Tor's own servers | When you choose Tor |
@@ -187,8 +220,10 @@ On the pages where you sign in to Google, Microsoft or Apple, Aphelion for Mac a
 | The speed test | Apple (mensura.cdn-apple.com) and Cloudflare (speed.cloudflare.com) | Only when you start it. It gets and sends test files, and never goes through Tor. The results are kept on your computer |
 | Optimize in the speed test | Quad9, Mullvad and Cloudflare | Only when you press it. It asks them for the addresses of a few well-known sites to see who is fastest. They aren't told which sites you visit |
 | @handles and weather | Aphelion's own server (api.aphelionbrowser.com) | Only if you use them, as it says above |
+| Sync | Aphelion's own server (sync.aphelionbrowser.com) | While Aphelion is open, if you connected your devices. Without that, only when you open Settings, every six hours at most, and in the introduction, to see if it can be used. Up to version 2.7.2 also when Aphelion starts, every six hours at most. The question says nothing about you |
 | The chat with us, and the problems we know about | Aphelion's own server (aphelionbrowser.com) | Only when you open the chat, while you have one, and once a day if you pressed "Me too" or wait for your name on the Thanks page |
 | A report when Aphelion closed by itself | Aphelion's own server (aphelionbrowser.com) | Only when you press Send report. It says the version of Aphelion and of macOS or Windows, the kind of chip, how long Aphelion was open, whether your tabs were at the top or in the sidebar, where in the code it stopped, and which of Aphelion's own buttons, menus and settings were used last. It has no addresses, no titles, nothing you typed and nothing about who you are, and the server doesn't keep your IP address |
+| A report about an extension that doesn’t work | Aphelion's own server (aphelionbrowser.com) | Only when you press Report. It says which extension it is and its version, that its window stayed empty or never came, the version of Aphelion and of macOS or Windows, and the kind of chip. Nothing about who you are, and the server doesn't keep your IP address |
 | Where you heard about us | Aphelion's own server (aphelionbrowser.com) | Once, only if you answer that question. Only the place you chose is sent |
 | Extensions you added | Google (clients2.google.com) | When you add one, and once a day for new versions. Google sees which ones you have. You can turn the daily check off |
 
