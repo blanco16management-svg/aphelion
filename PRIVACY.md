@@ -211,7 +211,7 @@ On the pages where you sign in to Google, Microsoft or Apple, Aphelion for Mac a
 
 | What | From | When |
 | --- | --- | --- |
-| Block lists | easylist.to, and GitHub (ublockorigin.github.io and raw.githubusercontent.com) | Once a day. Also when you ask for newer ones in the chat, and when YouTube doesn't play a video because ads are blocked, every three hours at most then |
+| Block lists | easylist.to, and GitHub (ublockorigin.github.io and raw.githubusercontent.com) | Once a day. Also when you ask for newer ones in the chat, and when YouTube shows an ad all the same or doesn't play a video because ads are blocked, every three hours at most then |
 | A new version of Aphelion | Aphelion's own website (aphelionbrowser.com). Up to version 2.2.1: GitHub | Every six hours while Aphelion is open. You can turn it off. The version from the Microsoft Store doesn't do this: the Store updates it |
 | Icons and covers | The sites you visit or save as favorites | When they are shown |
 | The Tor network | Tor's own servers | When you choose Tor |

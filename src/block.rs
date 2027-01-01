@@ -87,7 +87,23 @@ fn file(name: &str) -> std::path::PathBuf {
 
 pub fn text(name: &str) -> Cow<'static, str> {
     let bundled = LISTS.iter().find(|l| l.0 == name).map_or("", |l| l.1);
-    std::fs::read_to_string(file(name)).ok().filter(|t| sane(t, bundled)).map_or(Cow::Borrowed(bundled), Cow::Owned)
+    std::fs::read_to_string(file(name)).ok().filter(|t| sane(t, bundled) && !older(t, bundled)).map_or(Cow::Borrowed(bundled), Cow::Owned)
+}
+/// Where nothing new has come for a while, the one that came with a newer Aphelion counts, and not what was fetched long before it.
+fn older(kept: &str, bundled: &str) -> bool { matches!((made(kept), made(bundled)), (Some(k), Some(b)) if k < b) }
+/// When a list was last changed, as it says itself: "Mon, 28 Dec 2026 22:06:44 +0000" or "01 Jan 2027 15:56 UTC". Year, month, day, time.
+fn made(text: &str) -> Option<(u16, usize, u8, &str)> {
+    let line = text.lines().take(30).find_map(|l| l.strip_prefix("! Last modified:"))?;
+    let w: Vec<&str> = line.split_whitespace().skip_while(|w| !w.starts_with(|c: char| c.is_ascii_digit())).collect();
+    let [day, month, year, time, ..] = w[..] else { return None };
+    let month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"].iter().position(|m| month.starts_with(m))?;
+    Some((year.parse().ok()?, month, day.parse().ok()?, time))
+}
+
+/// Whether a day is over since this one came. One that isn't there yet: always.
+pub fn due(name: &str, now: i64) -> bool {
+    let came = std::fs::metadata(file(name)).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+    came.is_none_or(|t| !(0..86400).contains(&(now - t.as_secs() as i64)))
 }
 
 /// A real filter list of about the usual size, not an error page or a cut-off download.
@@ -201,8 +217,13 @@ pub fn is_look(l: &str) -> bool {
     l.match_indices('#').any(|(i, _)| { let r = l[i + 1..].trim_start_matches(['@', '?', '$', '%', '^']); r.starts_with('#') && r.len() + 6 > l[i + 1..].len() })
 }
 
-/// Sites whose own ads are hidden in Standard as well.
+/// Sites that bring their ads themselves. They are hidden in Standard as well, and nothing but the small fixes below stops them.
 const ALWAYS: &[&str] = &["youtube.com"];
+/// How far "Fix this page" has to go on a site until ads are no longer hidden there and the small fixes are left out. The first step says that
+/// ads are still blocked. On YouTube that is only true as long as these stay.
+pub fn until(host: &str) -> u8 { if ALWAYS.contains(&crate::net::site(host)) { crate::net::FIX_MAX } else { 1 } }
+/// The sites that get none of the small fixes: where blocking is off, and where "Fix this page" went far enough.
+pub fn bare(fixed: Vec<(String, u8)>, open: Vec<String>) -> Vec<String> { fixed.into_iter().filter(|f| f.1 >= until(&f.0)).map(|f| f.0).chain(open).collect() }
 /// What a page is told when it asks what to hide, and the names it has to leave alone.
 pub fn look(e: &Engine, url: &str, strict: bool) -> (Value, HashSet<String>) {
     let host = crate::store::host_of(url);
@@ -366,6 +387,38 @@ mod tests {
             assert!(!sane(&b[..b.floor_char_boundary(b.len() / 4)], b), "{name}");
         }
         assert!(!sane("<!doctype html><html>", "!"));
+    }
+    /// One click on "Fix this page" let every ad on YouTube through, for good, and said that ads are still blocked.
+    #[test]
+    fn fixing_youtube_keeps_its_blocker() {
+        let l = |f: &[(&str, u8)], o: &[&str]| bare(f.iter().map(|f| (f.0.into(), f.1)).collect(), o.iter().map(|o| o.to_string()).collect());
+        assert_eq!(l(&[("youtube.com", 1), ("m.youtube.com", 1), ("news.se", 1)], &[]), ["news.se"]);
+        assert_eq!(l(&[("youtube.com", 2), ("news.se", 2)], &["shop.se"]), ["youtube.com", "news.se", "shop.se"]);
+        assert_eq!(l(&[], &["youtube.com"]), ["youtube.com"]);
+        assert_eq!((until("www.youtube.com"), until("notyoutube.com"), until("")), (2, 1, 1));
+    }
+    /// A list that was fetched long ago used to win over the one in a newer Aphelion.
+    #[test]
+    fn the_newest_list_counts() {
+        let l = |d: &str| format!("! Title: a\n! Last modified: {d}\n||a.com^\n");
+        assert!(older(&l("Mon, 21 Dec 2026 19:44:29 +0000"), &l("Mon, 28 Dec 2026 22:06:44 +0000")));
+        assert!(older(&l("31 Dec 2026 23:59 UTC"), &l("01 Jan 2027 00:00 UTC")));
+        assert!(!older(&l("Fri, 01 Jan 2027 13:12:47 +0000"), &l("Mon, 28 Dec 2026 22:06:44 +0000")));
+        assert!(!older(&l("01 Jan 2027 15:56 UTC"), &l("01 Jan 2027 15:56 UTC")));
+        // One that doesn't say when it was made is newer than nothing.
+        assert!(!older("! Title: a\n", &l("01 Jan 2027 15:56 UTC")) && !older(&l("01 Jan 2027 15:56 UTC"), "") && !older(&l("yesterday"), &l("01 Jan 2027 15:56 UTC")));
+        for (name, t, _) in LISTS.iter().filter(|l| ["ads", "trackers", "extra", "quick", "unbreak"].contains(&l.0)) { assert!(made(t).is_some_and(|m| m.0 > 2025), "{name}") }
+    }
+    /// What keeps ads away on YouTube has to be read, or nobody notices until somebody sees one.
+    #[test]
+    fn reads_all_of_youtubes_fixes() {
+        let all = texts_bundled();
+        let mine = |l: &&str| l.split_once("##+js(").is_some_and(|(p, _)| p.split(',').any(|p| ["www.youtube.com", "youtube.com"].contains(&p)));
+        let lines: Vec<&str> = all.iter().flat_map(|t| t.lines()).filter(mine).collect();
+        assert!(lines.len() > 25, "{}", lines.len());
+        // The one for videos in the background belongs to Brave.
+        for l in lines { let call = l.split_once("##+js(").unwrap().1.trim_end().trim_end_matches(')'); assert!(call.starts_with("brave-") || fix(call).is_some(), "{l}") }
+        assert!(all.iter().any(|t| t.contains("adPlacements|adSlots|playerAds") && t.contains("get_watch")));
     }
     #[test]
     fn lists_for_where_you_are() {

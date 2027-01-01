@@ -542,12 +542,12 @@ fn load_blocker(mut current: Vec<String>) {
             }
             if current.len() > BLOCK.len() { drop_rules(current) }
         });
-        let (e, js) = (block::load(&texts, false), block::fixes_js(&texts));
+        // The small fixes for sites take a tenth of the time. They go first, so that no page opens without them however slow this Mac is.
+        let js = block::fixes_js(&texts);
+        DispatchQueue::main().exec_async(move || if newest(ENGINE, turn) { app::got_fixes(js) });
+        let e = block::load(&texts, false);
         DispatchQueue::main().exec_async(move || {
-            if newest(ENGINE, turn) {
-                with(|a| *a.plat.engine.borrow_mut() = Some(e));
-                app::got_fixes(js);
-            }
+            if newest(ENGINE, turn) { with(|a| *a.plat.engine.borrow_mut() = Some(e)) }
             loaded(ENGINE);
         });
     });

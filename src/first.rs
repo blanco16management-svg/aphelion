@@ -158,7 +158,8 @@ pub fn reloaded(w: &Win) {
         s.again.1.push(now);
         s.again.1.len() == 3
     });
-    if often && app::pref_on("shield") { tip(w, "shield") }
+    // Not on YouTube: there it would be a tip for getting ads.
+    if often && app::pref_on("shield") && crate::block::until(&t.host()) == 1 { tip(w, "shield") }
 }
 
 #[cfg(test)]

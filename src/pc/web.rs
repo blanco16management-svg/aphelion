@@ -1574,7 +1574,7 @@ impl View {
 
     /// A page, or a frame in it, asks what is left of ads there.
     fn hide(&self, frame: Option<ICoreWebView2Frame2>, what: &str, v: &str) {
-        if self.0.open.get() || app::hands_off(&host(&self.0.heading.borrow()), self.0.private) { return }
+        if self.0.open.get() || app::shows_ads(&host(&self.0.heading.borrow()), self.0.private) { return }
         let Some((url, names)) = (if what == "look" { serde_json::from_str::<String>(v).ok().map(|u| (u, String::new())) } else { serde_json::from_str::<(String, Value)>(v).ok().map(|(u, n)| (u, n.to_string())) }) else { return };
         if what == "look" && frame.is_none() { self.0.spared.borrow_mut().clear() }
         let answer = super::engine(|e| {
