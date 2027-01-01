@@ -1,0 +1,40 @@
+{
+ "manifest_version": 3,
+ "name": "Filler",
+ "version": "1.0",
+ "key": "YXBoZWxpb24gdGVzdCBGaWxsZXI=",
+ "description": "A pretend password manager.",
+ "permissions": [
+  "tabs",
+  "storage"
+ ],
+ "host_permissions": [
+  "<all_urls>"
+ ],
+ "background": {
+  "service_worker": "back.js"
+ },
+ "content_scripts": [
+  {
+   "matches": [
+    "http://*/*",
+    "https://*/*"
+   ],
+   "js": [
+    "page.js"
+   ],
+   "run_at": "document_end"
+  }
+ ],
+ "web_accessible_resources": [
+  {
+   "resources": [
+    "drop.html",
+    "drop.js"
+   ],
+   "matches": [
+    "<all_urls>"
+   ]
+  }
+ ]
+}

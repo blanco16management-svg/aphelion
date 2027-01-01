@@ -15,6 +15,8 @@ if ($Names -match 'update') {
     @{ tag_name = "v$($v[2])"; assets = @(@{ name = 'Aphelion-Setup.exe'; browser_download_url = 'http://127.0.0.1:8931/up/Aphelion-Setup.exe'; digest = "sha256:$($v[1])"; signature = "$sign" }) } | ConvertTo-Json -Depth 5 | Set-Content -Encoding ascii "$up\$($v[0]).json"
   }
 }
+# GitHub's computers are in Greenwich and like it light, which is just what a Tor page has to say. There nobody would see that it says what is true.
+if ($Names -match 'cloak') { tzutil /s 'W. Europe Standard Time'; Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' AppsUseLightTheme 0 }
 # Everybody's Windows moves things. A server's doesn't, unless it is told to.
 Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint b, System.IntPtr c, uint d);'
 Start-Process python -ArgumentList "`"$here\..\server.py`"" -WindowStyle Hidden

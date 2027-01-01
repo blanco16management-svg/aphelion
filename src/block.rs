@@ -417,6 +417,17 @@ mod tests {
         assert!(is_blocked(&h, "securepubads.g.doubleclick.net"));
         assert!(!is_blocked(&h, "github.com"));
     }
+    /// Aphelion's own rules for ad servers: stopped from another site, left alone on their own, and the stand-ins stay.
+    #[test]
+    fn stops_ad_servers_of_its_own() {
+        let e = engine(&all());
+        for h in ["adservice.google.com", "ads-api.tiktok.com", "auction.unityads.unity3d.com", "adtech.yahooinc.com", "an.facebook.com", "data.ads.oppomobile.com", "iadsdk.apple.com", "google-analytics.com", "ssl.google-analytics.com"] {
+            assert!(check(&e, &format!("https://{h}/"), "https://example.com/", "xmlhttprequest", false) == Does::Stop, "{h}");
+        }
+        assert!(check(&e, "https://ads.tiktok.com/app.js", "https://ads.tiktok.com/", "script", false) == Does::Load);
+        for u in ["www.google-analytics.com/analytics.js", "www.google-analytics.com/ga.js", "www.googletagmanager.com/gtm.js?id=a", "www.googletagmanager.com/gtag/js?id=a"] { assert!(matches!(check(&e, &format!("https://{u}"), "https://example.com/", "script", false), Does::Swap(..)), "{u}") }
+        for u in ["https://www.youtube.com/youtubei/v1/player", "https://www.tiktok.com/api/item", "https://www.apple.com/a.js"] { assert!(check(&e, u, "https://example.com/", "xmlhttprequest", false) == Does::Load, "{u}") }
+    }
     #[test]
     fn leaves_out_other_browsers() {
         let t = "a\n!#if env_firefox\nb\n!#else\nc\n!#endif\n!#if !ext_ubol\nd\n!#if env_mobile\ne\n!#endif\n!#endif\n!#if env_firefox || ext_ublock\nf\n!#endif\n! g\n!#if cap_html_filtering && ext_ublock\nh\n!#endif";

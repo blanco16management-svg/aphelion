@@ -8,8 +8,10 @@ if(!s)s=sheets[n]=new CSSStyleSheet();if(s.said!==css){s.replaceSync(css);s.said
 
 // ── Dark ──
 // The whole page is turned around, and pictures are turned back. A page that is dark already stays as it is.
+// What an extension lays over the page keeps its own colors: from here it looks empty, because what is in it is closed to everyone else.
+// Proton Pass takes a filter there for a trick of the page, and then fills in nothing.
 const TURN='invert(1) hue-rotate(180deg)',PICS=`img,video,embed,object,svg image,[style*="url("],[${K}]{filter:${TURN}!important}:is([style*="url("],[${K}]) :is(img,video,svg image,[style*="url("],[${K}]),:fullscreen,:fullscreen *{filter:none!important}`,
-PAGE='@media screen{html{filter:invert(.93) hue-rotate(180deg)!important}dialog:modal,:popover-open{filter:invert(.93) hue-rotate(180deg)!important}'+PICS+'}';
+PAGE='@media screen{html{filter:invert(.93) hue-rotate(180deg)!important}dialog:modal,:popover-open:not(:empty){filter:invert(.93) hue-rotate(180deg)!important}'+PICS+'}';
 const number=c=>{if(!c||c==='transparent')return null;const kind=c.slice(0,c.indexOf('(')),n=(c.slice(kind.length+1).replace(/^\s*(srgb-linear|srgb|display-p3|a98-rgb|prophoto-rgb|rec2020|xyz\S*)/,'').match(/-?[\d.]+(e-?\d+)?/g)||[]).map(Number),a=kind==='rgba'||c.includes('/')?n[n.length-1]:1;
 if(n.length<3||a<.6)return null;if(/^ok/.test(kind))return n[0]>1?n[0]/100:n[0];if(/^l/.test(kind))return n[0]/100;const k=kind==='color'?1:255;return(n[0]*.3+n[1]*.59+n[2]*.11)/k};
 const bare=()=>{const s=getComputedStyle(D.documentElement).colorScheme;return/dark/.test(s)&&(!/light/.test(s)||matchMedia('(prefers-color-scheme: dark)').matches)?0:1};

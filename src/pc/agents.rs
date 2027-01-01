@@ -200,7 +200,7 @@ fn requested(t: &Tab, a: &ICoreWebView2WebResourceRequestedEventArgs) -> Result<
         let Some(env) = ENGINE.with(|c| c.env.borrow().clone()) else { return Ok(()) };
         match does {
             block::Does::Load => { if kind != "script" && t.busy() { t.calls.borrow_mut().insert(url); } Ok(()) }
-            block::Does::Stop => a.SetResponse(&env.CreateWebResourceResponse(None, 403, w!("Blocked by Aphelion"), w!(""))?),
+            block::Does::Stop => a.SetResponse(&super::web::refusal(&env, a)?),
             block::Does::Swap(kind, body) => a.SetResponse(&env.CreateWebResourceResponse(SHCreateMemStream(Some(body)).as_ref(), 200, w!("OK"), &hstr(&format!("Content-Type: {kind}\r\nAccess-Control-Allow-Origin: *")))?),
         }
     }
