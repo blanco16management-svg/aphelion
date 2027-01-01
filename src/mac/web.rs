@@ -301,6 +301,9 @@ impl View {
             }
             let web = WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), shell.stage.bounds(), c);
             web.setCustomUserAgent(Some(&s(&user_agent(false))));
+            // In full screen WebKit measures how much of a page lies under the title bar, while that window still slides in. Now and then it came
+            // to all of it: the page was nothing high, and the screen stayed white. Here no page ever lies under one.
+            if web.respondsToSelector(sel!(_setAutomaticallyAdjustsContentInsets:)) { let _: () = msg_send![&web, _setAutomaticallyAdjustsContentInsets: false]; }
             web.setAllowsBackForwardNavigationGestures(true);
             web.setAllowsMagnification(true);
             web.setInspectable(true);
