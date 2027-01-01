@@ -36,7 +36,27 @@ cmd 60
 wait 3
 js location.href+' '+!!document.querySelector('nav button.on')
 shot settle-5.png
-say 6 left open for the next time
+say 6 pressed twice on the home screen
+cmd 5
+wait 1
+new aphelion://newtab
+wait 2.5
+cmd 60
+cmd 60
+wait 3
+js location.href+' '+!!document.querySelector('nav button.on')
+shot settle-6.png
+say 7 a part of it, while it is still on its way
+cmd 5
+wait 1
+new http://127.0.0.1:8931/white
+wait 1.5
+cmd 60
+go aphelion://settings#privacy
+wait 3
+js location.href+' '+!!document.querySelector('nav button.on')
+shot settle-7.png
+say 8 left open for the next time
 new http://127.0.0.1:8931/links
 wait 2
 dump

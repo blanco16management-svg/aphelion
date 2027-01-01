@@ -726,6 +726,9 @@ impl View {
         // The page that says a site is closed for now isn't the site.
         let shut = self.0.shut.borrow().clone();
         if !shut.is_empty() { return self.load(&shut) }
+        // Nothing has arrived yet. To the engine, refreshing that means the empty page it starts with, and what is on its way is cut off.
+        let asked = self.0.asked.borrow().clone();
+        if matches!(&*self.url(), "" | "about:blank") && !asked.is_empty() { return self.load(&asked) }
         self.0.again.set(true);
         self.when(|l| unsafe { let _ = l.web.Reload(); })
     }

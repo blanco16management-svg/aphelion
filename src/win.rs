@@ -1851,8 +1851,11 @@ impl Win {
         match old {
             Some(t) => {
                 self.select(t.id);
-                let v = t.view.borrow().clone();
-                match (v, name.split_once('#')) { (Some(v), Some((_, part))) => v.run(&format!("go({})", Value::from(part)), false), (Some(v), None) => v.reload(), _ => {} }
+                let Some(v) = t.view.borrow().clone() else { return };
+                // One that waited from last time, or that you asked for a moment ago, is still on its way. Refreshing it now would cut that off,
+                // and Windows would go on showing what was there before: nothing at all, or the home screen.
+                let there = v.url().split('#').next() == url.split('#').next();
+                match name.split_once('#') { Some((_, part)) if there => v.run(&format!("go({})", Value::from(part)), false), None if there => v.reload(), _ => v.load(&url) }
             }
             None if self.current().is_some_and(|t| *t.url.borrow() == HOME && t.profile.get() == 0) => self.go(&url),
             None => drop(self.new_tab(&url, true)),
