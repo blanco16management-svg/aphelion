@@ -1,0 +1,12 @@
+{
+ "manifest_version": 3,
+ "name": "Empty",
+ "version": "1.0",
+ "key": "YXBoZWxpb24gdGVzdCBFbXB0eQ==",
+ "action": {
+  "default_popup": "popup.html"
+ },
+ "background": {
+  "service_worker": "back.js"
+ }
+}

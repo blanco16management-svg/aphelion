@@ -645,7 +645,8 @@ impl Win {
             if tab.died.take() { v.reload() }
             return;
         }
-        let at = tab.url.borrow().clone();
+        let at = ext::today(tab.url.borrow().clone());
+        tab.url.replace(at.clone());
         let v = self.shell.view_for(&at, self.tor.get(), &profile::get(tab.profile.get()));
         *tab.view.borrow_mut() = Some(v.clone());
         #[cfg(target_os = "macos")]
@@ -672,6 +673,15 @@ impl Win {
         });
     }
 
+    /// An extension was started again. Its open pages belonged to the one before and hear nothing any more, so they load again.
+    #[cfg(target_os = "macos")]
+    pub fn renew(&self, id: &str) {
+        let all: Vec<Rc<Tab>> = self.tabs.borrow().iter().filter(|t| !t.asleep.get() && ext::owner(&t.url.borrow()).is_some_and(|e| e.id == id)).cloned().collect();
+        if all.is_empty() { return }
+        for t in &all { self.detach(t); t.asleep.set(true) }
+        if let Some(t) = self.split.get().and_then(|s| self.tab(s)).filter(|t| t.asleep.get()) { self.wake(&t) }
+        self.select(self.active.get());
+    }
     /// The engine stopped under every page here. Open ones load again now, the rest when you go to them.
     #[cfg(windows)]
     pub fn reopen(&self) {
@@ -2845,6 +2855,7 @@ impl Win {
                 "field" | "moved" if main => self.field(v, x, a == "field"),
                 "media" => self.media_message(v, x),
                 "newpass" => self.new_pass(v),
+                "wall" if main && host == "youtube.com" && !self.tab_of(v).is_some_and(|t| self.via_tor(&t)) => app::walled(v),
                 "type" if main => self.press_key(v, x),
                 "kit" => if let Some(t) = self.tab_of(v) { self.kit_message(&t, x) },
                 "video" if main => if let Some(t) = self.tab_of(v) { if t.video.replace(x == "1") != (x == "1") { self.shell.redraw(); if self.player.get() { self.show(Float::Player) } } },

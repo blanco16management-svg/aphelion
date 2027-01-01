@@ -23,7 +23,7 @@ use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
 
 fn s(v: &str) -> Retained<NSString> { NSString::from_str(v) }
-const KEYS: [&str; 6] = ["title", "URL", "loading", "estimatedProgress", "themeColor", "_isPlayingAudio"];
+const KEYS: [&str; 7] = ["title", "URL", "loading", "estimatedProgress", "themeColor", "_isPlayingAudio", "fullscreenState"];
 
 /// The same user agent as the Safari on this Mac. It is the same engine, and it blends in.
 pub(super) fn user_agent(phone: bool) -> String {
@@ -75,6 +75,8 @@ struct Info {
     filling: Cell<bool>,
     /// Another page lies on top of it, and it goes in a moment.
     under: Cell<bool>,
+    /// Where it belongs in the window, and how round its corners are.
+    spot: Cell<Option<(R, f64)>>,
     broken: Cell<bool>,
     /// It shows an extension's own pages, and nothing else.
     ext: bool,
@@ -299,6 +301,9 @@ impl View {
             }
             let web = WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), shell.stage.bounds(), c);
             web.setCustomUserAgent(Some(&s(&user_agent(false))));
+            // In full screen WebKit measures how much of a page lies under the title bar, while that window still slides in. Now and then it came
+            // to all of it: the page was nothing high, and the screen stayed white. Here no page ever lies under one.
+            if web.respondsToSelector(sel!(_setAutomaticallyAdjustsContentInsets:)) { let _: () = msg_send![&web, _setAutomaticallyAdjustsContentInsets: false]; }
             web.setAllowsBackForwardNavigationGestures(true);
             web.setAllowsMagnification(true);
             web.setInspectable(true);
@@ -638,7 +643,11 @@ impl View {
     /// Where the page goes under the bar, and how round its corners are.
     pub fn place(&self, shell: &Shell, at: Option<(R, f64)>) {
         let v = &self.web;
+        self.info.spot.set(at);
         let Some((at, round)) = at else { if !self.info.under.get() { v.removeFromSuperview() } return };
+        // In full screen WebKit has it in a window of its own, as large as the screen. Given its size in this one, a film was small and too
+        // low there, or gone altogether. It gets its place when it comes back.
+        if self.whole() { return }
         let under = self.info.under.replace(false);
         CATransaction::begin();
         CATransaction::setDisableActions(true);
@@ -657,6 +666,13 @@ impl View {
             shell.stage.addSubview(v)
         }
         CATransaction::commit();
+    }
+    /// It fills the screen, or is on its way there or back.
+    fn whole(&self) -> bool { unsafe { self.web.superview().is_some() && self.web.fullscreenState() != WKFullscreenState::NotInFullscreen } }
+    /// It went to full screen, where nothing is round, or came back from there.
+    fn turned(&self, shell: &Shell) {
+        if self.whole() { if let Some(l) = self.web.layer() { l.setCornerRadius(0.0); l.setMasksToBounds(false) } }
+        else if unsafe { self.web.superview() }.is_some() && let Some(at) = self.info.spot.get() { self.place(shell, Some(at)) }
     }
     /// Where it is, unless it is on its way out.
     pub fn spot(&self) -> Option<R> { (unsafe { self.web.superview() }.is_some() && !self.info.under.get()).then(|| { let f = self.web.frame(); R { x: f.origin.x, y: f.origin.y, w: f.size.width, h: f.size.height } }) }
@@ -1213,6 +1229,7 @@ impl Delegate {
                 "URL" => w.on_url(&v, v.url()),
                 "loading" | "estimatedProgress" => w.on_loading(&v, web.isLoading(), web.estimatedProgress()),
                 "themeColor" => w.on_tint(&v, web.themeColor().and_then(|c| c.colorUsingColorSpace(&NSColorSpace::sRGBColorSpace())).map(|c| (c.redComponent(), c.greenComponent(), c.blueComponent()))),
+                "fullscreenState" => super::later(0.0, move || v.turned(&w.shell)),
                 "_isPlayingAudio" => { let on: bool = msg_send![web, _isPlayingAudio]; w.on_noise(&v, on) }
                 _ => {}
             }
@@ -1342,14 +1359,17 @@ impl Delegate {
                 if main && (from.as_deref() == Some("aphelion") || from.is_none() && !me.info.by_page || typed || history) { P::Allow } else { P::Cancel }
             }
             // An extension's page only opens in a tab that was made for it, and that tab shows nothing else.
-            super::ext::SCHEME if !main => P::Allow,
-            super::ext::SCHEME | "http" | "https" if main && w.dev_of(&self.view(v)).is_none() && self.view(v).info.ext != (scheme == super::ext::SCHEME) => {
+            super::ext::SCHEME | super::ext::OLD if !main => P::Allow,
+            // The end of signing in for an extension. Nothing is at that address: it only carries the answer.
+            "http" | "https" if main && super::ext::caught(&text) => P::Cancel,
+            super::ext::SCHEME | super::ext::OLD | "http" | "https" if main && w.dev_of(&self.view(v)).is_none() && self.view(v).info.ext != crate::ext::is_page(&text) => {
                 // Over Tor there are none, and one that is turned off has no pages.
-                let can = scheme != super::ext::SCHEME || super::ext::setting(&text).is_some();
-                if let Some(t) = w.tab_of(&self.view(v)).filter(|t| can && !(scheme == super::ext::SCHEME && w.via_tor(t))) { super::later(0.0, move || w.trade(&t, &text)) }
+                let its = crate::ext::is_page(&text);
+                let can = !its || super::ext::setting(&text).is_some();
+                if let Some(t) = w.tab_of(&self.view(v)).filter(|t| can && !(its && w.via_tor(t))) { super::later(0.0, move || w.trade(&t, &text)) }
                 P::Cancel
             }
-            super::ext::SCHEME => P::Allow,
+            super::ext::SCHEME | super::ext::OLD => P::Allow,
             "http" | "https" => {
                 if unsafe { a.shouldPerformDownload() } { return P::Download }
                 if main {

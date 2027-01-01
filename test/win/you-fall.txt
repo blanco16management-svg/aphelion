@@ -19,6 +19,8 @@ js 'on '+S().getAttribute('aria-checked')+' '+F().match(/No\. \d+ of \d+/)+' '+d
 js document.getElementById('fall').scrollIntoView({block:'center'});0
 wait 1
 shot you-fall-on.png
+say after an answer the server is left alone for five seconds
+wait 3
 set fall_log ..5x.405
 set fall_best 295
 js location.reload();0

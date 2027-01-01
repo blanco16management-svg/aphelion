@@ -1,0 +1,48 @@
+size 1200 860
+wait 2
+new http://127.0.0.1:8931/white
+wait 2
+ext folder ../test/ext/needy
+wait 2
+ask
+answer 0
+wait 3
+ask
+answer 0
+wait 4
+ext list
+js 'a website '+(()=>{try{new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.of(0,97,115,109,1,0,0,0)));return 'has it'}catch(e){return typeof WebAssembly+' '+e}})()
+ext use liajaocdhpodhgiifpfcaioicfaopbhg
+wait 5
+ext peek
+shot folder-needy.png
+ext photo folder-needy-window.png
+new http://127.0.0.1:8931/dark
+wait 1
+ext folder ../test/ext/two
+wait 2
+ask
+answer 0
+wait 3
+answer 0
+wait 2
+ext use enkonebojadcllpadejlllppgplbelca
+wait 3
+ext peek
+new http://127.0.0.1:8931/white
+wait 1
+ext folder ../test/ext/empty
+wait 2
+ask
+answer 0
+wait 3
+answer 0
+wait 3
+ext use ponlpeommgjphgnckgipochmhickenef
+wait 28
+ask
+shot folder-empty.png
+answer 2
+wait 2
+ext list
+quit

@@ -116,6 +116,11 @@ fn step(all: Rc<[(f64, String)]>, i: usize, began: std::time::Instant, late: f64
         if OPEN.get() > LOST.get() && held < 40 { let (all, late) = (all.clone(), began.elapsed().as_secs_f64() + 0.1 - at); return later(0.1, move || step(all, i, began, late, held + 1)) }
         if held >= 40 { LOST.set(OPEN.get()) }
     }
+    // until ask Add: as long as a download takes, but not longer than a minute. What comes after it is that much later.
+    if let Some(what) = line.strip_prefix("until ask ") && held < 600 && !key_win().is_some_and(|w| w.asking(|a| a.title.contains(what)).unwrap_or(false)) {
+        let (all, late) = (all.clone(), began.elapsed().as_secs_f64() + 0.1 - at);
+        return later(0.1, move || step(all, i, began, late, held + 1));
+    }
     let next = all.clone();
     later(0.0, move || step(next, i + 1, began, late, 0));
     run(line);
@@ -248,7 +253,9 @@ fn run(line: &str) {
         // ext add <id>, folder <path>, use/on/off/private/remove/options <id>, look, list, menu <what:0:id>.
         "ext" => { let (what, x) = arg.split_once(' ').unwrap_or((arg, "")); match what {
             "add" => crate::ext::add(&w, x), "folder" => crate::ext::add_folder(&w, x), "use" => w.use_ext(x), "on" => crate::ext::turn(x, true), "off" => crate::ext::turn(x, false),
-            "private" => crate::ext::let_private(x, true), "remove" => crate::ext::remove(x), "options" => crate::ext::options(&w, x), "look" => crate::ext::look(),
+            "private" => crate::ext::let_private(x, true), "remove" => crate::ext::remove(x), "options" => crate::ext::options(&w, x), "look" => crate::ext::look(), "locked" => crate::plat::ext::locked(), "photo" => crate::plat::ext::photo(x), "peek" => { let js = if x.is_empty() { crate::ext::says_js() } else { x.into() }; crate::plat::ext::inside(&js, |r| println!("peek {}", r.map_or("nothing".into(), |v| v.to_string()))) }
+            // ext fine proton <its id>: whether it shows anything.
+            "fine" => { let (name, id) = x.split_once(' ').unwrap(); crate::ext::fine(name, id) }
             _ => for e in crate::ext::all() { println!("ext {} {} {} on {} private {} badge {:?} popup {:?} can {:?}", e.id, e.name, e.version, e.on, e.private, crate::plat::ext::badge(&w, &e.id), crate::plat::ext::shown(), e.can) },
         } }
         "ask" => println!("ask {:?}", w.asking(|a| (a.title.clone(), a.sub.clone(), a.acts.iter().map(|a| a.0).collect::<Vec<_>>()))),

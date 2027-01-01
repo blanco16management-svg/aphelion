@@ -1,0 +1,83 @@
+size 1200 860
+wait 2
+new http://127.0.0.1:8931/wide
+wait 1.5
+js window.LOG=[];addEventListener('resize',()=>LOG.push(innerWidth+'x'+innerHeight));v.requestFullscreen().catch(e=>LOG.push('no '+e));0
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'round 0 '+(innerWidth===screen.width&&innerHeight===screen.height)+', every size as high as the screen '+LOG.every(x=>x===screen.width+'x'+screen.height)+' | '+LOG.join(' ; ')
+js document.exitFullscreen()
+wait 2.5
+js 'out 0 '+(!document.fullscreenElement&&innerHeight<screen.height*.9)+' '+[innerWidth,innerHeight].join()
+new http://127.0.0.1:8931/wide
+wait 1.5
+js window.LOG=[];addEventListener('resize',()=>LOG.push(innerWidth+'x'+innerHeight));v.requestFullscreen().catch(e=>LOG.push('no '+e));0
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'round 1 '+(innerWidth===screen.width&&innerHeight===screen.height)+', every size as high as the screen '+LOG.every(x=>x===screen.width+'x'+screen.height)+' | '+LOG.join(' ; ')
+js document.exitFullscreen()
+wait 2.5
+js 'out 1 '+(!document.fullscreenElement&&innerHeight<screen.height*.9)+' '+[innerWidth,innerHeight].join()
+new http://127.0.0.1:8931/wide
+wait 1.5
+js window.LOG=[];addEventListener('resize',()=>LOG.push(innerWidth+'x'+innerHeight));v.requestFullscreen().catch(e=>LOG.push('no '+e));0
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'round 2 '+(innerWidth===screen.width&&innerHeight===screen.height)+', every size as high as the screen '+LOG.every(x=>x===screen.width+'x'+screen.height)+' | '+LOG.join(' ; ')
+js document.exitFullscreen()
+wait 2.5
+js 'out 2 '+(!document.fullscreenElement&&innerHeight<screen.height*.9)+' '+[innerWidth,innerHeight].join()
+new http://127.0.0.1:8931/wide
+wait 1.5
+js window.LOG=[];addEventListener('resize',()=>LOG.push(innerWidth+'x'+innerHeight));v.requestFullscreen().catch(e=>LOG.push('no '+e));0
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'round 3 '+(innerWidth===screen.width&&innerHeight===screen.height)+', every size as high as the screen '+LOG.every(x=>x===screen.width+'x'+screen.height)+' | '+LOG.join(' ; ')
+js document.exitFullscreen()
+wait 2.5
+js 'out 3 '+(!document.fullscreenElement&&innerHeight<screen.height*.9)+' '+[innerWidth,innerHeight].join()
+new http://127.0.0.1:8931/wide
+wait 1.5
+js window.LOG=[];addEventListener('resize',()=>LOG.push(innerWidth+'x'+innerHeight));v.requestFullscreen().catch(e=>LOG.push('no '+e));0
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'round 4 '+(innerWidth===screen.width&&innerHeight===screen.height)+', every size as high as the screen '+LOG.every(x=>x===screen.width+'x'+screen.height)+' | '+LOG.join(' ; ')
+js document.exitFullscreen()
+wait 2.5
+js 'out 4 '+(!document.fullscreenElement&&innerHeight<screen.height*.9)+' '+[innerWidth,innerHeight].join()
+new http://127.0.0.1:8931/wide
+wait 1.5
+js window.LOG=[];addEventListener('resize',()=>LOG.push(innerWidth+'x'+innerHeight));v.requestFullscreen().catch(e=>LOG.push('no '+e));0
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'round 5 '+(innerWidth===screen.width&&innerHeight===screen.height)+', every size as high as the screen '+LOG.every(x=>x===screen.width+'x'+screen.height)+' | '+LOG.join(' ; ')
+js document.exitFullscreen()
+wait 2.5
+js 'out 5 '+(!document.fullscreenElement&&innerHeight<screen.height*.9)+' '+[innerWidth,innerHeight].join()
+new http://127.0.0.1:8931/wide
+wait 1.5
+js window.LOG=[];addEventListener('resize',()=>LOG.push(innerWidth+'x'+innerHeight));v.requestFullscreen().catch(e=>LOG.push('no '+e));0
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'round 6 '+(innerWidth===screen.width&&innerHeight===screen.height)+', every size as high as the screen '+LOG.every(x=>x===screen.width+'x'+screen.height)+' | '+LOG.join(' ; ')
+js document.exitFullscreen()
+wait 2.5
+js 'out 6 '+(!document.fullscreenElement&&innerHeight<screen.height*.9)+' '+[innerWidth,innerHeight].join()
+new http://127.0.0.1:8931/wide
+wait 1.5
+js window.LOG=[];addEventListener('resize',()=>LOG.push(innerWidth+'x'+innerHeight));v.requestFullscreen().catch(e=>LOG.push('no '+e));0
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'round 7 '+(innerWidth===screen.width&&innerHeight===screen.height)+', every size as high as the screen '+LOG.every(x=>x===screen.width+'x'+screen.height)+' | '+LOG.join(' ; ')
+js document.exitFullscreen()
+wait 2.5
+js 'out 7 '+(!document.fullscreenElement&&innerHeight<screen.height*.9)+' '+[innerWidth,innerHeight].join()
+quit

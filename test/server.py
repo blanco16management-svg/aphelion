@@ -4,6 +4,8 @@ P={'/':"<title>Demo login</title><body style='font:16px system-ui;padding:60px'>
 
 P['/dev']="""<!doctype html><html><head><title>Dev test</title><link rel=stylesheet href=/s.css><style>.card{padding:18px;margin:12px;border:2px solid #444;background:#223;color:#eee}@media(min-width:300px){.card h2{color:#6cf}}</style></head><body><h1 id=top>Dev test page</h1><div class=card><h2>Card</h2><p>Some text <b>bold</b> and more text here so the paragraph is long enough to be interesting when it wraps around.</p><button>Go</button><button aria-label=x></button><img src=/i.png width=40></div><ul>"""+''.join(f'<li class=item data-i={i}>Item {i}</li>' for i in range(30))+"""</ul><input><script src=/a.js></script></body></html>"""
 P['/article']="<!doctype html><html lang=en><head><title>The quiet room | Demo Times</title><meta name=author content='Ada Example'><meta property=og:site_name content='Demo Times'></head><body><header><nav><a href=/>Home</a> <a href=/dev>News</a> <a href=/loud>Sport</a></nav></header><div class=wrap><div class=sidebar><h3>Most read</h3><ul>"+''.join(f'<li><a href=/dev>Another story number {i}</a></li>' for i in range(8))+"</ul></div><article><h1>The quiet room</h1><p class=byline>By Ada Example</p><figure><img src=/i.png width=600 height=300><figcaption>A room, quiet.</figcaption></figure>"+''.join(f'<p>Paragraph {i}. There is a room at the end of the hall where nobody speaks, and people travel a long way to sit in it, for an hour or an afternoon, before they go back to <a href=/dev>everything else</a>. It has one window, two chairs and a clock that was stopped on purpose.</p>'+('<h2>What it sounds like</h2><blockquote>Nothing, and then your own ears.</blockquote><pre><code>let noise = 0;</code></pre><ul><li>No phones</li><li>No music</li></ul>' if i==4 else '')+('<div class=\"share social\"><a href=/dev>Share this</a><button>Like</button></div>' if i==6 else '') for i in range(12))+"</article></div><footer>Cookies and terms</footer></body></html>"
+# A film that is narrower than the screen, and a site that lets it fill its box. In full screen that would cut its top and bottom off.
+P['/wide']="<!doctype html><title>Wide</title><style>*{margin:0}#v{display:block;width:100%;height:auto;object-fit:cover}</style><div id=d style='width:600px;background:#000'><video id=v src=/tv.mp4 loop muted playsinline></video></div><script>window.says=n=>{const r=v.getBoundingClientRect();return n+' '+[!!document.fullscreenElement,getComputedStyle(v).objectFit,r.width<=innerWidth+1&&r.height<=innerHeight+1].join()}</script>"
 P['/video']="<!doctype html><title>Demo video</title><body style='margin:0;background:#111;color:#eee;font:16px system-ui'><h1 style='padding:20px'>Demo video</h1><video id=v src=/v.mp4 width=640 height=360 loop playsinline></video>"
 # Pages about a few things, so that their tabs find each other.
 for k,t,w in [('bread', 'Sourdough bread recipe', 'Recipe cooking bake bread kitchen flour'),
@@ -193,8 +195,8 @@ class H(http.server.BaseHTTPRequestHandler):
             except OSError:pass
             return
         # Video, in the pieces a player asks for.
-        if s.path=='/v.mp4':
-            d=open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'v.mp4'),'rb').read();r=s.headers.get('Range');a,b=(r.split('=')[1].split('-') if r else ('0',''));a=int(a or 0);b=min(int(b or len(d)-1),len(d)-1)
+        if s.path in('/v.mp4','/tv.mp4'):
+            d=open(os.path.join(os.path.dirname(os.path.abspath(__file__)),s.path[1:]),'rb').read();r=s.headers.get('Range');a,b=(r.split('=')[1].split('-') if r else ('0',''));a=int(a or 0);b=min(int(b or len(d)-1),len(d)-1)
             s.send_response(206 if r else 200);s.send_header('Content-Type','video/mp4');s.send_header('Accept-Ranges','bytes');s.send_header('Content-Length',str(b-a+1))
             if r:s.send_header('Content-Range',f'bytes {a}-{b}/{len(d)}')
             s.end_headers()

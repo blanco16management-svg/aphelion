@@ -1,0 +1,4 @@
+guest {\"plain\":\"hello\",\"named\":\"hello\",\"called\":\"hello\",\"port\":\"port hi\",\"part\":\"here function\",\"late\":\"here function\",\"kept\":1,\"idle\":true,\"managed\":\"object\",\"shadow\":true}
+main undefined undefined
+registered function,function,function
+put there function,function,function

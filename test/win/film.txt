@@ -3,11 +3,12 @@ wait 3
 go aphelion://welcome
 wait 3
 say 1 the film plays, and setup comes after it
-js opening();0
+js opening();window.SAW='never began';setInterval(()=>{const v=document.getElementById('film');if(v&&v.className&&v.currentTime>.3&&SAW==='never began')SAW=[v.className,true,v.videoWidth,v.muted,v.error].join(' ')},50);0
 wait 2
-js 'film '+(v=>v?[v.className,v.currentTime>.3,v.videoWidth,v.muted,v.error].join(' '):'is not there')(document.getElementById('film'))
 shot film-1.png
 wait 5
+say a slow Mac needs longer to begin, so it counts whenever it did
+js 'film '+SAW
 js 'after '+!document.getElementById('film')+' '+STEPS[at]+' '+document.getElementById('hello').classList.contains('on')
 shot film-2.png
 go aphelion://newtab

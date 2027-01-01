@@ -3,6 +3,8 @@
 // them. Part of own.js.
 if(/^https?:$/.test(location.protocol)&&!document.contentType.startsWith('image/')){
 const ask=(k,v)=>post(k,JSON.stringify(v)),here=location.href.split('#')[0],all=new Map(),acts=[];let sheet=null,strict=true,site='',more=false,on=false,timer=0,wait=60,names=[[],[]],extra='';
+// YouTube's wall instead of the video: "Ad blockers violate YouTube's Terms of Service". Aphelion hears it once, and looks for newer lists.
+let wall=top!==window||location.hostname!=='www.youtube.com';const walled=()=>{const e=document.querySelector('ytd-enforcement-message-view-model');if(e?.offsetHeight){wall=true;ask('wall',here)}};
 const known=new Set(),see=e=>{if(known.size>8000)return;if(e.id&&typeof e.id==='string'&&!known.has('#'+e.id)){known.add('#'+e.id);names[1].push(e.id)}for(const c of e.classList||[])if(!known.has('.'+c)){known.add('.'+c);names[0].push(c)}};
 const scan=r=>{see(r);for(const e of r.querySelectorAll('[id],[class]'))see(e)};
 // One rule each: what the engine can't read can't take the others with it.
@@ -36,9 +38,12 @@ const STEP={'css-selector':(l,a)=>{if(!l)return[...document.querySelectorAll(a)]
 upward:(l,a)=>l.map(e=>{if(/^\d+$/.test(a)){for(let i=+a;e&&i>0;i--)e=e.parentElement;return e}return e.parentElement&&e.parentElement.closest(a)}).filter(Boolean),
 xpath:(l,a)=>(l||[document]).flatMap(e=>{const r=document.evaluate(a,e,null,7,null),o=[];for(let i=0;i<r.snapshotLength;i++)if(r.snapshotItem(i).nodeType===1)o.push(r.snapshotItem(i));return o})};
 const DO={style:(e,a)=>{const s=document.createElement('i').style;s.cssText=a;for(const k of s)e.style.setProperty(k,s.getPropertyValue(k),s.getPropertyPriority(k))},remove:e=>e.remove(),'remove-attr':(e,a)=>e.removeAttribute(a),'remove-class':(e,a)=>e.classList.remove(a)};
-const act=()=>{for(const a of acts)try{let l=null;for(const s of a.selector){const f=STEP[s.type];if(!f)throw 0;l=f(l,s.arg??'');if(!l.length)break}for(const e of l||[])if(e!==document.documentElement&&e!==document.body||a.action?.type==='style'||a.action?.type==='remove-class'){if(!a.action)e.style.setProperty('display','none','important');else DO[a.action.type]?.(e,a.action.arg)}}catch{}};
+// What a box says can change, and YouTube shows all of its short messages in the same one. Once a rule no longer means it, it is back.
+// Not with a rule about how a box looks: hidden, it looks different, and it would come and go.
+const off=new Map();const act=()=>{const now=new Set();for(const a of acts)try{let l=null;for(const s of a.selector){const f=STEP[s.type];if(!f)throw 0;l=f(l,s.arg??'');if(!l.length)break}for(const e of l||[])if(e!==document.documentElement&&e!==document.body||a.action?.type==='style'||a.action?.type==='remove-class'){if(!a.action){now.add(e);if(!off.has(e)&&!a.selector.some(s=>s.type.startsWith('matches-css')))off.set(e,[e.style.getPropertyValue('display'),e.style.getPropertyPriority('display')]);if(e.style.display!=='none')e.style.setProperty('display','none','important')}else DO[a.action.type]?.(e,a.action.arg)}}catch{}
+for(const[e,was]of off)if(!now.has(e)){off.delete(e);if(e.style.display==='none')e.style.setProperty('display',...was)}};
 // Costs a page at most a few percent: the longer it takes, the longer until the next time.
-const pass=()=>{timer=0;const t=performance.now();stay();if(names[0].length||names[1].length){if(more)ask('names',[here,names]);names=[[],[]]}if(!strict)judge();if(acts.length)act();wait=Math.min(3000,Math.max(performance.now()>8000?250:60,(performance.now()-t)*25))};
+const pass=()=>{timer=0;const t=performance.now();stay();if(names[0].length||names[1].length){if(more)ask('names',[here,names]);names=[[],[]]}if(!strict)judge();if(acts.length)act();if(!wall)walled();wait=Math.min(3000,Math.max(performance.now()>8000?250:60,(performance.now()-t)*25))};
 const soon=()=>{if(!timer)timer=setTimeout(pass,wait)};
 const watch=()=>{on=true;new MutationObserver(l=>{if(!strict)note(l);if(more)for(const m of l){if(m.type==='attributes')see(m.target);else for(const n of m.addedNodes)if(n.nodeType===1)scan(n)}soon()}).observe(document,{childList:true,subtree:true,attributes:true,attributeFilter:['class','id','src']});if(more&&document.documentElement)scan(document.documentElement);
 document.addEventListener('DOMContentLoaded',pass,{once:true});addEventListener('load',pass,{once:true});soon()};

@@ -1,0 +1,6 @@
+ours-paused true,true,
+after ours-paused true
+ours-playing true,true,
+after ours-playing true
+theirs-paused true,true,cover
+after theirs-paused true

@@ -57,7 +57,7 @@ foreach ($n in $Names -split ' ') {
   $env:APHELION_ARGS = if ($n -eq 'memory-lean') { ',SpareRendererForSitePerProcess' } else { $null }
   # What is new, as after an update.
   # Another day: the first of January in the morning, and the last minute before it.
-  $day = if ($n -match 'newyear$') { '2027-01-01T10:00:00' } elseif ($n -eq 'midnight') { '2026-12-31T23:59:30' } else { $null }
+  $day = if ($n -match 'newyear$') { '2027-01-01T10:00:00' } elseif ($n -eq 'midnight') { '2026-12-31T23:59:30' } elseif ((Get-Date).DayOfYear -le 7) { "$((Get-Date).Year)-01-08T10:00:00" } else { $null }
   $env:APHELION_TODAY = if ($day) { ([DateTimeOffset][DateTime]::Parse($day)).ToUnixTimeSeconds() } else { $null }
   $env:APHELION_NEWS = if ($n -eq 'again-tour') { '1' } else { $null }
   # Everything a Tor window does, without Tor: every site is the test server.
