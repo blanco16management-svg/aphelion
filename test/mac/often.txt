@@ -1,0 +1,115 @@
+size 1200 860
+wait 2
+new http://127.0.0.1:8931/wide
+wait 1.5
+js window.LOG=[];window.t0=Date.now();v.style.setProperty('object-fit','contain','important');document.addEventListener('fullscreenchange',()=>LOG.push('change '+(Date.now()-t0)+' '+!!document.fullscreenElement));document.addEventListener('fullscreenerror',()=>LOG.push('ERROR '+(Date.now()-t0)));addEventListener('resize',()=>LOG.push((Date.now()-t0)+' '+innerWidth+'x'+innerHeight));v.requestFullscreen().catch(e=>LOG.push('no '+e));0
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'round 0 '+(innerWidth===screen.width&&innerHeight>screen.height*.9)+' '+[innerWidth,innerHeight,screen.width,screen.height,v.videoWidth,v.readyState,v.currentTime.toFixed(1),document.visibilityState].join()+' | '+LOG.join(' ; ')
+ext photo often-0a.png
+wait 3
+js 'later 0 '+(innerWidth===screen.width&&innerHeight>screen.height*.9)+' '+[innerWidth,innerHeight].join()+' | '+LOG.join(' ; ')
+ext photo often-0b.png
+js document.exitFullscreen()
+wait 2.5
+js 'out 0 '+!document.fullscreenElement+' '+[innerWidth,innerHeight].join()
+new http://127.0.0.1:8931/wide
+wait 1.5
+js window.LOG=[];window.t0=Date.now();v.style.setProperty('object-fit','cover','important');document.addEventListener('fullscreenchange',()=>LOG.push('change '+(Date.now()-t0)+' '+!!document.fullscreenElement));document.addEventListener('fullscreenerror',()=>LOG.push('ERROR '+(Date.now()-t0)));addEventListener('resize',()=>LOG.push((Date.now()-t0)+' '+innerWidth+'x'+innerHeight));v.requestFullscreen().catch(e=>LOG.push('no '+e));0
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'round 1 '+(innerWidth===screen.width&&innerHeight>screen.height*.9)+' '+[innerWidth,innerHeight,screen.width,screen.height,v.videoWidth,v.readyState,v.currentTime.toFixed(1),document.visibilityState].join()+' | '+LOG.join(' ; ')
+ext photo often-1a.png
+wait 3
+js 'later 1 '+(innerWidth===screen.width&&innerHeight>screen.height*.9)+' '+[innerWidth,innerHeight].join()+' | '+LOG.join(' ; ')
+ext photo often-1b.png
+js document.exitFullscreen()
+wait 2.5
+js 'out 1 '+!document.fullscreenElement+' '+[innerWidth,innerHeight].join()
+new http://127.0.0.1:8931/wide
+wait 1.5
+js window.LOG=[];window.t0=Date.now();v.style.setProperty('object-fit','contain','important');document.addEventListener('fullscreenchange',()=>LOG.push('change '+(Date.now()-t0)+' '+!!document.fullscreenElement));document.addEventListener('fullscreenerror',()=>LOG.push('ERROR '+(Date.now()-t0)));addEventListener('resize',()=>LOG.push((Date.now()-t0)+' '+innerWidth+'x'+innerHeight));v.requestFullscreen().catch(e=>LOG.push('no '+e));0
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'round 2 '+(innerWidth===screen.width&&innerHeight>screen.height*.9)+' '+[innerWidth,innerHeight,screen.width,screen.height,v.videoWidth,v.readyState,v.currentTime.toFixed(1),document.visibilityState].join()+' | '+LOG.join(' ; ')
+ext photo often-2a.png
+wait 3
+js 'later 2 '+(innerWidth===screen.width&&innerHeight>screen.height*.9)+' '+[innerWidth,innerHeight].join()+' | '+LOG.join(' ; ')
+ext photo often-2b.png
+js document.exitFullscreen()
+wait 2.5
+js 'out 2 '+!document.fullscreenElement+' '+[innerWidth,innerHeight].join()
+new http://127.0.0.1:8931/wide
+wait 1.5
+js window.LOG=[];window.t0=Date.now();v.style.setProperty('object-fit','cover','important');document.addEventListener('fullscreenchange',()=>LOG.push('change '+(Date.now()-t0)+' '+!!document.fullscreenElement));document.addEventListener('fullscreenerror',()=>LOG.push('ERROR '+(Date.now()-t0)));addEventListener('resize',()=>LOG.push((Date.now()-t0)+' '+innerWidth+'x'+innerHeight));v.requestFullscreen().catch(e=>LOG.push('no '+e));0
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'round 3 '+(innerWidth===screen.width&&innerHeight>screen.height*.9)+' '+[innerWidth,innerHeight,screen.width,screen.height,v.videoWidth,v.readyState,v.currentTime.toFixed(1),document.visibilityState].join()+' | '+LOG.join(' ; ')
+ext photo often-3a.png
+wait 3
+js 'later 3 '+(innerWidth===screen.width&&innerHeight>screen.height*.9)+' '+[innerWidth,innerHeight].join()+' | '+LOG.join(' ; ')
+ext photo often-3b.png
+js document.exitFullscreen()
+wait 2.5
+js 'out 3 '+!document.fullscreenElement+' '+[innerWidth,innerHeight].join()
+new http://127.0.0.1:8931/wide
+wait 1.5
+js window.LOG=[];window.t0=Date.now();v.style.setProperty('object-fit','contain','important');document.addEventListener('fullscreenchange',()=>LOG.push('change '+(Date.now()-t0)+' '+!!document.fullscreenElement));document.addEventListener('fullscreenerror',()=>LOG.push('ERROR '+(Date.now()-t0)));addEventListener('resize',()=>LOG.push((Date.now()-t0)+' '+innerWidth+'x'+innerHeight));v.requestFullscreen().catch(e=>LOG.push('no '+e));0
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'round 4 '+(innerWidth===screen.width&&innerHeight>screen.height*.9)+' '+[innerWidth,innerHeight,screen.width,screen.height,v.videoWidth,v.readyState,v.currentTime.toFixed(1),document.visibilityState].join()+' | '+LOG.join(' ; ')
+ext photo often-4a.png
+wait 3
+js 'later 4 '+(innerWidth===screen.width&&innerHeight>screen.height*.9)+' '+[innerWidth,innerHeight].join()+' | '+LOG.join(' ; ')
+ext photo often-4b.png
+js document.exitFullscreen()
+wait 2.5
+js 'out 4 '+!document.fullscreenElement+' '+[innerWidth,innerHeight].join()
+new http://127.0.0.1:8931/wide
+wait 1.5
+js window.LOG=[];window.t0=Date.now();v.style.setProperty('object-fit','cover','important');document.addEventListener('fullscreenchange',()=>LOG.push('change '+(Date.now()-t0)+' '+!!document.fullscreenElement));document.addEventListener('fullscreenerror',()=>LOG.push('ERROR '+(Date.now()-t0)));addEventListener('resize',()=>LOG.push((Date.now()-t0)+' '+innerWidth+'x'+innerHeight));v.requestFullscreen().catch(e=>LOG.push('no '+e));0
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'round 5 '+(innerWidth===screen.width&&innerHeight>screen.height*.9)+' '+[innerWidth,innerHeight,screen.width,screen.height,v.videoWidth,v.readyState,v.currentTime.toFixed(1),document.visibilityState].join()+' | '+LOG.join(' ; ')
+ext photo often-5a.png
+wait 3
+js 'later 5 '+(innerWidth===screen.width&&innerHeight>screen.height*.9)+' '+[innerWidth,innerHeight].join()+' | '+LOG.join(' ; ')
+ext photo often-5b.png
+js document.exitFullscreen()
+wait 2.5
+js 'out 5 '+!document.fullscreenElement+' '+[innerWidth,innerHeight].join()
+new http://127.0.0.1:8931/wide
+wait 1.5
+js window.LOG=[];window.t0=Date.now();v.style.setProperty('object-fit','contain','important');document.addEventListener('fullscreenchange',()=>LOG.push('change '+(Date.now()-t0)+' '+!!document.fullscreenElement));document.addEventListener('fullscreenerror',()=>LOG.push('ERROR '+(Date.now()-t0)));addEventListener('resize',()=>LOG.push((Date.now()-t0)+' '+innerWidth+'x'+innerHeight));v.requestFullscreen().catch(e=>LOG.push('no '+e));0
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'round 6 '+(innerWidth===screen.width&&innerHeight>screen.height*.9)+' '+[innerWidth,innerHeight,screen.width,screen.height,v.videoWidth,v.readyState,v.currentTime.toFixed(1),document.visibilityState].join()+' | '+LOG.join(' ; ')
+ext photo often-6a.png
+wait 3
+js 'later 6 '+(innerWidth===screen.width&&innerHeight>screen.height*.9)+' '+[innerWidth,innerHeight].join()+' | '+LOG.join(' ; ')
+ext photo often-6b.png
+js document.exitFullscreen()
+wait 2.5
+js 'out 6 '+!document.fullscreenElement+' '+[innerWidth,innerHeight].join()
+new http://127.0.0.1:8931/wide
+wait 1.5
+js window.LOG=[];window.t0=Date.now();v.style.setProperty('object-fit','cover','important');document.addEventListener('fullscreenchange',()=>LOG.push('change '+(Date.now()-t0)+' '+!!document.fullscreenElement));document.addEventListener('fullscreenerror',()=>LOG.push('ERROR '+(Date.now()-t0)));addEventListener('resize',()=>LOG.push((Date.now()-t0)+' '+innerWidth+'x'+innerHeight));v.requestFullscreen().catch(e=>LOG.push('no '+e));0
+wait 3
+js v.play().then(()=>0)
+wait 1
+js 'round 7 '+(innerWidth===screen.width&&innerHeight>screen.height*.9)+' '+[innerWidth,innerHeight,screen.width,screen.height,v.videoWidth,v.readyState,v.currentTime.toFixed(1),document.visibilityState].join()+' | '+LOG.join(' ; ')
+ext photo often-7a.png
+wait 3
+js 'later 7 '+(innerWidth===screen.width&&innerHeight>screen.height*.9)+' '+[innerWidth,innerHeight].join()+' | '+LOG.join(' ; ')
+ext photo often-7b.png
+js document.exitFullscreen()
+wait 2.5
+js 'out 7 '+!document.fullscreenElement+' '+[innerWidth,innerHeight].join()
+quit

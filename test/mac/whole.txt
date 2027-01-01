@@ -12,7 +12,7 @@ js 'ours-paused '+[innerWidth===screen.width,innerHeight>screen.height*.9,getCom
 ext photo whole-ours-paused.png
 js document.exitFullscreen()
 wait 3
-js 'after ours-paused '+(innerWidth<screen.width&&innerHeight<screen.height*.9)+' '+[innerWidth,innerHeight,screen.width,screen.height,outerWidth,outerHeight,!!document.fullscreenElement].join()
+js 'after ours-paused '+(!document.fullscreenElement&&innerHeight<screen.height*.9)+' '+[innerWidth,innerHeight,screen.width,screen.height,outerWidth,outerHeight,!!document.fullscreenElement].join()
 new http://127.0.0.1:8931/wide
 wait 2
 js v.play().then(()=>0)
@@ -23,7 +23,7 @@ js 'ours-playing '+[innerWidth===screen.width,innerHeight>screen.height*.9,getCo
 ext photo whole-ours-playing.png
 js document.exitFullscreen()
 wait 3
-js 'after ours-playing '+(innerWidth<screen.width&&innerHeight<screen.height*.9)+' '+[innerWidth,innerHeight,screen.width,screen.height,outerWidth,outerHeight,!!document.fullscreenElement].join()
+js 'after ours-playing '+(!document.fullscreenElement&&innerHeight<screen.height*.9)+' '+[innerWidth,innerHeight,screen.width,screen.height,outerWidth,outerHeight,!!document.fullscreenElement].join()
 new http://127.0.0.1:8931/wide
 wait 2
 js v.style.setProperty('object-fit','cover','important')
@@ -36,5 +36,5 @@ js 'theirs-paused '+[innerWidth===screen.width,innerHeight>screen.height*.9,getC
 ext photo whole-theirs-paused.png
 js document.exitFullscreen()
 wait 3
-js 'after theirs-paused '+(innerWidth<screen.width&&innerHeight<screen.height*.9)+' '+[innerWidth,innerHeight,screen.width,screen.height,outerWidth,outerHeight,!!document.fullscreenElement].join()
+js 'after theirs-paused '+(!document.fullscreenElement&&innerHeight<screen.height*.9)+' '+[innerWidth,innerHeight,screen.width,screen.height,outerWidth,outerHeight,!!document.fullscreenElement].join()
 quit
