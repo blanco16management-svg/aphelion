@@ -1,0 +1,26 @@
+size 1280 800
+wait 3
+go aphelion://welcome
+wait 3
+say 1 the film plays, and setup comes after it
+say GitHub's Macs have nothing that makes a sound, and there a film with sound never begins
+js D.sounds=false;opening();window.SAW='never began';setInterval(()=>{const v=document.getElementById('film');if(v&&v.className&&v.currentTime>.3&&SAW==='never began')SAW=[v.className,true,v.videoWidth,v.muted,v.error].join(' ')},50);0
+wait 2
+shot film-1.png
+wait 5
+say a slow Mac needs longer to begin, so it counts whenever it did
+js 'film '+SAW
+js 'after '+!document.getElementById('film')+' '+STEPS[at]+' '+document.getElementById('hello').classList.contains('on')
+shot film-2.png
+go aphelion://newtab
+wait 2
+go aphelion://welcome
+wait 3
+say 2 a page may not make a sound before the first click: Aphelion plays it itself
+js D.sounds=true;{const p=HTMLMediaElement.prototype,was=p.play;p.play=function(){return this.muted?was.call(this):Promise.reject(new DOMException('no','NotAllowedError'))}};opening();0
+wait 2
+js 'quiet film '+(v=>v?[v.className,v.currentTime>.3,v.muted,v.error].join(' '):'is not there')(document.getElementById('film'))
+js film.end(true);0
+wait 1.5
+js 'skipped '+!document.getElementById('film')
+quit
