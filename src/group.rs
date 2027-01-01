@@ -372,8 +372,10 @@ pub fn sort(pages: &[Page], learned: &[Taught]) -> Vec<Option<String>> {
     let mut left: Vec<usize> = vec![];
     for Bunch { tabs: b, means, .. } in bunches {
         let topic = || means.about(feel.votes).first().filter(|t| t.1 > feel.name).map(|t| t.0.to_string());
-        // "Shopping" and "Watch" say where something is. When it's clear what it is about, that says more.
-        let name = if b.len() > 1 { name(&b, pages, &all, &brands).filter(|n| !(n == "Shopping" || LOOSE.contains(&&**n)) || topic().is_none()).or_else(topic) } else { None };
+        // "Shopping" and "Watch" say where something is, and so does the name of a site with everything on it, like Wikipedia. When it's clear what it is about, that says more.
+        let host = &pages[b[0]].host;
+        let place = |n: &str| n == "Shopping" || LOOSE.contains(&n) || MIXED.iter().any(|m| on_site(host, m)) && *n == *site_name(host, &brands);
+        let name = if b.len() > 1 { name(&b, pages, &all, &brands).filter(|n| !place(n) || topic().is_none()).or_else(topic) } else { None };
         match name { Some(name) => { let all = b.iter().enumerate().flat_map(|(k, i)| b[k + 1..].iter().map(move |j| (*i, *j))).map(|(i, j)| near[i][j]); let s = all.clone().sum::<f32>() / all.count() as f32; put(b, name, 0.5 + s) } None => left.extend(b) }
     }
     let site = |i: usize| site_name(&pages[i].host, &brands);
@@ -698,6 +700,11 @@ mod tests {
         assert!(all.iter().any(|a| a.1 == [11, 12, 13] && a.0.to_lowercase().contains("kabel")), "{all:?}");
         assert!(all.iter().any(|a| a.1 == [1, 2, 3] || a.1 == [2, 3]), "{all:?}");
         assert!(all.len() <= 4 && !all.iter().any(|a| a.1.iter().any(|i| [5, 15, 16, 17, 18].contains(i))), "{all:?}");
+    }
+    #[test]
+    fn what_it_is_about_says_more_than_the_site() {
+        let all = sets(&[("en.wikipedia.org", "Moon - Wikipedia", "wiki/Moon", 0), ("en.wikipedia.org", "Orbit - Wikipedia", "wiki/Orbit", 0), ("en.wikipedia.org", "Sun - Wikipedia", "wiki/Sun", 0), ("en.wikipedia.org", "Main Page", "wiki/Main_Page", 0)]);
+        assert_eq!(all, [("Space".to_string(), vec![1, 2, 3])]);
     }
     #[test]
     fn is_steady() {

@@ -236,7 +236,7 @@ pub fn svg(name: &str, size: u32) -> String {
     format!(r#"<svg{moves} width="{size}" height="{size}" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">{parts}</svg>"#)
 }
 /// The icons with a movement of their own in Aphelion's pages.
-const MOVING: [&str; 8] = ["x", "plus", "gear", "reload", "back", "previous", "forward", "next"];
+const MOVING: [&str; 7] = ["x", "plus", "reload", "back", "previous", "forward", "next"];
 /// Puts icons where a page asks for them: `{{icon:name 16}}`.
 pub fn fill_in(page: &str) -> String {
     let mut parts = page.split("{{icon:");
