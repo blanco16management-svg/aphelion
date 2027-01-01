@@ -1,0 +1,43 @@
+size 1280 800
+wait 4
+say 1 from the home screen
+cmd 60
+wait 3
+js location.href+' '+!!document.querySelector('nav button.on')
+shot settle-1.png
+say 2 from a website, in a tab of its own
+go http://127.0.0.1:8931/white
+wait 1.5
+cmd 60
+wait 3
+js location.href+' '+!!document.querySelector('nav button.on')
+shot settle-2.png
+say 3 the one that is open, once more
+cmd 60
+wait 2.5
+js location.href+' '+!!document.querySelector('nav button.on')
+shot settle-3.png
+say 4 pressed twice
+cmd 5
+wait 1
+spare off
+cmd 60
+cmd 60
+wait 3.5
+js location.href+' '+!!document.querySelector('nav button.on')
+shot settle-4.png
+say 5 after it slept
+new http://127.0.0.1:8931/dark
+wait 1.5
+sleep
+wait 3
+dump
+cmd 60
+wait 3
+js location.href+' '+!!document.querySelector('nav button.on')
+shot settle-5.png
+say 6 left open for the next time
+new http://127.0.0.1:8931/links
+wait 2
+dump
+quit

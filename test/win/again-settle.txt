@@ -1,0 +1,10 @@
+size 1280 800
+wait 4
+dump
+say 1 it waits from last time
+cmd 60
+wait 3.5
+js location.href+' '+!!document.querySelector('nav button.on')
+shot settle-again.png
+dump
+quit
