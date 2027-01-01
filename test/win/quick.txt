@@ -1,4 +1,5 @@
 size 1280 800
+pref lock_idle 0
 wait 8
 slow 60
 say 1 the list is there at once, and what your history says a moment later
