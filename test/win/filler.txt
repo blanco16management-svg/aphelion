@@ -1,0 +1,47 @@
+size 1280 860
+wait 2
+new http://127.0.0.1:8931/white
+wait 2
+ext folder ../test/ext/filler
+until ask Add 
+answer 0
+until ask is added
+answer 0
+wait 1
+new http://127.0.0.1:8931/white
+wait 2
+js (()=>{document.body.innerHTML='<form><input name=user autocomplete=username><input type=password name=password></form>';document.querySelector('input').focus();postMessage('filler auto','*');return 'open'})()
+wait 3
+js 'plain trusted '+document.documentElement.dataset.trust+' filled '+[...document.querySelectorAll('input')].map(i=>i.value)+' inside '+document.documentElement.dataset.inside
+cmd 28
+wait .8
+press_on Kit dark
+wait 1
+cmd 28
+wait .5
+js 'page '+getComputedStyle(document.documentElement).filter
+js (()=>{document.body.innerHTML='<form><input name=user autocomplete=username><input type=password name=password></form>';document.querySelector('input').focus();postMessage('filler auto','*');return 'open'})()
+wait 3
+js 'dark trusted '+document.documentElement.dataset.trust+' filled '+[...document.querySelectorAll('input')].map(i=>i.value)+' inside '+document.documentElement.dataset.inside
+shot filler-dark.png
+cmd 14
+cmd 14
+cmd 14
+wait 1
+js (()=>{document.body.innerHTML='<form><input name=user autocomplete=username><input type=password name=password></form>';document.querySelector('input').focus();postMessage('filler auto','*');return 'open'})()
+wait 3
+js 'zoomed trusted '+document.documentElement.dataset.trust+' filled '+[...document.querySelectorAll('input')].map(i=>i.value)+' inside '+document.documentElement.dataset.inside
+shot filler-zoomed.png
+cmd 14
+wait 2
+js 'zoomed while open inside '+document.documentElement.dataset.inside
+cmd 16
+wait 1
+say with a real click
+js (()=>{document.body.innerHTML='<form><input name=user autocomplete=username><input type=password name=password></form>';document.querySelector('input').focus();postMessage('filler open','*');return 'open'})()
+wait 2
+on filler-root
+wait 2
+js 'clicked trusted '+document.documentElement.dataset.trust+' filled '+[...document.querySelectorAll('input')].map(i=>i.value)+' inside '+document.documentElement.dataset.inside
+js 'focus '+document.documentElement.dataset.focus
+quit

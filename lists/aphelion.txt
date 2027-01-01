@@ -2,3 +2,52 @@
 ! YouTube asks people who block ads whether they have interruptions, and sends them to a page about ad blockers. The other lists only know
 ! the English words. These are YouTube's own, from its player, in every language it has.
 www.youtube.com##.ytSnackbarContainerHost:has-text(/Ervaar jy onderbrekings|መቆራረጦች እያጋጠሙዎት ነው|هل ينقطع التشغيل|বাধা পাইছে নেকি|Fasilələr yaşanılır|Прайграванне перарываецца|Изпитвате прекъсвания|ভিডিও দেখতে বিঘ্ন ঘটছে|Imate li prekide|Estàs patint interrupcions|Přehrává se video přerušovaně|Oplever du afbrydelser|Kommt es zu Unterbrechungen|Αντιμετωπίζετε διακοπές κατά την αναπαραγωγή|Experiencing interruptions|El vídeo se interrumpe|Video on katkendlik|Bideoa eteten zaizu|دچار وقفه شده‌اید|Pätkiikö video|Nakakaranas ng mga pagkaantala|Problème d.interruptions|La lecture de votre vidéo se bloque|Estás a sufrir interrupcións|શું વિક્ષેપો અનુભવી રહ્યાં છો|क्या आपको वीडियो देखने में रुकावट आ रही है|Dolazi do prekida|Megszakításokat tapasztalsz|Տեսանյութն ընդհատվո՞ւմ է|Mengalami gangguan|Einhverjar truflanir|Hai riscontrato interruzioni|שיבושים בצפייה|再生が中断されていますか|შეფერხებები ხომ არ წარმოიშვა|Үзілістер орын алып жатыр ма|ធ្លាប់​ជួប​ប្រទះ​បញ្ហា​​កាត់​ផ្ដាច់​មែនទេ|ಅಡಚಣೆಗಳನ್ನು ಅನುಭವಿಸುತ್ತಿದ್ದೀರಾ|동영상 끊김 현상이 발생하나요|Үзүлүп жатабы|ກຳລັງປະສົບບັນຫາການຂັດຈັງຫວະບໍ|Vaizdo įrašas stabčioja|Vai rodas atskaņošanas pārtraukumi|Се соочувате со прекини|തടസ്സങ്ങൾ നേരിടുന്നുണ്ടോ|Тасалдаад байна уу|व्यत्यय येत आहेत का|အနှောင့်အယှက်များ ကြုံတွေ့နေရပါလား။|Opplever du avbrudd|अवरोधहरू आइरहेका छन्|Last van onderbrekingen|ବାଧା ଅନୁଭବ କରୁଛନ୍ତି|ਕੀ ਰੁਕਾਵਟਾਂ ਦਾ ਸਾਹਮਣਾ ਕਰ ਰਹੇ ਹੋ|Film nie odtwarza się płynnie|Enfrentando interrupções|O vídeo está a ter interrupções|Există întreruperi|Возникли неполадки|බාධා කිරීම් අත්විඳිමින් සිටින්නේ ද|Máte problémy s prehrávaním|Prihaja do prekinitev|Po has ndërprerje|Primećujete prekide|Примећујете прекиде|Upplever du störningar|Unakumbana na matatizo|இடையூறுகளை எதிர்கொள்கிறீர்களா|అంతరాయాలను ఎదుర్కొంటున్నారా|ถูกขัดจังหวะอยู่ใช่ไหม|Kesinti mi yaşıyorsunuz|Відео не завантажується|مداخلتوں کا سامنا کر رہے ہیں|Kamchiliklar bormi|Bạn đang gặp sự cố gây gián đoạn|有中断问题|觀賞體驗中斷|影片播放不順嗎|Ingabe kuneziphazamiso|El video se interrumpe/)
+! Servers that do nothing but ads and counting, asked from somebody else's page. The other lists only stop the addresses they know on them.
+||adservice.google.com^$third-party
+||afs.googlesyndication.com^$third-party
+||m.doubleclick.net^$third-party
+||mediavisor.doubleclick.net^$third-party
+||click.googleanalytics.com^$third-party
+||ads.youtube.com^$third-party
+||an.facebook.com^$third-party
+||ads.tiktok.com^$third-party
+||ads-api.tiktok.com^$third-party
+||ads-sg.tiktok.com^$third-party
+||business-api.tiktok.com^$third-party
+||log.byteoversea.com^$third-party
+||ads-api.twitter.com^$third-party
+||ads.pinterest.com^$third-party
+||adtech.yahooinc.com^$third-party
+||gemini.yahoo.com^$third-party
+||udcm.yahoo.com^$third-party
+||partnerads.ysm.yahoo.com^$third-party
+||analytics.query.yahoo.com^$third-party
+||log.fc.yahoo.com^$third-party
+||unityads.unity3d.com^$third-party
+||adfstat.yandex.ru^$third-party
+||appmetrica.yandex.ru^$third-party
+||offerwall.yandex.net^$third-party
+||iadsdk.apple.com^$third-party
+||api-adservices.apple.com^$third-party
+||books-analytics-events.apple.com^$third-party
+||notes-analytics-events.apple.com^$third-party
+||weather-analytics-events.apple.com^$third-party
+||ads.oppomobile.com^$third-party
+||adsfs.oppomobile.com^$third-party
+||bdapi-ads.realmemobile.com^$third-party
+||bdapi-in-ads.realmemobile.com^$third-party
+||iot-logser.realme.com^$third-party
+||iot-eu-logser.realme.com^$third-party
+||data.mistat.xiaomi.com^$third-party
+||data.mistat.india.xiaomi.com^$third-party
+||data.mistat.rus.xiaomi.com^$third-party
+||tracking.rus.miui.com^$third-party
+! Only what a page sends there. Their scripts have stand-ins, which sites wait for.
+||google-analytics.com^$third-party,xmlhttprequest,ping
+! Sites wait for these to answer before a button works. Whoever is stopped gets the harmless one Aphelion has for it.
+||google-analytics.com/analytics.js$script,third-party,redirect-rule=google-analytics_analytics.js
+||google-analytics.com/ga.js$script,third-party,redirect-rule=google-analytics_ga.js
+||googletagmanager.com/gtm.js$script,third-party,redirect-rule=googletagmanager_gtm.js
+||googletagmanager.com/gtag/js$script,third-party,redirect-rule=googletagmanager_gtm.js
+! The ads are stopped, and the boxes they were meant for stay behind, each half a page high.
+aftonbladet.se##[class*="advertory-aftonbladet-"]

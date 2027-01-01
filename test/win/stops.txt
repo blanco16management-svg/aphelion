@@ -1,0 +1,8 @@
+size 1100 700
+wait 4
+new http://127.0.0.1:8931/white
+wait 2
+js (()=>{const R=window.R={},U='https://static.doubleclick.net/instream/ad_status.js',go=(k,o)=>fetch(U,o).then(r=>R[k]='answered '+r.type,()=>R[k]='stopped');go('fetch');go('nocors',{mode:'no-cors'});go('head',{mode:'no-cors',method:'HEAD'});const s=document.createElement('script');s.onload=()=>R.script='loaded';s.onerror=()=>R.script='stopped';s.src=U;const g=document.createElement('script');g.onload=()=>R.stand=typeof window.ga;g.onerror=()=>R.stand='stopped';g.src='https://www.google-analytics.com/analytics.js';const i=new Image;i.onload=()=>R.image='loaded';i.onerror=()=>R.image='stopped';i.src='https://ad.doubleclick.net/a.gif';document.head.append(s,g);return 1})()
+wait 3
+js ['fetch','nocors','head','script','image','stand'].map(k=>k+' '+R[k]).join(', ')
+quit
