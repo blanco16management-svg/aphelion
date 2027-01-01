@@ -1021,6 +1021,7 @@ impl Win {
                 let of: Vec<group::Page> = at.iter().map(|i| pages[*i].clone()).collect();
                 for (i, g) in at.into_iter().zip(group::sort(&of, &taught)) { all[i] = g }
             }
+            if self.private { group::forget() }
             all
         };
         for (t, g) in sorted.iter().copied().zip(groups).chain(loose.into_iter().map(|t| (t, None))) {

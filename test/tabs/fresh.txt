@@ -1,0 +1,49 @@
+# Written when the sorting was finished, and never used to change it. Big days, with everything at once.
+== a Saturday in Sweden
+-news ~ aftonbladet.se/ ~ Aftonbladet: Sveriges nyhetskälla
+party ~ partykungen.se/ballonger ~ Ballonger och dekorationer | Partykungen
+party ~ youtube.com/watch?v=z1 ~ Lekar till barnkalas - YouTube
+party ~ ica.se/recept/prinsesstarta ~ Prinsesstårta recept | ICA
+ski ~ skistar.com/sv/salen ~ Skidåkning i Sälen | SkiStar
+ski ~ stadium.se/alpint/pjaxor ~ Pjäxor - Stadium
+ski ~ youtube.com/watch?v=z2 ~ How to carve on a snowboard - YouTube
+paint ~ alcro.se/vaggfarg ~ Måla om vardagsrummet: så gör du | Alcro
+paint ~ hornbach.se/rollers ~ Målarroller och penslar | HORNBACH
+paint ~ youtube.com/watch?v=z3 ~ Painting a wall without streaks - YouTube
+teeth ~ folktandvarden.se/visdomstander ~ Visdomständer | Folktandvården
+teeth ~ 1177.se/tandvark ~ Tandvärk - 1177
+-mail ~ mail.google.com/mail ~ Inkorgen (12) - Gmail
+- ~ hitta.se/karta ~ Hitta.se
+- ~ open.spotify.com/show/1 ~ P3 Dokumentär | Podcast på Spotify
+== a student abroad
+quantum ~ en.wikipedia.org/wiki/Wave_function ~ Wave function - Wikipedia
+quantum ~ youtube.com/watch?v=y1 ~ The double slit experiment explained - YouTube
+quantum ~ arxiv.org/abs/1 ~ Entanglement entropy in many-body systems
+quantum ~ physics.stackexchange.com/q/2 ~ Why do electrons not fall into the nucleus? - Physics Stack Exchange
+loan ~ csn.se/utlandsstudier ~ Studera utomlands - CSN
+loan ~ studyinholland.nl/tuition ~ Tuition fees | Study in Holland
+loan ~ antagning.se/ ~ Antagning.se: Ansök till universitet
+cook ~ budgetbytes.com/lentil-curry ~ Easy Lentil Curry - Budget Bytes
+cook ~ reddit.com/r/EatCheapAndHealthy/1 ~ Meal prep ideas for one person? : r/EatCheapAndHealthy
+cook ~ ah.nl/producten/rijst ~ Rijst kopen | Albert Heijn
+anime ~ crunchyroll.com/series/1 ~ Watch Frieren: Beyond Journey's End - Crunchyroll
+anime ~ myanimelist.net/topanime ~ Top Anime - MyAnimeList.net
+- ~ web.whatsapp.com/ ~ WhatsApp Web
+- ~ translate.google.com/ ~ Google Translate
+- ~ speedtest.net/ ~ Speedtest by Ookla
+== somebody who builds things
+drone ~ arduino.cc/en/Tutorial ~ Motor control with PWM | Arduino Documentation
+drone ~ youtube.com/watch?v=x1 ~ Build your own quadcopter from scratch - YouTube
+drone ~ electrokit.com/servo ~ Servo MG996R | Electrokit
+print ~ printables.com/model/1 ~ Cable holder by Anna | Printables.com
+print ~ reddit.com/r/3Dprinting/2 ~ Why does my first layer not stick? : r/3Dprinting
+print ~ prusa3d.com/product/pla ~ Prusament PLA 1kg | Original Prusa
+web ~ react.dev/reference/useEffect ~ useEffect – React
+web ~ stackoverflow.com/questions/9 ~ How to center a div vertically? - Stack Overflow
+web ~ tailwindcss.com/docs/padding ~ Padding - Tailwind CSS
+tax ~ skatteverket.se/foretag/moms ~ Moms - företag | Skatteverket
+tax ~ fortnox.se/bokforing ~ Bokföringsprogram | Fortnox
+tax ~ verksamt.se/starta ~ Starta företag - verksamt.se
+- ~ netflix.com/browse ~ Netflix
+- ~ claude.ai/new ~ New chat - Claude
+-news ~ theverge.com/ ~ The Verge

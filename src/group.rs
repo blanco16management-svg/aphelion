@@ -1,7 +1,11 @@
 //! Tab groups, worked out entirely on this computer: tabs that are about the same thing sit together, whatever site they are on.
-//! What counts, strongest first: what you showed it, the words a page is about, the search it came from, and the kind of site.
+//! What counts, strongest first: what you showed it, the words a page is about, what those words mean (see `sense.rs`), the search it came
+//! from, and the kind of site.
 //! There are only a few groups, and only clear ones: a tab in the wrong group is worse than one that stands on its own.
+use crate::sense::{self, Meaning};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 /// One open tab, as far as sorting is concerned.
 #[derive(Clone, Default, Hash)]
@@ -74,7 +78,7 @@ const WORDS: &[(&str, &[&str])] = &[
 ];
 
 /// Sites that hold everything, so the words on the page say more than the site does.
-const MIXED: &[&str] = &["youtube.com", "reddit.com", "google.com", "duckduckgo.com", "bing.com", "ecosia.org", "docs.google.com", "notion.so", "wikipedia.org", "x.com"];
+const MIXED: &[&str] = &["youtube.com", "reddit.com", "google.com", "duckduckgo.com", "bing.com", "ecosia.org", "docs.google.com", "notion.so", "wikipedia.org", "x.com", "stackexchange.com"];
 
 /// Places and what belongs to them, so a page about Kyoto finds the one about Tokyo.
 const PLACES: &[(&str, &[&str])] = &[
@@ -98,11 +102,11 @@ const PLACES: &[(&str, &[&str])] = &[
     ("Korea", &["sydkorea", "seoul", "busan", "jeju"]),
 ];
 /// Words that say nothing about what a page is about. English, Swedish and what websites say of themselves.
-const EMPTY: &str = "the and for with from that this your you our are was were has have had not all any can how what when where who why which will would should could into over under more most less best top new free now get got one two three first last next about after before between than then them they their there here out off own its it's is it in on of to by as at be do does did done if or an a i we he she my me us so no yes up down just only also very much many some such same other another each every both few back still even well way make made making use using used need needs want like love good great better big small old right left full part day days year years time today week month \
+const EMPTY: &str = "beginner beginners beginner's nybörjare explained explain förklarat förklaring väljer välja välj rätt visually ultimate complete definitive the and for with from that this your you our are was were has have had not all any can how what when where who why which will would should could into over under more most less best top new free now get got one two three first last next about after before between than then them they their there here out off own its it's is it in on of to by as at be do does did done if or an a i we he she my me us so no yes up down just only also very much many some such same other another each every both few back still even well way make made making use using used need needs want like love good great better big small old right left full part day days year years time today week month \
 och att det som en ett på är av för med till den har de inte om jag men var sig från vi så kan man när år säger hon under också efter eller nu sin där vid mot ska skulle kommer ut får finns vara hade alla andra mycket än här då sedan över bara in blir upp även vad få två vill ha många hur mer går sverige detta nya procent skall hans utan sina något svenska allt första fick måste mellan blev bli dag någon några sitt stora varit dess del ta tre din ditt dina vår vårt våra er ert era bäst bästa hos oss dig mig allt samt eget andra \
 home homepage page site website web www http https com net org html php index login log sign signup account official online app apps download welcome search results result watch video videos view news blog post posts article articles read reading guide guides tips review reviews list help support contact info information details overview dashboard settings profile inbox untitled document doc docs sheet file files share edit draft version update updates latest live open save buy price prices shop store sale order cart free shipping introduction intro tutorial part chapter episode season official wiki wikipedia encyclopedia english swedish language learn learning start getting started create easy simple complete ultimate step steps things everything explained part question questions answer answers forum thread comments reddit youtube google search sök sökresultat resultat hem startsida sida sidan logga logg konto köp pris priser butik handla nyheter artikel läs lär guide hjälp kontakt mina välkommen nytt gratis visa video inloggning";
 /// Words that many pages have about themselves, whatever they are about. Two pages that share only these have nothing in common.
-const COMMON: &str = "ability able access according account action activity actually additional address advanced again against agree ahead allow allowed almost along already always amazing among amount announce announced anyone anything apply area areas around arrive article ask available average away background based basic beautiful become becomes behind believe below benefit besides better beyond body book books bring brings brought browse building built business call called came care careful case cases category cause central century certain change changed changes check choice choose chosen city class clean clear click close code collection color colors come comes comfortable coming common community company companies compare complete concept condition conditions connect consider contain contains content context continue control convenient copy correct cost could count country countries course cover covered create created creating creative current currently custom customer customers daily data date deal deals deep deliver design designed detail detailed develop developed developer developers development device devices different digital direct directly discover discuss discussion display does done drive during early earth easily effect effective either else enable enough ensure enter entire environment especially essential even event events ever everyone everywhere exactly example examples excellent exclusive expect experience expert experts explore express extra face fact fall family famous fast faster favorite feature featured features feel field fields figure final finally find fine finish focus follow following force foreign forget form format former forms forward found frequently friend friends front fully function future gather general generally generation gets give given gives global goes going gone group groups grow growing grown guarantee half hand happen happened happy hard head hear heard heart held high higher highest highly hold hope hour hours house however huge human idea ideas image images important improve include included includes including increase independent individual industry innovative inside inspiration instead interest interested interesting international internet issue issues item items join joined keep keeping kind know known land language large larger later lead leader leading least leave less level light like likely limited line link links live lives living local location longer look looking lose lost lots main mainly major maker manage management manager market material maybe mean means media meet meeting member members mention message method might mind minute minutes miss mobile model models modern moment money month months morning move movement multiple name named names national native natural nature near nearly necessary network never next nice night nothing notice number numbers object offer offers offering office often once online onto opening option options order original originally others otherwise overall owner owned page pages particular partner partners pass past people perfect perform performance perhaps period person personal phone photo photos pick picture pictures piece place places plan plans platform play player please plus point points policy popular position possible power powerful practice premium present press pretty previous primary privacy private probably problem problems process product products production professional professionals program project projects promise proper protect provide provided provider provides public publish published pure purpose quality quick quickly quite range rate rather reach ready real really reason receive recent recently recommend recommended record reduce region regular related relationship release released reliable remember remove report reports require required research resource resources response rest return role room rule rules running safe safety said sample save scale school science screen second section secure security seem seen select selection send sense series serious serve service services session several short should showing shown shows side sign significant similar simply since single site sites situation size skill skills small smart social society software solution solutions someone something sometimes soon sound source space speak special specific speed spend stand standard star state statement states status stay stop story stories street strong structure stuff style subject success successful such suggest suitable summer sure surface switch system systems table take takes talk task team teams technical technology tell term terms text thank thanks themselves thing think third though thought thousand through throughout tiny together told tool tools topic topics total touch toward town track trade traditional train trust truth turn type types typical under understand unique united unless until upon useful user users usually valid value variety various version versions view views visit visitor visitors voice wait walk wall warm watch wear week weeks weight west wheel whether white whole wide wild wind window winter within without woman women wonderful word words work worked working works world worldwide worry worth write writer writing written wrong young breaking headline headlines coverage analysis opinion million millions billion percent hundreds thousands newsletter subscribe subscription follow followers trending viral member membership register sponsored advertisement cookie cookies javascript browser enabled disabled loading error untitled unknown undefined \
+const COMMON: &str = "ability able access according account action activity actually additional address advanced again against agree ahead allow allowed almost along already always amazing among amount announce announced anyone anything apply area areas around arrive article ask available average away background based basic beautiful become becomes behind believe below benefit besides better beyond body book books bring brings brought browse building built business call called came care careful case cases category cause central century certain change changed changes check choice choose chosen city class clean clear click close code collection color colors come comes comfortable coming common community company companies compare complete concept condition conditions connect consider contain contains content context continue control convenient copy correct cost could count country countries course cover covered create created creating creative current currently custom customer customers daily data date deal deals deep deliver design designed detail detailed develop developed developer developers development device devices different digital direct directly discover discuss discussion display does done drive during early earth easily effect effective either else enable enough ensure enter entire environment especially essential even event events ever everyone everywhere exactly example examples excellent exclusive expect experience expert experts explore express extra face fact fall family famous fast faster favorite feature featured features feel field fields figure final finally find fine finish focus follow following force foreign forget form format former forms forward found frequently friend friends front fully function future gather general generally generation gets give given gives global goes going gone group groups grow growing grown guarantee half hand happen happened happy hard head hear heard heart held high higher highest highly hold hope hour hours house however huge human idea ideas image images important improve include included includes including increase independent individual industry innovative inside inspiration instead interest interested interesting international internet issue issues item items join joined keep keeping kind know known land language large larger later lead leader leading least leave less level light like likely limited line link links live lives living local location longer look looking lose lost lots main mainly major maker manage management manager market material maybe mean means media meet meeting member members mention message method might mind minute minutes miss mobile model models modern moment money month months morning move movement multiple name named names national native natural nature near nearly necessary network never next nice night nothing notice number numbers object offer offers offering office often once online onto opening option options order original originally others otherwise overall owner owned page pages particular partner partners pass past people perfect perform performance perhaps period person personal phone photo photos pick picture pictures piece place places plan plans platform play player please plus point points policy popular position possible power powerful practice premium present press pretty previous primary privacy private probably problem problems process product products production professional professionals program project projects promise proper protect provide provided provider provides public publish published pure purpose quality quick quickly quite range rate rather reach ready real really reason receive recent recently recommend recommended record reduce region regular related relationship release released reliable remember remove report reports require required research resource resources response rest return role room rule rules running safe safety said sample save scale school science screen second section secure security seem seen select selection send sense series serious serve service services session several short should showing shown shows side sign significant similar simply since single site sites situation size skill skills small smart social society software solution solutions someone something sometimes soon sound source space speak special specific speed spend stand standard star state statement states status stay stop story stories street strong structure stuff style subject success successful such suggest suitable summer sure surface switch system systems table take takes talk task team teams technical technology tell term terms text thank thanks themselves thing think third though thought thousand through throughout tiny together told tool tools topic topics total touch toward town track trade traditional train trust truth turn type types typical under understand unique united unless until upon useful user users usually valid value variety various version versions view views visit visitor visitors voice wait walk wall warm watch wear week weeks weight west wheel whether white whole wide wild wind window winter within without woman women wonderful word words work worked working works world worldwide worry worth write writer writing written wrong young breaking headline headlines coverage analysis opinion million millions billion percent hundreds thousands newsletter subscribe subscription follow followers trending viral member membership register sponsored advertisement cookie cookies javascript browser enabled disabled loading error untitled unknown undefined pro max plus ultra mini lite \
 aktuella aktuellt alltid allmän annan annat använda användare användning arbeta arbete barn behov behöver betala bland bara beskrivning besök betyder bild bilder bild bland bort bra butiker byta börja börjar datum dagens dagligen därför digital direkt efter egen egna enda enkel enkelt enligt erbjuda erbjudande erbjudanden erbjuder exempel fakta familj fanns fler flera flest fokus fram framför framtid fråga frågor från funktion funktioner färg följ följa för företag förslag först före förbättra genom ger gemensam gjort göra gör gott grupp gånger gärna handla helt hela hitta hittar hjälpa hjälper håll hög höga högre ihop innehåll innan inne inspiration inte intresse kanske klar klart komma kommun kostar kostnad kund kunder kunna kvalitet känna lagt land ledande leta leverans lite ligger liten lång långt läget lägg lägga länk länkar lätt lösning lösningar medlem medlemmar mest minst möjlighet möjligheter mål måste nära nästa närmare olika område omkring ordning person personer personlig plats platser polis populära populär produkter produkt program projekt prova på redan regler rätt samla samling samma samtidigt senast senaste service sidor skapa skapar ska skillnad skriva slut små smart snabb snabbt som speciellt ställa stor större största stöd svar svensk svenskt system säker säkert säljer sätt söka så tack tid tidigare tidning tillbaka tillgänglig tillsammans tips titta tjänst tjänster total trygg tycker tänk under unik upptäck uppdaterad uppgifter utbud utveckling vanliga varandra varför varje vecka veckans veta vidare viktigt viktig väl välj välja världen värld åtgärder återvänd öppna öppet";
 /// Places where everything passes through: being opened from one of them says little.
 const HUBS: &[&str] = &["youtube.com", "reddit.com", "x.com", "facebook.com", "instagram.com", "mail.google.com", "outlook.live.com", "news.ycombinator.com", "tiktok.com"];
@@ -145,8 +149,23 @@ fn site_words(host: &str) -> Vec<String> { host.split('.').filter(|p| p.len() > 
 /// What a page is about: every word that says something, and how much it says.
 struct About { words: HashMap<String, f32>, kind: Option<&'static str>, /// Its site is of that kind, or several of its words are.
     sure: bool, place: Option<&'static str>, repo: String, /// What was searched for, on a page with results.
-    asked: String }
+    asked: String, /// What all of it means together.
+    means: Meaning }
 fn asked(url: &str) -> String { url::Url::parse(url).ok().iter().flat_map(|u| u.query_pairs()).filter(|(k, _)| matches!(&**k, "q" | "query" | "search_query" | "search" | "s" | "k" | "ss" | "text" | "term" | "destination")).map(|(_, v)| v.into_owned()).filter(|v| v.chars().any(char::is_alphabetic)).collect::<Vec<_>>().join(" ") }
+thread_local!(static KNOWN: RefCell<HashMap<u64, Rc<About>>> = RefCell::default());
+/// The same as `about`, and only worked out again when something about the page changed.
+fn known(p: &Page, brands: &HashMap<String, String>) -> Rc<About> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    (&p.host, &p.url, &p.title, &p.about, brands.get(&p.host)).hash(&mut h);
+    let key = h.finish();
+    if let Some(a) = KNOWN.with_borrow(|k| k.get(&key).cloned()) { return a }
+    let a = Rc::new(about(p, brands));
+    KNOWN.with_borrow_mut(|k| { if k.len() >= 400 { k.clear() } k.insert(key, a.clone()); });
+    a
+}
+/// Nothing of what the pages were about stays behind. For private windows.
+pub fn forget() { KNOWN.with_borrow_mut(HashMap::clear) }
 /// `brands`: what the sites call themselves at the end of their titles.
 fn about(p: &Page, brands: &HashMap<String, String>) -> About {
     let host = p.host.to_lowercase();
@@ -154,14 +173,16 @@ fn about(p: &Page, brands: &HashMap<String, String>) -> About {
     let path = url::Url::parse(&p.url).ok().map(|u| percent_encoding::percent_decode_str(u.path()).decode_utf8_lossy().into_owned()).unwrap_or_default();
     let own = site_words(&host);
     let mut words: HashMap<String, f32> = HashMap::new();
+    let mut means: Vec<(String, f32)> = vec![];
     let mut take = |s: &str, n: f32| for w in split(s) {
         let low = w.to_lowercase();
         let long = low.chars().count();
-        if long < 3 && !matches!(&*low, "ai" | "3d" | "c#" | "go") || long > 28 || empty().contains(&*low) || low.chars().all(|c| c.is_ascii_digit()) || own.iter().any(|o| *o == low) { continue }
+        if long < 3 && !matches!(&*low, "ai" | "3d" | "c#" | "go" | "pc" | "tv") || long > 28 || empty().contains(&*low) || low.chars().all(|c| c.is_ascii_digit()) || own.iter().any(|o| *o == low) { continue }
         // Numbers and letters mixed are a picture or a session, unless they are short like a model.
         if long > 9 && low.chars().any(|c| c.is_ascii_digit()) { continue }
         let w = words.entry(stem(&low)).or_default();
         *w = w.max(n);
+        means.push((low, n));
     };
     // The headline comes first, and then what it says about itself.
     let (head, more) = p.about.split_once('\n').unwrap_or(("", &p.about));
@@ -174,13 +195,20 @@ fn about(p: &Page, brands: &HashMap<String, String>) -> About {
         take(&path.replace(['-', '_', '/', '.'], " "), 0.6);
         take(&more.chars().take(700).collect::<String>(), 0.4);
     }
+    // What a shop or a newspaper is called often says what it has: footlocker, fotbollskanalen. Not where everything is.
+    if !MIXED.iter().chain(HUBS).any(|m| on_site(&host, m)) { means.extend(site_words(crate::net::site(&host)).into_iter().map(|w| (w, 0.5))) }
+    if on_site(&host, "stackexchange.com") { means.extend(host.split('.').next().map(|w| (w.to_string(), 0.8))) }
+    let kind = kinds(p);
+    // Tokio is a city in Swedish, and a library for code on docs.rs.
+    if let Some((k, much)) = kind && let Some(w) = KINDS.iter().find(|x| x.0 == k) { means.extend(w.1.split(' ').map(|w| (w.to_string(), if much >= 6.0 { 0.6 } else { 0.35 }))) }
+    means.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let means = Meaning::of(means.iter().map(|m| (&*m.0, m.1)));
     let all = format!("{} {asked} {path} {}", p.title, if front { "" } else { &p.about }).to_lowercase();
     let place = PLACES.iter().map(|(n, l)| (*n, l.iter().copied().chain([&*n.to_lowercase()]).filter(|c| has(&all, c)).count())).filter(|x| x.1 > 0).max_by_key(|x| x.1).map(|x| x.0);
     if let Some(n) = place { words.insert(stem(&n.to_lowercase()), 1.0); }
     // On these, the first two steps of the address are one project.
     let repo = if ["github.com", "gitlab.com", "bitbucket.org"].iter().any(|s| on_site(&host, s)) { path.split('/').filter(|s| !s.is_empty()).take(2).collect::<Vec<_>>().join("/") } else { String::new() };
-    let kind = kinds(p);
-    About { words, kind: kind.map(|k| k.0), sure: kind.is_some_and(|k| k.1 >= 3.0), place, repo: if repo.contains('/') { repo } else { String::new() }, asked }
+    About { words, kind: kind.map(|k| k.0), sure: kind.is_some_and(|k| k.1 >= 3.0), place, repo: if repo.contains('/') { repo } else { String::new() }, asked, means }
 }
 const ENDS: [&str; 6] = [" - ", " | ", " – ", " — ", " · ", " • "];
 /// What a site puts at the end of most of its titles. Two pages that share only that are from the same site, and no more.
@@ -247,17 +275,32 @@ fn taught(p: &Page, a: &About, all: &[Taught]) -> Option<String> {
 }
 
 /// How alike two tabs have to be, and bunches of tabs on average.
-const ALIKE: f32 = 0.44;
+const ALIKE: f32 = 0.4;
+/// What a kind of site is about, in words the model knows. Nothing for those that can be about anything.
+const KINDS: &[(&str, &str)] = &[("Music", "music song"), ("Code", "programming code software"), ("School", "school"), ("Games", "game games"), ("Money", "bank money"), ("Travel", "travel hotel flight"), ("Food", "recipe cooking"), ("Homes", "apartment housing"), ("Jobs", "jobs career"), ("Cars", "car cars"), ("Health", "symptoms treatment"), ("Design", "design"), ("Sport", "football sport")];
+/// From how alike two meanings are to how much that speaks for one group: nothing below the first, and never more than the last.
+/// `sharp`: how clearly a tab has to be about something, see `sense::belongs`. `topics`: how much the topics count, and how much the words themselves.
+struct Feel { low: f32, high: f32, most: f32, alike: f32, name: f32, sharp: f32, clear: f32, topics: f32, votes: f32 }
+const FEEL: Feel = Feel { low: 0.1, high: 0.62, most: 0.85, alike: ALIKE, name: 0.45, sharp: 16.0, clear: 0.64, topics: 0.82, votes: 0.65 };
+#[cfg(test)]
+thread_local!(static TRY: std::cell::Cell<Option<[f32; 7]>> = const { std::cell::Cell::new(None) });
+fn feel() -> Feel {
+    #[cfg(test)]
+    if let Some([low, high, sharp, clear, topics, votes, alike]) = TRY.get() { return Feel { low, high, sharp, clear, topics, votes, alike, ..FEEL } }
+    FEEL
+}
+/// Several tabs in one bunch: what they mean together, and how much there is to go by.
+struct Bunch { tabs: Vec<usize>, means: Meaning, belongs: Vec<f32> }
 /// Many tabs of these have nothing to do with each other: it takes three of them to be worth a group.
 const LOOSE: &[&str] = &["Watch", "Mail & docs", "News", "Social"];
 /// So many groups at the most: a few that are clear at a glance.
-fn most(tabs: usize) -> usize { (tabs + 8) / 6 }
+fn most(tabs: usize) -> usize { (tabs + 9) / 5 }
 
 /// Puts every tab in a group, or in none. The same tabs always give the same answer.
 pub fn sort(pages: &[Page], learned: &[Taught]) -> Vec<Option<String>> {
     let n = pages.len();
     let brands = brands(pages);
-    let all: Vec<About> = pages.iter().map(|p| about(p, &brands)).collect();
+    let all: Vec<Rc<About>> = pages.iter().map(|p| known(p, &brands)).collect();
     let sites: Vec<&str> = pages.iter().map(|p| crate::net::site(&p.host)).collect();
     let mut out: Vec<Option<String>> = pages.iter().zip(&all).map(|(p, a)| p.fixed.clone().or_else(|| if p.before { None } else { taught(p, a, learned) })).collect();
     let placed: Vec<bool> = out.iter().map(Option::is_some).collect();
@@ -295,25 +338,42 @@ pub fn sort(pages: &[Page], learned: &[Taught]) -> Vec<Option<String>> {
     };
     let mut near = vec![vec![0.0_f32; n]; n];
     for i in 0..n { for j in i + 1..n { let s = if placed[i] || placed[j] { 0.0 } else { same(i, j) }; near[i][j] = s; near[j][i] = s } }
-    // Closest first, two bunches at a time, as long as they are close on average.
-    let mut bunches: Vec<Vec<usize>> = (0..n).filter(|i| !placed[*i]).map(|i| vec![i]).collect();
-    let apart = |a: &[usize], b: &[usize]| a.iter().flat_map(|i| b.iter().map(move |j| (*i, *j))).map(|(i, j)| near[i][j]).sum::<f32>() / (a.len() * b.len()) as f32;
+    // Closest first, two bunches at a time, as long as they are close on average. What they mean is compared as a whole: one tab can be
+    // about anything, and three that agree make it clear.
+    let feel = feel();
+    let mut bunches: Vec<Bunch> = (0..n).filter(|i| !placed[*i]).map(|i| Bunch { tabs: vec![i], means: all[i].means.clone(), belongs: all[i].means.belongs(feel.sharp, feel.clear, feel.votes) }).collect();
+    let close = |a: &Bunch, b: &Bunch| {
+        let said = a.tabs.iter().flat_map(|i| b.tabs.iter().map(move |j| (*i, *j))).map(|(i, j)| near[i][j]).sum::<f32>() / (a.tabs.len() * b.tabs.len()) as f32;
+        let both: f32 = a.belongs.iter().zip(&b.belongs).map(|(a, b)| a * b).sum();
+        let meant = ((both * feel.topics + sense::alike(&a.means.at, &b.means.at) * (1.0 - feel.topics) - feel.low) / (feel.high - feel.low)).clamp(0.0, 1.0) * feel.most * (a.means.heard.min(b.means.heard) / 0.8).min(1.0);
+        // One project is a thing of its own. Something else about code belongs beside it, not in it.
+        let project = |x: &Bunch| x.tabs.len() > 1 && x.tabs.iter().all(|i| !all[*i].repo.is_empty() && all[*i].repo == all[x.tabs[0]].repo);
+        let meant = if project(a) || project(b) { meant * 0.45 } else { meant };
+        1.0 - (1.0 - said) * (1.0 - meant)
+    };
+    let mut table: Vec<Vec<f32>> = bunches.iter().map(|a| bunches.iter().map(|b| close(a, b)).collect()).collect();
     loop {
-        let mut best = (ALIKE, 0, 0);
-        for a in 0..bunches.len() { for b in a + 1..bunches.len() {
-            let s = apart(&bunches[a], &bunches[b]);
-            if s > best.0 { best = (s, a, b) }
-        } }
-        if best.1 == best.2 { break }
-        let more = bunches.remove(best.2);
-        bunches[best.1].extend(more);
+        let mut best = (feel.alike, 0, 0);
+        for a in 0..bunches.len() { for b in a + 1..bunches.len() { if table[a][b] > best.0 { best = (table[a][b], a, b) } } }
+        let (_, a, b) = best;
+        if a == b { break }
+        let more = bunches.remove(b);
+        table.remove(b);
+        for r in &mut table { r.remove(b); }
+        let one = &mut bunches[a];
+        one.means.add(&more.means);
+        one.belongs = one.means.belongs(feel.sharp, feel.clear, feel.votes);
+        one.tabs.extend(more.tabs);
+        for i in 0..bunches.len() { if i != a { let c = close(&bunches[a], &bunches[i]); table[a][i] = c; table[i][a] = c } }
     }
     // Every group there could be: its tabs, its name, and how clear it is. One without a name for it isn't clear.
     let mut found: Vec<(Vec<usize>, String, f32)> = vec![];
     let mut put = |b: Vec<usize>, name: String, sure: f32| match found.iter_mut().find(|f| f.1.eq_ignore_ascii_case(&name)) { Some(f) => f.0.extend(b), None => found.push((b, name, sure)) };
     let mut left: Vec<usize> = vec![];
-    for b in bunches {
-        let name = if b.len() > 1 { name(&b, pages, &all, &brands) } else { None };
+    for Bunch { tabs: b, means, .. } in bunches {
+        let topic = || means.about(feel.votes).first().filter(|t| t.1 > feel.name).map(|t| t.0.to_string());
+        // "Shopping" and "Watch" say where something is. When it's clear what it is about, that says more.
+        let name = if b.len() > 1 { name(&b, pages, &all, &brands).filter(|n| !(n == "Shopping" || LOOSE.contains(&&**n)) || topic().is_none()).or_else(topic) } else { None };
         match name { Some(name) => { let all = b.iter().enumerate().flat_map(|(k, i)| b[k + 1..].iter().map(move |j| (*i, *j))).map(|(i, j)| near[i][j]); let s = all.clone().sum::<f32>() / all.count() as f32; put(b, name, 0.5 + s) } None => left.extend(b) }
     }
     let site = |i: usize| site_name(&pages[i].host, &brands);
@@ -369,7 +429,7 @@ fn proper(s: &str) -> String {
     cut.rsplit_once(' ').map_or_else(|| s.chars().take(24).collect(), |c| c.0.to_string())
 }
 /// What a bunch is called: the place, project, words, search or kind that most of it shares. Nothing, when there is no such thing.
-fn name(b: &[usize], pages: &[Page], all: &[About], brands: &HashMap<String, String>) -> Option<String> {
+fn name(b: &[usize], pages: &[Page], all: &[Rc<About>], brands: &HashMap<String, String>) -> Option<String> {
     let most = |n: usize| n * 5 >= b.len() * 3 && n >= 2;
     let count = |f: &dyn Fn(usize) -> bool| b.iter().filter(|i| f(**i)).count();
     let kind = b.iter().filter_map(|i| all[*i].kind).find(|k| most(count(&|i| all[i].kind == Some(k))));
@@ -569,10 +629,10 @@ mod tests {
     }
     #[test]
     fn never_more_groups_than_you_can_take_in() {
-        let l: Vec<(String, String)> = (0..24).map(|i| (format!("s{i}.example"), format!("{} topic {i}", ["Giraffes", "Volcanoes", "Accordions", "Submarines", "Cathedrals", "Butterflies", "Lighthouses", "Mushrooms"][i % 8]))).collect();
+        let l: Vec<(String, String)> = (0..24).map(|i| (format!("s{i}.example"), format!("{} topic {i}", ["Giraffes", "Volcanoes", "Accordions", "Submarines", "Cathedrals", "Algebra", "Insomnia", "Mushrooms"][i % 8]))).collect();
         let l: Vec<(&str, &str, &str, u32)> = l.iter().map(|(h, t)| (&**h, &**t, "page", 0)).collect();
         let all = sets(&l);
-        assert_eq!(all.len(), 5, "{all:?}");
+        assert_eq!(all.len(), 6, "{all:?}");
         assert!(all.iter().all(|a| a.1.len() == 3), "{all:?}");
         // The ones that are there stay, also when another one is just as clear.
         let mut t = tabs(&l);
@@ -651,5 +711,122 @@ mod tests {
         let at = std::time::Instant::now();
         sort(&many, &[]);
         assert!(at.elapsed().as_millis() < 1500);
+    }
+    /// How often two tabs end up together the way a person would put them, over all tabs in a file of `test/tabs`: how many of the pairs made are
+    /// right, how many of the right ones were made, and how many tabs are in a group they have nothing to do with.
+    /// One tab of a day: the group a person would put it in (nothing: on its own), what it could sit beside without anybody minding, address, title.
+    #[derive(Clone)]
+    struct Tab { group: String, near: String, at: String, title: String }
+    /// The days of a file, the way they are written there.
+    fn days(file: &str) -> Vec<(String, Vec<Tab>)> {
+        file.split("\n== ").skip(1).map(|d| { let (name, d) = d.split_once('\n').unwrap(); (name.to_string(), d.lines().filter(|l| !l.is_empty()).enumerate().map(|(k, l)| {
+            let mut p = l.splitn(3, " ~ "); let [g, at, title] = [(); 3].map(|_| p.next().expect(l).to_string());
+            let near = match g.trim_start_matches('-') { "" => format!("{name}{k}"), n => n.to_string() };
+            Tab { group: if g.starts_with('-') { String::new() } else { g }, near, at, title }
+        }).collect()) }).collect()
+    }
+    /// Two days at once, each with each, so that there are twice as many tabs about twice as many things.
+    fn two(days: &[(String, Vec<Tab>)]) -> Vec<(String, Vec<Tab>)> { (0..days.len()).flat_map(|a| (a + 1..days.len()).map(move |b| (a, b))).map(|(a, b)| (format!("{} + {}", days[a].0, days[b].0), days[a].1.iter().chain(&days[b].1).cloned().collect())).collect() }
+    /// Days put together by chance from a file with subjects, and the same ones every time.
+    fn chance(file: &str, many: usize) -> Vec<(String, Vec<Tab>)> {
+        let all: Vec<(&str, &str, Vec<(&str, &str)>)> = file.split("\n== ").skip(1).map(|d| { let (name, d) = d.split_once('\n').unwrap(); let (name, near) = name.trim_end_matches(')').split_once(" (").unwrap_or((name, "")); (name, near, d.lines().filter_map(|l| l.split_once(" ~ ")).collect()) }).collect();
+        let (alone, all): (Vec<_>, Vec<_>) = all.into_iter().partition(|x| x.0 == "alone");
+        let mut seed = 20270102_u64;
+        let mut dice = |n: usize| { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; (seed >> 20) as usize % n };
+        (0..many).map(|k| {
+            let mut l: Vec<(u64, Tab)> = vec![];
+            let mut had: Vec<usize> = vec![];
+            for _ in 0..3 + dice(4) {
+                let s = dice(all.len());
+                if had.contains(&s) { continue }
+                had.push(s);
+                let (name, near, tabs) = &all[s];
+                let skip = if tabs.len() > 3 { dice(tabs.len() * 2) } else { 99 };
+                for (i, (at, title)) in tabs.iter().enumerate() { if i != skip { l.push((dice(1 << 30) as u64, Tab { group: name.to_string(), near: near.to_string(), at: at.to_string(), title: title.to_string() })) } }
+            }
+            for _ in 0..2 + dice(3) { let (at, title) = alone[0].2[dice(alone[0].2.len())]; if !l.iter().any(|x| x.1.at == at) { l.push((dice(1 << 30) as u64, Tab { group: String::new(), near: at.to_string(), at: at.to_string(), title: title.to_string() })) } }
+            l.sort_by_key(|x| x.0);
+            (format!("day {k}"), l.into_iter().map(|x| x.1).collect())
+        }).collect()
+    }
+    /// Of the pairs it made, how many are right, of the pairs there are, how many it found, and of a hundred tabs, how many are in a group that
+    /// is mostly about something else. `tell`: 1 prints every tab, 2 those that are wrong, 3 how many pairs of each subject were found.
+    fn score(days: &[(String, Vec<Tab>)], tell: u8) -> (f32, f32, f32) {
+        let (mut made, mut right, mut all, mut lost, mut tabs) = (0, 0, 0, 0, 0);
+        let mut by: HashMap<&str, (u32, u32, HashSet<String>)> = HashMap::new();
+        for (name, l) in days {
+            let pages: Vec<Page> = l.iter().enumerate().map(|(i, t)| Page { id: i as u32 + 1, host: t.at.split('/').next().unwrap().into(), url: format!("https://{}", t.at), title: t.title.clone(), ..Default::default() }).collect();
+            let got = sort(&pages, &[]);
+            tabs += l.len();
+            let want = |i: usize, j: usize| !l[i].group.is_empty() && l[i].group == l[j].group;
+            let fine = |i: usize, j: usize| want(i, j) || l[i].near == l[j].near;
+            for i in 0..l.len() {
+                for j in i + 1..l.len() {
+                    let g = got[i].is_some() && got[i] == got[j];
+                    made += (g && (want(i, j) || !fine(i, j))) as u32; all += want(i, j) as u32; right += (g && want(i, j)) as u32;
+                    if want(i, j) { let b = by.entry(&l[i].group).or_default(); b.0 += g as u32; b.1 += 1; if g { b.2.insert(got[i].clone().unwrap()); } }
+                }
+                let others: Vec<usize> = (0..l.len()).filter(|j| *j != i && got[i].is_some() && got[*j] == got[i]).collect();
+                if !others.is_empty() && others.iter().filter(|j| fine(i, **j)).count() * 2 < others.len() { lost += 1 }
+            }
+            let odd = |i: usize| got[i].is_some() && (0..l.len()).any(|j| j != i && got[j] == got[i] && !fine(i, j));
+            if tell == 1 || tell == 2 && (0..l.len()).any(odd) { println!("== {name}"); for i in (0..l.len()).filter(|i| tell == 1 || odd(*i)) { println!("   {:16} {:20} {:56} {}", l[i].group, got[i].as_deref().unwrap_or("-"), l[i].title, about(&pages[i], &HashMap::new()).means.about(FEEL.votes).iter().map(|t| format!("{} {:.2}", t.0, t.1)).collect::<Vec<_>>().join(", ")) } }
+        }
+        if tell == 3 { let mut by: Vec<_> = by.into_iter().collect(); by.sort_by(|a, b| (a.1.0 * b.1.1).cmp(&(b.1.0 * a.1.1)).then(a.0.cmp(b.0))); for (n, (f, a, names)) in by { let mut names: Vec<_> = names.into_iter().collect(); names.sort(); println!("   {:3} of 100  {n}: {}", f * 100 / a, names.join(", ")) } }
+        (right as f32 / made.max(1) as f32, right as f32 / all as f32, lost as f32 * 100.0 / tabs as f32)
+    }
+    /// cargo test find_the_best -- --ignored --nocapture   Looks for the best settings. Only with try.txt and many.txt, never with the others.
+    #[test]
+    #[ignore]
+    fn find_the_best() {
+        let (one, more) = (days(include_str!("../test/tabs/try.txt")), chance(include_str!("../test/tabs/many.txt"), 120));
+        let both = two(&one);
+        let mut seed = 7_u64;
+        let mut dice = |a: f32, b: f32| { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; a + (b - a) * ((seed >> 20) % 1000) as f32 / 1000.0 };
+        let all: Vec<[f32; 7]> = (0..200).map(|_| [dice(0.0, 0.2), dice(0.35, 0.8), dice(8.0, 30.0), dice(0.35, 0.75), dice(0.5, 1.0), dice(0.0, 0.8), dice(0.38, 0.52)]).collect();
+        let mut l: Vec<_> = std::thread::scope(|s| (0..8).map(|t| { let (all, one, both, more) = (&all, &one, &both, &more); s.spawn(move || all.iter().skip(t).step_by(8).map(|x| {
+            TRY.set(Some(*x));
+            sense::FORGET.set(40);
+            let r = [score(one, 0), score(both, 0), score(more, 0)];
+            (r.iter().map(|r| r.1 - 4.0 * (1.0 - r.0)).sum::<f32>() + r[2].1 - 4.0 * (1.0 - r[2].0), r, *x)
+        }).collect::<Vec<_>>()) }).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect());
+        l.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for x in l.iter().take(12) { println!("{x:.3?}") }
+    }
+    /// TELL="many 3" cargo test like_a_person -- --nocapture
+    #[test]
+    fn like_a_person_would() {
+        let tell = std::env::var("TELL").unwrap_or_default();
+        let many = if tell.is_empty() { 40 } else { 200 };
+        let [a, b, c] = [include_str!("../test/tabs/try.txt"), include_str!("../test/tabs/check.txt"), include_str!("../test/tabs/fresh.txt")].map(days);
+        for (name, d) in [("try", &a), ("try twice", &two(&a)), ("check", &b), ("check twice", &two(&b)), ("fresh", &c), ("fresh twice", &two(&c)), ("many", &chance(include_str!("../test/tabs/many.txt"), many)), ("real", &chance(include_str!("../test/tabs/real.txt"), many))] {
+            let (right, found, lost) = score(d, tell.rsplit_once(' ').filter(|t| t.0 == name).map_or(0, |t| t.1.parse().unwrap()));
+            println!("{name}: {:.0} of 100 pairs right, {:.0} of 100 found, {lost:.1} of 100 tabs in a wrong group", right * 100.0, found * 100.0);
+            // A wrong group is worse than none. Before it knew what words mean, it found 14 of 100 in "many", and 62 of 100 were right.
+            assert!(right >= 0.9 && found >= 0.6 && lost < 5.0, "{name}");
+        }
+    }
+    /// HEAR=christmas,gym cargo test what_it_hears -- --ignored --nocapture   What it makes of the tabs of some subjects.
+    #[test]
+    #[ignore]
+    fn what_it_hears() {
+        let want = std::env::var("HEAR").unwrap_or_default();
+        for d in include_str!("../test/tabs/many.txt").split("\n== ").skip(1) {
+            let (name, d) = d.split_once('\n').unwrap();
+            if !want.split(',').any(|w| name.starts_with(w)) { continue }
+            println!("== {name}");
+            for (at, title) in d.lines().filter_map(|l| l.split_once(" ~ ")) {
+                let m = about(&Page { host: at.split('/').next().unwrap().into(), url: format!("https://{at}"), title: title.into(), ..Default::default() }, &HashMap::new()).means;
+                println!("   {title:60} {:.1} {}", m.heard, m.about(FEEL.votes).iter().map(|t| format!("{} {:.2}", t.0, t.1)).collect::<Vec<_>>().join(", "));
+            }
+        }
+    }
+    /// cargo test --release how_fast -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn how_fast() {
+        let words = "The quick guide to everything you need to know about this, with pictures, prices, questions and answers from people who have done it before. Köp online med snabb leverans och fri retur.";
+        let all: Vec<Page> = include_str!("../test/tabs/many.txt").lines().filter_map(|l| l.split_once(" ~ ")).enumerate().map(|(i, (at, title))| Page { id: i as u32 + 1, host: at.split('/').next().unwrap().into(), url: format!("https://{at}"), title: title.into(), about: format!("{title}\n{title} {words}"), ..Default::default() }).collect();
+        for n in [1, 10, 30, 100, 200] { let t = [0, 1].map(|_| { let at = std::time::Instant::now(); sort(&all[..n], &[]); at.elapsed().as_secs_f64() * 1000.0 }); println!("{n} tabs: {:.2} ms, and again {:.2} ms", t[0], t[1]); forget() }
     }
 }

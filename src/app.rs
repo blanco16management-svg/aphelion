@@ -102,6 +102,8 @@ fn say_found() {
 }
 /// The first windows, and the timers that run as long as Aphelion does.
 pub fn started() {
+    // What words mean is read beside everything else, so the first tab doesn't wait for it.
+    plat::beside(crate::sense::warm, |_| {});
     ext::start();
     crate::keys::start();
     if windows().is_empty() {

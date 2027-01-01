@@ -44,6 +44,7 @@ mod pages;
 mod profile;
 mod socks;
 mod seek;
+mod sense;
 mod sound;
 mod files;
 mod sync;
