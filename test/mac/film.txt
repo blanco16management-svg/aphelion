@@ -7,7 +7,7 @@ say GitHub's Macs have nothing that makes a sound, and there a film with sound n
 js D.sounds=false;opening();window.SAW='never began';setInterval(()=>{const v=document.getElementById('film');if(v&&v.className&&v.currentTime>.3&&SAW==='never began')SAW=[v.className,true,v.videoWidth,v.muted,v.error].join(' ')},50);0
 wait 2
 shot film-1.png
-wait 5
+wait 8
 say a slow Mac needs longer to begin, so it counts whenever it did
 js 'film '+SAW
 js 'after '+!document.getElementById('film')+' '+STEPS[at]+' '+document.getElementById('hello').classList.contains('on')

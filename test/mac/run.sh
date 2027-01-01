@@ -52,11 +52,14 @@ for n in $@; do
   # The only one where things move. Pictures of the screen, one after the other: many of them fall into the middle of a movement.
   if [[ $n == moves ]]; then export APHELION_MOVES=1; (cd $out; for i in {100..340}; do screencapture -x -t jpg moves-$i.jpg; [[ -f moves.end ]] && break; done) & else unset APHELION_MOVES; fi
   if [[ $n == (beat|feel) ]]; then export APHELION_SOUND=1; else unset APHELION_SOUND; fi
+  # LOOK=quick: who is in front while that one runs, and pictures of the whole screen. For when a window loses its place and nobody knows to whom. Only on GitHub.
+  if [[ -n ${GITHUB_ACTIONS:-} && ${LOOK:-} == $n ]]; then (cd $out; for i in {100..260}; do echo "$i $(lsappinfo info -only name $(lsappinfo front) | tr -d '\n') | $(tail -1 $log 2>/dev/null | cut -c1-60)" >> $n.front; screencapture -x -t jpg look-$i.jpg; [[ -f look.end ]] && break; sleep .3; done) & fi
   (cd $out; exec $app/Contents/MacOS/aphelion > $log 2> $out/$n.err) & p=$!
   for i in {1..130}; do kill -0 $p 2>/dev/null || break; sleep 1; done
   if kill -0 $p 2>/dev/null; then sample $p 1 -file $out/$n.sample >/dev/null 2>&1; kill -9 $p; echo STUCK >> $log; fi
   wait $p; code=$?; echo "exit $code" >> $log
   if [[ $n == moves ]]; then touch $out/moves.end; fi
+  if [[ -f $out/$n.front ]]; then touch $out/look.end; fi
   # These two have to stop by themselves.
   if [[ $n == (panic|fault) ]]; then (( code )) || bad=1; else (( code )) && bad=1; fi
   if [[ $n == signin ]]; then sleep 3; [[ -f $links ]] && sed 's/^/app got /' $links >> $log; fi
@@ -74,7 +77,7 @@ PY
   # One of Aphelion's own pages that stops halfway is always wrong.
   grep -q "js error by itself" $log && bad=1
   [[ $n == you* ]] && grep -q "WRONG\|js error\|STUCK" $log && bad=1
-  echo "=== $n"; cat $log $out/$n.err; [[ -f $out/$n.sample ]] && head -120 $out/$n.sample
+  echo "=== $n"; cat $log $out/$n.err; [[ -f $out/$n.front ]] && tail -40 $out/$n.front; [[ -f $out/$n.sample ]] && head -120 $out/$n.sample
 done
 kill $server ${owner:-} ${names:-}
 echo "This Mac: $(sw_vers -productVersion), $(sysctl -n machdep.cpu.brand_string), $(sysctl -n machdep.cpu.features machdep.cpu.leaf7_features 2>/dev/null | tr '\n' ' ' | grep -oE 'SSE4\.[12]|AVX[0-9.]*' | tr '\n' ' ')"
