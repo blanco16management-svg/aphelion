@@ -425,8 +425,16 @@ impl View {
     pub fn spot(&self) -> Option<R> { self.0.at.get().map(|a| a.0) }
     /// In front of the pages.
     pub fn rise(&self) { unsafe { let _ = SetWindowPos(self.0.slot, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
-    /// Runs in every page it shows, before anything of the page itself.
-    pub fn first(&self, js: &str) { let js = hstr(js); self.when(move |l| unsafe { let _ = l.web.AddScriptToExecuteOnDocumentCreated(&js, &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(())))); }) }
+    /// Runs in every page it shows, before anything of the page itself. Load the first one in `then`: a page that starts before the engine
+    /// has answered doesn't get it.
+    pub fn first(&self, js: &str, then: impl FnOnce() + 'static) {
+        let (js, then) = (hstr(js), Rc::new(Cell::new(Some(then))));
+        self.when(move |l| unsafe {
+            let after = then.clone();
+            let sent = l.web.AddScriptToExecuteOnDocumentCreated(&js, &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |_, _| { if let Some(f) = then.take() { f() } Ok(()) })));
+            if sent.is_err() && let Some(f) = after.take() { f() }
+        })
+    }
     /// You clicked somewhere else.
     pub fn on_leave(&self, f: impl Fn() + 'static) { self.when(move |l| unsafe { let _ = l.ctl.add_LostFocus(&FocusChangedEventHandler::create(Box::new(move |_, _| { f(); Ok(()) })), &mut 0); }) }
     pub fn tor(&self) -> bool { self.0.env.route == Route::Tor }
