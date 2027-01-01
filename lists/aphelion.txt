@@ -45,9 +45,9 @@ www.youtube.com##.ytSnackbarContainerHost:has-text(/Ervaar jy onderbrekings|áˆ˜á
 ! Only what a page sends there. Their scripts have stand-ins, which sites wait for.
 ||google-analytics.com^$third-party,xmlhttprequest,ping
 ! Sites wait for these to answer before a button works. Whoever is stopped gets the harmless one Aphelion has for it.
-||google-analytics.com/analytics.js$script,third-party,redirect-rule=google-analytics_analytics.js
-||google-analytics.com/ga.js$script,third-party,redirect-rule=google-analytics_ga.js
-||googletagmanager.com/gtm.js$script,third-party,redirect-rule=googletagmanager_gtm.js
-||googletagmanager.com/gtag/js$script,third-party,redirect-rule=googletagmanager_gtm.js
+||google-analytics.com/analytics.js$script,third-party,redirect=google-analytics_analytics.js
+||google-analytics.com/ga.js$script,third-party,redirect=google-analytics_ga.js
+||googletagmanager.com/gtm.js$script,third-party,redirect=googletagmanager_gtm.js
+||googletagmanager.com/gtag/js$script,third-party,redirect=googletagmanager_gtm.js
 ! The ads are stopped, and the boxes they were meant for stay behind, each half a page high.
 aftonbladet.se##[class*="advertory-aftonbladet-"]

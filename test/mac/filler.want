@@ -1,0 +1,6 @@
+plain trusted \"yes\" filled anna,secret-1 inside [250,92]
+page invert(0.93)
+dark trusted \"yes\" filled anna,secret-1 inside [250,92]
+zoomed trusted \"yes\" filled anna,secret-1 inside [250,91]
+zoomed while open inside [249,92]
+clicked trusted \"yes\" filled anna,secret-1 inside [250,92]
