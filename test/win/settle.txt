@@ -20,7 +20,6 @@ shot settle-3.png
 say 4 pressed twice
 cmd 5
 wait 1
-spare off
 cmd 60
 cmd 60
 wait 3.5

@@ -1852,10 +1852,13 @@ impl Win {
             Some(t) => {
                 self.select(t.id);
                 let Some(v) = t.view.borrow().clone() else { return };
-                // One that waited from last time, or that you asked for a moment ago, is still on its way. Refreshing it now would cut that off,
-                // and Windows would go on showing what was there before: nothing at all, or the home screen.
-                let there = v.url().split('#').next() == url.split('#').next();
-                match name.split_once('#') { Some((_, part)) if there => v.run(&format!("go({})", Value::from(part)), false), None if there => v.reload(), _ => v.load(&url) }
+                // Only the page itself knows whether it has arrived. One that waited from last time, or that you asked for a moment ago, is still
+                // on its way: refreshing it would cut that off, and what was there before stayed: nothing at all, or the home screen.
+                let (plain, part) = (url.split('#').next().unwrap_or_default(), name.split_once('#').map(|n| n.1));
+                let then = part.map_or("location.reload()".into(), |p| format!("go({})", Value::from(p)));
+                let js = format!("(()=>{{if(location.href.split('#')[0].replace(/\\/$/,'')!=={})return false;{then};return true}})()", Value::from(plain));
+                let (me, url) = (v.clone(), url.clone());
+                v.js(&js, false, move |r| if !matches!(r, Ok(Value::Bool(true))) { me.load(&url) });
             }
             None if self.current().is_some_and(|t| *t.url.borrow() == HOME && t.profile.get() == 0) => self.go(&url),
             None => drop(self.new_tab(&url, true)),
