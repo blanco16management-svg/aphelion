@@ -1,4 +1,4 @@
-Settings | aphelion://settings#privacy | asleep
+Settings | aphelion://settings
 1 it waits from last time
 js "aphelion://settings#
 | awake
