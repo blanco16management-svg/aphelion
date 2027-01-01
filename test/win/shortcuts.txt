@@ -13,6 +13,7 @@ say 1 other keys, and they work
 press ctrl+shift+o
 wait 1
 js b('New Tab').textContent.length>1&&b('New Tab').className
+wait 1
 wins
 press ctrl+shift+o
 wait 2.5
