@@ -670,12 +670,15 @@ fn blocked(url: &str, page: &str, kind: &str, private: bool, tor: bool) -> block
     does
 }
 fn save_count() { with(|a| { let n = a.plat.blocked.take(); if n > 0 { let s = a.store.borrow(); s.count_blocked(pages::today(), n).ok(); s.tally("blocked", "", a.plat.open.take()) } }) }
+/// The small fixes for sites take a tenth of the time. They go first, so that no page opens without them however slow this computer is.
+fn early(texts: &[String]) { let js = block::fixes_js(texts); on_main(move || app::got_fixes(js)) }
 /// Reading the lists takes a second, so the finished result is kept until they change.
 fn load_rules() {
     std::thread::spawn(|| {
         let texts = block::texts();
-        let (e, js) = (block::load(&texts, true), block::fixes_js(&texts));
-        on_main(move || { with(|a| *a.plat.engine.borrow_mut() = Some(e)); app::got_fixes(js); app::ready(); mark("blocker") });
+        early(&texts);
+        let e = block::load(&texts, true);
+        on_main(move || { with(|a| *a.plat.engine.borrow_mut() = Some(e)); app::ready(); mark("blocker") });
     });
 }
 /// New ones have come. They count at once, and what took the longest is ready when Aphelion starts the next time.
@@ -685,8 +688,9 @@ pub fn lists_changed() {
     std::thread::spawn(|| {
         unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST); }
         let texts = block::texts();
-        let (e, js) = (block::load(&texts, true), block::fixes_js(&texts));
-        on_main(move || { with(|a| *a.plat.engine.borrow_mut() = Some(e)); app::got_fixes(js); mark("new lists") });
+        early(&texts);
+        let e = block::load(&texts, true);
+        on_main(move || { with(|a| *a.plat.engine.borrow_mut() = Some(e)); mark("new lists") });
     });
 }
 /// The languages this computer is set to, with the country: "sv-SE". Where you are has a setting of its own.

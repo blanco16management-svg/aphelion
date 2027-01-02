@@ -1021,6 +1021,7 @@ impl Win {
                 let of: Vec<group::Page> = at.iter().map(|i| pages[*i].clone()).collect();
                 for (i, g) in at.into_iter().zip(group::sort(&of, &taught)) { all[i] = g }
             }
+            if self.private { group::forget() }
             all
         };
         for (t, g) in sorted.iter().copied().zip(groups).chain(loose.into_iter().map(|t| (t, None))) {
@@ -1850,8 +1851,14 @@ impl Win {
         match old {
             Some(t) => {
                 self.select(t.id);
-                let v = t.view.borrow().clone();
-                match (v, name.split_once('#')) { (Some(v), Some((_, part))) => v.run(&format!("go({})", Value::from(part)), false), (Some(v), None) => v.reload(), _ => {} }
+                let Some(v) = t.view.borrow().clone() else { return };
+                // Only the page itself knows whether it has arrived. One that waited from last time, or that you asked for a moment ago, is still
+                // on its way: refreshing it would cut that off, and what was there before stayed: nothing at all, or the home screen.
+                let (plain, part) = (url.split('#').next().unwrap_or_default(), name.split_once('#').map(|n| n.1));
+                let then = part.map_or("location.reload()".into(), |p| format!("go({})", Value::from(p)));
+                let js = format!("(()=>{{if(location.href.split('#')[0].replace(/\\/$/,'')!=={})return false;{then};return true}})()", Value::from(plain));
+                let (me, url) = (v.clone(), url.clone());
+                v.js(&js, false, move |r| if !matches!(r, Ok(Value::Bool(true))) { me.load(&url) });
             }
             None if self.current().is_some_and(|t| *t.url.borrow() == HOME && t.profile.get() == 0) => self.go(&url),
             None => drop(self.new_tab(&url, true)),
@@ -2855,7 +2862,7 @@ impl Win {
                 "field" | "moved" if main => self.field(v, x, a == "field"),
                 "media" => self.media_message(v, x),
                 "newpass" => self.new_pass(v),
-                "wall" if main && host == "youtube.com" && !self.tab_of(v).is_some_and(|t| self.via_tor(&t)) => app::walled(v),
+                "wall" if main && host == "youtube.com" && app::blocks(&host, self.private) && !self.tab_of(v).is_some_and(|t| self.via_tor(&t)) => app::walled(v),
                 "type" if main => self.press_key(v, x),
                 "kit" => if let Some(t) = self.tab_of(v) { self.kit_message(&t, x) },
                 "video" if main => if let Some(t) = self.tab_of(v) { if t.video.replace(x == "1") != (x == "1") { self.shell.redraw(); if self.player.get() { self.show(Float::Player) } } },

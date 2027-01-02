@@ -1,0 +1,17 @@
+1 from the home screen
+js "aphelion://settings#general true"
+2 from a website, in a tab of its own
+js "aphelion://settings#general true"
+3 the one that is open, once more
+js "aphelion://settings#general true"
+4 pressed twice
+js "aphelion://settings#general true"
+5 after it slept
+js "aphelion://settings#general true"
+6 pressed twice on the home screen
+js "aphelion://settings#general true"
+7 a part of it, while it is still on its way
+js "aphelion://settings#privacy true"
+8 left open for the next time
+Settings | aphelion://settings
+exit 0

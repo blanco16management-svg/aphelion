@@ -102,6 +102,8 @@ fn say_found() {
 }
 /// The first windows, and the timers that run as long as Aphelion does.
 pub fn started() {
+    // What words mean is read beside everything else, so the first tab doesn't wait for it.
+    std::thread::spawn(crate::sense::warm);
     ext::start();
     crate::keys::start();
     if windows().is_empty() {
@@ -226,23 +228,19 @@ pub fn ready() {
 }
 /// Hourly, a look at whether a day is over. Aphelion may stay open for weeks.
 fn lists_turn(wait: f64) { plat::later(wait, || { when_calm(update_lists); lists_turn(3600.0) }) }
-/// Once a day, straight from the lists' own sites. When none of them came, it tries again an hour later.
+/// Each of them once a day, straight from its own site. One that didn't come is asked for again an hour later. The others used to speak for it,
+/// and then YouTube's newest tricks were a day late, or never came at all.
 pub fn update_lists() {
-    let t = now();
-    // Another language on this computer, or an older Aphelion: there is a list it hasn't fetched yet.
-    let all = block::sources();
-    let names = all.iter().map(|l| l.0).collect::<Vec<_>>().join(" ");
-    let same = with(|a| a.store.borrow().get("lists_for")).is_some_and(|n| n == names);
-    if same && with(|a| a.store.borrow().get("lists_at")).and_then(|t| t.parse::<i64>().ok()).is_some_and(|o| (0..86400).contains(&(t - o))) { return }
+    let all: Vec<_> = block::sources().into_iter().filter(|l| block::due(l.0, now())).collect();
     let left = Rc::new(Cell::new((all.len(), false)));
     for (name, url) in all {
-        let (left, names) = (left.clone(), names.clone());
+        let left = left.clone();
         plat::fetch(url, move |d| {
             plat::beside(move || d.is_some_and(|d| block::keep(name, &d)), move |kept| {
                 if !kept || cfg!(feature = "drive") { eprintln!("aphelion: list {name} updated: {kept}") }
                 let (n, any) = left.get();
                 left.set((n - 1, any || kept));
-                if n == 1 && (any || kept) { with(|a| a.store.borrow().set("lists_at", &t.to_string()).and_then(|_| a.store.borrow().set("lists_for", &names)).ok()); when_calm(plat::lists_changed) }
+                if n == 1 && (any || kept) { when_calm(plat::lists_changed) }
             });
         });
     }
@@ -259,14 +257,13 @@ pub fn renew_lists(done: impl FnOnce(bool) + 'static) {
             if n > 1 { return }
             let Some(done) = done.take() else { return };
             if got + kept as usize == 0 { return done(false) }
-            with(|a| a.store.borrow().set("lists_at", &now().to_string()).ok());
             plat::lists_changed();
             // The system needs a moment to read them.
             plat::later(if cfg!(feature = "drive") { 0.4 } else { 4.0 }, move || done(true));
         }));
     }
 }
-/// YouTube shows its wall for people who block ads, so the lists here may be older than its newest trick. Gets the newest ones and loads
+/// YouTube shows its wall for people who block ads, or an ad all the same, so the lists here may be older than its newest trick. Gets the newest ones and loads
 /// the page again, once in three hours: when they don't help either, trying again and again wouldn't.
 pub fn walled(v: &View) {
     let (t, last) = (now(), with(|a| a.store.borrow().get("lists_wall")).and_then(|t| t.parse::<i64>().ok()));
@@ -281,12 +278,12 @@ pub fn got_fixes(js: String) {
     let new = with(|a| a.fixes.replace(js.clone()) != js);
     if new { scripts_changed() }
 }
-/// The same, without the sites where blocking is off or "Fix this page" was used. What you chose in a private window only counts in those.
+/// The same, without the sites where blocking is off or "Fix this page" went far enough. What you chose in a private window only counts in those.
 pub fn fixes_js(private: bool) -> String {
     with(|a| {
         let s = a.store.borrow();
         if !s.on("shield") { return String::new() }
-        let mut not: Vec<String> = s.fixes().unwrap_or_default().into_iter().filter(|f| f.1 > 0).map(|f| f.0).chain(s.open_sites().unwrap_or_default()).collect();
+        let mut not = block::bare(s.fixes().unwrap_or_default(), s.open_sites().unwrap_or_default());
         if private { for (h, open) in a.loose.borrow().iter() { if *open { not.push(h.clone()) } else { not.retain(|n| n != h) } } }
         a.fixes.borrow().replace("%NOT%", &pages::sites(&not))
     })
@@ -318,6 +315,10 @@ pub fn toggle_shield(w: &Win) {
 /// Aphelion leaves this site's pages exactly as they are: you asked for it, or it is where you sign in.
 #[cfg(windows)]
 pub fn hands_off(host: &str, private: bool) -> bool { crate::net::signs_in(host) || fix(host, private) > 0 }
+/// What is left of ads isn't hidden there any more.
+pub fn shows_ads(host: &str, private: bool) -> bool { crate::net::signs_in(host) || fix(host, private) >= block::until(host) }
+/// Ads are stopped there: nobody turned that off, for the site or everywhere.
+pub fn blocks(host: &str, private: bool) -> bool { with(|a| a.store.borrow().on("shield")) && !site_open(host, private) && !shows_ads(host, private) }
 /// How far "Fix this page" went on a site.
 pub fn fix(host: &str, private: bool) -> u8 { with(|a| if private && a.loose.borrow().get(host) == Some(&true) { FIX_MAX } else { a.store.borrow().fix(host) }) }
 pub fn set_fix(private: bool, host: &str, level: u8) {

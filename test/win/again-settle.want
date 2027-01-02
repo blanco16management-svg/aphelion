@@ -1,0 +1,5 @@
+Settings | aphelion://settings
+1 it waits from last time
+js "aphelion://settings#
+| awake
+exit 0

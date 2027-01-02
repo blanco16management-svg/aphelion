@@ -17,6 +17,8 @@ const like=p=>{if(!p)return()=>true;const m=/^\/(.+)\/([gimsu]*)$/.exec(p);if(m)
 const maybe=p=>{p=p||'';const no=p[0]==='!',t=like(no?p.slice(1):p);return s=>t(s)!==no};
 const find=(o,k)=>{for(let x=o;x;x=Object.getPrototypeOf(x)){const d=own(x,k);if(d)return d}};
 const thing=v=>v!==null&&(typeof v==='object'||typeof v==='function');
+// Also one that was made in a frame: those are of another kind than the page's own.
+const isRequest=r=>thing(r)&&Object.prototype.toString.call(r)==='[object Request]';
 // Goes along "a.b.c" and hands over the last step. What isn't there yet is waited for.
 const waits=new WeakMap(),reach=(o,path,f)=>{const i=path.indexOf('.');if(i<0)return f(o,path);const k=path.slice(0,i),rest=path.slice(i+1);let v;try{v=o[k]}catch{return}
 if(thing(v))return reach(v,rest,f);let m=waits.get(o);if(!m)waits.set(o,m=new Map());if(m.has(k))return m.get(k).push([rest,f]);
@@ -47,7 +49,7 @@ const pattern=(p,flags)=>{if(p==='*')p='.*';const m=/^\/(.+)\/([gimsuy]*)$/s.exe
 // "/this/that/g"
 const swap=t=>{const l=[];let s='';for(let i=1;i<t.length;i++){if(t[i]==='\\'&&i+1<t.length){s+=t[i+1]==='/'?'/':t[i]+t[i+1];i++}else if(t[i]==='/'&&l.length<2){l.push(s);s=''}else s+=t[i]}if(l.length<2)return null;try{const r=new RegExp(l[0],s);return v=>String(v).replace(r,l[1])}catch{return null}};
 // What a page asked for with fetch.
-const asked=a=>{const o={},r=a[0],i=a[1];if(r instanceof Request)for(const k of['url','method','mode','credentials','cache','referrer'])o[k]=r[k];else o.url=String(r);if(thing(i))for(const k in i)if(typeof i[k]==='string')o[k]=i[k];return o};
+const asked=a=>{const o={},r=a[0],i=a[1];if(isRequest(r))for(const k of['url','method','mode','credentials','cache','referrer'])o[k]=r[k];else o.url=String(r);if(thing(i))for(const k in i)if(typeof i[k]==='string')o[k]=i[k];return o};
 // The answer, changed before the page sees it. `f` gets the text and gives back another one, or the same.
 const onFetch=(t,f)=>wrap(W,'fetch',(g,me,a)=>{let yes=false;try{yes=t(asked(a))}catch{}const p=apply(g,me,a);return yes?p.then(r=>r.clone().text().then(s=>{const v=f(s);if(v===s)return r;const n=new Response(v,{status:r.status,statusText:r.statusText,headers:r.headers});for(const k of['url','type','ok','redirected'])try{def(n,k,{value:r[k]})}catch{}return n}).catch(()=>r)):p});
 // The same for XMLHttpRequest: one door for all rules, and every answer is worked on only once.
@@ -89,7 +91,7 @@ wrap(X,'open',(f,me,a)=>{hit.delete(me);let u=String(a[1]);try{u=new URL(u,locat
 wrap(X,'send',(f,me,a)=>{if(!hit.has(me))return apply(f,me,a);const u=hit.get(me),s=filler(how);let r=s;if(me.responseType==='json')try{r=JSON.parse(s||'{}')}catch{r={}}else if(me.responseType==='arraybuffer')r=new ArrayBuffer(0);else if(me.responseType==='blob')r=new Blob([]);else if(me.responseType==='document')r=D.implementation.createHTMLDocument('');
 const say=(n,o)=>{for(const k in o)def(me,k,{value:o[k],configurable:true})};setTimeout(()=>{say(0,{readyState:4,status:200,statusText:'OK',responseURL:u,response:r});if(!me.responseType||me.responseType==='text')say(0,{responseText:s});for(const e of['readystatechange','load','loadend'])me.dispatchEvent(new(e==='readystatechange'?Event:ProgressEvent)(e))},1)})},
 'no-fetch-if':(p,how,kind)=>{if(!p)return;const t=asks(p);
-wrap(W,'fetch',(f,me,a)=>{let o={};try{const r=a[0],i=a[1]||{};o=r instanceof Request?{url:r.url,method:r.method,mode:r.mode,credentials:r.credentials}:{url:new URL(String(r),location.href).href,method:'GET'};for(const k in i)if(typeof i[k]==='string')o[k]=i[k]}catch{return apply(f,me,a)}
+wrap(W,'fetch',(f,me,a)=>{let o={};try{const r=a[0],i=a[1]||{};o=isRequest(r)?{url:r.url,method:r.method,mode:r.mode,credentials:r.credentials}:{url:new URL(String(r),location.href).href,method:'GET'};for(const k in i)if(typeof i[k]==='string')o[k]=i[k]}catch{return apply(f,me,a)}
 if(!t(o))return apply(f,me,a);const r=new Response(filler(how),{status:200,statusText:'OK'});try{def(r,'url',{value:o.url});if(['basic','cors','opaque'].includes(kind))def(r,'type',{value:kind})}catch{}return Promise.resolve(r)})},
 'json-prune':(p,need)=>{const f=pruner(p,need);wrap(JSON,'parse',(g,me,a)=>f(apply(g,me,a)));wrap(Response.prototype,'json',(g,me,a)=>apply(g,me,a).then(f))},
 'json-prune-fetch-response':(p,need,...m)=>{const f=pruner(p,need),i=m.indexOf('propsToMatch'),t=i<0?()=>true:asks(m[i+1]);wrap(W,'fetch',(g,me,a)=>apply(g,me,a).then(r=>{if(!t({url:r.url}))return r;const c=r.clone();return c.json().then(o=>{const n=new Response(JSON.stringify(f(o)),{status:r.status,statusText:r.statusText,headers:r.headers});try{def(n,'url',{value:r.url});def(n,'type',{value:r.type})}catch{}return n}).catch(()=>r)}))},
@@ -112,7 +114,7 @@ noeval:()=>{W.eval=new Proxy(W.eval,{apply:none})},
 nowebrtc:()=>{for(const k of['RTCPeerConnection','webkitRTCPeerConnection'])if(W[k]){const P=function(){};P.prototype={close:none,createDataChannel:none,createOffer:()=>Promise.reject(),setLocalDescription:none,setRemoteDescription:none,addEventListener:none,removeEventListener:none,toString:()=>'[object RTCPeerConnection]'};def(W,k,{value:P,configurable:true,writable:true})}},
 ra:(names,sel,when)=>{const n=(names||'').split(/\s*\|\s*/).filter(Boolean);if(!n.length)return;const s=sel||n.map(x=>`[${CSS.escape(x)}]`).join(','),f=()=>{try{for(const e of D.querySelectorAll(s))for(const x of n)e.removeAttribute(x)}catch{}};now(()=>/\bcomplete\b/.test(when||'')&&!/\bstay\b/.test(when)?f():again(f,{childList:true,subtree:true,attributes:true,attributeFilter:n}),/\bcomplete\b/.test(when||'')?'complete':'')},
 rc:(names,sel,when)=>{const n=(names||'').split(/\s*\|\s*/).filter(Boolean);if(!n.length)return;const s=sel||n.map(x=>'.'+CSS.escape(x)).join(','),f=()=>{try{for(const e of D.querySelectorAll(s))e.classList.remove(...n)}catch{}};now(()=>/\bcomplete\b/.test(when||'')&&!/\bstay\b/.test(when)?f():again(f,{childList:true,subtree:true,attributes:true,attributeFilter:['class']}),/\bcomplete\b/.test(when||'')?'complete':'')},
-rmnt:(name,needle)=>{const t=like(needle);nodes(name,n=>{if(n!==D.currentScript&&t(n.textContent))n.textContent=''})},
+rmnt:(name,needle)=>{const t=like(needle);nodes(name,n=>{if(n!==D.currentScript&&t(n.textContent))n.textContent=n.nodeName==='SCRIPT'?code(''):''})},
 rpnt:(name,needle,to,...m)=>{const r=needle?pattern(needle,'gms'):/^[^]*$/,o=named(m),t=o.condition||o.includes?like(o.condition||o.includes):()=>true,no=o.excludes?like(o.excludes):()=>false;let left=parseInt(o.sedCount)||Infinity;if(!r)return;
 nodes(name,n=>{if(left<1||n===D.currentScript)return;const s=n.textContent;if(!t(s)||no(s))return;const v=s.replace(r,to||'');if(v===s)return;left--;n.textContent=n.nodeName==='SCRIPT'?code(v):v})},
 'set-cookie':(n,v,path)=>{if(!n||!safe(v))return;try{D.cookie=`${encodeURIComponent(n)}=${day(v)}; max-age=31536000${path==='none'?'':'; path=/'}${location.protocol==='https:'?'; secure':''}`}catch{}},
@@ -128,7 +130,8 @@ norafif:n=>{const t=maybe(n);wrap(W,'requestAnimationFrame',(f,me,a)=>{if(t(type
 'remove-cookie':n=>{const t=like(n),f=()=>{try{for(const c of D.cookie.split(';')){const k=c.split('=')[0].trim();if(!k||!t(k))continue;const p=host.split('.');for(const d of['',...p.map((_,i)=>'; domain=.'+p.slice(i).join('.'))])for(const w of['','; path=/'])D.cookie=`${k}=; expires=Thu, 01 Jan 1970 00:00:00 GMT${d}${w}`}}catch{}};f();W.addEventListener('beforeunload',f)},
 'refresh-defuser':()=>now(()=>{if(D.querySelector('meta[http-equiv="refresh" i]'))W.stop()}),
 'suppress-native':(p,args,how,stack)=>{const l=(args||'').split(/\s*\|\s*/).map(x=>x===''?null:/^(["']).*\1$/s.test(x)?(q=>v=>v===q)(x.slice(1,-1)):x==='true'||x==='false'||x==='null'||/^-?\d+$/.test(x)?v=>String(v)===x:like(x)),t=stack?like(stack):null;at(p,(f,me,a)=>{if(a.length<l.length||l.some((m,i)=>m&&!m(typeof a[i]==='string'||typeof a[i]==='number'||typeof a[i]==='boolean'||a[i]===null?a[i]:thing(a[i])&&a[i].outerHTML||String(a[i])))||t&&!t(String(new Error().stack)))return apply(f,me,a);if(how==='abort')stop()})},
-'same-window':(p,k)=>at(p,(f,me,a)=>{const r=apply(f,me,a);for(const e of[r,...a])try{const w=e instanceof HTMLIFrameElement?e.contentWindow:null;if(w)for(const x of(k||'').split('.').slice(0,1))w[x]=W[x]}catch{}return r}),
+// A frame has a clean one of everything. It can also come inside something else, and what was added may be empty afterwards, so it is looked at before.
+'same-window':(p,k)=>at(p,(f,me,a)=>{const l=[];for(const e of a)try{if(e instanceof HTMLIFrameElement)l.push(e);else if(e.firstElementChild)l.push(...e.querySelectorAll('iframe'))}catch{}const r=apply(f,me,a);const x=(k||'').split('.')[0];for(const e of l)try{const w=e.contentWindow;if(w)w[x]=W[x]}catch{}return r}),
 nofab:()=>{%NOFAB%},popads:()=>{%POPADS%}};
 for(const i of calls)try{const[n,...a]=JSON.parse(RULES[i]);F[n]?.(...a)}catch{}
 })();

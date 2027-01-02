@@ -179,8 +179,9 @@ pub fn press(w: &Rc<Win>, e: &Ext) {
     shut();
     let (Some(t), Some(p)) = (w.current().filter(|t| !again && !w.private && !w.via_tor(t)), &e.popup) else { return };
     let v = w.shell.view(false, &crate::profile::get(t.profile.get()));
-    v.first(&here_js(&t.url.borrow()));
-    v.load(&e.page(p));
+    // Only once the engine has the script: a page that is faster hears of no tab behind it, and LanguageTool closes its window then.
+    let (me, page) = (v.clone(), e.page(p));
+    v.first(&here_js(&t.url.borrow()), move || if OPEN.with(|o| o.borrow().as_ref().is_some_and(|o| o.2.same(&me))) { me.load(&page) });
     OPEN.with(|o| *o.borrow_mut() = Some((Rc::downgrade(w), t.id, v.clone())));
     peer(v.clone(), e.id.clone(), 0);
     let me = v.clone();

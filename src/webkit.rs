@@ -322,6 +322,18 @@ mod tests {
         for u in ["https://a.com/app.js", "https://cdn.net/lib.js", "https://doubleclick.net/fine"] { assert_eq!(ask(&k, u, "https://a.com/", "script"), None, "{u}") }
         assert_eq!(ask(&k, "https://img.net/a.gif", "https://b.com/", "image"), None);
     }
+    /// Sites wait for these. A name that is only stopped for scripts gets its stand-in here as well, the way Windows does it.
+    #[test]
+    fn counters_get_stand_ins() {
+        let texts = block::texts_bundled();
+        for strict in [false, true] {
+            let k: Vec<Kit> = lists(&texts, strict, block::stand_in).iter().map(|j| Kit::new(j)).collect();
+            for u in ["www.google-analytics.com/analytics.js", "www.google-analytics.com/ga.js", "www.googletagmanager.com/gtm.js?id=a", "www.googletagmanager.com/gtag/js?id=a"] {
+                assert!(ask(&k, &format!("https://{u}"), "https://example.com/", "script").is_some_and(|s| s.starts_with("data:text/javascript;base64,")), "{u}");
+            }
+            assert_eq!(ask(&k, "https://www.google-analytics.com/g/collect", "https://example.com/", "fetch").unwrap(), "");
+        }
+    }
     #[test]
     fn real_lists_fit() {
         let mut texts: Vec<String> = block::LISTS.iter().map(|l| l.1.to_string()).collect();

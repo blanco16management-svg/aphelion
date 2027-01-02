@@ -552,7 +552,7 @@ impl View {
     /// A page, or a frame in it, asks what is left of ads there.
     fn hide(&self, f: &WKFrameInfo, what: &str, v: &str) {
         let host = crate::store::host_of(&self.url());
-        if app::site_open(&host, self.info.private) || app::fix(host.trim_start_matches("www."), self.info.private) > 0 { return }
+        if app::site_open(&host, self.info.private) || app::shows_ads(host.trim_start_matches("www."), self.info.private) { return }
         let Some((url, names)) = (if what == "look" { serde_json::from_str::<String>(v).ok().map(|u| (u, String::new())) } else { serde_json::from_str::<(String, Value)>(v).ok().map(|(u, n)| (u, n.to_string())) }) else { return };
         if what == "look" && unsafe { f.isMainFrame() } { self.info.spared.borrow_mut().clear() }
         let answer = super::engine(|e| {

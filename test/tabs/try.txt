@@ -1,0 +1,79 @@
+# Tabs as people have them open, and how a person would group them. group ~ address ~ title. "-": stands on its own. "-food": on its own, but
+# nobody would mind it beside other food.
+# These are for working on the sorting. The ones in check.txt are only for the score.
+== shoes and a school day
+shoes ~ nike.com/se/t/air-max-90-herrsko ~ Nike Air Max 90 herrsko. Nike SE
+shoes ~ zalando.se/adidas-originals-samba-og ~ adidas Originals SAMBA OG - Sneakers - Zalando
+shoes ~ footlocker.se/product/new-balance-530 ~ New Balance 530 | Foot Locker Sweden
+shoes ~ reddit.com/r/Sneakers/comments/1 ~ Best white sneakers under 100? : r/Sneakers
+bio ~ sv.wikipedia.org/wiki/Fotosyntes ~ Fotosyntes – Wikipedia
+bio ~ ugglansno.se/cellandning ~ Cellandning | Ugglans Biologi
+bio ~ youtube.com/watch?v=b1 ~ Klorofyll och kloroplaster - Biologi 1 - YouTube
+-news ~ svt.se/ ~ SVT Nyheter
+- ~ smhi.se/vader/stockholm ~ Väder Stockholm | SMHI
+== making a beat
+beat ~ youtube.com/watch?v=m1 ~ How to make dark trap melodies from scratch - YouTube
+beat ~ splice.com/sounds/packs/drums ~ 808 Drum Kit Sample Pack | Splice
+beat ~ logicprohelp.com/forums/topic/12 ~ Sidechain the kick in Logic Pro - Logic Pro Help
+beat ~ fabfilter.com/products/pro-q-4 ~ FabFilter Pro-Q 4 - Equalizer Plug-In
+beat ~ reddit.com/r/trapproduction/comments/2 ~ How do you get your hi hats to bounce? : r/trapproduction
+food ~ koket.se/krämig-pasta ~ Krämig pasta med kyckling | Köket
+food ~ ica.se/recept/tacos ~ Tacos med guacamole | Recept ICA.se
+food ~ youtube.com/watch?v=f1 ~ The perfect steak with garlic butter - YouTube
+-mail ~ mail.google.com/mail/u/0 ~ Inkorgen (4) - Gmail
+== a new phone
+phone ~ apple.com/se/iphone-18-pro ~ iPhone 18 Pro - Apple (SE)
+phone ~ samsung.com/se/smartphones/galaxy-s26 ~ Galaxy S26 Ultra | Samsung Sverige
+phone ~ youtube.com/watch?v=p1 ~ Pixel 11 Review: The camera to beat - YouTube
+phone ~ gsmarena.com/compare.php3 ~ Compare specs: battery, display, chipset - GSMArena.com
+train ~ sj.se/kop-resa ~ Köp resa - SJ
+train ~ booking.com/city/se/goteborg.html ~ Hotell i Göteborg - Booking.com
+train ~ liseberg.se/oppettider ~ Öppettider och priser - Liseberg
+-money ~ avanza.se/min-ekonomi ~ Min ekonomi - Avanza
+-chess ~ chess.com/play ~ Play Chess Online - Chess.com
+== an error in the code
+code ~ stackoverflow.com/questions/1 ~ borrowed value does not live long enough - Stack Overflow
+code ~ doc.rust-lang.org/book/ch10 ~ Validating References with Lifetimes - The Rust Programming Language
+code ~ docs.rs/serde ~ serde - Rust
+code ~ github.com/serde-rs/serde/issues/5 ~ Deserialize borrowed str fails · Issue #5 · serde-rs/serde
+cat ~ agria.se/katt/kattunge ~ Skaffa kattunge - det här behöver du veta | Agria
+cat ~ zooplus.se/shop/katt/kattsand ~ Kattsand och kattlådor | zooplus
+cat ~ blocket.se/annonser/katter ~ Brittisk korthår ungar säljes | Blocket
+- ~ netflix.com/browse ~ Netflix
+== moving out
+flat ~ hemnet.se/bostad/1 ~ Lägenhet 2 rum, Södermalm | Hemnet
+flat ~ bostad.stockholm.se/lista ~ Lediga hyresrätter - Bostadsförmedlingen i Stockholm
+flat ~ swedbank.se/bolan ~ Räkna på bolån - Swedbank
+flat ~ ikea.com/se/sv/cat/soffor ~ Soffor - köp en ny soffa - IKEA
+flat ~ youtube.com/watch?v=h1 ~ Small studio apartment makeover - YouTube
+gym ~ styrkelabbet.se/marklyft ~ Marklyft: teknik och vanliga misstag | Styrkelabbet
+gym ~ youtube.com/watch?v=g1 ~ The best push pull legs split explained - YouTube
+gym ~ gymgrossisten.com/kreatin ~ Kreatin monohydrat | Gymgrossisten
+-animal ~ sv.wikipedia.org/wiki/Uttrar ~ Uttrar – Wikipedia
+== a history essay and football
+war ~ en.wikipedia.org/wiki/Treaty_of_Versailles ~ Treaty of Versailles - Wikipedia
+war ~ so-rummet.se/forsta-varldskriget ~ Första världskriget | SO-rummet
+war ~ docs.google.com/document/d/9 ~ Varför startade kriget 1914? - Google Dokument
+war ~ britannica.com/event/assassination-franz-ferdinand ~ Assassination of Franz Ferdinand | Britannica
+ball ~ fotbollskanalen.se/allsvenskan ~ Allsvenskan: tabell och resultat | Fotbollskanalen
+ball ~ flashscore.com/match/1 ~ AIK v Hammarby live score | Flashscore
+ball ~ aftonbladet.se/sportbladet/fotboll ~ Isak tillbaka i landslaget | Sportbladet
+-beat ~ open.spotify.com/ ~ Spotify – Web Player
+== gaming pc
+pc ~ inet.se/produkt/rtx-5070 ~ ASUS GeForce RTX 5070 12GB - Inet.se
+pc ~ webhallen.com/se/product/2 ~ AMD Ryzen 7 9800X3D | Webhallen
+pc ~ pcpartpicker.com/list ~ System Builder - PCPartPicker
+pc ~ youtube.com/watch?v=c1 ~ How to build a PC step by step - YouTube
+pc ~ reddit.com/r/buildapc/comments/3 ~ Is 750W power supply enough? : r/buildapc
+play ~ store.steampowered.com/app/1 ~ Hollow Knight: Silksong on Steam
+play ~ hollowknight.wiki.fextralife.com/Bosses ~ Bosses | Hollow Knight Wiki
+-money ~ skatteverket.se/ ~ Skatteverket
+- ~ web.whatsapp.com/ ~ WhatsApp
+== nothing belongs together
+-news ~ svt.se/nyheter/inrikes ~ Strömavbrott i Malmö | SVT Nyheter
+-animal ~ en.wikipedia.org/wiki/Octopus ~ Octopus - Wikipedia
+-food ~ koket.se/kanelbullar ~ Kanelbullar | Köket
+-code ~ github.com/torvalds/linux ~ torvalds/linux: Linux kernel source tree
+-train ~ airbnb.com/rooms/1 ~ Cabin by the lake - Airbnb
+-health ~ 1177.se/forkylning ~ Förkylning - 1177
+-chess ~ chess.com/puzzles ~ Chess Puzzles - Chess.com

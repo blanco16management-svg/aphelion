@@ -33,6 +33,38 @@ const PHONE: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Appl
 fn text(f: impl FnOnce(*mut PWSTR) -> Result<()>) -> String { let mut p = PWSTR::null(); if f(&mut p).is_ok() { take_pwstr(p) } else { String::new() } }
 fn flag(f: impl FnOnce(*mut BOOL) -> Result<()>) -> bool { let mut b = BOOL(0); f(&mut b).is_ok() && b.as_bool() }
 fn num<T: Default>(f: impl FnOnce(*mut T) -> Result<()>) -> T { let mut n = T::default(); let _ = f(&mut n); n }
+/// The answer to a request that is stopped. `fetch` without cors can't see that it says 403, and takes the ad for loaded: sent on to where
+/// no request may go, it fails as it does in every other browser. Everything else fails at a 403 already.
+pub(crate) fn refusal(env: &ICoreWebView2Environment, a: &ICoreWebView2WebResourceRequestedEventArgs) -> Result<ICoreWebView2WebResourceResponse> {
+    let what = num(|p| unsafe { a.ResourceContext(p) });
+    let (code, head) = if what == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH || what == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST { (307, w!("Location: data:,")) } else { (403, w!("")) };
+    unsafe { env.CreateWebResourceResponse(None, code, w!("Blocked by Aphelion"), head) }
+}
+/// Through Tor every computer is in Greenwich and likes its pages light. The engine has a switch for the time and doesn't listen to it, and it
+/// says what Windows says about dark. So both are said to the page itself, and to everything it opens that runs in a process of its own: that
+/// waits until it has heard it.
+unsafe fn alike(web: &ICoreWebView2) -> Result<()> {
+    unsafe fn tell(web: &ICoreWebView2, to: &windows::core::HSTRING) {
+        let Ok(w) = web.cast::<ICoreWebView2_11>() else { return };
+        for (what, how) in [
+            (w!("Emulation.setTimezoneOverride"), w!(r#"{"timezoneId":"UTC"}"#)),
+            (w!("Emulation.setEmulatedMedia"), w!(r#"{"features":[{"name":"prefers-color-scheme","value":"light"}]}"#)),
+            (w!("Emulation.setHardwareConcurrencyOverride"), w!(r#"{"hardwareConcurrency":8}"#)),
+            (w!("Target.setAutoAttach"), w!(r#"{"autoAttach":true,"waitForDebuggerOnStart":true,"flatten":true}"#)),
+            (w!("Runtime.runIfWaitingForDebugger"), w!("{}")),
+        ] { let _ = unsafe { w.CallDevToolsProtocolMethodForSession(to, what, how, &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())))) }; }
+    }
+    unsafe {
+        web.GetDevToolsProtocolEventReceiver(w!("Target.attachedToTarget"))?.add_DevToolsProtocolEventReceived(&DevToolsProtocolEventReceivedEventHandler::create(Box::new(|me, a| {
+            let (Some(me), Some(a)) = (me, a) else { return Ok(()) };
+            let said: Value = serde_json::from_str(&text(|p| a.ParameterObjectAsJson(p))).unwrap_or_default();
+            if let Some(id) = said["sessionId"].as_str() { tell(&me, &hstr(id)) }
+            Ok(())
+        })), &mut 0)?;
+        tell(web, &hstr(""));
+    }
+    Ok(())
+}
 /// The engine writes aphelion://newtab as aphelion://newtab/.
 fn tidy(u: String) -> String { if u.starts_with("aphelion://") { u.replacen("/#", "#", 1).trim_end_matches('/').to_string() } else { u } }
 /// Which process shows the page with this number.
@@ -95,9 +127,9 @@ impl Env {
         // A test can try out more of these.
         if cfg!(feature = "drive") && let Ok(a) = std::env::var("APHELION_ARGS") { args += &a }
         if route == Route::Tor { args += " --force-webrtc-ip-handling-policy=disable_non_proxied_udp --webrtc-ip-handling-policy=disable_non_proxied_udp";
-            // Every computer is in Greenwich and draws without its own graphics chip, also in scripts that run in the background where
+            // Every computer draws without its own graphics chip, also in scripts that run in the background where
             // cloak.js doesn't come: no 3D for the page alone isn't enough, a drawing nobody sees still gets it from the chip. And scripts aren't turned into programs of their own, which is where most break-ins begin.
-            args += " --time-zone-for-testing=UTC --disable-3d-apis --disable-gpu --disable-software-rasterizer --js-flags=--disable-optimizing-compilers --disable-speech-api --disable-speech-synthesis-api --no-pings --disable-domain-reliability";
+            args += " --disable-3d-apis --disable-gpu --disable-software-rasterizer --js-flags=--disable-optimizing-compilers --disable-speech-api --disable-speech-synthesis-api --no-pings --disable-domain-reliability";
         }
         if cfg!(feature = "drive") { args += " --autoplay-policy=no-user-gesture-required --mute-audio" }
         e.start(args, 0);
@@ -393,8 +425,16 @@ impl View {
     pub fn spot(&self) -> Option<R> { self.0.at.get().map(|a| a.0) }
     /// In front of the pages.
     pub fn rise(&self) { unsafe { let _ = SetWindowPos(self.0.slot, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
-    /// Runs in every page it shows, before anything of the page itself.
-    pub fn first(&self, js: &str) { let js = hstr(js); self.when(move |l| unsafe { let _ = l.web.AddScriptToExecuteOnDocumentCreated(&js, &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(())))); }) }
+    /// Runs in every page it shows, before anything of the page itself. Load the first one in `then`: a page that starts before the engine
+    /// has answered doesn't get it.
+    pub fn first(&self, js: &str, then: impl FnOnce() + 'static) {
+        let (js, then) = (hstr(js), Rc::new(Cell::new(Some(then))));
+        self.when(move |l| unsafe {
+            let after = then.clone();
+            let sent = l.web.AddScriptToExecuteOnDocumentCreated(&js, &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |_, _| { if let Some(f) = then.take() { f() } Ok(()) })));
+            if sent.is_err() && let Some(f) = after.take() { f() }
+        })
+    }
     /// You clicked somewhere else.
     pub fn on_leave(&self, f: impl Fn() + 'static) { self.when(move |l| unsafe { let _ = l.ctl.add_LostFocus(&FocusChangedEventHandler::create(Box::new(move |_, _| { f(); Ok(()) })), &mut 0); }) }
     pub fn tor(&self) -> bool { self.0.env.route == Route::Tor }
@@ -416,6 +456,7 @@ impl View {
             if let Ok(s) = s.cast::<ICoreWebView2Settings4>() { s.SetIsPasswordAutosaveEnabled(false)?; s.SetIsGeneralAutofillEnabled(false)? }
             // Microsoft's warning for dangerous sites sends addresses to Microsoft. Never from a private window or through Tor.
             if let Ok(s) = s.cast::<ICoreWebView2Settings8>() { s.SetIsReputationCheckingRequired(!self.0.private && !self.tor())? }
+            if self.tor() { alike(web)? }
             if let Ok(p) = web.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()) { p.SetPreferredColorScheme(if self.tor() { COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT } else { COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK })? }
             if self.0.private { if let Ok(p) = web.cast::<ICoreWebView2_13>().and_then(|w| w.Profile()).and_then(|p| p.cast::<ICoreWebView2Profile3>()) { let _ = p.SetPreferredTrackingPreventionLevel(COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_STRICT); } }
             if crate::silent() { web.cast::<ICoreWebView2_8>()?.SetIsMuted(true)? }
@@ -685,6 +726,9 @@ impl View {
         // The page that says a site is closed for now isn't the site.
         let shut = self.0.shut.borrow().clone();
         if !shut.is_empty() { return self.load(&shut) }
+        // Nothing has arrived yet. To the engine, refreshing that means the empty page it starts with, and what is on its way is cut off.
+        let asked = self.0.asked.borrow().clone();
+        if matches!(&*self.url(), "" | "about:blank") && !asked.is_empty() { return self.load(&asked) }
         self.0.again.set(true);
         self.when(|l| unsafe { let _ = l.web.Reload(); })
     }
@@ -1521,7 +1565,7 @@ impl View {
         let first = { let mut l = self.0.stops.borrow_mut(); if l.len() < 2000 { l.push(url.into()) } l.len() == 1 };
         if first { let v = self.clone(); later(0.3, move || { let all = v.0.stops.take(); if let Some(w) = v.win() { for u in all { w.seen(&v, &u, true) } } }) }
         let Some(l) = self.env() else { return Ok(()) };
-        unsafe { a.SetResponse(&l.CreateWebResourceResponse(None, 403, w!("Blocked by Aphelion"), w!(""))?) }
+        unsafe { a.SetResponse(&refusal(&l, a)?) }
     }
     /// The page wants something on your own network. Asks once, and opens the page again when it may.
     fn ask_local(&self) {
@@ -1541,7 +1585,7 @@ impl View {
 
     /// A page, or a frame in it, asks what is left of ads there.
     fn hide(&self, frame: Option<ICoreWebView2Frame2>, what: &str, v: &str) {
-        if self.0.open.get() || app::hands_off(&host(&self.0.heading.borrow()), self.0.private) { return }
+        if self.0.open.get() || app::shows_ads(&host(&self.0.heading.borrow()), self.0.private) { return }
         let Some((url, names)) = (if what == "look" { serde_json::from_str::<String>(v).ok().map(|u| (u, String::new())) } else { serde_json::from_str::<(String, Value)>(v).ok().map(|(u, n)| (u, n.to_string())) }) else { return };
         if what == "look" && frame.is_none() { self.0.spared.borrow_mut().clear() }
         let answer = super::engine(|e| {

@@ -3,8 +3,10 @@
 // them. Part of own.js.
 if(/^https?:$/.test(location.protocol)&&!document.contentType.startsWith('image/')){
 const ask=(k,v)=>post(k,JSON.stringify(v)),here=location.href.split('#')[0],all=new Map(),acts=[];let sheet=null,strict=true,site='',more=false,on=false,timer=0,wait=60,names=[[],[]],extra='';
-// YouTube's wall instead of the video: "Ad blockers violate YouTube's Terms of Service". Aphelion hears it once, and looks for newer lists.
-let wall=top!==window||location.hostname!=='www.youtube.com';const walled=()=>{const e=document.querySelector('ytd-enforcement-message-view-model');if(e?.offsetHeight){wall=true;ask('wall',here)}};
+// YouTube's wall instead of the video: "Ad blockers violate YouTube's Terms of Service". Or an ad before it, although they are blocked.
+// Aphelion hears it once, and looks for newer lists. Not with an ad in the middle: the page is loaded again, and you would lose your place.
+let wall=top!==window||location.hostname!=='www.youtube.com',seen='';const walled=()=>{const e=document.querySelector('ytd-enforcement-message-view-model'),p=document.getElementById('movie_player'),ad=p?.classList.contains('ad-showing');
+if(p&&!ad&&p.querySelector('video')?.currentTime>5)seen=location.search;if(e?.offsetHeight||ad&&location.pathname==='/watch'&&seen!==location.search){wall=true;ask('wall',here)}};
 const known=new Set(),see=e=>{if(known.size>8000)return;if(e.id&&typeof e.id==='string'&&!known.has('#'+e.id)){known.add('#'+e.id);names[1].push(e.id)}for(const c of e.classList||[])if(!known.has('.'+c)){known.add('.'+c);names[0].push(c)}};
 const scan=r=>{see(r);for(const e of r.querySelectorAll('[id],[class]'))see(e)};
 // One rule each: what the engine can't read can't take the others with it.

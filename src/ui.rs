@@ -488,6 +488,10 @@ impl Act {
             Hit::Star => { q.turn = 72.0 * hover - 50.0 * pop; q.grow += 0.08 * hover - 0.35 * pop }
             Hit::Music => q.turn = -11.0 * hover - 16.0 * nudge,
             Hit::Login => q.turn = -16.0 * hover - 20.0 * nudge,
+            Hit::Talk => q.turn = -11.0 * hover - 16.0 * nudge,
+            // The three dots stand up, and a gear goes on by one of its eight teeth.
+            Hit::Menu => q.turn = 90.0 * hover,
+            Hit::Extra("settings") => q.turn = 45.0 * hover + 45.0 * nudge,
             Hit::Pop => { q.dx = 0.9 * hover; q.dy = -0.9 * hover }
             _ => q.grow += 0.09 * hover + 0.12 * nudge,
         }

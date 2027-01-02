@@ -231,8 +231,12 @@ pub fn svg(name: &str, size: u32) -> String {
         }).collect();
         if fill { format!(r#"<path d="{d}"/>"#) } else { format!(r#"<path d="{d}" fill="none" stroke="currentColor" stroke-width="{LINE}" stroke-linecap="round" stroke-linejoin="round"/>"#) }
     }).collect();
-    format!(r#"<svg width="{size}" height="{size}" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">{parts}</svg>"#)
+    // Those that move under the mouse, the same way as in the bar (style.css).
+    let moves = if MOVING.contains(&name) { format!(r#" class="i-{name}""#) } else { String::new() };
+    format!(r#"<svg{moves} width="{size}" height="{size}" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">{parts}</svg>"#)
 }
+/// The icons with a movement of their own in Aphelion's pages.
+const MOVING: [&str; 7] = ["x", "plus", "reload", "back", "previous", "forward", "next"];
 /// Puts icons where a page asks for them: `{{icon:name 16}}`.
 pub fn fill_in(page: &str) -> String {
     let mut parts = page.split("{{icon:");
@@ -249,6 +253,12 @@ pub fn fill_in(page: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn what_moves_has_a_movement() {
+        let css = include_str!("pages/style.css");
+        for n in MOVING { assert!(has(n) && css.contains(&format!(".i-{n}")) && svg(n, 16).contains(&format!("class=\"i-{n}\"")), "{n}") }
+        assert!(!svg("lock", 16).contains("class"));
+    }
     /// The desktop widgets have pictures of their own icons. `APHELION_KEEP=1 cargo test` makes them again.
     #[test]
     fn widgets_have_the_same_icons() {
@@ -300,6 +310,6 @@ mod tests {
     #[test]
     fn pages_get_their_icons() {
         let p = fill_in("<b>{{icon:plus 14}}</b> and {{icon:shield}}.");
-        assert!(p.starts_with("<b><svg width=\"14\"") && p.ends_with("</svg>.") && !p.contains("{{"), "{p}");
+        assert!(p.starts_with("<b><svg class=\"i-plus\" width=\"14\"") && p.ends_with("</svg>.") && !p.contains("{{"), "{p}");
     }
 }

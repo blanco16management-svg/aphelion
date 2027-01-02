@@ -1,0 +1,72 @@
+# Only for the score. Nothing in the sorting may be changed because of a single line in here.
+== a birthday and a bike
+gift ~ lyko.com/sv/parfym ~ Parfym för henne | Lyko
+gift ~ smyckendahls.se/halsband ~ Halsband i silver - Smyckendahls
+gift ~ youtube.com/watch?v=q1 ~ 25 presenttips till flickvän - YouTube
+bike ~ cykelkraft.se/hjalmar ~ Cykelhjälmar | Cykelkraft
+bike ~ youtube.com/watch?v=q2 ~ How to fix a flat tire on a bicycle - YouTube
+bike ~ canyon.com/en-se/gravel-bikes ~ Gravel bikes | CANYON SE
+-news ~ dn.se/ ~ DN.se - Nyheter, debatt och kultur
+-mail ~ outlook.live.com/mail/0 ~ Inkorg - Outlook
+== chemistry and a film night
+chem ~ sv.wikipedia.org/wiki/Periodiska_systemet ~ Periodiska systemet – Wikipedia
+chem ~ youtube.com/watch?v=q3 ~ Jonbindning och kovalent bindning förklarat - YouTube
+chem ~ naturvetenskap.org/syror-och-baser ~ Syror och baser | Naturvetenskap.org
+chem ~ khanacademy.org/science/moles ~ Moles and molar mass (article) | Khan Academy
+film ~ imdb.com/title/tt1 ~ Dune: Part Three (2026) - IMDb
+film ~ filmstaden.se/film/2 ~ Biljetter och speltider | Filmstaden
+film ~ rottentomatoes.com/m/3 ~ Dune: Part Three | Rotten Tomatoes
+-money ~ klarna.com/se/app ~ Mina köp - Klarna
+== guitar and garden
+guitar ~ ultimate-guitar.com/tab/wonderwall ~ WONDERWALL CHORDS by Oasis @ Ultimate-Guitar.Com
+guitar ~ thomann.de/se/fender_stratocaster.html ~ Fender Player II Strat – Thomann Sverige
+guitar ~ youtube.com/watch?v=q4 ~ Barre chords for beginners, finger by finger - YouTube
+garden ~ plantagen.se/tomatfron ~ Tomatfrön | Plantagen
+garden ~ odla.nu/artiklar/gurka ~ Så odlar du gurka i växthus | Odla.nu
+garden ~ youtube.com/watch?v=q5 ~ When to plant seeds indoors - YouTube
+-news ~ omni.se/ ~ Omni
+- ~ claude.ai/new ~ New chat - Claude
+== a trip without one shared word
+trip ~ flysas.com/se-sv ~ Boka flyg | SAS
+trip ~ atlasobscura.com/things-to-do/edinburgh ~ Cool and unusual things to do in Edinburgh - Atlas Obscura
+trip ~ visitscotland.com/highlands ~ The Scottish Highlands | VisitScotland
+trip ~ booking.com/hotel/gb/royal-mile.html ~ The Inn on the Mile, United Kingdom - Booking.com
+css ~ developer.mozilla.org/en-US/docs/Web/CSS/grid ~ grid - CSS | MDN
+css ~ css-tricks.com/flexbox ~ A Complete Guide to Flexbox | CSS-Tricks
+css ~ codepen.io/pen/1 ~ Sticky header with blur
+-shop ~ blocket.se/ ~ Blocket - Sveriges största marknadsplats
+== a car and a puppy
+car ~ bytbil.com/bil/volvo-v60 ~ Volvo V60 D4 2019 till salu | Bytbil
+car ~ transportstyrelsen.se/fordonsuppgifter ~ Fordonsuppgifter | Transportstyrelsen
+car ~ youtube.com/watch?v=q6 ~ 5 mistakes when buying a used car - YouTube
+car ~ if.se/privat/bilforsakring ~ Bilförsäkring - räkna ut ditt pris | If
+dog ~ skk.se/valp ~ Köpa valp | Svenska Kennelklubben
+dog ~ youtube.com/watch?v=q7 ~ How to potty train a golden retriever - YouTube
+dog ~ arkenzoo.se/hund/koppel ~ Koppel och halsband till hund | Arken Zoo
+-film ~ tv4play.se/ ~ TV4 Play
+== summer job and sleep
+job ~ arbetsformedlingen.se/platsbanken ~ Lediga jobb - Platsbanken
+job ~ cvmallen.se/skriva-cv ~ Skriva CV: mall och exempel
+job ~ youtube.com/watch?v=q8 ~ Interview questions and how to answer them - YouTube
+job ~ unionen.se/rad/personligt-brev ~ Så skriver du ett personligt brev | Unionen
+sleep ~ 1177.se/somnsvarigheter ~ Sömnsvårigheter - 1177
+sleep ~ healthline.com/health/insomnia ~ Insomnia: causes, symptoms and treatments
+sleep ~ en.wikipedia.org/wiki/Melatonin ~ Melatonin - Wikipedia
+-film ~ twitch.tv/ ~ Twitch
+== space and baking
+space ~ nasa.gov/webb ~ James Webb Space Telescope - NASA
+space ~ en.wikipedia.org/wiki/Black_hole ~ Black hole - Wikipedia
+space ~ youtube.com/watch?v=q9 ~ What happens at the edge of a galaxy? - YouTube
+bread ~ arla.se/recept/surdegsbrod ~ Surdegsbröd - Recept | Arla Köket
+bread ~ theperfectloaf.com/sourdough ~ Beginner's Sourdough | The Perfect Loaf
+bread ~ hemmetsjournal.se/kanelbullar ~ Saftiga kanelbullar med kardemumma
+-trip ~ sl.se/ ~ SL - Reseplanerare
+-mail ~ docs.google.com/document/d/8 ~ Namnlöst dokument - Google Dokument
+== only single things
+-news ~ dn.se/ekonomi ~ Räntan sänks igen - DN.se
+-guitar ~ en.wikipedia.org/wiki/Accordion ~ Accordion - Wikipedia
+-home ~ ikea.com/se/sv/p/billy ~ BILLY Bokhylla, vit - IKEA
+- ~ speedtest.net/ ~ Speedtest by Ookla
+-bike ~ strava.com/dashboard ~ Dashboard | Strava
+-sleep ~ apoteket.se/allergi ~ Allergi | Apoteket
+-guitar ~ open.spotify.com/album/1 ~ Random Access Memories - Album by Daft Punk | Spotify

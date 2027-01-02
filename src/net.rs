@@ -5,7 +5,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Mutex, OnceLock, RwLock};
 
 /// "Fix this page", one step at a time. 0: full protection. 1: links aren't cleaned, nothing is hidden and
-/// no signal is sent. 2: ads and trackers get through as well.
+/// no signal is sent. 2: ads and trackers get through as well. On YouTube step 1 keeps what stops its ads, see `block::until`.
 pub const FIX_MAX: u8 = 2;
 
 /// Everything one page has talked to since it was opened.
